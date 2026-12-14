@@ -108,7 +108,9 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32, out *fuse.Ope
 		// Existing-file writes are deliberately restricted to explicit truncation.
 		// Non-truncating random-offset updates need a read/modify staging contract.
 		if flags&uint32(syscall.O_TRUNC) == 0 { return nil, 0, syscall.EOPNOTSUPP }
-		writer, err := n.store.write(n.name)
+		info, statErr := n.store.stat(n.name)
+		if statErr != nil { return nil, 0, fuseErr(statErr) }
+		writer, err := n.store.writeMode(n.name, info.Mode().Perm())
 		if err != nil { return nil, 0, fuseErr(err) }
 		n.pending = writer.(*dbWriter)
 		return &databaseFuseHandle{writer:n.pending}, fuse.FOPEN_DIRECT_IO, 0
