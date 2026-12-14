@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"context"
 	"database/sql"
 	"fmt"
