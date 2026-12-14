@@ -408,8 +408,8 @@ func TestDatabaseFilesystemSetstatResizesChunkedPayload(t *testing.T) {
 	if err!=nil { t.Fatal(err) }
 	if _,err=writer.WriteAt(payload,0); err!=nil { t.Fatal(err) }
 	if err=writer.(io.Closer).Close(); err!=nil { t.Fatal(err) }
-	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:int64(databaseFileChunkSize+10)}); err!=nil { t.Fatal(err) }
-	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:int64(databaseFileChunkSize+40)}); err!=nil { t.Fatal(err) }
+	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:uint64(databaseFileChunkSize+10)}); err!=nil { t.Fatal(err) }
+	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:uint64(databaseFileChunkSize+40)}); err!=nil { t.Fatal(err) }
 	reader,err:=fs.read("docs/resize.bin")
 	if err!=nil { t.Fatal(err) }
 	got:=make([]byte,databaseFileChunkSize+40)
