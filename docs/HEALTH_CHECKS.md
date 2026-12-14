@@ -7,7 +7,7 @@ v-sftp exposes a small HTTP probe listener alongside the SSH/SFTP listener. It i
 | Endpoint | Meaning | Healthy response |
 |---|---|---|
 | `GET /livez` | Process liveness. Answers whether the probe server is responsive. | HTTP 200, `{"status":"live"}` |
-| `GET /readyz` | Service readiness. Checks startup completion and the configured database, plus the filesystem storage root when filesystem storage is selected. | HTTP 200, `{"status":"ready"}` |
+| `GET /readyz` or `GET /healthz` | Service readiness. Checks startup completion and the configured database, plus the filesystem storage root when filesystem storage is selected. | HTTP 200, `{"status":"ready"}` |
 
 Both endpoints also accept `HEAD`. Other methods return HTTP 405. Responses are JSON and carry `Cache-Control: no-store`. Failure responses use HTTP 503 and do not disclose database errors, DSNs, paths, or credentials.
 
@@ -31,6 +31,8 @@ The supplied systemd unit binds the health listener to loopback.
 ```sh
 curl --fail http://127.0.0.1:8081/livez
 curl --fail http://127.0.0.1:8081/readyz
+# Equivalent compatibility endpoint:
+curl --fail http://127.0.0.1:8081/healthz
 ```
 
 For Kubernetes, use separate probes:
