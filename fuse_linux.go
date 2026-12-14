@@ -108,8 +108,8 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32, out *fuse.Ope
 	}
 	writable := flags&(uint32(syscall.O_WRONLY)|uint32(syscall.O_RDWR)) != 0
 	if writable {
-		if flags&uint32(syscall.O_RDWR) != 0 { return nil, 0, syscall.EOPNOTSUPP }
 		if n.perms&PermWrite == 0 { return nil, 0, syscall.EACCES }
+		if flags&uint32(syscall.O_RDWR) != 0 && n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
 		var writer *dbWriter
 		var err error
 		if flags&uint32(syscall.O_TRUNC) != 0 {
@@ -203,8 +203,15 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 }
 
 func (h *databaseFuseHandle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
-	if h.reader == nil { return nil, syscall.EBADF }
-	n, err := h.reader.ReadAt(dest, off)
+	var n int
+	var err error
+	if h.writer != nil {
+		n, err = h.writer.ReadAt(dest, off)
+	} else if h.reader != nil {
+		n, err = h.reader.ReadAt(dest, off)
+	} else {
+		return nil, syscall.EBADF
+	}
 	if err != nil && !errors.Is(err, io.EOF) { return nil, fuseErr(err) }
 	return fuse.ReadResultData(dest[:n]), 0
 }
