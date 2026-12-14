@@ -956,3 +956,24 @@ func TestSQLiteCrashAfterStageSyncPreservesPreviousPublishedFile(t *testing.T) {
 	if n, err := reader.ReadAt(got, 0); err != nil && err != io.EOF { t.Fatal(err) } else if n != len(got) { t.Fatalf("post-recovery read = %d, want %d", n, len(got)) }
 	if !bytes.Equal(got, original) { t.Fatal("reclaiming abandoned staging altered the previous published file") }
 }
+
+func TestDatabaseWriterTransferErrorAbortsPublication(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("disconnect", 0755); err != nil { t.Fatal(err) }
+	original := []byte("published-before-disconnect")
+	initial, err := fs.write("disconnect/file.bin")
+	if err != nil { t.Fatal(err) }
+	if _, err := initial.WriteAt(original, 0); err != nil { t.Fatal(err) }
+	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	writer, err := fs.writeExistingMode("disconnect/file.bin")
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("partial replacement"), 0); err != nil { t.Fatal(err) }
+	writer.TransferError(io.ErrUnexpectedEOF)
+	if err := writer.Close(); err == nil { t.Fatal("interrupted database transfer was published") }
+	reader, err := fs.read("disconnect/file.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len(original))
+	if n, err := reader.ReadAt(got, 0); err != nil && err != io.EOF { t.Fatal(err) } else if n != len(got) { t.Fatalf("read previous file = %d, want %d", n, len(got)) }
+	if !bytes.Equal(got, original) { t.Fatalf("interrupted transfer changed previous file: %q", got) }
+}
