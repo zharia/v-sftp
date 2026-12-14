@@ -2,7 +2,7 @@ name: Nix
 
 on:
   push:
-    branches: [main, development]
+    branches: [main]
     paths: ["**.go", "go.mod", "go.sum", "flake.nix", "flake.lock", "man/**", "packaging/**", ".github/workflows/nix.yml"]
   pull_request:
     paths: ["**.go", "go.mod", "go.sum", "flake.nix", "flake.lock", "man/**", "packaging/**", ".github/workflows/nix.yml"]
