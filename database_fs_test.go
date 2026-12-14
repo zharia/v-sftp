@@ -52,7 +52,7 @@ func TestDatabaseFilesystemWriteStagesChunksBeforeAtomicPublish(t *testing.T) {
 
 	writer, err := fs.write("staged/large.bin")
 	if err != nil { t.Fatal(err) }
-	w := writer
+	w := writer.(*dbWriter)
 	payload := make([]byte, databaseFileChunkSize*3+17)
 	for i := range payload { payload[i] = byte(i*31 + 7) }
 
@@ -96,7 +96,7 @@ func TestDatabaseFilesystemWriterSyncPersistsWithoutPublishing(t *testing.T) {
 
 	writer, err := fs.writeMode("sync/file.bin", 0600)
 	if err != nil { t.Fatal(err) }
-	w := writer.(*dbWriter)
+	w := writer
 	if _, err := w.WriteAt([]byte("first"), 0); err != nil { t.Fatal(err) }
 	if err := w.Sync(); err != nil { t.Fatal(err) }
 
