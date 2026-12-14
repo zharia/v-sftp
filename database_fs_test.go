@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"database/sql"
 	"io"
 	"os"
@@ -32,6 +34,49 @@ func testDatabaseFS(t *testing.T) (*databaseFileSystem, *sql.DB) {
 	fs := &databaseFileSystem{db:db, dbType:"sqlite", userID:7}
 	if err := fs.ensureRoot(); err != nil { db.Close(); t.Fatal(err) }
 	return fs, db
+}
+
+
+func TestDatabaseFilesystemWriteStagesChunksBeforeAtomicPublish(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("staged", 0755); err != nil { t.Fatal(err) }
+
+	writer, err := fs.write("staged/large.bin")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	payload := make([]byte, databaseFileChunkSize*3+17)
+	for i := range payload { payload[i] = byte(i*31 + 7) }
+
+	// Deliberately write out of order and cross chunk boundaries.
+	if n, err := writer.WriteAt(payload[databaseFileChunkSize-9:databaseFileChunkSize*2+13], databaseFileChunkSize-9); err != nil || n != len(payload[databaseFileChunkSize-9:databaseFileChunkSize*2+13]) {
+		t.Fatalf("middle WriteAt = %d, %v", n, err)
+	}
+	if n, err := writer.WriteAt(payload[:databaseFileChunkSize-9], 0); err != nil || n != databaseFileChunkSize-9 {
+		t.Fatalf("first WriteAt = %d, %v", n, err)
+	}
+	if n, err := writer.WriteAt(payload[databaseFileChunkSize*2+13:], int64(databaseFileChunkSize*2+13)); err != nil || n != len(payload)-(databaseFileChunkSize*2+13) {
+		t.Fatalf("final WriteAt = %d, %v", n, err)
+	}
+
+	var stagedChunks int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&stagedChunks); err != nil { t.Fatal(err) }
+	if stagedChunks != 4 { t.Fatalf("staged chunks = %d, want 4", stagedChunks) }
+	if _, err := fs.stat("staged/large.bin"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file became visible before Close: %v", err)
+	}
+
+	if err := w.Close(); err != nil { t.Fatal(err) }
+	info, err := fs.stat("staged/large.bin")
+	if err != nil { t.Fatal(err) }
+	if info.Size() != int64(len(payload)) { t.Fatalf("published size = %d, want %d", info.Size(), len(payload)) }
+	reader, err := fs.read("staged/large.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len(payload))
+	if n, err := reader.ReadAt(got, 0); err != nil && err != io.EOF { t.Fatal(err) } else if n != len(payload) { t.Fatalf("ReadAt = %d, want %d", n, len(payload)) }
+	if !bytes.Equal(got, payload) { t.Fatal("published payload differs from staged writes") }
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&stagedChunks); err != nil { t.Fatal(err) }
+	if stagedChunks != 0 { t.Fatalf("staging rows after publish = %d, want 0", stagedChunks) }
 }
 
 func TestDatabaseFilesystemRoundTripAndRename(t *testing.T) {
