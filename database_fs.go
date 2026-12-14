@@ -285,6 +285,14 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 
 // Sync persists buffered chunks to the durable staging table without publishing
 // the file. Publication remains an atomic operation performed by Close.
+// Snapshot returns the current staged size and mode for FUSE getattr while
+// a newly-created inode is not yet published in the namespace.
+func (w *dbWriter) Snapshot() (int64, os.FileMode) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.size, w.mode
+}
+
 func (w *dbWriter) Sync() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
