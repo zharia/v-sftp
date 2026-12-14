@@ -8,6 +8,8 @@ import (
 	"os"
 	"syscall"
 	"testing"
+
+	"github.com/hanwen/go-fuse/v2/fuse"
 )
 
 func TestDatabaseFuseRenameMovesFilesAndDirectories(t *testing.T) {
@@ -76,4 +78,39 @@ func TestDatabaseFuseRenameRejectsUnsupportedAndUnsafeRequests(t *testing.T) {
 	if got := root.Rename(context.Background(), "missing", root, "missing", 0); got != syscall.ENOENT {
 		t.Fatalf("missing same-path rename errno = %v, want ENOENT", got)
 	}
+}
+
+
+func TestDatabaseFuseOpenSupportsNonTruncatingWrites(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := store.mkdir("docs", 0755); err != nil { t.Fatal(err) }
+	original := []byte("preserve the beginning and end of this existing file")
+	initial, err := store.write("docs/existing.txt")
+	if err != nil { t.Fatal(err) }
+	if n, err := initial.WriteAt(original, 0); err != nil || n != len(original) {
+		t.Fatalf("initial write = %d, %v", n, err)
+	}
+	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
+
+	node := &databaseFuseNode{store: store, name: "docs/existing.txt", perms: PermRead | PermWrite}
+	handle, _, errno := node.Open(context.Background(), uint32(syscall.O_WRONLY), &fuse.OpenOut{})
+	if errno != 0 { t.Fatalf("non-truncating open errno = %v", errno) }
+	fh := handle.(*databaseFuseHandle)
+	replacement := []byte("middle")
+	if n, errno := fh.Write(context.Background(), replacement, 17); errno != 0 || int(n) != len(replacement) {
+		t.Fatalf("FUSE write = %d, %v", n, errno)
+	}
+	if errno := fh.Release(context.Background()); errno != 0 {
+		t.Fatalf("FUSE release errno = %v", errno)
+	}
+	reader, err := store.read("docs/existing.txt")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len(original))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) {
+		t.Fatalf("read after FUSE update = %d, %v", n, err)
+	}
+	want := append([]byte(nil), original...)
+	copy(want[17:], replacement)
+	if string(got) != string(want) { t.Fatalf("updated contents = %q, want %q", got, want) }
 }
