@@ -72,13 +72,13 @@ func (n *databaseFuseNode) Readdir(ctx context.Context) (fs.DirStream, syscall.E
 }
 
 func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	info, err := n.store.stat(n.name)
-	if err != nil {
-		if n.pending == nil || !errors.Is(err, os.ErrNotExist) { return fuseErr(err) }
+	if n.pending != nil {
 		size, mode := n.pending.Snapshot()
 		out.Mode = uint32(mode.Perm()) | syscall.S_IFREG
 		out.Size = uint64(size)
 	} else {
+		info, err := n.store.stat(n.name)
+		if err != nil { return fuseErr(err) }
 		out.Mode = fuseMode(info)
 		out.Size = uint64(info.Size())
 		out.Mtime = uint64(info.ModTime().Unix())
@@ -104,12 +104,34 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32, out *fuse.Ope
 		if flags&uint32(syscall.O_TRUNC) == 0 { return nil, 0, syscall.EOPNOTSUPP }
 		writer, err := n.store.write(n.name)
 		if err != nil { return nil, 0, fuseErr(err) }
-		return &databaseFuseHandle{writer:writer.(*dbWriter)}, fuse.FOPEN_DIRECT_IO, 0
+		n.pending = writer.(*dbWriter)
+		return &databaseFuseHandle{writer:n.pending}, fuse.FOPEN_DIRECT_IO, 0
 	}
 	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
 	reader, err := n.store.read(n.name)
 	if err != nil { return nil, 0, fuseErr(err) }
 	return &databaseFuseHandle{reader:reader}, fuse.FOPEN_KEEP_CACHE, 0
+}
+
+func (n *databaseFuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if n.perms&PermWrite == 0 { return nil, syscall.EACCES }
+	if name == "" || name == "." || name == ".." || path.Base(name) != name { return nil, syscall.EINVAL }
+	childName := n.child(name)
+	if err := n.store.mkdir(childName, os.FileMode(mode)); err != nil { return nil, fuseErr(err) }
+	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms}
+	return n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFDIR}), 0
+}
+
+func (n *databaseFuseNode) Unlink(ctx context.Context, name string) syscall.Errno {
+	if n.perms&PermDelete == 0 { return syscall.EACCES }
+	if name == "" || name == "." || name == ".." || path.Base(name) != name { return syscall.EINVAL }
+	return fuseErr(n.store.remove(n.child(name), false))
+}
+
+func (n *databaseFuseNode) Rmdir(ctx context.Context, name string) syscall.Errno {
+	if n.perms&PermDelete == 0 { return syscall.EACCES }
+	if name == "" || name == "." || name == ".." || path.Base(name) != name { return syscall.EINVAL }
+	return fuseErr(n.store.remove(n.child(name), true))
 }
 
 func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
