@@ -29,6 +29,7 @@ type SftpHandler struct {
 	logger *zap.SugaredLogger
 	storageBackend string
 	dbFS *databaseFileSystem
+	root *os.Root
 }
 
 // resolvePath returns absolute canonical path for requested path inside user's root.
@@ -151,16 +152,11 @@ func (h *SftpHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 		return nil, os.ErrPermission
 	}
 
-	// Resolve the absolute path for the requested file
-	absPath, err := h.resolvePath(r.Filepath)
-	if err != nil {
-		h.logger.Errorf("Error resolving file path: %v", err)
-		return nil, err
-	}
-
 	if h.storageBackend == "database" { return h.dbFS.read(r.Filepath) }
-	// Open the file for reading
-	file, err := os.Open(absPath)
+	path, err := virtualPath(r.Filepath)
+	if err != nil { return nil, err }
+	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
+	file, err := h.root.Open(path)
 	if err != nil {
 		h.logger.Errorf("Error opening file: %v", err)
 		return nil, err
@@ -176,21 +172,13 @@ func (h *SftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 		h.logger.Warnf("Write permission denied for user: %s", h.user.Username)
 		return nil, os.ErrPermission
 	}
-	// Resolve the absolute path for the requested file
-	absPath, err := h.resolvePath(r.Filepath)
-	if err != nil {
-		h.logger.Errorf("Error resolving file path: %v", err)
-		return nil, err
-	}
 	if h.storageBackend == "database" { return h.dbFS.write(r.Filepath) }
-	// Ensure the directory exists
-	dir := filepath.Dir(absPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		h.logger.Errorf("Error creating directories: %v", err)
-		return nil, err
-	}
-	// Open the file for writing (create if not exists)
-	file, err := os.OpenFile(absPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+	path, err := virtualPath(r.Filepath)
+	if err != nil { return nil, err }
+	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
+	if path == "." { return nil, os.ErrInvalid }
+	if err := h.root.MkdirAll(filepath.Dir(path), 0755); err != nil { return nil, err }
+	file, err := h.root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 	if err != nil {
 		h.logger.Errorf("Error opening file for write: %v", err)
 		return nil, err
@@ -201,13 +189,7 @@ func (h *SftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 // Filecmd handles other file commands like Delete, Rename, Mkdir, Rmdir
 func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 	h.logger.Debugf("[Filecmd] User: %s, Method: %s, Path: %s", h.user.Username, r.Method, r.Filepath)
-	// Resolve the absolute path for the requested file
-	absPath, err := h.resolvePath(r.Filepath)
-	if err != nil {
-		h.logger.Errorf("Error resolving file path: %v", err)
-		return err
-	}
-	if h.storageBackend == "database" {
+	if h.storageBackend == "database" {		if _, err := h.dbFS.clean(r.Filepath); err != nil { return err }
 		switch r.Method {
 		case SSH_FXP_REMOVE:
 			if !h.hasPermission(PermDelete) { return os.ErrPermission }
@@ -228,6 +210,9 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			return os.ErrInvalid
 		}
 	}
+	if h.root == nil { return errors.New("filesystem root is not initialised") }
+	path, err := virtualPath(r.Filepath)
+	if err != nil { return err }
 	switch r.Method {
 	case SSH_FXP_REMOVE:
 		if !h.hasPermission(PermDelete) {
@@ -235,7 +220,8 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			return os.ErrPermission
 		}
 		// Handle file deletion
-		if err := os.Remove(absPath); err != nil {
+		if path == "." { return os.ErrPermission }
+		if err := h.root.Remove(path); err != nil {
 			h.logger.Errorf("Error deleting file: %v", err)
 			return err
 		}
@@ -244,13 +230,11 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			h.logger.Warnf("Write permission denied for user: %s", h.user.Username)
 			return os.ErrPermission
 		}
-		newPath, err := h.resolvePath(r.Target)
-		if err != nil {
-			h.logger.Errorf("Error resolving new file path: %v", err)
-			return err
-		}
-		// Handle file renaming
-		if err := os.Rename(absPath, newPath); err != nil {
+		newPath, err := virtualPath(r.Target)
+		if err != nil { return err }
+		if path == "." || newPath == "." { return os.ErrPermission }
+		if err := h.root.MkdirAll(filepath.Dir(newPath), 0755); err != nil { return err }
+		if err := h.root.Rename(path, newPath); err != nil {
 			h.logger.Errorf("Error renaming file: %v", err)
 			return err
 		}
@@ -260,7 +244,7 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			return os.ErrPermission
 		}
 		// Handle directory creation
-		if err := os.MkdirAll(absPath, 0755); err != nil {
+		if err := h.root.MkdirAll(path, 0755); err != nil {
 			h.logger.Errorf("Error creating directory: %v", err)
 			return err
 		}
@@ -270,7 +254,8 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			return os.ErrPermission
 		}
 		// Handle directory removal
-		if err := os.RemoveAll(absPath); err != nil {
+		if path == "." { return os.ErrPermission }
+		if err := h.root.RemoveAll(path); err != nil {
 			h.logger.Errorf("Error removing directory: %v", err)
 			return err
 		}
@@ -288,7 +273,7 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 		// 1) Permissions (Mode)
 		if attrs.Mode != 0 {
 			perm := os.FileMode(attrs.Mode & 0o777)
-			if err := os.Chmod(absPath, perm); err != nil {
+			if err := h.root.Chmod(path, perm); err != nil {
 				h.logger.Errorf("[Setstat] Chmod failed on %s: %v", absPath, err)
 				return err
 			}
@@ -307,7 +292,7 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			}
 			atime := time.Unix(int64(at), 0)
 			mtime := time.Unix(int64(mt), 0)
-			if err := os.Chtimes(absPath, atime, mtime); err != nil {
+			if err := h.root.Chtimes(path, atime, mtime); err != nil {
 				h.logger.Errorf("[Setstat] Chtimes failed on %s: %v", absPath, err)
 				return err
 			}
@@ -315,7 +300,7 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 		}
 		// 3) Ownership (UID/GID) — unsupported on Windows.
 		if runtime.GOOS != "windows" && (attrs.UID != 0 || attrs.GID != 0) {
-			if err := os.Chown(absPath, int(attrs.UID), int(attrs.GID)); err != nil {
+			if err := h.root.Chown(path, int(attrs.UID), int(attrs.GID)); err != nil {
 				h.logger.Errorf("[Setstat] Chown failed on %s: %v", absPath, err)
 				return err
 			}
@@ -327,13 +312,16 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 		// when size is not explicitly set, we only act when Size > 0.
 		if attrs.Size > 0 {
 			// Ensure it is a regular file before truncating
-			fi, statErr := os.Stat(absPath)
+			fi, statErr := h.root.Stat(path)
 			if statErr != nil {
 				h.logger.Errorf("[Setstat] Stat before truncate failed on %s: %v", absPath, statErr)
 				return statErr
 			}
 			if fi.Mode().IsRegular() {
-				if err := os.Truncate(absPath, int64(attrs.Size)); err != nil {
+				file, openErr := h.root.OpenFile(path, os.O_WRONLY, 0)
+				if openErr != nil { return openErr }
+				defer file.Close()
+				if err := file.Truncate(int64(attrs.Size)); err != nil {
 					h.logger.Errorf("[Setstat] Truncate failed on %s: %v", absPath, err)
 					return err
 				}
@@ -361,15 +349,11 @@ func (h *SftpHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 		h.logger.Warnf("List permission denied for user: %s", h.user.Username)
 		return nil, os.ErrPermission
 	}
-	// Resolve the absolute path for the requested directory
-	absPath, err := h.resolvePath(r.Filepath)
-	if err != nil {
-		h.logger.Errorf("Error resolving directory path: %v", err)
-		return nil, err
-	}
 	if h.storageBackend == "database" { fis, err := h.dbFS.list(r.Filepath); if err != nil { return nil, err }; return listerFromFileInfo(fis), nil }
-	// Read the directory contents
-	fis, err := os.Open(absPath)
+	path, err := virtualPath(r.Filepath)
+	if err != nil { return nil, err }
+	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
+	fis, err := h.root.Open(path)
 	if err != nil {
 		h.logger.Errorf("Error reading directory: %v", err)
 		return nil, err
@@ -414,13 +398,11 @@ func (h *SftpHandler) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
 		h.logger.Warnf("Lstat permission denied for user: %s", h.user.Username)
 		return nil, os.ErrPermission
 	}
-	absPath, err := h.resolvePath(r.Filepath)
-	if err != nil {
-		h.logger.Errorf("Error resolving lstat path: %v", err)
-		return nil, err
-	}
 	if h.storageBackend == "database" { fi, err := h.dbFS.stat(r.Filepath); if err != nil { return nil, err }; return listerFromFileInfo([]os.FileInfo{fi}), nil }
-	fi, err := os.Lstat(absPath)
+	path, err := virtualPath(r.Filepath)
+	if err != nil { return nil, err }
+	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
+	fi, err := h.root.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			h.logger.Warnf("Path does not exist for lstat: %s", absPath)
@@ -442,13 +424,11 @@ func (h *SftpHandler) Stat(r *sftp.Request) (sftp.ListerAt, error) {
 		h.logger.Warnf("Stat permission denied for user: %s", h.user.Username)
 		return nil, os.ErrPermission
 	}
-	absPath, err := h.resolvePath(r.Filepath)
-	if err != nil {
-		h.logger.Errorf("Error resolving stat path: %v", err)
-		return nil, err
-	}
 	if h.storageBackend == "database" { fi, err := h.dbFS.stat(r.Filepath); if err != nil { return nil, err }; return listerFromFileInfo([]os.FileInfo{fi}), nil }
-	fi, err := os.Stat(absPath)
+	path, err := virtualPath(r.Filepath)
+	if err != nil { return nil, err }
+	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
+	fi, err := h.root.Stat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			h.logger.Warnf("Path does not exist for stat: %s", absPath)
