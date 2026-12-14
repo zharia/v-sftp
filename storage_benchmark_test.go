@@ -245,6 +245,24 @@ func BenchmarkStorage(b *testing.B) {
 			}
 		})
 
+		b.Run(backend+"/stat-1MiB", func(b *testing.B) {
+			store := newStorageBenchmark(b, backend)
+			if err := store.prepareDir("bench"); err != nil {
+				b.Fatal(err)
+			}
+			payload := make([]byte, 1024*1024)
+			if err := store.write("bench/large-item", payload); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := store.stat("bench/large-item"); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+
 		b.Run(backend+"/list-100", func(b *testing.B) {
 			store := newStorageBenchmark(b, backend)
 			if err := store.prepareDir("bench"); err != nil {
