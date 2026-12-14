@@ -54,19 +54,35 @@ The separate host-filesystem durability comparison measured 617.5 µs for 4 KiB 
 
 **Important comparison boundary:** lwext4 figures are from a C filesystem API using one large write call per file, while the Go figures measure v-sftp's Go storage adapters (which issue 32 KiB chunks for writes). They are useful for comparing the relative scale of real ext4-on-RAM operations against the current Go storage backends, but are not a controlled language-neutral benchmark or a claim that lwext4 is a drop-in replacement for v-sftp storage.
 
+
+### Ranged-read and rename measurements
+
+GitHub Actions run [#77](https://github.com/zharia/v-sftp/actions/runs/49301242519) measured the ranged-reader and set-based rename paths:
+
+| Workload | SQLite disk | SQLite memory |
+|---|---:|---:|
+| Read 32 KiB at offset 512 KiB from a 1 MiB file | 2.36 ms, 66.9 KiB/op | 2.23 ms, 66.9 KiB/op |
+| Read full 1 MiB file | 3.07 ms, 2.10 MiB/op | 2.92 ms, 2.10 MiB/op |
+| Rename directory containing 100 × 64 KiB files | 25.13 ms, 4.5 KiB/op | 17.32 ms, 4.5 KiB/op |
+
+A 32 KiB range read reduces application-side allocation by approximately 97% versus retrieving the complete 1 MiB BLOB, although the SQL `substr` operation still has significant latency. The set-based rename avoids payload-sized allocations and replaces per-descendant updates with one statement. These figures are runner-specific and should be remeasured with repeated, longer benchmark runs before being treated as stable performance claims.
+
 ## SQLite optimisations
 
 The database backend includes these changes:
 
-- Reads combine the access-time update and BLOB retrieval in one `UPDATE ... RETURNING` statement, supported by both SQLite and PostgreSQL.
-- Reads select only the directory flag and BLOB required by the read path; `bytes.Reader` references the returned slice without another payload-sized copy.
+- Opening a read handle combines the access-time update with retrieval of the row ID, file type, and size in one `UPDATE ... RETURNING` statement.
+- `dbBlobReaderAt` implements ranged reads using a reusable prepared `substr(content, offset, length)` statement. It fetches only the requested byte range from the database result rather than materialising the complete BLOB for every SFTP read. The reader is anchored to the stable row ID, so a directory rename does not invalidate an already-open reader.
+- Range reads reduce application-side allocation substantially, but `substr` is not SQLite's incremental BLOB API: the engine may still do work proportional to the BLOB size. The measured 32 KiB read from a 1 MiB file remains materially slower than a host-filesystem read; treat this as an allocation reduction and a first step, not as zero-copy streaming.
 - Writes grow the staging buffer geometrically rather than repeatedly allocating zero-filled growth slices for each 32 KiB write chunk.
 - Writer creation checks only the existing target's directory flag; it no longer loads an existing file's BLOB just to decide whether the target is a directory.
 - Remove and rename existence/type checks use metadata-only queries rather than fetching payloads.
+- Renaming a file or directory subtree is a single set-based SQL `UPDATE` of `path` and `parent_path`. It neither reads nor rewrites descendant BLOBs and retains row IDs for open readers.
+- A persisted, indexed `parent_path` column scopes directory listings to direct children. Startup migration adds the column to existing databases, backfills only legacy nested paths, and creates `(user_id,parent_path)` index. Directory validation and listing share one metadata-only query; parent-directory checks during create/write also use metadata-only `stat`.
 - `setstat` reads metadata without loading the BLOB. It fetches and rewrites the payload only when the requested regular-file size actually changes.
 - `stat` queries metadata columns directly and never loads the BLOB.
 
-These changes are covered by the Go test suite and allocation benchmarks. SQLite reads still materialise the requested BLOB through `database/sql`; a true streaming/chunked BLOB path remains a separate optimisation because it needs careful handling across SQLite and PostgreSQL drivers.
+These changes are covered by the Go test suite and allocation benchmarks. The ranged reader is portable across the configured SQLite and PostgreSQL backends through their `substr(BLOB/bytea, start, length)` support. A lower-level incremental BLOB API or chunked on-disk representation remains a possible next step if range-read latency warrants the additional backend and schema complexity.
 
 ## Interpretation and limitations
 
