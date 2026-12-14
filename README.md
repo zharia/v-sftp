@@ -3,6 +3,10 @@
 A minimal, self-hosted SFTP server written in Go. It supports password and public‑key authentication backed by a SQL user store (SQLite by default, PostgreSQL optional). Each user is confined to a per‑user root directory with configurable permissions (read/list/write/delete). Logs are written to a rotating log file.
 
 
+## Development workflow
+
+The mandatory branch structure and rules are documented in [CONTRIBUTING.md](CONTRIBUTING.md). Defined active workstreams are listed in [WORKSTREAMS.md](WORKSTREAMS.md). Use `development` for general work; do not create ad hoc feature or task branches.
+
 ## Overview
 - Protocols: SSH/SFTP
 - Auth methods: Password (bcrypt) and/or SSH public key
