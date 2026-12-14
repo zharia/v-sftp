@@ -6,7 +6,7 @@ Only workstreams listed here may have a dedicated branch. Keep this list short a
 
 | Workstream | Branch | Scope |
 |---|---|---|
-| SQLite-backed virtual filesystem | `workstream/sqlite-vfs` | Complete and verify the optional SQL-backed SFTP storage implementation while preserving the filesystem backend. |
+| SQLite-backed virtual filesystem | `workstream/sqlite-vfs` | Complete, verify, and benchmark the optional SQL-backed SFTP storage implementation against filesystem and in-memory SQLite storage. |
 
 ## Lifecycle
 
