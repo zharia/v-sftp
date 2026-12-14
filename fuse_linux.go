@@ -180,10 +180,10 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 		var writer *dbWriter
 		var err error
 		if flags&uint32(syscall.O_TRUNC) != 0 {
-			info, statErr := n.store.stat(n.name)
+			info, statErr := n.store.stat(n.currentPath())
 			if statErr != nil { return nil, 0, fuseErr(statErr) }
 			var raw io.WriterAt
-			raw, err = n.store.writeMode(n.name, info.Mode().Perm())
+			raw, err = n.store.writeMode(n.currentPath(), info.Mode().Perm())
 			if err == nil { writer = raw.(*dbWriter) }
 		} else {
 			writer, err = n.store.writeExistingMode(n.currentPath())
