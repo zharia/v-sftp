@@ -15,6 +15,7 @@
             version = "0.1.0";
             src = self;
             subPackages = [ "." ];
+            # Fixed-output hash for the module dependency closure recorded by go.sum.
             vendorHash = "sha256-iznushAI2ENHpm7fNT6uGCe8XpnqXWi0QIlAkjJl+tc=";
             ldflags = [ "-s" "-w" ];
             doCheck = true;
