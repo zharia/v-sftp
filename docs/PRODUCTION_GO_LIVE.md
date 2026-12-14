@@ -71,14 +71,14 @@
 
 ## P0 — Container and Kubernetes deployment
 
-- [ ] Container image builds reproducibly for every supported architecture and is published with immutable tags, provenance, and an SBOM.
+- [ ] Container image builds reproducibly for every supported architecture and is published with immutable tags, provenance, and an SBOM.\n- [ ] Published GHCR package visibility is intentional; private-package deployments have a tested least-privilege imagePullSecret or equivalent workload identity.
 - [ ] Runtime image runs non-root with a read-only root filesystem, dropped capabilities, and no service-account token.
 - [ ] SSH host identity and all selected storage state survive Pod replacement and node rescheduling.
 - [ ] SIGTERM stops new sessions and gives active SFTP handlers a bounded shutdown window; forced termination behaviour is tested.
 - [ ] Startup, liveness, and readiness probes are verified against the actual Pod network namespace and dependency failure modes.
 - [ ] PVC restore and host-key recovery are rehearsed; storage class, access mode, capacity, and expansion policy are documented.
 - [ ] Network exposure and NetworkPolicies restrict SFTP and database paths; the health listener is not externally exposed.
-- [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback acceptance run.
+- [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback acceptance run.\n- [ ] A clean namespace can pull the intended immutable image and start without relying on a developer's cached image.
 - [ ] Horizontal scaling remains disabled until cross-process PostgreSQL lease/reaper/recovery and shared SSH host-key coordination pass acceptance.
 
 ## P0 — SFTP protocol acceptance
