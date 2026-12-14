@@ -100,8 +100,34 @@ These changes are covered by the Go test suite and allocation benchmarks. The ra
 The Go storage benchmarks:
 
 ```sh
-go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5
+go test -run '^
+
+The lwext4 benchmark requires Linux, a C compiler, CMake, and Make:
+
+```sh
+git clone https://github.com/gkostka/lwext4.git
+cd lwext4
+git checkout b2d8fe025940cf4091fc40334aedd64d56034cdc
+make generic
+cmake --build build_generic --target lwext4 --parallel 2
+cd ..
+cc -O2 -pthread \
+  -Ilwext4/include \
+  -Ilwext4/build_generic/include \
+  -Ilwext4/examples/blockdev-template \
+  bench/lwext4-ramfs/main.c \
+  lwext4/examples/blockdev-template/my_blockdev.c \
+  lwext4/examples/blockdev-template/ram_storage.c \
+  lwext4/build_generic/src/liblwext4.a \
+  -o lwext4-ramfs-bench
+./lwext4-ramfs-bench
 ```
+
+Keep the lwext4 commit, filesystem geometry, journal setting, RAM-disk size, compiler, and optimisation flags fixed between runs.
+ -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5
+```
+
+The ranged-read workload now sweeps 4, 16, 32, 64, 256, and 1,024 KiB requests against the same 1 MiB fixture. This identifies the latency/allocation crossover and prevents tuning the SQL read strategy around a single arbitrary 32 KiB request size.
 
 The lwext4 benchmark requires Linux, a C compiler, CMake, and Make:
 
