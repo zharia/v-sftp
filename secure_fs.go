@@ -49,11 +49,52 @@ func openUserFilesystemRoot(user *User) (*os.Root, error) {
 		base.Close()
 		return nil, err
 	}
-	root, err := base.OpenRoot(rel)
-	base.Close()
-	if err != nil {
-		return nil, err
+
+	// Open each path component independently. os.Root confines traversal, but
+	// a symlink to another user's directory inside BASE_FS_ROOT would still
+	// cross account boundaries. Reject symlink components and verify the
+	// opened directory identity to close the Lstat/OpenRoot substitution race.
+	current := base
+	var owned []*os.Root
+	for _, component := range strings.Split(rel, string(filepath.Separator)) {
+		if component == "" || component == "." {
+			continue
+		}
+		info, statErr := current.Lstat(component)
+		if statErr != nil {
+			for _, opened := range owned { opened.Close() }
+			base.Close()
+			return nil, statErr
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			for _, opened := range owned { opened.Close() }
+			base.Close()
+			return nil, errors.New("user root path contains a symlink or non-directory component")
+		}
+		next, openErr := current.OpenRoot(component)
+		if openErr != nil {
+			for _, opened := range owned { opened.Close() }
+			base.Close()
+			return nil, openErr
+		}
+		openedInfo, statErr := next.Stat(".")
+		if statErr != nil || !os.SameFile(info, openedInfo) {
+			next.Close()
+			for _, opened := range owned { opened.Close() }
+			base.Close()
+			if statErr != nil { return nil, statErr }
+			return nil, errors.New("user root changed while it was being opened")
+		}
+		owned = append(owned, next)
+		current = next
 	}
+	if len(owned) == 0 {
+		base.Close()
+		return nil, errors.New("user root cannot be the shared filesystem base")
+	}
+	root := owned[len(owned)-1]
+	for _, opened := range owned[:len(owned)-1] { opened.Close() }
+	base.Close()
 	user.RootPath = userAbs
 	return root, nil
 }
