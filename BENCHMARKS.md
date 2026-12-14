@@ -35,6 +35,16 @@ The separate filesystem durability comparison measured:
 
 The ordinary filesystem write benchmark mirrors the current server path: write and close, without an explicit `fsync`. SQLite transaction commits have their own journaling and synchronous behaviour. Compare SQLite writes with the `filesystem-sync` numbers when durability is the relevant comparison, not only with the Close-only filesystem baseline.
 
+## Large-file metadata follow-up
+
+A subsequent passing CI run added a stat benchmark against a 1 MiB file:
+
+| Operation | Filesystem | SQLite disk | SQLite memory |
+|---|---:|---:|---:|
+| Stat (1 MiB file) | 1.65 µs | 985 µs | 937 µs |
+
+The database variants allocated approximately 2.1 MiB per stat operation, while the filesystem path allocated 368 bytes. This is not an inherent cost of SQL metadata lookup: the current database implementation's `stat` path calls `get`, and `get` selects and materializes the complete BLOB even though stat only needs metadata. A metadata-only query should remove most of this penalty. The benchmark makes this optimisation measurable.
+
 ## Interpretation
 
 - The host filesystem was fastest in this run, especially for reads and metadata operations.
