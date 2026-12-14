@@ -78,20 +78,6 @@ type dbAppendWriterAt struct { *dbWriter }
 
 func (w *dbAppendWriterAt) WriteAt(p []byte, _ int64) (int, error) { return w.Append(p) }
 
-type appendFileWriterAt struct { *os.File }
-
-func (w *appendFileWriterAt) WriteAt(p []byte, _ int64) (int, error) { return w.File.Write(p) }
-
-func openFileOSFlags(flags sftp.FileOpenFlags, readWrite bool) int {
-	mode := os.O_WRONLY
-	if readWrite { mode = os.O_RDWR } else if flags.Read { mode = os.O_RDONLY }
-	if flags.Creat { mode |= os.O_CREATE }
-	if flags.Trunc { mode |= os.O_TRUNC }
-	if flags.Excl { mode |= os.O_EXCL }
-	if flags.Append { mode |= os.O_APPEND }
-	return mode
-}
-
 func (h *SftpHandler) openDatabaseWriter(r *sftp.Request, flags sftp.FileOpenFlags) (*dbWriter, error) {
 	name, err := h.dbFS.clean(r.Filepath)
 	if err != nil { return nil, err }
@@ -136,10 +122,7 @@ func (h *SftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 	if err != nil { return nil, err }
 	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
 	if path == "." { return nil, os.ErrInvalid }
-	file, err := h.root.OpenFile(path, openFileOSFlags(flags, false), 0644)
-	if err != nil { return nil, err }
-	if flags.Append { return &appendFileWriterAt{File: file}, nil }
-	return file, nil
+	return newAtomicFSWriter(h.root, path, flags)
 }
 
 // OpenFile provides read/write handles for SFTP clients that open a file with
@@ -159,10 +142,7 @@ func (h *SftpHandler) OpenFile(r *sftp.Request) (sftp.WriterAtReaderAt, error) {
 	if err != nil { return nil, err }
 	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
 	if path == "." { return nil, os.ErrInvalid }
-	file, err := h.root.OpenFile(path, openFileOSFlags(flags, true), 0644)
-	if err != nil { return nil, err }
-	if flags.Append { return &appendFileWriterAt{File: file}, nil }
-	return file, nil
+	return newAtomicFSWriter(h.root, path, flags)
 }
 
 // Filecmd handles other file commands like Delete, Rename, Mkdir, Rmdir
@@ -352,7 +332,9 @@ func (h *SftpHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 		h.logger.Errorf("Error listing directory contents: %v", err)
 		return nil, err
 	}
-	return listerFromFileInfo(fisList), nil
+	visible := fisList[:0]
+	for _, info := range fisList { if !strings.HasPrefix(info.Name(), atomicUploadTempPrefix) { visible = append(visible, info) } }
+	return listerFromFileInfo(visible), nil
 }
 
 // helper: convert []os.FileInfo to sftp.ListerAt
