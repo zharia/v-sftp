@@ -1,0 +1,30 @@
+.TH V-SFTP-MOUNT-DB-FUSE 1 "December 2026" "v-sftp" "User Commands"
+.SH NAME
+v-sftp-mount-db-fuse \- mount a v-sftp database-backed user filesystem
+.SH SYNOPSIS
+.B v-sftp mount-db-fuse
+.I USERNAME MOUNTPOINT
+.SH DESCRIPTION
+Mounts the selected account's database-backed virtual root at
+.I MOUNTPOINT
+using Linux FUSE. The command runs in the foreground until unmounted or terminated. It uses the same DB_TYPE and DB_DSN configuration as the SFTP server. A .env file is loaded when present; process environment variables take precedence.
+.SH ARGUMENTS
+.TP
+.I USERNAME
+Existing v-sftp account to mount.
+.TP
+.I MOUNTPOINT
+Existing directory at which to mount the virtual filesystem.
+.SH REQUIREMENTS
+Linux kernel FUSE support, accessible /dev/fuse, and permission to access the configured database. The account must have read/list permissions; mutation additionally requires corresponding write/delete permissions.
+.SH EXAMPLES
+.nf
+mkdir -p /mnt/v-sftp/alice
+v-sftp mount-db-fuse alice /mnt/v-sftp/alice
+fusermount3 -u /mnt/v-sftp/alice
+.fi
+.SH NOTES
+Writes are staged and completed files are published on successful handle release. Consult project documentation for the current operation and concurrency contract.
+.SH SEE ALSO
+.BR v-sftp (1),
+.BR fusermount3 (1)
