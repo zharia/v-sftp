@@ -2,10 +2,7 @@ name: Storage benchmarks
 
 on:
   push:
-    branches:
-      - main
-      - development
-      - workstream/sqlite-vfs
+    branches: [main, development, workstream/sqlite-vfs]
     paths:
       - '**.go'
       - 'go.mod'
@@ -14,7 +11,7 @@ on:
       - '.github/workflows/benchmarks.yml'
   schedule:
     - cron: '23 4 * * 1'
-  workflow_dispatch: {}
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -43,10 +40,6 @@ jobs:
     name: ext4 on a RAM-backed block device
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      LWEXT4_DIR: ${{ runner.temp }}/lwext4
-      LWEXT4_BENCH: ${{ runner.temp }}/lwext4-ramfs-bench
-      LWEXT4_REVISION: b2d8fe025940cf4091fc40334aedd64d56034cdc
     steps:
       - uses: actions/checkout@v4
       - name: Restore lwext4 build cache
@@ -56,27 +49,27 @@ jobs:
           path: |
             ${{ runner.temp }}/lwext4
             ${{ runner.temp }}/lwext4-ramfs-bench
-          key: ${{ runner.os }}-${{ runner.arch }}-lwext4-b2d8fe025940cf4091fc40334aedd64d56034cdc-${{ hashFiles('bench/lwext4-ramfs/main.c') }}
+          key: ubuntu-latest-lwext4-b2d8fe025940cf4091fc40334aedd64d56034cdc-v1
       - name: Build pinned lwext4 and benchmark harness
         if: steps.lwext4-cache.outputs.cache-hit != 'true'
         run: |
-          git clone https://github.com/gkostka/lwext4.git "$LWEXT4_DIR"
-          git -C "$LWEXT4_DIR" checkout "$LWEXT4_REVISION"
-          cmake -S "$LWEXT4_DIR" -B "$LWEXT4_DIR/build_generic" \
+          git clone https://github.com/gkostka/lwext4.git "$RUNNER_TEMP/lwext4"
+          git -C "$RUNNER_TEMP/lwext4" checkout b2d8fe025940cf4091fc40334aedd64d56034cdc
+          cmake -S "$RUNNER_TEMP/lwext4" -B "$RUNNER_TEMP/lwext4/build_generic" \
             -DLIB_ONLY=TRUE \
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DCMAKE_BUILD_TYPE=Release \
             -DVERSION_MAJOR=1 -DVERSION_MINOR=0 -DVERSION_PATCH=0 \
             -DVERSION=1.0.0-b2d8fe0
-          cmake --build "$LWEXT4_DIR/build_generic" --target lwext4 --parallel 2
+          cmake --build "$RUNNER_TEMP/lwext4/build_generic" --target lwext4 --parallel 2
           cc -O2 -pthread \
-            -I"$LWEXT4_DIR/include" \
-            -I"$LWEXT4_DIR/build_generic/include" \
-            -I"$LWEXT4_DIR/examples/blockdev-template" \
+            -I"$RUNNER_TEMP/lwext4/include" \
+            -I"$RUNNER_TEMP/lwext4/build_generic/include" \
+            -I"$RUNNER_TEMP/lwext4/examples/blockdev-template" \
             bench/lwext4-ramfs/main.c \
-            "$LWEXT4_DIR/examples/blockdev-template/my_blockdev.c" \
-            "$LWEXT4_DIR/examples/blockdev-template/ram_storage.c" \
-            "$LWEXT4_DIR/build_generic/src/liblwext4.a" \
-            -o "$LWEXT4_BENCH"
+            "$RUNNER_TEMP/lwext4/examples/blockdev-template/my_blockdev.c" \
+            "$RUNNER_TEMP/lwext4/examples/blockdev-template/ram_storage.c" \
+            "$RUNNER_TEMP/lwext4/build_generic/src/liblwext4.a" \
+            -o "$RUNNER_TEMP/lwext4-ramfs-bench"
       - name: Run ext4 RAM block-device benchmark
-        run: "$LWEXT4_BENCH"
+        run: "$RUNNER_TEMP/lwext4-ramfs-bench"
