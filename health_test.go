@@ -1,0 +1,54 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func TestHealthEndpointsSeparateLivenessFromReadiness(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	state, handler := newHealthHandler(db)
+	request := func(path string) int {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := request("/livez"); got != http.StatusOK { t.Fatalf("initial liveness = %d", got) }
+	if got := request("/readyz"); got != http.StatusServiceUnavailable { t.Fatalf("initial readiness = %d", got) }
+	state.ready.Store(true)
+	if got := request("/readyz"); got != http.StatusOK { t.Fatalf("healthy readiness = %d", got) }
+	if err := db.Close(); err != nil { t.Fatal(err) }
+	if got := request("/livez"); got != http.StatusOK { t.Fatalf("database outage changed liveness = %d", got) }
+	if got := request("/readyz"); got != http.StatusServiceUnavailable { t.Fatalf("database outage readiness = %d", got) }
+}
+
+func TestHealthReadinessHonoursRequestDeadline(t *testing.T) {
+	state, handler := newHealthHandler(nil)
+	state.ready.Store(true)
+	state.checksTimeout = time.Millisecond
+	r := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+	ctx, cancel := context.WithCancel(r.Context())
+	cancel()
+	r = r.WithContext(ctx)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusServiceUnavailable { t.Fatalf("readiness with unavailable DB = %d", w.Code) }
+}
+
+func TestHealthEndpointsRejectOtherMethods(t *testing.T) {
+	_, handler := newHealthHandler(nil)
+	for _, path := range []string{"/livez", "/readyz"} {
+		r := httptest.NewRequest(http.MethodPost, path, nil)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusMethodNotAllowed { t.Fatalf("%s POST = %d", path, w.Code) }
+	}
+}
