@@ -55,6 +55,6 @@ Race detection is deliberately separate from the fast gate. It has independent u
 
 A green core workflow means the code is quick-testable, statically checked and buildable. It does not imply PostgreSQL, OpenSSH, mounted FUSE, package or performance acceptance.
 
-A green integration workflow provides service-backed database and in-process protocol/adapter evidence. A green E2E workflow provides real-client and kernel-mount evidence. Production approval still requires the remaining operational, recovery, backup/restore and deployment checks in [the production go-live checklist](PRODUCTION_GO_LIVE.md).
+A green integration workflow provides service-backed database and in-process protocol/adapter evidence. A green E2E workflow provides real-client and kernel-mount evidence. The database FUSE adapter is implemented; the mounted FUSE E2E tier verifies its interaction with the actual Linux kernel and host environment, rather than serving as the implementation milestone. Production approval still requires the remaining operational, recovery, backup/restore and deployment checks in [the production go-live checklist](PRODUCTION_GO_LIVE.md).
 
 Do not place benchmarks, release packaging, or host-dependent mounted FUSE tests in the default unit gate. Keep each tier independently runnable so failures identify the relevant class of defect.
