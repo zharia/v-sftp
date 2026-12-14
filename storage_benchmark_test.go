@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"github.com/spf13/afero"
 	"fmt"
 	"io"
 	"os"
@@ -24,6 +25,7 @@ type storageBenchmark struct {
 	root string
 	db   *sql.DB
 	fs   *databaseFileSystem
+	memFS afero.Fs
 	syncWrites bool
 }
 
@@ -36,6 +38,8 @@ func newStorageBenchmark(b *testing.B, backend string) *storageBenchmark {
 			b.Fatal(err)
 		}
 		return &storageBenchmark{name: backend, root: root, syncWrites: backend == "filesystem-sync"}
+	case "filesystem-memory":
+		return &storageBenchmark{name: backend, memFS: afero.NewMemMapFs()}
 	case "sqlite-disk", "sqlite-memory":
 		dsn := filepath.Join(root, "bench.db")
 		if backend == "sqlite-memory" {
@@ -75,6 +79,9 @@ func newStorageBenchmark(b *testing.B, backend string) *storageBenchmark {
 }
 
 func (s *storageBenchmark) prepareDir(name string) error {
+	if s.memFS != nil {
+		return s.memFS.MkdirAll(name, 0o755)
+	}
 	if s.fs != nil {
 		if _, err := s.fs.get(name); err == nil {
 			return nil
@@ -87,6 +94,16 @@ func (s *storageBenchmark) prepareDir(name string) error {
 }
 
 func (s *storageBenchmark) write(name string, payload []byte) error {
+	if s.memFS != nil {
+		file, err := s.memFS.OpenFile(name, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+		if err != nil { return err }
+		for off := 0; off < len(payload); off += 32*1024 {
+			end := off + 32*1024
+			if end > len(payload) { end = len(payload) }
+			if _, err := file.WriteAt(payload[off:end], int64(off)); err != nil { _ = file.Close(); return err }
+		}
+		return file.Close()
+	}
 	if s.fs != nil {
 		w, err := s.fs.write(name)
 		if err != nil {
@@ -131,7 +148,12 @@ func (s *storageBenchmark) write(name string, payload []byte) error {
 
 func (s *storageBenchmark) read(name string, dst []byte) error {
 	var reader io.ReaderAt
-	if s.fs != nil {
+	if s.memFS != nil {
+		file, err := s.memFS.Open(name)
+		if err != nil { return err }
+		defer file.Close()
+		reader = file
+	} else if s.fs != nil {
 		r, err := s.fs.read(name)
 		if err != nil {
 			return err
@@ -156,6 +178,10 @@ func (s *storageBenchmark) read(name string, dst []byte) error {
 }
 
 func (s *storageBenchmark) stat(name string) error {
+	if s.memFS != nil {
+		_, err := s.memFS.Stat(name)
+		return err
+	}
 	if s.fs != nil {
 		_, err := s.fs.stat(name)
 		return err
@@ -165,6 +191,10 @@ func (s *storageBenchmark) stat(name string) error {
 }
 
 func (s *storageBenchmark) list(name string) error {
+	if s.memFS != nil {
+		_, err := afero.ReadDir(s.memFS, name)
+		return err
+	}
 	if s.fs != nil {
 		_, err := s.fs.list(name)
 		return err
@@ -174,7 +204,7 @@ func (s *storageBenchmark) list(name string) error {
 }
 
 func BenchmarkStorage(b *testing.B) {
-	backends := []string{"filesystem", "sqlite-disk", "sqlite-memory"}
+	backends := []string{"filesystem", "filesystem-memory", "sqlite-disk", "sqlite-memory"}
 	payloadSizes := []struct {
 		name string
 		size int
