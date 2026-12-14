@@ -74,7 +74,7 @@ Run [#84](https://github.com/zharia/v-sftp/actions/runs/49301557064) also measur
 The database backend includes these changes:
 
 - Opening a read handle combines the access-time update with retrieval of the row ID, file type, and size in one `UPDATE ... RETURNING` statement.
-- `dbBlobReaderAt` reads from a portable `sftp_file_chunks` table, selecting only the independently stored 32 KiB chunks intersecting the requested range. The reader is anchored to the stable row ID, so a directory rename does not invalidate an already-open reader.
+- `dbBlobReaderAt` reads from a portable `sftp_file_chunks` table, selecting only the independently stored 32 KiB chunks intersecting the requested range. The common single-chunk read uses a cached prepared query; multi-chunk reads use a bounded range query. The reader is anchored to the stable row ID, so a directory rename does not invalidate an already-open reader.
 - Range reads now avoid SQL substring extraction and whole-BLOB materialisation. A request may fetch up to one chunk of alignment overhead (32 KiB chunks); multi-chunk requests fetch only the intersecting chunks. This is bounded database I/O, not zero-copy: each returned chunk is still materialised by `database/sql`.
 - Writes grow the staging buffer geometrically rather than repeatedly allocating zero-filled growth slices for each 32 KiB write chunk.
 - Writer creation checks only the existing target's directory flag; it no longer loads an existing file's BLOB just to decide whether the target is a directory.
@@ -84,7 +84,7 @@ The database backend includes these changes:
 - `setstat` reads metadata without loading payloads. Chunked files are truncated by deleting surplus chunk rows and trimming the final chunk; extensions are represented as zero-filled sparse ranges.
 - `stat` queries metadata columns directly and never loads the BLOB.
 
-These changes are covered by the Go test suite and allocation benchmarks. Chunk storage and range selection use ordinary SQL supported by both configured SQLite and PostgreSQL backends. Startup migration atomically moves legacy inline BLOBs into 32 KiB chunks and clears the old payload column. New writes and file removals update chunk rows transactionally.
+These changes are covered by the Go test suite and allocation benchmarks. Chunk storage and range selection use ordinary SQL supported by both configured SQLite and PostgreSQL backends. Startup migration moves legacy inline BLOBs into 32 KiB chunks one file per transaction, reading the source BLOB in bounded slices so migration memory does not grow with the aggregate legacy payload volume. The old payload column is cleared only after that file's chunks have been written. New writes and file removals update chunk rows transactionally.
 
 ## Interpretation and limitations
 
