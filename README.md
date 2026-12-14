@@ -178,7 +178,7 @@ VALUES
   ('Alice Doe', 'default', 'alice', '$2y$...bcrypt-hash...', NULL, '', 7, 0);
 ```
 
-Use a real bcrypt hash and an appropriately provisioned account. Public keys should be supplied in the standard single-line OpenSSH authorized-key format. An empty filesystem root_path defaults to BASE_FS_ROOT/<username>.
+Use a real bcrypt hash and an appropriately provisioned account. Public keys should be supplied in the standard single-line OpenSSH authorized-key format. An empty filesystem root_path defaults to BASE_FS_ROOT/username.
 
 ## Configuration reference
 
