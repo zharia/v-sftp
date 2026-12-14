@@ -977,3 +977,18 @@ func TestDatabaseWriterTransferErrorAbortsPublication(t *testing.T) {
 	if n, err := reader.ReadAt(got, 0); err != nil && err != io.EOF { t.Fatal(err) } else if n != len(got) { t.Fatalf("read previous file = %d, want %d", n, len(got)) }
 	if !bytes.Equal(got, original) { t.Fatalf("interrupted transfer changed previous file: %q", got) }
 }
+
+func TestDatabaseSFTPExclusiveCreateReservesPathAtOpen(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("exclusive", 0755); err != nil { t.Fatal(err) }
+	handler := &SftpHandler{user: &User{Username: "exclusive", Perms: PermWrite}, logger: zap.NewNop().Sugar(), storageBackend: "database", dbFS: fs}
+	flags := sftp.Request{Filepath: "exclusive/new.bin", Flags: 2 | 8 | 32}
+	first, err := handler.openDatabaseWriter(&flags, flags.Pflags())
+	if err != nil { t.Fatalf("first exclusive open: %v", err) }
+	if _, err := handler.openDatabaseWriter(&flags, flags.Pflags()); !errors.Is(err, os.ErrExist) { t.Fatalf("second exclusive open = %v, want os.ErrExist", err) }
+	if err := first.Close(); err != nil { t.Fatalf("close reserved empty file: %v", err) }
+	info, err := fs.stat("exclusive/new.bin")
+	if err != nil { t.Fatalf("exclusive file was not published: %v", err) }
+	if info.Size() != 0 { t.Fatalf("new exclusive file size = %d, want 0", info.Size()) }
+}
