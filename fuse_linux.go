@@ -27,6 +27,7 @@ type databaseFuseNode struct {
 type databaseFuseHandle struct {
 	reader io.ReaderAt
 	writer *dbWriter
+	node *databaseFuseNode
 	append bool
 }
 
@@ -210,7 +211,7 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 		}
 		if err != nil { return nil, 0, fuseErr(err) }
 		n.pending = writer
-		return &databaseFuseHandle{writer:n.pending, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
+		return &databaseFuseHandle{writer:n.pending, node:n, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
 	}
 	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
 	reader, err := n.store.read(n.currentPath())
@@ -292,7 +293,7 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 	if err != nil { return nil, nil, 0, fuseErr(err) }
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms, pending:writer.(*dbWriter)}
 	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG})
-	return inode, &databaseFuseHandle{writer:writer.(*dbWriter), append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
+	return inode, &databaseFuseHandle{writer:writer.(*dbWriter), node:child, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
 }
 
 func (h *databaseFuseHandle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
@@ -329,7 +330,13 @@ func (h *databaseFuseHandle) Fsync(ctx context.Context, flags uint32) syscall.Er
 }
 
 
-func (h *databaseFuseHandle) Release(ctx context.Context) syscall.Errno { if h.writer != nil { return fuseErr(h.writer.Close()) }; return 0 }
+func (h *databaseFuseHandle) Release(ctx context.Context) syscall.Errno {
+	if h.writer == nil { return 0 }
+	if h.node != nil {
+		if err := h.writer.SetName(h.node.currentPath()); err != nil { return fuseErr(err) }
+	}
+	return fuseErr(h.writer.Close())
+}
 
 func runDatabaseFuse(store *UserStore, username, mountpoint string) error {
 	if mountpoint == "" || username == "" { return errors.New("usage: v-sftp mount-db-fuse <username> <mountpoint>") }
