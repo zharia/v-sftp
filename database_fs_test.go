@@ -63,12 +63,15 @@ func TestDatabaseFilesystemRoundTripAndRename(t *testing.T) {
 
 	if err := fs.rename("docs/report.txt", "docs/renamed.txt"); err != nil { t.Fatal(err) }
 	if _, err := fs.stat("docs/renamed.txt"); err != nil { t.Fatal(err) }
-	if err := fs.remove("docs", false); err == nil {
+	if err := fs.remove("docs", true); err == nil {
 		t.Fatal("removing a non-empty directory should fail")
+	}
+	if err := fs.remove("docs", false); err == nil {
+		t.Fatal("file removal must reject a directory")
 	}
 	if err := fs.remove("docs/renamed.txt", false); err != nil { t.Fatal(err) }
 	if _, err := fs.stat("docs/renamed.txt"); !os.IsNotExist(err) { t.Fatalf("removed file stat error = %v, want not-exist", err) }
-	if err := fs.remove("docs", false); err != nil {
+	if err := fs.remove("docs", true); err != nil {
 		t.Fatalf("remove now-empty directory: %v", err)
 	}
 }
