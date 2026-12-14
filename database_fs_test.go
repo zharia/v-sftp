@@ -774,7 +774,7 @@ func TestDatabaseWriterPublicationFailurePreservesPreviousCompleteFile(t *testin
 	if err != nil { t.Fatal(err) }
 	replacement := []byte("new-version-must-not-partially-publish")
 	if _, err := update.WriteAt(replacement, 0); err != nil { t.Fatal(err) }
-	if err := update.(*dbWriter).Sync(); err != nil { t.Fatal(err) }
+	if err := update.Sync(); err != nil { t.Fatal(err) }
 	trigger := fmt.Sprintf(`CREATE TRIGGER fail_publication BEFORE INSERT ON sftp_file_chunks WHEN NEW.file_id=%d BEGIN SELECT RAISE(ABORT,'injected publication failure'); END`, fileID)
 	if _, err := db.Exec(trigger); err != nil { t.Fatal(err) }
 	if err := update.Close(); err == nil { t.Fatal("publication unexpectedly succeeded despite injected chunk failure") }
