@@ -79,7 +79,7 @@ func newStorageBenchmark(b *testing.B, backend string) *storageBenchmark {
 
 func (s *storageBenchmark) prepareDir(name string) error {
 	if s.fs != nil {
-		if _, err := s.fs.get(name); err == nil {
+		if _, err := s.fs.stat(name); err == nil {
 			return nil
 		} else if err != os.ErrNotExist {
 			return err
