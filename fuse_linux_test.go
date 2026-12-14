@@ -552,3 +552,17 @@ func TestDatabaseFuseCreateRejectsPathSeparators(t *testing.T) {
 		}
 	}
 }
+
+func TestDatabaseFuseReadHandlesBypassKernelDataCache(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	writer, err := store.write("cache-coherence.txt")
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("data"), 0); err != nil { t.Fatal(err) }
+	if err := writer.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	node := &databaseFuseNode{store:store, name:"cache-coherence.txt", perms:PermRead | PermWrite}
+	handle, openFlags, errno := node.Open(context.Background(), 0)
+	if errno != 0 { t.Fatalf("read open: %v", errno) }
+	if openFlags&fuse.FOPEN_DIRECT_IO == 0 { t.Fatalf("read open flags = %#x, want FOPEN_DIRECT_IO", openFlags) }
+	_ = handle.(*databaseFuseHandle)
+}
