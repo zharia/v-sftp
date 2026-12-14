@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"strings"
 		"time"
 
 	"github.com/pkg/sftp"
