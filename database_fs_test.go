@@ -586,7 +586,13 @@ func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
 	var userID int
 	if err:=db.QueryRow("INSERT INTO sftp_users DEFAULT VALUES RETURNING id").Scan(&userID); err!=nil { t.Fatal(err) }
 	if err:=ensureFilesystemSchema(db,"postgres"); err!=nil { t.Fatal(err) }
+	dbB, err := sql.Open("postgres", dsn)
+	if err != nil { t.Fatal(err) }
+	dbB.SetMaxOpenConns(4)
+	t.Cleanup(func(){ _ = dbB.Close() })
+	if err := dbB.Ping(); err != nil { t.Fatal(err) }
 	fs:=&databaseFileSystem{db:db,dbType:"postgres",userID:userID}
+	fsB:=&databaseFileSystem{db:dbB,dbType:"postgres",userID:userID}
 	defer fs.close()
 	if err:=fs.ensureRoot(); err!=nil { t.Fatal(err) }
 
@@ -629,6 +635,52 @@ func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
 	want:=append([]byte(nil),payload...)
 	copy(want[77:],patch)
 	if !bytes.Equal(updated,want) { t.Fatal("PostgreSQL non-truncating update changed bytes outside its write range") }
+
+	// Two independent database pools must not merge stale non-truncating
+	// writers into a hybrid payload.
+	first, err := fs.writeExistingMode("renamed/large.bin")
+	if err != nil { t.Fatal(err) }
+	second, err := fsB.writeExistingMode("renamed/large.bin")
+	if err != nil { t.Fatal(err) }
+	if _, err := first.WriteAt([]byte("FIRST"), 11); err != nil { t.Fatal(err) }
+	if _, err := second.WriteAt([]byte("SECOND"), 31); err != nil { t.Fatal(err) }
+	if err := first.Close(); err != nil { t.Fatalf("first PostgreSQL writer close: %v", err) }
+	if err := second.Close(); err == nil { t.Fatal("second PostgreSQL writer published from a stale revision") }
+	visibleReader, err := fs.read("renamed/large.bin")
+	if err != nil { t.Fatal(err) }
+	visible := make([]byte, len(updated))
+	if n, err := visibleReader.ReadAt(visible, 0); err != nil || n != len(visible) { t.Fatalf("read PostgreSQL conflict result = %d, %v", n, err) }
+	visibleWant := append([]byte(nil), updated...)
+	copy(visibleWant[11:], []byte("FIRST"))
+	if !bytes.Equal(visible, visibleWant) { t.Fatal("PostgreSQL concurrent writers produced mixed content") }
+
+	// Race a lease renewal against reclamation through a second pool. Exactly
+	// one outcome is valid: renewal preserves both rows, or reaping deletes both.
+	raceWriter, err := fs.write("docs/lease-race.bin")
+	if err != nil { t.Fatal(err) }
+	race := raceWriter.(*dbWriter)
+	race.stopLeaseHeartbeat()
+	if _, err := race.WriteAt([]byte("lease-race"), 0); err != nil { t.Fatal(err) }
+	if err := race.Sync(); err != nil { t.Fatal(err) }
+	if _, err := db.Exec("UPDATE sftp_file_writer_leases SET lease_until=CURRENT_TIMESTAMP + INTERVAL '50 milliseconds' WHERE user_id=$1 AND stage_id=$2", userID, race.stageID); err != nil { t.Fatal(err) }
+	startRace := make(chan struct{})
+	renewDone := make(chan error, 1)
+	reapDone := make(chan error, 1)
+	go func(){ <-startRace; renewDone <- race.renewLease() }()
+	go func(){ <-startRace; reapDone <- reapExpiredFileWriteLeases(dbB, "postgres", time.Now().UTC().Add(100*time.Millisecond)) }()
+	close(startRace)
+	renewErr := <-renewDone
+	if err := <-reapDone; err != nil { t.Fatal(err) }
+	var leaseRows, stageRows int
+	if err := dbB.QueryRow("SELECT COUNT(*) FROM sftp_file_writer_leases WHERE user_id=$1 AND stage_id=$2", userID, race.stageID).Scan(&leaseRows); err != nil { t.Fatal(err) }
+	if err := dbB.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=$1 AND stage_id=$2", userID, race.stageID).Scan(&stageRows); err != nil { t.Fatal(err) }
+	if renewErr == nil {
+		if leaseRows != 1 || stageRows == 0 { t.Fatalf("PostgreSQL renewal won but rows diverged: leases=%d staging=%d", leaseRows, stageRows) }
+	} else if leaseRows != 0 || stageRows != 0 {
+		t.Fatalf("PostgreSQL reaper won but left partial state: renewErr=%v leases=%d staging=%d", renewErr, leaseRows, stageRows)
+	}
+	_, _ = db.Exec("DELETE FROM sftp_file_write_staging WHERE user_id=$1 AND stage_id=$2", userID, race.stageID)
+	_, _ = db.Exec("DELETE FROM sftp_file_writer_leases WHERE user_id=$1 AND stage_id=$2", userID, race.stageID)
 
 	if err:=fs.remove("renamed/large.bin",false); err!=nil { t.Fatal(err) }
 }
