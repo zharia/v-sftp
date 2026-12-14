@@ -256,6 +256,17 @@ type dbWriter struct {
 	leaseDone chan struct{}
 }
 
+func databaseLeaseExpiryExpression(dbType string) string {
+	seconds := int(databaseWriterLeaseDuration.Seconds())
+	if strings.EqualFold(dbType, "postgres") { return fmt.Sprintf("CURRENT_TIMESTAMP + INTERVAL '%d seconds'", seconds) }
+	return fmt.Sprintf("strftime('%%Y-%%m-%%d %%H:%%M:%%f','now','+%d seconds')", seconds)
+}
+
+func databaseLeaseValidityExpression(dbType string) string {
+	if strings.EqualFold(dbType, "postgres") { return "lease_until>CURRENT_TIMESTAMP" }
+	return "julianday(lease_until)>julianday('now')"
+}
+
 const databaseWriteBufferLimit = 1 << 20
 
 const (
@@ -264,8 +275,8 @@ const (
 )
 
 func (w *dbWriter) renewLease() error {
-	result, err := w.fs.db.Exec(w.fs.q(`UPDATE sftp_file_writer_leases SET lease_until=? WHERE user_id=? AND stage_id=? AND lease_until>?`),
-		time.Now().UTC().Add(databaseWriterLeaseDuration), w.fs.userID, w.stageID, time.Now().UTC())
+	query := fmt.Sprintf("UPDATE sftp_file_writer_leases SET lease_until=%s WHERE user_id=? AND stage_id=? AND %s", databaseLeaseExpiryExpression(w.fs.dbType), databaseLeaseValidityExpression(w.fs.dbType))
+	result, err := w.fs.db.Exec(w.fs.q(query), w.fs.userID, w.stageID)
 	if err != nil { return err }
 	changed, err := result.RowsAffected()
 	if err != nil { return err }
@@ -278,8 +289,8 @@ func (w *dbWriter) renewLease() error {
 // missing/expired lease, so a writer paused beyond expiry cannot resurrect
 // itself after a reaper has reclaimed its staging data.
 func (w *dbWriter) fenceLeaseTx(tx *sql.Tx) error {
-	result, err := tx.Exec(w.fs.q(`UPDATE sftp_file_writer_leases SET lease_until=? WHERE user_id=? AND stage_id=? AND lease_until>?`),
-		time.Now().UTC().Add(databaseWriterLeaseDuration), w.fs.userID, w.stageID, time.Now().UTC())
+	query := fmt.Sprintf("UPDATE sftp_file_writer_leases SET lease_until=%s WHERE user_id=? AND stage_id=? AND %s", databaseLeaseExpiryExpression(w.fs.dbType), databaseLeaseValidityExpression(w.fs.dbType))
+	result, err := tx.Exec(w.fs.q(query), w.fs.userID, w.stageID)
 	if err != nil { w.recordLeaseFailure(err); return fmt.Errorf("fence database writer lease: %w", err) }
 	changed, err := result.RowsAffected()
 	if err != nil { w.recordLeaseFailure(err); return fmt.Errorf("verify database writer lease: %w", err) }
@@ -635,8 +646,8 @@ func (fs *databaseFileSystem) newWriter(name string, mode os.FileMode, baseFileI
 	if _, err := rand.Read(stageToken); err != nil { return nil, err }
 	writer := &dbWriter{fs:fs, name:name, stageID:hex.EncodeToString(stageToken), chunks:make(map[int64][]byte),
 		mode:mode.Perm(), size:baseSize, baseFileID:baseFileID, baseRevision:baseRevision, baseSize:baseSize, preserveBase:preserveBase}
-	_, err := fs.db.Exec(fs.q(`INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until) VALUES(?,?,?)`),
-		fs.userID, writer.stageID, time.Now().UTC().Add(databaseWriterLeaseDuration))
+	leaseInsert := fmt.Sprintf("INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until) VALUES(?,?,%s)", databaseLeaseExpiryExpression(fs.dbType))
+	_, err := fs.db.Exec(fs.q(leaseInsert), fs.userID, writer.stageID)
 	if err != nil { return nil, err }
 	fs.registerWriter(writer)
 	writer.startLeaseHeartbeat()
