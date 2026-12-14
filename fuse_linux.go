@@ -384,17 +384,24 @@ func (h *databaseFuseHandle) Release(ctx context.Context) syscall.Errno {
 	return fuseErr(err)
 }
 
+func prepareDatabaseFuseMountpoint(mountpoint string) (string, error) {
+	if mountpoint == "" { return "", errors.New("FUSE mountpoint is required") }
+	absolute, err := filepath.Abs(mountpoint)
+	if err != nil { return "", err }
+	if err := os.MkdirAll(absolute, 0755); err != nil { return "", err }
+	info, err := os.Stat(absolute)
+	if err != nil { return "", err }
+	if !info.IsDir() { return "", errors.New("FUSE mountpoint is not a directory") }
+	entries, err := os.ReadDir(absolute)
+	if err != nil { return "", err }
+	if len(entries) != 0 { return "", errors.New("FUSE mountpoint must be empty") }
+	return absolute, nil
+}
+
 func runDatabaseFuse(store *UserStore, username, mountpoint string) error {
 	if mountpoint == "" || username == "" { return errors.New("usage: v-sftp mount-db-fuse <username> <mountpoint>") }
-	absoluteMountpoint, err := filepath.Abs(mountpoint)
+	absoluteMountpoint, err := prepareDatabaseFuseMountpoint(mountpoint)
 	if err != nil { return err }
-	if err := os.MkdirAll(absoluteMountpoint, 0755); err != nil { return err }
-	mountInfo, err := os.Stat(absoluteMountpoint)
-	if err != nil { return err }
-	if !mountInfo.IsDir() { return errors.New("FUSE mountpoint is not a directory") }
-	entries, err := os.ReadDir(absoluteMountpoint)
-	if err != nil { return err }
-	if len(entries) != 0 { return errors.New("FUSE mountpoint must be empty") }
 
 	user, err := store.FetchUserByUsername(context.Background(), username)
 	if err != nil { return err }
