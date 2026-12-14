@@ -580,7 +580,7 @@ func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
 		if _,err:=db.Exec("DROP TABLE IF EXISTS "+table); err!=nil { t.Fatal(err) }
 	}
 	t.Cleanup(func(){
-		for _,table:=range []string{"sftp_file_chunks","sftp_files","sftp_users"} { _,_ = db.Exec("DROP TABLE IF EXISTS "+table) }
+		for _,table:=range []string{"sftp_file_write_staging","sftp_file_chunks","sftp_file_writer_leases","sftp_files","sftp_users"} { _,_ = db.Exec("DROP TABLE IF EXISTS "+table) }
 	})
 	if _,err:=db.Exec("CREATE TABLE sftp_users (id SERIAL PRIMARY KEY)"); err!=nil { t.Fatal(err) }
 	var userID int
@@ -656,7 +656,7 @@ func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
 
 	// Race a lease renewal against reclamation through a second pool. Exactly
 	// one outcome is valid: renewal preserves both rows, or reaping deletes both.
-	raceWriter, err := fs.write("docs/lease-race.bin")
+	raceWriter, err := fs.write("renamed/lease-race.bin")
 	if err != nil { t.Fatal(err) }
 	race := raceWriter.(*dbWriter)
 	race.stopLeaseHeartbeat()
