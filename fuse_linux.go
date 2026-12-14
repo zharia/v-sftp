@@ -241,6 +241,7 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 	if n.perms&PermDelete == 0 {
 		return syscall.EACCES
 	}
+	if errno := n.checkMode(0300); errno != 0 { return errno }
 	if name == "" || name == "." || name == ".." || path.Base(name) != name || strings.ContainsAny(name, `/\\`) {
 		return syscall.EINVAL
 	}
@@ -251,6 +252,7 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 	if destination.perms&PermWrite == 0 {
 		return syscall.EACCES
 	}
+	if errno := destination.checkMode(0300); errno != 0 { return errno }
 	if newName == "" || newName == "." || newName == ".." || path.Base(newName) != newName || strings.ContainsAny(newName, `/\\`) {
 		return syscall.EINVAL
 	}
@@ -267,12 +269,14 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 
 func (n *databaseFuseNode) Unlink(ctx context.Context, name string) syscall.Errno {
 	if n.perms&PermDelete == 0 { return syscall.EACCES }
+	if errno := n.checkMode(0300); errno != 0 { return errno }
 	if name == "" || name == "." || name == ".." || path.Base(name) != name { return syscall.EINVAL }
 	return fuseErr(n.store.remove(n.child(name), false))
 }
 
 func (n *databaseFuseNode) Rmdir(ctx context.Context, name string) syscall.Errno {
 	if n.perms&PermDelete == 0 { return syscall.EACCES }
+	if errno := n.checkMode(0300); errno != 0 { return errno }
 	if name == "" || name == "." || name == ".." || path.Base(name) != name { return syscall.EINVAL }
 	return fuseErr(n.store.remove(n.child(name), true))
 }
