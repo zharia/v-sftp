@@ -6,6 +6,7 @@ on:
       - main
       - development
       - workstream/sqlite-vfs
+      - workstream/admin-tui
   workflow_dispatch: {}
 
 permissions:
