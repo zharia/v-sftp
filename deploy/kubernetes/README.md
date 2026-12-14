@@ -8,7 +8,7 @@ Build locally:
 
     docker build -t v-sftp:local .
 
-The container workflow publishes multi-architecture images to GHCR on main and version tags. Before deployment, select an immutable image tag or digest in base/deployment.yaml; do not rely on latest for controlled production rollouts.
+The container workflow publishes multi-architecture images to GHCR on main and version tags. Before deployment, select an immutable image tag or digest in base/deployment.yaml; do not rely on latest for controlled production rollouts. The workflow is configured to publish multi-architecture images to GHCR from main and version tags. A successful build on a development branch does not publish an image. Verify the package exists before deploying.
 
 ## Install
 
@@ -22,7 +22,7 @@ The default ConfigMap selects database storage backed by SQLite at /var/lib/v-sf
 
 The included Service is ClusterIP and does not expose SFTP publicly. Configure a LoadBalancer Service, a TCP-capable ingress controller, or a controlled external TCP mapping for client access. The health port 8081 is not exposed by a Service.
 
-## PostgreSQL
+### Private GHCR packages\n\nIf the GHCR package is private to the cluster, create a namespace-scoped pull secret and attach it to the Pod template (or configure it through your platform's workload policy):\n\n    kubectl create secret docker-registry ghcr-pull \\\n      --docker-server=ghcr.io \\\n      --docker-username=YOUR_GITHUB_USERNAME \\\n      --docker-password=YOUR_GITHUB_TOKEN\n\nGrant the token only the package-read permission required to pull the image. Do not commit the token or the populated Secret to Git. For a public package, no image pull secret is required.\n\n## PostgreSQL
 
 For an independently managed PostgreSQL service:
 
