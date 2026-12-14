@@ -140,7 +140,7 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 	if n.perms&PermDelete == 0 {
 		return syscall.EACCES
 	}
-	if name == "" || name == "." || name == ".." || path.Base(name) != name {
+	if name == "" || name == "." || name == ".." || path.Base(name) != name || strings.ContainsAny(name, `/\\`) {
 		return syscall.EINVAL
 	}
 	destination, ok := newParent.(*databaseFuseNode)
@@ -150,7 +150,7 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 	if destination.perms&PermWrite == 0 {
 		return syscall.EACCES
 	}
-	if newName == "" || newName == "." || newName == ".." || path.Base(newName) != newName {
+	if newName == "" || newName == "." || newName == ".." || path.Base(newName) != newName || strings.ContainsAny(newName, `/\\`) {
 		return syscall.EINVAL
 	}
 	oldPath := n.child(name)
