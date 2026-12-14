@@ -16,7 +16,7 @@ This is a filesystem-engine benchmark, not an end-to-end SFTP benchmark. It excl
 
 ## Latest results
 
-GitHub Actions run [#55](https://github.com/zharia/v-sftp/actions/runs/49298899051), 2026-12-14, passed the Go tests, build, Go storage benchmarks, lwext4 library build, and RAM-block-device filesystem benchmark.
+GitHub Actions runs [#55](https://github.com/zharia/v-sftp/actions/runs/49298899051) and [#56](https://github.com/zharia/v-sftp/actions/runs/49299074390), 2026-12-14, passed the Go tests, build, Go storage benchmarks, lwext4 library build, and RAM-block-device filesystem benchmark. Run #56 uses the final 250 ms Go benchmark smoke duration.
 
 ### lwext4 ext4 on RAM block device
 
@@ -28,17 +28,17 @@ GitHub Actions run [#55](https://github.com/zharia/v-sftp/actions/runs/492988990
 
 | Operation | Size | Time/op | Throughput |
 |---|---:|---:|---:|
-| Write | 4 KiB | **5.33 µs** | 732.6 MiB/s |
-| Write | 1 MiB | **72.59 µs** | 13,775.1 MiB/s |
-| Read | 4 KiB | **741 ns** | 5,270.4 MiB/s |
-| Read | 1 MiB | **40.06 µs** | 24,964.2 MiB/s |
-| Inode lookup | 4 KiB file | 563 ns | — |
-| Inode lookup | 1 MiB file | 555 ns | — |
-| List 100 files | directory | 15.94 µs | — |
+| Write | 4 KiB | **4.37 µs** | 893.6 MiB/s |
+| Write | 1 MiB | **53.28 µs** | 18,769.9 MiB/s |
+| Read | 4 KiB | **720 ns** | 5,429.0 MiB/s |
+| Read | 1 MiB | **34.47 µs** | 29,012.2 MiB/s |
+| Inode lookup | 4 KiB file | 490 ns | — |
+| Inode lookup | 1 MiB file | 496 ns | — |
+| List 100 files | directory | 15.35 µs | — |
 
 The RAM filesystem is an actual ext4 implementation operating on a memory-resident block device. The old tmpfs figures have been retired.
 
-### Go storage backend baseline from the same CI run
+### Go storage backend baseline from run #55
 
 | Operation | Host filesystem | SQLite disk | SQLite memory |
 |---|---:|---:|---:|
