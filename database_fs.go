@@ -340,6 +340,10 @@ func (w *dbWriter) Close() error {
 	return nil
 }
 func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
+	return fs.writeMode(name, 0644)
+}
+
+func (fs *databaseFileSystem) writeMode(name string, mode os.FileMode) (io.WriterAt, error) {
 	name, err := fs.clean(name); if err != nil { return nil, err }
 	if name == "" { return nil, errors.New("cannot write root directory") }
 	var isDirectory bool
@@ -354,7 +358,7 @@ func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
 	parentInfo, parentErr := fs.stat(parent); if parentErr != nil || !parentInfo.IsDir() { return nil, os.ErrNotExist }
 	stageToken := make([]byte, 16)
 	if _, err := rand.Read(stageToken); err != nil { return nil, err }
-	return &dbWriter{fs:fs, name:name, stageID:hex.EncodeToString(stageToken), chunks:make(map[int64][]byte), mode:0644}, nil
+	return &dbWriter{fs:fs, name:name, stageID:hex.EncodeToString(stageToken), chunks:make(map[int64][]byte), mode:mode.Perm()}, nil
 }
 
 func (fs *databaseFileSystem) list(name string) ([]os.FileInfo, error) {
