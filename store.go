@@ -325,21 +325,13 @@ func ensureFileChunkSchema(db *sql.DB, dbType string) error {
 	tx, err := db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
-	insertSQL := "INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content) VALUES(?,?,?,?)"
 	clearSQL := "UPDATE sftp_files SET content=NULL WHERE id=? AND user_id=?"
 	if strings.EqualFold(dbType,"postgres") {
-		insertSQL = "INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content) VALUES($1,$2,$3,$4)"
 		clearSQL = "UPDATE sftp_files SET content=NULL WHERE id=$1 AND user_id=$2"
 	}
-	insert, err := tx.Prepare(insertSQL)
-	if err != nil { return err }
-	defer insert.Close()
 	for _, item := range legacy {
-		for offset:=0; offset<len(item.data); offset+=databaseFileChunkSize {
-			end:=offset+databaseFileChunkSize
-			if end>len(item.data) { end=len(item.data) }
-			if _,err:=insert.Exec(item.userID,item.id,offset/databaseFileChunkSize,item.data[offset:end]); err!=nil { return err }
-		}
+		fs := &databaseFileSystem{dbType: dbType, userID: int(item.userID)}
+		if err := insertDatabaseFileChunks(tx, fs, item.id, item.data); err != nil { return err }
 		if _,err:=tx.Exec(clearSQL,item.id,item.userID); err!=nil { return err }
 	}
 	return tx.Commit()
