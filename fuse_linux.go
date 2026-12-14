@@ -140,7 +140,10 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 			// O_TRUNC may be followed by a kernel SETATTR(size=0) for the
 			// same open handle. The truncation is already represented by the
 			// staged writer; accept an identical size/mode without publishing.
-			if value, ok := in.GetSize(); ok && value != uint64(currentSize) { return syscall.EBUSY }
+			if value, ok := in.GetSize(); ok && value != uint64(currentSize) {
+				if value != 0 { return syscall.EBUSY }
+				if err := n.pending.TruncateZero(); err != nil { return fuseErr(err) }
+			}
 			if value, ok := in.GetMode(); ok && os.FileMode(value).Perm() != currentMode.Perm() { return syscall.EBUSY }
 			if _, ok := in.GetMTime(); ok { return syscall.EBUSY }
 			if _, ok := in.GetATime(); ok { return syscall.EBUSY }
