@@ -279,10 +279,10 @@ func (w *dbWriter) renewLease() error {
 func (w *dbWriter) fenceLeaseTx(tx *sql.Tx) error {
 	result, err := tx.Exec(w.fs.q(`UPDATE sftp_file_writer_leases SET lease_until=? WHERE user_id=? AND stage_id=? AND lease_until>?`),
 		time.Now().UTC().Add(databaseWriterLeaseDuration), w.fs.userID, w.stageID, time.Now().UTC())
-	if err != nil { return fmt.Errorf("fence database writer lease: %w", err) }
+	if err != nil { w.recordLeaseFailure(err); return fmt.Errorf("fence database writer lease: %w", err) }
 	changed, err := result.RowsAffected()
-	if err != nil { return fmt.Errorf("verify database writer lease: %w", err) }
-	if changed != 1 { return errors.New("database writer lease is absent or expired") }
+	if err != nil { w.recordLeaseFailure(err); return fmt.Errorf("verify database writer lease: %w", err) }
+	if changed != 1 { err := errors.New("database writer lease is absent or expired"); w.recordLeaseFailure(err); return err }
 	return nil
 }
 func (w *dbWriter) recordLeaseFailure(err error) {
