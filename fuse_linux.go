@@ -78,11 +78,16 @@ func (n *databaseFuseNode) Readdir(ctx context.Context) (fs.DirStream, syscall.E
 }
 
 func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	pending := false
 	if n.pending != nil {
-		size, mode := n.pending.Snapshot()
-		out.Mode = uint32(mode.Perm()) | syscall.S_IFREG
-		out.Size = uint64(size)
-	} else {
+		size, mode, active := n.pending.Snapshot()
+		if active {
+			out.Mode = uint32(mode.Perm()) | syscall.S_IFREG
+			out.Size = uint64(size)
+			pending = true
+		}
+	}
+	if !pending {
 		info, err := n.store.stat(n.name)
 		if err != nil { return fuseErr(err) }
 		out.Mode = fuseMode(info)
