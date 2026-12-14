@@ -88,6 +88,7 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32, out *fuse.Ope
 	}
 	writable := flags&(uint32(syscall.O_WRONLY)|uint32(syscall.O_RDWR)) != 0
 	if writable {
+		if flags&uint32(syscall.O_RDWR) != 0 { return nil, 0, syscall.EOPNOTSUPP }
 		if n.perms&PermWrite == 0 { return nil, 0, syscall.EACCES }
 		// Existing-file writes are deliberately restricted to explicit truncation.
 		// Non-truncating random-offset updates need a read/modify staging contract.
@@ -108,7 +109,7 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 		return nil, nil, 0, syscall.EINVAL
 	}
 	childName := n.child(name)
-	writer, err := n.store.write(childName)
+	writer, err := n.store.writeMode(childName, os.FileMode(mode))
 	if err != nil { return nil, nil, 0, fuseErr(err) }
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms}
 	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG})
@@ -116,6 +117,7 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 }
 
 func (h *databaseFuseHandle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
+	if h.reader == nil { return nil, syscall.EBADF }
 	n, err := h.reader.ReadAt(dest, off)
 	if err != nil && !errors.Is(err, io.EOF) { return nil, fuseErr(err) }
 	return fuse.ReadResultData(dest[:n]), 0
