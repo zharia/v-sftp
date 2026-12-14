@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"strings"
 	"syscall"
 
 	"github.com/hanwen/go-fuse/v2/fs"
@@ -40,6 +41,11 @@ func fuseErr(err error) syscall.Errno {
 	case errors.Is(err, os.ErrPermission): return syscall.EACCES
 	case errors.Is(err, os.ErrExist): return syscall.EEXIST
 	case errors.Is(err, os.ErrInvalid): return syscall.EINVAL
+	case err.Error() == "directory not empty": return syscall.ENOTEMPTY
+	case err.Error() == "is a directory": return syscall.EISDIR
+	case err.Error() == "not a directory": return syscall.ENOTDIR
+	case strings.Contains(strings.ToLower(err.Error()), "unique constraint") ||
+		strings.Contains(strings.ToLower(err.Error()), "duplicate key"): return syscall.EEXIST
 	default: return syscall.EIO
 	}
 }
@@ -140,6 +146,9 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 		return nil, nil, 0, syscall.EINVAL
 	}
 	childName := n.child(name)
+	if flags&uint32(syscall.O_EXCL) != 0 {
+		if _, err := n.store.stat(childName); err == nil { return nil, nil, 0, syscall.EEXIST } else if !errors.Is(err, os.ErrNotExist) { return nil, nil, 0, fuseErr(err) }
+	}
 	writer, err := n.store.writeMode(childName, os.FileMode(mode))
 	if err != nil { return nil, nil, 0, fuseErr(err) }
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms, pending:writer.(*dbWriter)}
