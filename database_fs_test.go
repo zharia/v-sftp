@@ -16,6 +16,10 @@ func testDatabaseFS(t *testing.T) (*databaseFileSystem, *sql.DB) {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil { t.Fatal(err) }
+	// SQLite :memory: databases are connection-local. The FUSE integration
+	// test serves requests from multiple goroutines, so pin this fixture to
+	// one connection rather than letting database/sql open empty databases.
+	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`CREATE TABLE sftp_files (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id INTEGER NOT NULL,
