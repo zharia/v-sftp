@@ -196,10 +196,11 @@ func recordFilesystemSchemaVersion(db *sql.DB, dbType string) error {
 		ddl = strings.ReplaceAll(ddl, "TIMESTAMP NOT NULL", "DATETIME NOT NULL")
 	}
 	if _, err := db.Exec(ddl); err != nil { return err }
-	_, err := db.Exec(`INSERT INTO sftp_schema_versions(component,version,applied_at)
+	query := `INSERT INTO sftp_schema_versions(component,version,applied_at)
 		VALUES('filesystem',?,CURRENT_TIMESTAMP)
 		ON CONFLICT(component) DO UPDATE SET version=excluded.version,applied_at=excluded.applied_at
-		WHERE excluded.version > sftp_schema_versions.version`, filesystemSchemaVersion)
+		WHERE excluded.version > sftp_schema_versions.version`
+	_, err := db.Exec(rebindMigrationQuery(query, strings.EqualFold(dbType, "postgres")), filesystemSchemaVersion)
 	return err
 }
 
