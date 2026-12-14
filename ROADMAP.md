@@ -2,6 +2,12 @@
 
 This roadmap prioritises a dependable SFTP storage foundation. Policy engines and external storage adapters remain out of scope until the foundation exit criteria below are met.
 
+## Production release gate
+
+The production approval checklist is maintained separately in [docs/PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md). It covers security, filesystem confinement, host identity, database writer leases, atomic publication, protocol interoperability, operations, backups, packaging, and release-candidate evidence. The checklist is authoritative for go-live approval; implementation status in this roadmap is not sufficient evidence of production readiness.
+
+**Current posture: NOT APPROVED FOR PRODUCTION.** Close all P0 gates and applicable P1 gates, then record exact-commit CI and operational acceptance evidence before tagging a release.
+
 ## Current foundation status
 
 Completed implementation (subject to continued regression coverage):
