@@ -11,7 +11,6 @@ import (
 
 type healthState struct {
 	ready atomic.Bool
-	db *sql.DB
 	check func(context.Context) error
 	checksTimeout time.Duration
 }
@@ -21,7 +20,7 @@ func (s *healthState) setReadinessCheck(check func(context.Context) error) {
 }
 
 func newHealthHandler(db *sql.DB) (*healthState, http.Handler) {
-	state := &healthState{db: db, checksTimeout: 2 * time.Second}
+	state := &healthState{checksTimeout: 2 * time.Second}
 	if db != nil { state.check = db.PingContext }
 	mux := http.NewServeMux()
 	mux.HandleFunc("/livez", func(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +31,7 @@ func newHealthHandler(db *sql.DB) (*healthState, http.Handler) {
 		}
 		writeHealthResponse(w, http.StatusOK, "live")
 	})
-	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+	readyHandler := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -49,7 +48,9 @@ func newHealthHandler(db *sql.DB) (*healthState, http.Handler) {
 			return
 		}
 		writeHealthResponse(w, http.StatusOK, "ready")
-	})
+	}
+	mux.HandleFunc("/readyz", readyHandler)
+	mux.HandleFunc("/healthz", readyHandler)
 	return state, mux
 }
 
