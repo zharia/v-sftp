@@ -17,6 +17,8 @@ import (
 
 // databaseFileSystem stores each user's virtual tree and file payloads in the
 // configured SQL database. Paths are always slash-separated and user-scoped.
+const databaseFileChunkSize = 32 * 1024
+
 type databaseFileSystem struct {
 	db *sql.DB
 	dbType string
@@ -139,27 +141,43 @@ func (r *dbBlobReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	if remaining := r.size - off; want > remaining {
 		want = remaining
 	}
-	r.fs.readRangeOnce.Do(func() {
-		r.fs.readRangeStmt, r.fs.readRangeErr = r.fs.db.Prepare(
-			r.fs.q("SELECT substr(content,?,?) FROM sftp_files WHERE user_id=? AND id=?"),
-		)
-	})
-	if r.fs.readRangeErr != nil {
-		return 0, r.fs.readRangeErr
-	}
-	var data []byte
-	err := r.fs.readRangeStmt.QueryRow(off+1, want, r.fs.userID, r.rowID).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, os.ErrNotExist
-	}
+	firstChunk := off / databaseFileChunkSize
+	lastChunk := (off + want - 1) / databaseFileChunkSize
+	rows, err := r.fs.db.Query(r.fs.q(`SELECT chunk_index,content FROM sftp_file_chunks
+		WHERE user_id=? AND file_id=? AND chunk_index BETWEEN ? AND ? ORDER BY chunk_index`),
+		r.fs.userID, r.rowID, firstChunk, lastChunk)
 	if err != nil {
 		return 0, err
 	}
-	n := copy(p, data)
-	if n < len(p) {
-		return n, io.EOF
+	defer rows.Close()
+
+	clear(p[:want])
+	for rows.Next() {
+		var index int64
+		var data []byte
+		if err := rows.Scan(&index, &data); err != nil {
+			return 0, err
+		}
+		chunkStart := index * databaseFileChunkSize
+		readStart := off
+		if readStart < chunkStart {
+			readStart = chunkStart
+		}
+		readEnd := off + want
+		if chunkEnd := chunkStart + int64(len(data)); readEnd > chunkEnd {
+			readEnd = chunkEnd
+		}
+		if readEnd > readStart {
+			copy(p[readStart-off:readEnd-off], data[readStart-chunkStart:readEnd-chunkStart])
+		}
 	}
-	return n, nil
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	if want < int64(len(p)) {
+		return int(want), io.EOF
+	}
+	return int(want), nil
 }
 
 type dbWriter struct {
@@ -202,11 +220,25 @@ func (w *dbWriter) Close() error {
 	var parentOK int
 	err = tx.QueryRow(w.fs.q("SELECT 1 FROM sftp_files WHERE user_id=? AND path=? AND is_directory=TRUE"), w.fs.userID, parent).Scan(&parentOK)
 	if err != nil { return os.ErrNotExist }
-	_, err = tx.Exec(w.fs.q(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
-		VALUES(?,?,?,FALSE,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
-		ON CONFLICT(user_id,path) DO UPDATE SET parent_path=excluded.parent_path,is_directory=FALSE,content=excluded.content,mode=excluded.mode,size=excluded.size,mod_time=CURRENT_TIMESTAMP`),
-		w.fs.userID, w.name, parent, w.data, int64(w.mode.Perm()), len(w.data))
+	var fileID int64
+	err = tx.QueryRow(w.fs.q(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
+		VALUES(?,?,?,FALSE,NULL,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+		ON CONFLICT(user_id,path) DO UPDATE SET parent_path=excluded.parent_path,is_directory=FALSE,content=NULL,mode=excluded.mode,size=excluded.size,mod_time=CURRENT_TIMESTAMP
+		RETURNING id`), w.fs.userID, w.name, parent, int64(w.mode.Perm()), len(w.data)).Scan(&fileID)
 	if err != nil { return err }
+	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=?"), w.fs.userID, fileID); err != nil {
+		return err
+	}
+	chunkStmt, err := tx.Prepare(w.fs.q("INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content) VALUES(?,?,?,?)"))
+	if err != nil { return err }
+	defer chunkStmt.Close()
+	for offset := 0; offset < len(w.data); offset += databaseFileChunkSize {
+		end := offset + databaseFileChunkSize
+		if end > len(w.data) { end = len(w.data) }
+		if _, err := chunkStmt.Exec(w.fs.userID, fileID, offset/databaseFileChunkSize, w.data[offset:end]); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
@@ -297,8 +329,20 @@ func (fs *databaseFileSystem) remove(name string, directory bool) error {
 			return err
 		}
 	}
-	_, err = fs.db.Exec(fs.q("DELETE FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name)
-	return err
+	tx, err := fs.db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	var fileID int64
+	if err := tx.QueryRow(fs.q("SELECT id FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).Scan(&fileID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=?"), fs.userID, fileID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(fs.q("DELETE FROM sftp_files WHERE user_id=? AND id=?"), fs.userID, fileID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (fs *databaseFileSystem) rename(oldName, newName string) error {
@@ -396,20 +440,37 @@ func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat) error {
 		return err
 	}
 
-	// Only fetch and rewrite the BLOB when the requested size actually changes.
-	var data []byte
-	if err = fs.db.QueryRow(fs.q("SELECT content FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).Scan(&data); err != nil {
+	// Resize chunk rows without reassembling the complete payload. Truncation
+	// removes chunks beyond EOF and trims the final partial chunk; extension
+	// leaves absent ranges as zero-filled bytes when read.
+	tx, err := fs.db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	var fileID int64
+	if err := tx.QueryRow(fs.q("SELECT id FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).Scan(&fileID); err != nil {
 		return err
 	}
 	targetSize := int64(attrs.Size)
-	if int64(len(data)) > targetSize {
-		data = data[:int(targetSize)]
+	lastChunk := targetSize / databaseFileChunkSize
+	lastRemainder := targetSize % databaseFileChunkSize
+	if lastRemainder == 0 {
+		if _, err := tx.Exec(fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index>=?"), fs.userID, fileID, lastChunk); err != nil { return err }
 	} else {
-		data = append(data, make([]byte, int(targetSize)-len(data))...)
+		if _, err := tx.Exec(fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index>?"), fs.userID, fileID, lastChunk); err != nil { return err }
+		if _, err := tx.Exec(fs.q("UPDATE sftp_file_chunks SET content=? WHERE user_id=? AND file_id=? AND chunk_index=?"),
+			[]byte{}, fs.userID, fileID, -1); err != nil { return err }
+		var tail []byte
+		queryErr := tx.QueryRow(fs.q("SELECT content FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index=?"), fs.userID, fileID, lastChunk).Scan(&tail)
+		if queryErr != nil && !errors.Is(queryErr, sql.ErrNoRows) { return queryErr }
+		if len(tail) > int(lastRemainder) {
+			tail = tail[:int(lastRemainder)]
+			if _, err := tx.Exec(fs.q("UPDATE sftp_file_chunks SET content=? WHERE user_id=? AND file_id=? AND chunk_index=?"), tail, fs.userID, fileID, lastChunk); err != nil { return err }
+		}
 	}
-	_, err = fs.db.Exec(fs.q("UPDATE sftp_files SET mode=?,content=?,size=?,mod_time=?,access_time=? WHERE user_id=? AND path=?"),
-		mode, data, len(data), modTime, accessTime, fs.userID, name)
-	return err
+	_, err = tx.Exec(fs.q("UPDATE sftp_files SET mode=?,content=NULL,size=?,mod_time=?,access_time=? WHERE user_id=? AND id=?"),
+		mode, targetSize, modTime, accessTime, fs.userID, fileID)
+	if err != nil { return err }
+	return tx.Commit()
 }
 func nullableContent(dir bool, b []byte) any { if dir { return nil }; return b }
 
