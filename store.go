@@ -417,7 +417,7 @@ func ensureFileChunkSchema(db *sql.DB, dbType string) error {
 			GROUP BY user_id,stage_id ON CONFLICT(user_id,stage_id) DO NOTHING`
 	}
 	if _, err := db.Exec(legacyLeaseQuery); err != nil { return err }
-	if err := reapExpiredFileWriteLeases(db, dbType, time.Now().UTC()); err != nil { return err }
+	if err := reapExpiredFileWriteLeases(db, dbType, time.Time{}); err != nil { return err }
 
 	// Migrate one legacy file at a time and extract its payload in bounded
 	// chunks. Retaining every legacy BLOB in a slice made startup memory usage
@@ -510,20 +510,26 @@ func reapExpiredFileWriteLeasesOnce(db *sql.DB, dbType string, now time.Time) er
 	if err != nil { return err }
 	defer tx.Rollback()
 
-	var cutoff any = now.UTC()
-	leaseExpired := "lease_until < ?"
-	if !isPostgres {
-		// Bind an explicit timestamp string for SQLite date comparison.
-		cutoff = now.UTC().Format("2006-01-02 15:04:05.999999999")
-		leaseExpired = "julianday(lease_until) < julianday(?)"
+	leaseExpired := "lease_until < CURRENT_TIMESTAMP"
+	args := make([]any, 0, 1)
+	if !isPostgres { leaseExpired = "julianday(lease_until) < julianday('now')" }
+	if !now.IsZero() {
+		cutoff := any(now.UTC())
+		leaseExpired = "lease_until < ?"
+		if !isPostgres {
+			cutoff = now.UTC().Format("2006-01-02 15:04:05.999999999")
+			leaseExpired = "julianday(lease_until) < julianday(?)"
+		}
+		args = append(args, cutoff)
 	}
 
 	// Delete and return expired lease identities first. PostgreSQL locks the
 	// lease rows: renewal either wins first (so the expiry predicate no longer
 	// matches), or observes the deleted row and fails closed. SQLite serializes
-	// concurrent writers. Staging deletion is in the same transaction.
-	rows, err := tx.Query(rebindMigrationQuery(
-		"DELETE FROM sftp_file_writer_leases WHERE "+leaseExpired+" RETURNING user_id,stage_id", isPostgres), cutoff)
+	// concurrent writers. Staging deletion is in the same transaction. Normal
+	// startup uses database server time; tests may inject an explicit cutoff.
+	query := "DELETE FROM sftp_file_writer_leases WHERE "+leaseExpired+" RETURNING user_id,stage_id"
+	rows, err := tx.Query(rebindMigrationQuery(query, isPostgres), args...)
 	if err != nil { return fmt.Errorf("claim expired writer leases: %w", err) }
 	type expiredLease struct { userID int; stageID string }
 	var expired []expiredLease
