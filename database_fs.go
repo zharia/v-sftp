@@ -248,9 +248,48 @@ type dbWriter struct {
 	preserveBase bool
 	appendOnly bool
 	closed bool
+	leaseStop chan struct{}
+	leaseDone chan struct{}
 }
 
 const databaseWriteBufferLimit = 1 << 20
+
+const (
+	databaseWriterLeaseDuration = 2 * time.Minute
+	databaseWriterLeaseInterval = 30 * time.Second
+)
+
+func (w *dbWriter) renewLease() error {
+	_, err := w.fs.db.Exec(w.fs.q(`UPDATE sftp_file_writer_leases SET lease_until=? WHERE user_id=? AND stage_id=?`),
+		time.Now().UTC().Add(databaseWriterLeaseDuration), w.fs.userID, w.stageID)
+	return err
+}
+
+func (w *dbWriter) startLeaseHeartbeat() {
+	w.leaseStop = make(chan struct{})
+	w.leaseDone = make(chan struct{})
+	go func() {
+		defer close(w.leaseDone)
+		ticker := time.NewTicker(databaseWriterLeaseInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				_ = w.renewLease() // transient failures are retried next interval
+			case <-w.leaseStop:
+				return
+			}
+		}
+	}()
+}
+
+func (w *dbWriter) stopLeaseHeartbeat() {
+	if w.leaseStop == nil { return }
+	close(w.leaseStop)
+	<-w.leaseDone
+	w.leaseStop = nil
+	w.leaseDone = nil
+}
 
 func (w *dbWriter) flushStagedLocked() error {
 	if len(w.chunks) == 0 { return nil }
@@ -523,6 +562,7 @@ func (w *dbWriter) Close() error {
 	w.chunks = nil
 	w.bufferedBytes = 0
 	w.closed = true
+	w.stopLeaseHeartbeat()
 	w.fs.unregisterWriter(w)
 	return nil
 }
@@ -535,7 +575,11 @@ func (fs *databaseFileSystem) newWriter(name string, mode os.FileMode, baseFileI
 	if _, err := rand.Read(stageToken); err != nil { return nil, err }
 	writer := &dbWriter{fs:fs, name:name, stageID:hex.EncodeToString(stageToken), chunks:make(map[int64][]byte),
 		mode:mode.Perm(), size:baseSize, baseFileID:baseFileID, baseSize:baseSize, preserveBase:preserveBase}
+	_, err := fs.db.Exec(fs.q(`INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until) VALUES(?,?,?)`),
+		fs.userID, writer.stageID, time.Now().UTC().Add(databaseWriterLeaseDuration))
+	if err != nil { return nil, err }
 	fs.registerWriter(writer)
+	writer.startLeaseHeartbeat()
 	return writer, nil
 }
 
