@@ -21,7 +21,11 @@ type databaseFuseNode struct {
 	perms Permission
 }
 
-type databaseFuseHandle struct { reader io.ReaderAt }
+type databaseFuseHandle struct {
+	reader io.ReaderAt
+	writer *dbWriter
+}
+
 
 func (n *databaseFuseNode) child(name string) string {
 	if n.name == "" { return name }
@@ -79,13 +83,36 @@ func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fu
 }
 
 func (n *databaseFuseNode) Open(ctx context.Context, flags uint32, out *fuse.OpenOut) (fs.FileHandle, uint32, syscall.Errno) {
-	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
-	if flags&(uint32(syscall.O_WRONLY)|uint32(syscall.O_RDWR)|uint32(syscall.O_TRUNC)|uint32(syscall.O_APPEND)) != 0 {
-		return nil, 0, syscall.EROFS
+	if flags&uint32(syscall.O_APPEND) != 0 {
+		return nil, 0, syscall.EOPNOTSUPP
 	}
+	writable := flags&(uint32(syscall.O_WRONLY)|uint32(syscall.O_RDWR)) != 0
+	if writable {
+		if n.perms&PermWrite == 0 { return nil, 0, syscall.EACCES }
+		// Existing-file writes are deliberately restricted to explicit truncation.
+		// Non-truncating random-offset updates need a read/modify staging contract.
+		if flags&uint32(syscall.O_TRUNC) == 0 { return nil, 0, syscall.EOPNOTSUPP }
+		writer, err := n.store.write(n.name)
+		if err != nil { return nil, 0, fuseErr(err) }
+		return &databaseFuseHandle{writer:writer.(*dbWriter)}, fuse.FOPEN_DIRECT_IO, 0
+	}
+	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
 	reader, err := n.store.read(n.name)
 	if err != nil { return nil, 0, fuseErr(err) }
 	return &databaseFuseHandle{reader:reader}, fuse.FOPEN_KEEP_CACHE, 0
+}
+
+func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	if n.perms&PermWrite == 0 { return nil, nil, 0, syscall.EACCES }
+	if name == "" || name == "." || name == ".." || path.Base(name) != name {
+		return nil, nil, 0, syscall.EINVAL
+	}
+	childName := n.child(name)
+	writer, err := n.store.write(childName)
+	if err != nil { return nil, nil, 0, fuseErr(err) }
+	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms}
+	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG})
+	return inode, &databaseFuseHandle{writer:writer.(*dbWriter)}, fuse.FOPEN_DIRECT_IO, 0
 }
 
 func (h *databaseFuseHandle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
@@ -94,10 +121,26 @@ func (h *databaseFuseHandle) Read(ctx context.Context, dest []byte, off int64) (
 	return fuse.ReadResultData(dest[:n]), 0
 }
 
-func (h *databaseFuseHandle) Release(ctx context.Context) syscall.Errno { return 0 }
+func (h *databaseFuseHandle) Write(ctx context.Context, data []byte, off int64) (uint32, syscall.Errno) {
+	if h.writer == nil { return 0, syscall.EBADF }
+	n, err := h.writer.WriteAt(data, off)
+	if err != nil { return uint32(n), fuseErr(err) }
+	return uint32(n), 0
+}
 
-// The first adapter release is read-only. FUSE write/flush/release semantics
-// will be enabled only after their staging lifecycle has dedicated tests.
+func (h *databaseFuseHandle) Flush(ctx context.Context) syscall.Errno {
+	if h.writer == nil { return 0 }
+	return fuseErr(h.writer.Sync())
+}
+
+func (h *databaseFuseHandle) Fsync(ctx context.Context, flags uint32) syscall.Errno {
+	if h.writer == nil { return 0 }
+	return fuseErr(h.writer.Sync())
+}
+
+
+func (h *databaseFuseHandle) Release(ctx context.Context) syscall.Errno { if h.writer != nil { return fuseErr(h.writer.Close()) }; return 0 }
+
 func runDatabaseFuse(store *UserStore, username, mountpoint string) error {
 	if mountpoint == "" || username == "" { return errors.New("usage: v-sftp mount-db-fuse <username> <mountpoint>") }
 	user, err := store.FetchUserByUsername(context.Background(), username)
@@ -114,7 +157,7 @@ func runDatabaseFuse(store *UserStore, username, mountpoint string) error {
 		MountOptions: fuse.MountOptions{
 			FsName:"v-sftp",
 			Name:"v-sftp database view",
-			Options:[]string{"ro", "default_permissions"},
+			Options:[]string{"default_permissions"},
 		},
 	})
 	if err != nil { return err }
