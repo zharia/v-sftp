@@ -29,6 +29,25 @@ type databaseFuseHandle struct {
 	writer *dbWriter
 }
 
+var (
+	_ fs.NodeLookuper = (*databaseFuseNode)(nil)
+	_ fs.NodeReaddirer = (*databaseFuseNode)(nil)
+	_ fs.NodeGetattrer = (*databaseFuseNode)(nil)
+	_ fs.NodeOpener = (*databaseFuseNode)(nil)
+	_ fs.NodeMkdirer = (*databaseFuseNode)(nil)
+	_ fs.NodeUnlinker = (*databaseFuseNode)(nil)
+	_ fs.NodeRmdirer = (*databaseFuseNode)(nil)
+	_ fs.NodeRenamer = (*databaseFuseNode)(nil)
+	_ fs.NodeCreater = (*databaseFuseNode)(nil)
+	_ fs.NodeSetattrer = (*databaseFuseNode)(nil)
+
+	_ fs.FileReader = (*databaseFuseHandle)(nil)
+	_ fs.FileWriter = (*databaseFuseHandle)(nil)
+	_ fs.FileFlusher = (*databaseFuseHandle)(nil)
+	_ fs.FileFsyncer = (*databaseFuseHandle)(nil)
+	_ fs.FileReleaser = (*databaseFuseHandle)(nil)
+)
+
 
 func (n *databaseFuseNode) child(name string) string {
 	if n.name == "" { return name }
