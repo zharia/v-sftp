@@ -59,6 +59,25 @@ func TestSFTPProtocolDatabaseUploadDownloadAndNamespaceOperations(t *testing.T) 
 	if err != nil { t.Fatalf("download file: %v", err) }
 	if err := remote.Close(); err != nil { t.Fatal(err) }
 	if !bytes.Equal(got, payload) { t.Fatal("downloaded payload differs from uploaded payload") }
+
+	// Opening without O_TRUNC must preserve untouched ranges and support
+	// read/write operations on the same SFTP handle.
+	rw, err := client.OpenFile("protocol/upload.bin", os.O_RDWR)
+	if err != nil { t.Fatalf("open read/write: %v", err) }
+	patch := []byte("PATCH")
+	if n, err := rw.WriteAt(patch, 7); err != nil || n != len(patch) { t.Fatalf("random-offset write = %d, %v", n, err) }
+	readback := make([]byte, len(patch))
+	if n, err := rw.ReadAt(readback, 7); err != nil || n != len(readback) { t.Fatalf("read staged write = %d, %v", n, err) }
+	if !bytes.Equal(readback, patch) { t.Fatalf("read/write handle returned %q, want %q", readback, patch) }
+	if err := rw.Close(); err != nil { t.Fatalf("close read/write handle: %v", err) }
+
+	// APPEND ignores client-supplied offsets and appends atomically at EOF.
+	appender, err := client.OpenFile("protocol/upload.bin", os.O_WRONLY|os.O_APPEND)
+	if err != nil { t.Fatalf("open append: %v", err) }
+	if _, err := appender.WriteAt([]byte("APPEND"), 0); err != nil { t.Fatalf("append write: %v", err) }
+	if err := appender.Close(); err != nil { t.Fatalf("close append handle: %v", err) }
+	if _, err := client.OpenFile("protocol/upload.bin", os.O_WRONLY|os.O_CREATE|os.O_EXCL); err == nil { t.Fatal("exclusive create opened an existing file") }
+
 	if err := client.Rename("protocol/upload.bin", "protocol/renamed.bin"); err != nil { t.Fatalf("rename: %v", err) }
 	if _, err := client.Stat("protocol/renamed.bin"); err != nil { t.Fatalf("stat renamed file: %v", err) }
 	if err := client.Remove("protocol/renamed.bin"); err != nil { t.Fatalf("remove: %v", err) }
