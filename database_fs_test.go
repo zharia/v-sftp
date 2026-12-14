@@ -28,6 +28,7 @@ func testDatabaseFS(t *testing.T) (*databaseFileSystem, *sql.DB) {
 		UNIQUE(user_id,path)
 	)`)
 	if err != nil { db.Close(); t.Fatal(err) }
+	if err := ensureFileChunkSchema(db, "sqlite"); err != nil { db.Close(); t.Fatal(err) }
 	fs := &databaseFileSystem{db:db, dbType:"sqlite", userID:7}
 	if err := fs.ensureRoot(); err != nil { db.Close(); t.Fatal(err) }
 	return fs, db
@@ -369,4 +370,50 @@ func TestEnsureFilesystemSchemaMigratesParentPaths(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("docs listing returned %d entries, want 2", len(entries))
 	}
+}
+
+
+// Legacy inline BLOBs are migrated exactly once into independently addressable
+// chunks, and the old payload column is cleared after the transaction commits.
+func TestEnsureFileChunkSchemaMigratesLegacyPayload(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	payload := make([]byte, databaseFileChunkSize+19)
+	for i := range payload { payload[i] = byte(i*13) }
+	_, err := db.Exec(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
+		VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`, fs.userID,"legacy.bin","",false,payload,0644,len(payload))
+	if err != nil { t.Fatal(err) }
+	if err := ensureFileChunkSchema(db,"sqlite"); err != nil { t.Fatal(err) }
+	var legacy any
+	if err := db.QueryRow("SELECT content FROM sftp_files WHERE user_id=? AND path=?","7","legacy.bin").Scan(&legacy); err != nil { t.Fatal(err) }
+	if legacy != nil { t.Fatal("legacy inline payload was not cleared") }
+	var chunks int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_chunks WHERE user_id=? AND file_id=(SELECT id FROM sftp_files WHERE user_id=? AND path=?)",fs.userID,fs.userID,"legacy.bin").Scan(&chunks); err != nil { t.Fatal(err) }
+	if chunks != 2 { t.Fatalf("chunk count = %d, want 2",chunks) }
+	reader, err := fs.read("legacy.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte,len(payload))
+	if n,err:=reader.ReadAt(got,0); err!=nil || n!=len(payload) { t.Fatalf("read migrated payload = %d, %v",n,err) }
+	for i:=range payload { if got[i]!=payload[i] { t.Fatalf("migrated byte %d = %d, want %d",i,got[i],payload[i]) } }
+}
+
+// Resizing truncates discarded chunks and zero-fills any extended sparse range.
+func TestDatabaseFilesystemSetstatResizesChunkedPayload(t *testing.T) {
+	fs,db:=testDatabaseFS(t)
+	defer db.Close()
+	if err:=fs.mkdir("docs",0755); err!=nil { t.Fatal(err) }
+	payload:=make([]byte,databaseFileChunkSize+100)
+	for i:=range payload { payload[i]=byte(i*7) }
+	writer,err:=fs.write("docs/resize.bin")
+	if err!=nil { t.Fatal(err) }
+	if _,err=writer.WriteAt(payload,0); err!=nil { t.Fatal(err) }
+	if err=writer.(io.Closer).Close(); err!=nil { t.Fatal(err) }
+	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:int64(databaseFileChunkSize+10)}); err!=nil { t.Fatal(err) }
+	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:int64(databaseFileChunkSize+40)}); err!=nil { t.Fatal(err) }
+	reader,err:=fs.read("docs/resize.bin")
+	if err!=nil { t.Fatal(err) }
+	got:=make([]byte,databaseFileChunkSize+40)
+	if n,err:=reader.ReadAt(got,0); err!=nil || n!=len(got) { t.Fatalf("resized read = %d, %v",n,err) }
+	for i:=0;i<databaseFileChunkSize+10;i++ { if got[i]!=payload[i] { t.Fatalf("retained byte %d = %d, want %d",i,got[i],payload[i]) } }
+	for i:=databaseFileChunkSize+10;i<len(got);i++ { if got[i]!=0 { t.Fatalf("extended byte %d = %d, want zero",i,got[i]) } }
 }
