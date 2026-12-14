@@ -224,13 +224,14 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 
 	// Stage each touched chunk in the database. The writer's Go heap usage is
 	// bounded by one chunk plus the caller's WriteAt buffer, not file size.
+	chunk := make([]byte, databaseFileChunkSize)
 	for consumed := 0; consumed < len(p); {
 		position := off + int64(consumed)
 		chunkIndex := position / databaseFileChunkSize
 		chunkOffset := int(position % databaseFileChunkSize)
 		count := databaseFileChunkSize - chunkOffset
 		if count > len(p)-consumed { count = len(p)-consumed }
-		chunk := make([]byte, databaseFileChunkSize)
+		clear(chunk)
 		var existing []byte
 		err := tx.QueryRow(w.fs.q(`SELECT content FROM sftp_file_write_staging
 			WHERE user_id=? AND stage_id=? AND chunk_index=?`), w.fs.userID, w.stageID, chunkIndex).Scan(&existing)
