@@ -659,3 +659,26 @@ func TestDatabaseFilesystemNonTruncatingWritePreservesUntouchedChunks(t *testing
 		t.Fatal("non-truncating update changed bytes outside the requested range")
 	}
 }
+
+func TestDatabaseFilesystemLiveLeaseProtectsIdleStaging(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("idle", 0755); err != nil { t.Fatal(err) }
+	writer, err := fs.write("idle/open.bin")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	defer w.stopLeaseHeartbeat()
+	if _, err := w.WriteAt([]byte("durable staged bytes"), 0); err != nil { t.Fatal(err) }
+	if err := w.Sync(); err != nil { t.Fatal(err) }
+	// Staging data can be old while the writer lease remains live.
+	if _, err := db.Exec("UPDATE sftp_file_write_staging SET updated_at=datetime('now','-8 days') WHERE user_id=? AND stage_id=?", fs.userID, w.stageID); err != nil { t.Fatal(err) }
+	if err := reapExpiredFileWriteLeases(db, "sqlite", time.Now().UTC()); err != nil { t.Fatal(err) }
+	var staged int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
+	if staged != 1 { t.Fatalf("live idle writer staging rows = %d, want 1", staged) }
+	// Once the database lease expires, both its chunks and lease are reclaimed.
+	if _, err := db.Exec("UPDATE sftp_file_writer_leases SET lease_until=datetime('now','-1 minute') WHERE user_id=? AND stage_id=?", fs.userID, w.stageID); err != nil { t.Fatal(err) }
+	if err := reapExpiredFileWriteLeases(db, "sqlite", time.Now().UTC()); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
+	if staged != 0 { t.Fatalf("expired writer staging rows = %d, want 0", staged) }
+}
