@@ -38,6 +38,13 @@ func TestDatabaseFilesystemRoundTripAndRename(t *testing.T) {
 	defer db.Close()
 
 	if err := fs.mkdir("docs", 0755); err != nil { t.Fatal(err) }
+	rootEntries, err := fs.list("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rootEntries) != 1 || rootEntries[0].Name() != "docs" {
+		t.Fatalf("root listing = %#v, want only docs", rootEntries)
+	}
 	writer, err := fs.write("docs/report.txt")
 	if err != nil { t.Fatal(err) }
 	if _, err := writer.WriteAt([]byte("world"), 5); err != nil { t.Fatal(err) }
