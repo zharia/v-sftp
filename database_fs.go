@@ -287,7 +287,6 @@ func (w *dbWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed { return nil }
-	if err := w.flushStagedLocked(); err != nil { return err }
 	tx, err := w.fs.db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
@@ -306,8 +305,28 @@ func (w *dbWriter) Close() error {
 	if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
 		SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
 		WHERE user_id=? AND stage_id=?`), fileID, w.fs.userID, w.stageID); err != nil { return err }
+	// Publish the remaining bounded in-memory chunks in the same transaction.
+	indexes := make([]int64, 0, len(w.chunks))
+	for index := range w.chunks { indexes = append(indexes, index) }
+	for first := 0; first < len(indexes); first += 128 {
+		last := first + 128
+		if last > len(indexes) { last = len(indexes) }
+		values := make([]string, last-first)
+		args := make([]any, 0, (last-first)*4)
+		for i := first; i < last; i++ {
+			index := indexes[i]
+			values[i-first] = "(?,?,?,?)"
+			args = append(args, w.fs.userID, fileID, index, w.chunks[index])
+		}
+		query := "INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content) VALUES " +
+			strings.Join(values, ",") +
+			" ON CONFLICT(user_id,file_id,chunk_index) DO UPDATE SET content=excluded.content"
+		if _, err = tx.Exec(w.fs.q(query), args...); err != nil { return err }
+	}
 	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
 	if err = tx.Commit(); err != nil { return err }
+	w.chunks = nil
+	w.bufferedBytes = 0
 	w.closed = true
 	return nil
 }
