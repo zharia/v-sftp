@@ -239,7 +239,7 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 				args = append(args, w.fs.userID, w.stageID, off/databaseFileChunkSize+int64(i), p[start:start+databaseFileChunkSize])
 			}
 			query := "INSERT INTO sftp_file_write_staging(user_id,stage_id,chunk_index,content) VALUES " + strings.Join(values, ",") +
-				" ON CONFLICT(user_id,stage_id,chunk_index) DO UPDATE SET content=excluded.content"
+				" ON CONFLICT(user_id,stage_id,chunk_index) DO UPDATE SET content=excluded.content,updated_at=CURRENT_TIMESTAMP"
 			if _, err := tx.Exec(w.fs.q(query), args...); err != nil { return 0, err }
 		}
 		if err := tx.Commit(); err != nil { return 0, err }
@@ -265,7 +265,7 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 		copy(chunk[chunkOffset:chunkOffset+count], p[consumed:consumed+count])
 		if _, err := tx.Exec(w.fs.q(`INSERT INTO sftp_file_write_staging(user_id,stage_id,chunk_index,content)
 			VALUES(?,?,?,?) ON CONFLICT(user_id,stage_id,chunk_index)
-			DO UPDATE SET content=excluded.content`), w.fs.userID, w.stageID, chunkIndex, chunk); err != nil { return 0, err }
+			DO UPDATE SET content=excluded.content,updated_at=CURRENT_TIMESTAMP`), w.fs.userID, w.stageID, chunkIndex, chunk); err != nil { return 0, err }
 		consumed += count
 	}
 	if err := tx.Commit(); err != nil { return 0, err }
