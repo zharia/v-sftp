@@ -144,6 +144,10 @@ There are no custom scripts in this repository. Useful Go commands:
 - Default log file: `./logs/sftp.log` (rotated: max size ~20MB, 7 backups, 14 days, compressed)
 - Console logs are also emitted. Set `LOG_LEVEL=debug` for more detail.
 
+## Roadmap
+
+The current storage-foundation priorities and acceptance criteria are tracked in [ROADMAP.md](ROADMAP.md). Policy engines and external storage adapters are deliberately deferred until the database-backed SFTP foundation has passed the outstanding correctness, concurrency, and end-to-end verification work.
+
 ## Testing and benchmarks
 
 Run the automated tests and build:
