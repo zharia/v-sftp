@@ -430,3 +430,55 @@ func TestDatabaseFilesystemSetstatResizesChunkedPayload(t *testing.T) {
 	for i:=0;i<databaseFileChunkSize+10;i++ { if got[i]!=payload[i] { t.Fatalf("retained byte %d = %d, want %d",i,got[i],payload[i]) } }
 	for i:=databaseFileChunkSize+10;i<len(got);i++ { if got[i]!=0 { t.Fatalf("extended byte %d = %d, want zero",i,got[i]) } }
 }
+
+
+// The CI PostgreSQL service exercises the same chunked payload contract against
+// the network database driver, including migration of a legacy inline bytea.
+func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
+	dsn := os.Getenv("POSTGRES_TEST_DSN")
+	if dsn == "" { t.Skip("POSTGRES_TEST_DSN is not configured") }
+	db, err := sql.Open("postgres", dsn)
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func(){ _ = db.Close() })
+	if err := db.Ping(); err != nil { t.Fatalf("connect PostgreSQL test database: %v",err) }
+	for _, table := range []string{"sftp_file_chunks","sftp_files","sftp_users"} {
+		if _,err:=db.Exec("DROP TABLE IF EXISTS "+table); err!=nil { t.Fatal(err) }
+	}
+	t.Cleanup(func(){
+		for _,table:=range []string{"sftp_file_chunks","sftp_files","sftp_users"} { _,_ = db.Exec("DROP TABLE IF EXISTS "+table) }
+	})
+	if _,err:=db.Exec("CREATE TABLE sftp_users (id SERIAL PRIMARY KEY)"); err!=nil { t.Fatal(err) }
+	var userID int
+	if err:=db.QueryRow("INSERT INTO sftp_users DEFAULT VALUES RETURNING id").Scan(&userID); err!=nil { t.Fatal(err) }
+	if err:=ensureFilesystemSchema(db,"postgres"); err!=nil { t.Fatal(err) }
+	fs:=&databaseFileSystem{db:db,dbType:"postgres",userID:userID}
+	defer fs.close()
+	if err:=fs.ensureRoot(); err!=nil { t.Fatal(err) }
+
+	legacyPayload:=make([]byte,databaseFileChunkSize+23)
+	for i:=range legacyPayload { legacyPayload[i]=byte(i*19) }
+	if _,err:=db.Exec(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
+		VALUES($1,$2,'',FALSE,$3,420,$4,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,userID,"legacy.bin",legacyPayload,len(legacyPayload)); err!=nil { t.Fatal(err) }
+	if err:=ensureFileChunkSchema(db,"postgres"); err!=nil { t.Fatal(err) }
+	legacyReader,err:=fs.read("legacy.bin")
+	if err!=nil { t.Fatal(err) }
+	legacyGot:=make([]byte,len(legacyPayload))
+	if n,err:=legacyReader.ReadAt(legacyGot,0); err!=nil || n!=len(legacyGot) { t.Fatalf("legacy PostgreSQL read = %d, %v",n,err) }
+	for i:=range legacyPayload { if legacyGot[i]!=legacyPayload[i] { t.Fatalf("legacy PostgreSQL byte %d differs",i) } }
+
+	if err:=fs.mkdir("docs",0755); err!=nil { t.Fatal(err) }
+	payload:=make([]byte,3*databaseFileChunkSize+101)
+	for i:=range payload { payload[i]=byte(i*23) }
+	writer,err:=fs.write("docs/large.bin")
+	if err!=nil { t.Fatal(err) }
+	if n,err:=writer.WriteAt(payload,0); err!=nil || n!=len(payload) { t.Fatalf("PostgreSQL write = %d, %v",n,err) }
+	if err:=writer.(io.Closer).Close(); err!=nil { t.Fatal(err) }
+	reader,err:=fs.read("docs/large.bin")
+	if err!=nil { t.Fatal(err) }
+	if err:=fs.rename("docs","renamed"); err!=nil { t.Fatal(err) }
+	rangeOffset:=int64(databaseFileChunkSize-11)
+	rangeData:=make([]byte,databaseFileChunkSize+29)
+	if n,err:=reader.ReadAt(rangeData,rangeOffset); err!=nil || n!=len(rangeData) { t.Fatalf("cross-chunk PostgreSQL read = %d, %v",n,err) }
+	for i:=range rangeData { if rangeData[i]!=payload[int(rangeOffset)+i] { t.Fatalf("PostgreSQL range byte %d differs",i) } }
+	if err:=fs.remove("renamed/large.bin",false); err!=nil { t.Fatal(err) }
+}
