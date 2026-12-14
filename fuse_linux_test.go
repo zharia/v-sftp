@@ -340,7 +340,8 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	}
 	createdData, err := os.ReadFile(created)
 	if err != nil || string(createdData) != string(payload) {
-		t.Fatalf("read created FUSE file = %q, %v", createdData, err)
+		info, statErr := store.stat("created.txt")
+		t.Fatalf("read created FUSE file = %q, %v (database stat: %#v, %v)", createdData, err, info, statErr)
 	}
 	if err := os.Remove(created); err != nil { t.Fatalf("remove created FUSE file: %v", err) }
 
