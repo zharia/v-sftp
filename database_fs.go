@@ -558,6 +558,7 @@ func (w *dbWriter) Close() error {
 		if _, err = tx.Exec(w.fs.q(query), args...); err != nil { return err }
 	}
 	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
+	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
 	if err = tx.Commit(); err != nil { return err }
 	w.chunks = nil
 	w.bufferedBytes = 0
