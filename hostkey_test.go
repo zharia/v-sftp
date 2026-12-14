@@ -100,3 +100,18 @@ func mustReadFile(t *testing.T, path string) []byte {
 	}
 	return data
 }
+
+func TestLoadOrCreateHostKeyRotationUsesNewPersistentIdentity(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "host_key")
+	oldSigner, err := loadOrCreateHostKey(path)
+	if err != nil { t.Fatal(err) }
+	backup := filepath.Join(dir, "host_key.previous")
+	if err := os.Rename(path, backup); err != nil { t.Fatal(err) }
+	newSigner, err := loadOrCreateHostKey(path)
+	if err != nil { t.Fatalf("create rotated host key: %v", err) }
+	if string(oldSigner.PublicKey().Marshal()) == string(newSigner.PublicKey().Marshal()) { t.Fatal("rotation retained the previous host identity") }
+	reloaded, err := loadOrCreateHostKey(path)
+	if err != nil { t.Fatal(err) }
+	if string(newSigner.PublicKey().Marshal()) != string(reloaded.PublicKey().Marshal()) { t.Fatal("rotated host identity did not persist across reload") }
+}
