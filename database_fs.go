@@ -867,7 +867,7 @@ func (fs *databaseFileSystem) setattr(name string, mode *os.FileMode, size *int6
 	return tx.Commit()
 }
 
-func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat) error {
+func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat, attrFlags sftp.FileAttrFlags) error {
 	if attrs == nil {
 		return nil
 	}
@@ -886,17 +886,11 @@ func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat) error {
 	if err != nil {
 		return err
 	}
-	if attrs.Mode != 0 {
-		mode = int64(attrs.Mode & 0777)
-	}
-	if attrs.Mtime != 0 {
-		modTime = time.Unix(int64(attrs.Mtime), 0)
-	}
-	if attrs.Atime != 0 {
-		accessTime = time.Unix(int64(attrs.Atime), 0)
-	}
+	if attrFlags.Permissions { mode = int64(attrs.Mode & 0777) }
+	if attrFlags.Acmdtime { modTime = time.Unix(int64(attrs.Mtime), 0); accessTime = time.Unix(int64(attrs.Atime), 0) }
+	if attrFlags.Size && attrs.Size > uint64(1<<63-1) { return os.ErrInvalid }
 
-	if isDirectory || attrs.Size <= 0 || int64(attrs.Size) == size {
+	if isDirectory || !attrFlags.Size || int64(attrs.Size) == size {
 		_, err = fs.db.Exec(fs.q("UPDATE sftp_files SET mode=?,mod_time=?,access_time=?,revision=revision+1 WHERE user_id=? AND path=?"),
 			mode, modTime, accessTime, fs.userID, name)
 		return err
