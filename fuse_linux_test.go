@@ -246,7 +246,7 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	mountpoint := t.TempDir()
 	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite | PermDelete}
 	server, err := fusefs.Mount(mountpoint, root, &fusefs.Options{
-		MountOptions:fuse.MountOptions{FsName:"v-sftp-test", Name:"v-sftp integration test", Options:[]string{"default_permissions"}},
+		MountOptions:fuse.MountOptions{FsName:"v-sftp-test", Name:"v-sftp integration test", Options:nil},
 	})
 	if err != nil { t.Skipf("FUSE mount unavailable in this environment: %v", err) }
 	defer func() {
