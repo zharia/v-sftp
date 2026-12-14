@@ -12,7 +12,7 @@ import (
 // returned os.Root; absolute-path checks followed by ordinary os calls are
 // vulnerable to symlink and rename races.
 func openUserFilesystemRoot(user *User) (*os.Root, error) {
-	if user == nil || strings.TrimSpace(user.Username) == "" {
+	if user == nil || strings.TrimSpace(user.Username) == "" || user.Username == "." || user.Username == ".." || filepath.Base(user.Username) != user.Username || strings.ContainsAny(user.Username, `/\\`) {
 		return nil, errors.New("invalid user filesystem identity")
 	}
 
