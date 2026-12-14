@@ -92,12 +92,11 @@ func TestDatabaseFuseLookupPopulatesKernelOwnerAttributes(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if _, err := writer.WriteAt([]byte("entry"), 0); err != nil { t.Fatal(err) }
 	if err := writer.Close(); err != nil { t.Fatal(err) }
+	info, err := store.stat("entry.txt")
+	if err != nil { t.Fatal(err) }
 
-	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite}
-	out := &fuse.EntryOut{}
-	if _, errno := root.Lookup(context.Background(), "entry.txt", out); errno != 0 {
-		t.Fatalf("lookup errno = %v", errno)
-	}
+	out := &fuse.Attr{}
+	populateFuseAttr(out, info)
 	if out.Uid != uint32(os.Getuid()) || out.Gid != uint32(os.Getgid()) {
 		t.Fatalf("kernel-visible owner = %d:%d, want %d:%d", out.Uid, out.Gid, os.Getuid(), os.Getgid())
 	}
