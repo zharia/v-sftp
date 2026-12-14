@@ -24,17 +24,18 @@ type storageBenchmark struct {
 	root string
 	db   *sql.DB
 	fs   *databaseFileSystem
+	syncWrites bool
 }
 
 func newStorageBenchmark(b *testing.B, backend string) *storageBenchmark {
 	b.Helper()
 	root := b.TempDir()
 	switch backend {
-	case "filesystem":
+	case "filesystem", "filesystem-sync":
 		if err := os.MkdirAll(root, 0o755); err != nil {
 			b.Fatal(err)
 		}
-		return &storageBenchmark{name: backend, root: root}
+		return &storageBenchmark{name: backend, root: root, syncWrites: backend == "filesystem-sync"}
 	case "sqlite-disk", "sqlite-memory":
 		dsn := filepath.Join(root, "bench.db")
 		if backend == "sqlite-memory" {
@@ -70,6 +71,31 @@ func newStorageBenchmark(b *testing.B, backend string) *storageBenchmark {
 	default:
 		b.Fatalf("unknown benchmark backend %q", backend)
 		return nil
+	}
+
+	// The normal filesystem path mirrors the server's current Close-only
+	// behaviour. This additional benchmark forces file data to stable storage
+	// before Close, making its durability cost more comparable to a committed
+	// SQLite transaction.
+	for _, payloadSize := range payloadSizes {
+		b.Run("filesystem-sync/write/"+payloadSize.name, func(b *testing.B) {
+			store := newStorageBenchmark(b, "filesystem-sync")
+			if err := store.prepareDir("bench"); err != nil {
+				b.Fatal(err)
+			}
+			payload := make([]byte, payloadSize.size)
+			for i := range payload {
+				payload[i] = byte(i)
+			}
+			b.SetBytes(int64(len(payload)))
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := store.write("bench/payload.bin", payload); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -115,6 +141,12 @@ func (s *storageBenchmark) write(name string, payload []byte) error {
 			end = len(payload)
 		}
 		if _, err := file.WriteAt(payload[off:end], int64(off)); err != nil {
+			_ = file.Close()
+			return err
+		}
+	}
+	if s.syncWrites {
+		if err := file.Sync(); err != nil {
 			_ = file.Close()
 			return err
 		}
