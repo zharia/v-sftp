@@ -987,7 +987,7 @@ func TestDatabaseSFTPExclusiveCreateReservesPathAtOpen(t *testing.T) {
 	fs, db := testDatabaseFS(t)
 	defer db.Close()
 	if err := fs.mkdir("exclusive", 0755); err != nil { t.Fatal(err) }
-	handler := &SftpHandler{user: &User{Username: "exclusive", Perms: PermWrite}, logger: zap.NewNop().Sugar(), storageBackend: "database", dbFS: fs}
+	handler := &SftpHandler{user: &User{Username: "exclusive", Perms: PermWrite}, storageBackend: "database", dbFS: fs}
 	flags := sftp.Request{Filepath: "exclusive/new.bin", Flags: 2 | 8 | 32}
 	first, err := handler.openDatabaseWriter(&flags, flags.Pflags())
 	if err != nil { t.Fatalf("first exclusive open: %v", err) }
