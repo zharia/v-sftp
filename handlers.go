@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 		"time"
 
@@ -103,14 +102,20 @@ func (h *SftpHandler) openDatabaseWriter(r *sftp.Request, flags sftp.FileOpenFla
 	if flags.Creat && flags.Excl && exists { return nil, os.ErrExist }
 	if flags.Trunc {
 		if !exists && !flags.Creat { return nil, os.ErrNotExist }
-		return h.dbFS.write(name)
+		created, err := h.dbFS.write(name)
+		if err != nil { return nil, err }
+		writer, ok := created.(*dbWriter)
+		if !ok { return nil, errors.New("database backend returned an unsupported writer") }
+		return writer, nil
 	}
 	if exists {
 		return h.dbFS.writeExistingMode(name)
 	}
 	if !flags.Creat { return nil, os.ErrNotExist }
-	writer, err := h.dbFS.write(name)
+	created, err := h.dbFS.write(name)
 	if err != nil { return nil, err }
+	writer, ok := created.(*dbWriter)
+	if !ok { return nil, errors.New("database backend returned an unsupported writer") }
 	if flags.Excl { writer.exclusive = true }
 	return writer, nil
 }
