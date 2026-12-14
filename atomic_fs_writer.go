@@ -24,6 +24,7 @@ type atomicFSWriter struct {
 	file *os.File
 	target string
 	temp string
+	mode os.FileMode
 	appendOnly bool
 	exclusive bool
 	publishEmpty bool
@@ -52,7 +53,7 @@ func newAtomicFSWriter(root *os.Root, target string, flags sftp.FileOpenFlags) (
 		temp := filepath.Join(parent, atomicUploadTempPrefix+hex.EncodeToString(random[:]))
 		openFlags := os.O_RDWR | os.O_CREATE | os.O_EXCL
 		if flags.Append { openFlags |= os.O_APPEND }
-		file, err := root.OpenFile(temp, openFlags, 0644)
+		file, err := root.OpenFile(temp, openFlags, 0600)
 		if errors.Is(err, os.ErrExist) { continue }
 		if err != nil { return nil, err }
 		if exists && !flags.Trunc {
@@ -63,8 +64,7 @@ func newAtomicFSWriter(root *os.Root, target string, flags sftp.FileOpenFlags) (
 			if copyErr != nil { _ = file.Close(); _ = root.Remove(temp); return nil, copyErr }
 			if closeErr != nil { _ = file.Close(); _ = root.Remove(temp); return nil, closeErr }
 		}
-		if err := file.Chmod(mode); err != nil { _ = file.Close(); _ = root.Remove(temp); return nil, err }
-		return &atomicFSWriter{root: root, file: file, target: target, temp: temp, appendOnly: flags.Append, exclusive: flags.Creat && flags.Excl, publishEmpty: !exists || flags.Trunc}, nil
+		return &atomicFSWriter{root: root, file: file, target: target, temp: temp, mode: mode, appendOnly: flags.Append, exclusive: flags.Creat && flags.Excl, publishEmpty: !exists || flags.Trunc}, nil
 	}
 	return nil, errors.New("could not allocate a unique upload staging file")
 }
@@ -113,15 +113,16 @@ func (w *atomicFSWriter) Close() error {
 	w.closed = true
 	if w.failed != nil { w.abortLocked(); return w.failed }
 	if !w.dirty && !w.publishEmpty { w.abortLocked(); return nil }
+	if err := w.file.Chmod(w.mode); err != nil { w.abortLocked(); return err }
 	if err := w.file.Sync(); err != nil { w.abortLocked(); return err }
 	if err := w.file.Close(); err != nil { _ = w.root.Remove(w.temp); return err }
 	if w.exclusive {
 		if err := w.root.Link(w.temp, w.target); err != nil { _ = w.root.Remove(w.temp); return err }
 		if err := w.root.Remove(w.temp); err != nil { return err }
-		return nil
+		return syncRootDirectory(w.root, filepath.Dir(w.target))
 	}
 	if err := w.root.Rename(w.temp, w.target); err != nil { _ = w.root.Remove(w.temp); return err }
-	return nil
+	return syncRootDirectory(w.root, filepath.Dir(w.target))
 }
 
 var _ io.ReaderAt = (*atomicFSWriter)(nil)
