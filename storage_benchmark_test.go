@@ -271,6 +271,9 @@ func BenchmarkStorage(b *testing.B) {
 
 		b.Run(backend+"/rename-100x64KiB", func(b *testing.B) {
 			store := newStorageBenchmark(b, backend)
+			if err := store.prepareDir("bench"); err != nil {
+				b.Fatal(err)
+			}
 			if err := store.prepareDir("bench/source"); err != nil {
 				b.Fatal(err)
 			}
