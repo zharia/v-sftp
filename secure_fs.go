@@ -45,11 +45,6 @@ func openUserFilesystemRoot(user *User) (*os.Root, error) {
 		base.Close()
 		return nil, errors.New("user root cannot be the shared filesystem base")
 	}
-	if err := base.MkdirAll(rel, 0750); err != nil {
-		base.Close()
-		return nil, err
-	}
-
 	// Open each path component independently. os.Root confines traversal, but
 	// a symlink to another user's directory inside BASE_FS_ROOT would still
 	// cross account boundaries. Reject symlink components and verify the
@@ -61,6 +56,14 @@ func openUserFilesystemRoot(user *User) (*os.Root, error) {
 			continue
 		}
 		info, statErr := current.Lstat(component)
+		if os.IsNotExist(statErr) {
+			if mkdirErr := current.Mkdir(component, 0750); mkdirErr != nil && !os.IsExist(mkdirErr) {
+				for _, opened := range owned { opened.Close() }
+				base.Close()
+				return nil, mkdirErr
+			}
+			info, statErr = current.Lstat(component)
+		}
 		if statErr != nil {
 			for _, opened := range owned { opened.Close() }
 			base.Close()
