@@ -204,6 +204,7 @@ Requirements:
 - `/dev/fuse` accessible to the mounting user.
 - The user running the mount must have permission to access the configured database.
 - The selected v-sftp account must have read and list permissions. Write, delete, and directory mutation operations additionally require their corresponding v-sftp permissions.
+- The adapter enforces owner read/write/execute mode bits during lookup, open, and directory mutation. It does not use kernel `default_permissions`; mounted files are presented as owned by the mount process, because per-file UID/GID ownership is not modelled.
 
 Build and mount:
 
