@@ -165,8 +165,8 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 		currentSize, _, active := n.pending.Snapshot()
 		if active {
 			if value, ok := in.GetSize(); ok && value != uint64(currentSize) {
-				if value != 0 { return syscall.EBUSY }
-				if err := n.pending.TruncateZero(); err != nil { return fuseErr(err) }
+				if value > uint64(^uint64(0)>>1) { return syscall.EFBIG }
+				if err := n.pending.Truncate(int64(value)); err != nil { return fuseErr(err) }
 			}
 			var mode *os.FileMode
 			if value, ok := in.GetMode(); ok { v := os.FileMode(value); mode = &v }
