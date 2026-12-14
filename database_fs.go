@@ -50,8 +50,8 @@ func (fs *databaseFileSystem) clean(name string) (string, error) {
 }
 
 func (fs *databaseFileSystem) ensureRoot() error {
-	_, err := fs.db.Exec(fs.q(`INSERT INTO sftp_files (user_id, path, is_directory, content, mode, size, mod_time, access_time)
-		VALUES (?, '', TRUE, NULL, 493, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+	_, err := fs.db.Exec(fs.q(`INSERT INTO sftp_files (user_id, path, parent_path, is_directory, content, mode, size, mod_time, access_time)
+		VALUES (?, '', '', TRUE, NULL, 493, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 		ON CONFLICT(user_id, path) DO NOTHING`), fs.userID)
 	return err
 }
@@ -84,8 +84,8 @@ func (fs *databaseFileSystem) mkdir(name string, mode os.FileMode) error {
 	if name == "" { return fs.ensureRoot() }
 	parent := fs.parent(name)
 	parentEntry, parentErr := fs.get(parent); if parentErr != nil || !parentEntry.dir { return os.ErrNotExist }
-	if _, err = fs.db.Exec(fs.q(`INSERT INTO sftp_files(user_id,path,is_directory,content,mode,size,mod_time,access_time)
-		VALUES(?,?,TRUE,NULL,?,0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`), fs.userID, name, int64(mode.Perm())); err != nil { return err }
+	if _, err = fs.db.Exec(fs.q(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
+		VALUES(?,?,?,TRUE,NULL,?,0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`), fs.userID, name, parent, int64(mode.Perm())); err != nil { return err }
 	return nil
 }
 
@@ -201,10 +201,10 @@ func (w *dbWriter) Close() error {
 	var parentOK int
 	err = tx.QueryRow(w.fs.q("SELECT 1 FROM sftp_files WHERE user_id=? AND path=? AND is_directory=TRUE"), w.fs.userID, parent).Scan(&parentOK)
 	if err != nil { return os.ErrNotExist }
-	_, err = tx.Exec(w.fs.q(`INSERT INTO sftp_files(user_id,path,is_directory,content,mode,size,mod_time,access_time)
-		VALUES(?,?,FALSE,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
-		ON CONFLICT(user_id,path) DO UPDATE SET is_directory=FALSE,content=excluded.content,mode=excluded.mode,size=excluded.size,mod_time=CURRENT_TIMESTAMP`),
-		w.fs.userID, w.name, w.data, int64(w.mode.Perm()), len(w.data))
+	_, err = tx.Exec(w.fs.q(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
+		VALUES(?,?,?,FALSE,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+		ON CONFLICT(user_id,path) DO UPDATE SET parent_path=excluded.parent_path,is_directory=FALSE,content=excluded.content,mode=excluded.mode,size=excluded.size,mod_time=CURRENT_TIMESTAMP`),
+		w.fs.userID, w.name, parent, w.data, int64(w.mode.Perm()), len(w.data))
 	if err != nil { return err }
 	return tx.Commit()
 }
@@ -227,13 +227,12 @@ func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
 func (fs *databaseFileSystem) list(name string) ([]os.FileInfo, error) {
 	name, err := fs.clean(name); if err != nil { return nil, err }
 	e, err := fs.get(name); if err != nil { return nil, err }; if !e.dir { return nil, errors.New("not a directory") }
-	rows, err := fs.db.Query(fs.q("SELECT path,is_directory,mode,size,mod_time,access_time FROM sftp_files WHERE user_id=?"), fs.userID)
+	rows, err := fs.db.Query(fs.q("SELECT path,is_directory,mode,size,mod_time,access_time FROM sftp_files WHERE user_id=? AND parent_path=?"), fs.userID, name)
 	if err != nil { return nil, err }; defer rows.Close()
 	var out []os.FileInfo
 	for rows.Next() {
 		var p string; var dir bool; var mode, size int64; var mod, atime time.Time
 		if err := rows.Scan(&p,&dir,&mode,&size,&mod,&atime); err != nil { return nil, err }
-		if p == name || fs.parent(p) != name { continue }
 		m := os.FileMode(mode); if dir { m |= os.ModeDir }
 		out = append(out, dbFileInfo{name:path.Base(p), size:size, mode:m, mod:mod})
 	}
@@ -296,7 +295,7 @@ func (fs *databaseFileSystem) rename(oldName, newName string) error {
 
 	for _, source := range paths {
 		destination := newName + strings.TrimPrefix(source, oldName)
-		if _, err := tx.Exec(fs.q("UPDATE sftp_files SET path=? WHERE user_id=? AND path=?"), destination, fs.userID, source); err != nil {
+		if _, err := tx.Exec(fs.q("UPDATE sftp_files SET path=?,parent_path=? WHERE user_id=? AND path=?"), destination, fs.parent(destination), fs.userID, source); err != nil {
 			return err
 		}
 	}
