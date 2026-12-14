@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"strings"
 	"time"
 
@@ -168,10 +172,30 @@ func main() {
 	healthState.ready.Store(true)
 	logger.Infof("Health endpoints listening on %s (/livez, /readyz)", healthAddr)
 
+	// Stop accepting new sessions on SIGTERM/SIGINT, then close active
+	// transports so SFTP handlers can release staged writers and resources.
+	shutdownSignal := make(chan os.Signal, 1)
+	signal.Notify(shutdownSignal, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(shutdownSignal)
+	go func() {
+		<-shutdownSignal
+		healthState.ready.Store(false)
+		_ = listener.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = healthServer.Shutdown(ctx)
+	}()
+
+	var activeMu sync.Mutex
+	activeConnections := make(map[net.Conn]struct{})
+	var sessions sync.WaitGroup
 	connectionSlots := make(chan struct{}, 256)
 	for {
 		nConn, err := listener.Accept()
 		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				break
+			}
 			logger.Errorf("Failed to accept incoming connection: %v", err)
 			continue
 		}
@@ -182,8 +206,18 @@ func main() {
 			_ = nConn.Close()
 			continue
 		}
+		activeMu.Lock()
+		activeConnections[nConn] = struct{}{}
+		activeMu.Unlock()
+		sessions.Add(1)
 		go func(conn net.Conn) {
+			defer sessions.Done()
 			defer conn.Close()
+			defer func() {
+				activeMu.Lock()
+				delete(activeConnections, conn)
+				activeMu.Unlock()
+			}()
 			defer func() { <-connectionSlots }()
 			_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 			sshConn, chans, reqs, err := ssh.NewServerConn(conn, sshConfig)
@@ -207,7 +241,9 @@ func main() {
 					logger.Errorf("Could not accept channel: %v", err)
 					continue
 				}
+				sessions.Add(1)
 				go func(in <-chan *ssh.Request) {
+					defer sessions.Done()
 					for req := range in {
 						if req.Type == "subsystem" && len(req.Payload) >= 4 && string(req.Payload[4:]) == "sftp" {
 							// Handle SFTP subsystem request
@@ -259,6 +295,29 @@ func main() {
 			}
 		}(nConn)
 	}
+
+	// Closing transports above interrupts active SFTP sessions. Wait briefly
+	// for handlers to unwind and complete their staged-write cleanup.
+	activeMu.Lock()
+	for conn := range activeConnections {
+		_ = conn.Close()
+	}
+	activeMu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		sessions.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		logger.Info("All SFTP sessions stopped cleanly")
+	case <-time.After(20 * time.Second):
+		logger.Warn("Timed out waiting for SFTP sessions to stop")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = healthServer.Shutdown(ctx)
+	logger.Info("v-sftp shutdown complete")
 }
 
 // loadOrCreateHostKey loads an existing persistent SSH host key or creates one
