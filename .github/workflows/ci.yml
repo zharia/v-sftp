@@ -24,7 +24,7 @@ jobs:
       - run: go test ./...
       - run: go build ./...
       - name: Benchmark Go storage backends
-        run: go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=1s
+        run: go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=250ms
       - name: Build lwext4 with RAM block device
         run: |
           git clone https://github.com/gkostka/lwext4.git "$RUNNER_TEMP/lwext4"
