@@ -16,9 +16,43 @@ This is a filesystem-engine benchmark, not an end-to-end SFTP benchmark. It excl
 
 ## Latest results
 
-The lwext4 RAM-block-device benchmark has been added to CI. Fresh measurements are pending the first successful run of the new C build and benchmark step. The earlier tmpfs figures have been retired; they were not measurements of an in-process filesystem engine and must not be used as the RAM-filesystem baseline.
+GitHub Actions run [#55](https://github.com/zharia/v-sftp/actions/runs/49298899051), 2026-12-14, passed the Go tests, build, Go storage benchmarks, lwext4 library build, and RAM-block-device filesystem benchmark.
 
-The existing Go backend baseline remains available for reference, but it does not include the new lwext4 measurements. Once CI completes, its exact output will be recorded here.
+### lwext4 ext4 on RAM block device
+
+- Upstream: `gkostka/lwext4` commit `b2d8fe025940cf4091fc40334aedd64d56034cdc`
+- RAM medium: 16 MiB byte array, exposed through 512-byte sector callbacks.
+- Filesystem: ext4, 4 KiB blocks, journaling enabled.
+- Timed regions exclude mkfs, mount, and fixture setup.
+- Results below are C filesystem API measurements from the CI runner.
+
+| Operation | Size | Time/op | Throughput |
+|---|---:|---:|---:|
+| Write | 4 KiB | **5.33 µs** | 732.6 MiB/s |
+| Write | 1 MiB | **72.59 µs** | 13,775.1 MiB/s |
+| Read | 4 KiB | **741 ns** | 5,270.4 MiB/s |
+| Read | 1 MiB | **40.06 µs** | 24,964.2 MiB/s |
+| Inode lookup | 4 KiB file | 563 ns | — |
+| Inode lookup | 1 MiB file | 555 ns | — |
+| List 100 files | directory | 15.94 µs | — |
+
+The RAM filesystem is an actual ext4 implementation operating on a memory-resident block device. The old tmpfs figures have been retired.
+
+### Go storage backend baseline from the same CI run
+
+| Operation | Host filesystem | SQLite disk | SQLite memory |
+|---|---:|---:|---:|
+| Write 4 KiB | 358.5 µs | 1.998 ms | 119.9 µs |
+| Read 4 KiB | 3.48 µs | 77.2 µs | 60.1 µs |
+| Write 1 MiB | 4.21 ms | 4.56 ms | 2.42 ms |
+| Read 1 MiB | 46.5 µs | 4.90 ms | 4.81 ms |
+| Stat (7-byte file) | 922 ns | 30.3 µs | 25.1 µs |
+| Stat (1 MiB file) | 960 ns | 57.0 µs | 44.0 µs |
+| List 100 files | 32.1 µs | 426.4 µs | 418.4 µs |
+
+The separate host-filesystem durability comparison measured 617.5 µs for 4 KiB writes and 6.01 ms for 1 MiB writes with explicit `fsync`.
+
+**Important comparison boundary:** lwext4 figures are from a C filesystem API using one large write call per file, while the Go figures measure v-sftp's Go storage adapters (which issue 32 KiB chunks for writes). They are useful for comparing the relative scale of real ext4-on-RAM operations against the current Go storage backends, but are not a controlled language-neutral benchmark or a claim that lwext4 is a drop-in replacement for v-sftp storage.
 
 ## SQLite optimisations
 
