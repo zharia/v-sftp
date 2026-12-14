@@ -246,6 +246,7 @@ type dbWriter struct {
 	modTime *time.Time
 	accessTime *time.Time
 	baseFileID int64
+	baseRevision int64
 	baseSize int64
 	preserveBase bool
 	appendOnly bool
@@ -557,15 +558,16 @@ func (w *dbWriter) Close() error {
 	}
 	var fileID int64
 	if w.preserveBase {
-		var currentSize int64
-		err = tx.QueryRow(w.fs.q("SELECT id,size FROM sftp_files WHERE user_id=? AND path=? AND is_directory=FALSE"), w.fs.userID, w.name).Scan(&fileID, &currentSize)
+		var currentSize, currentRevision int64
+		err = tx.QueryRow(w.fs.q("SELECT id,size,revision FROM sftp_files WHERE user_id=? AND path=? AND is_directory=FALSE"), w.fs.userID, w.name).Scan(&fileID, &currentSize, &currentRevision)
 		if errors.Is(err, sql.ErrNoRows) { return os.ErrNotExist }
 		if err != nil { return err }
 		if fileID != w.baseFileID { return os.ErrExist }
+		if currentRevision != w.baseRevision { return errors.New("concurrent write conflict: base file revision changed") }
 		if w.appendOnly && currentSize != w.baseSize { return errors.New("append conflict") }
 		if currentSize > w.size { w.size = currentSize }
-		if _, err = tx.Exec(w.fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=COALESCE(?,CURRENT_TIMESTAMP),access_time=COALESCE(?,access_time) WHERE user_id=? AND id=?"),
-			int64(w.mode.Perm()), w.size, w.modTime, w.accessTime, w.fs.userID, fileID); err != nil { return err }
+		if _, err = tx.Exec(w.fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=COALESCE(?,CURRENT_TIMESTAMP),access_time=COALESCE(?,access_time),revision=revision+1 WHERE user_id=? AND id=? AND revision=?"),
+			int64(w.mode.Perm()), w.size, w.modTime, w.accessTime, w.fs.userID, fileID, w.baseRevision); err != nil { return err }
 		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
 			SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
 			WHERE user_id=? AND stage_id=?
@@ -612,11 +614,11 @@ func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
 	return fs.writeMode(name, 0644)
 }
 
-func (fs *databaseFileSystem) newWriter(name string, mode os.FileMode, baseFileID int64, baseSize int64, preserveBase bool) (*dbWriter, error) {
+func (fs *databaseFileSystem) newWriter(name string, mode os.FileMode, baseFileID int64, baseRevision int64, baseSize int64, preserveBase bool) (*dbWriter, error) {
 	stageToken := make([]byte, 16)
 	if _, err := rand.Read(stageToken); err != nil { return nil, err }
 	writer := &dbWriter{fs:fs, name:name, stageID:hex.EncodeToString(stageToken), chunks:make(map[int64][]byte),
-		mode:mode.Perm(), size:baseSize, baseFileID:baseFileID, baseSize:baseSize, preserveBase:preserveBase}
+		mode:mode.Perm(), size:baseSize, baseFileID:baseFileID, baseRevision:baseRevision, baseSize:baseSize, preserveBase:preserveBase}
 	_, err := fs.db.Exec(fs.q(`INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until) VALUES(?,?,?)`),
 		fs.userID, writer.stageID, time.Now().UTC().Add(databaseWriterLeaseDuration))
 	if err != nil { return nil, err }
@@ -634,7 +636,7 @@ func (fs *databaseFileSystem) writeMode(name string, mode os.FileMode) (io.Write
 	if err != nil && !errors.Is(err, sql.ErrNoRows) { return nil, err }
 	parent := fs.parent(name)
 	parentInfo, parentErr := fs.stat(parent); if parentErr != nil || !parentInfo.IsDir() { return nil, os.ErrNotExist }
-	return fs.newWriter(name, mode, 0, 0, false)
+	return fs.newWriter(name, mode, 0, 0, 0, false)
 }
 
 // writeExistingMode opens an existing regular file for a non-truncating
@@ -643,14 +645,14 @@ func (fs *databaseFileSystem) writeMode(name string, mode os.FileMode) (io.Write
 func (fs *databaseFileSystem) writeExistingMode(name string) (*dbWriter, error) {
 	name, err := fs.clean(name); if err != nil { return nil, err }
 	if name == "" { return nil, errors.New("cannot write root directory") }
-	var fileID, size, mode int64
+	var fileID, revision, size, mode int64
 	var isDirectory bool
-	err = fs.db.QueryRow(fs.q("SELECT id,is_directory,size,mode FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).
+	err = fs.db.QueryRow(fs.q("SELECT id,is_directory,size,mode,revision FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).
 		Scan(&fileID, &isDirectory, &size, &mode)
 	if errors.Is(err, sql.ErrNoRows) { return nil, os.ErrNotExist }
 	if err != nil { return nil, err }
 	if isDirectory { return nil, errors.New("is a directory") }
-	return fs.newWriter(name, os.FileMode(mode), fileID, size, true)
+	return fs.newWriter(name, os.FileMode(mode), fileID, revision, size, true)
 }
 
 func (fs *databaseFileSystem) list(name string) ([]os.FileInfo, error) {
