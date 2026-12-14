@@ -257,15 +257,23 @@ func BenchmarkStorage(b *testing.B) {
 			if err := store.write("bench/large-payload.bin", payload); err != nil {
 				b.Fatal(err)
 			}
-			dst := make([]byte, 32*1024)
 			const offset = 512 * 1024
-			b.SetBytes(int64(len(dst)))
-			b.ReportAllocs()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				if err := store.readAt("bench/large-payload.bin", dst, offset); err != nil {
-					b.Fatal(err)
-				}
+			for _, readSize := range []int{4 * 1024, 16 * 1024, 32 * 1024, 64 * 1024, 256 * 1024, 1024 * 1024} {
+				b.Run(fmt.Sprintf("range-%dKiB", readSize/1024), func(b *testing.B) {
+					dst := make([]byte, readSize)
+					readOffset := offset
+					if readSize == 1024*1024 {
+						readOffset = 0
+					}
+					b.SetBytes(int64(len(dst)))
+					b.ReportAllocs()
+					b.ResetTimer()
+					for i := 0; i < b.N; i++ {
+						if err := store.readAt("bench/large-payload.bin", dst, readOffset); err != nil {
+							b.Fatal(err)
+						}
+					}
+				})
 			}
 		})
 
