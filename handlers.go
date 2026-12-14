@@ -142,7 +142,6 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 		newPath, err := virtualPath(r.Target)
 		if err != nil { return err }
 		if path == "." || newPath == "." { return os.ErrPermission }
-		if err := h.root.MkdirAll(filepath.Dir(newPath), 0755); err != nil { return err }
 		if err := h.root.Rename(path, newPath); err != nil {
 			h.logger.Errorf("Error renaming file: %v", err)
 			return err
