@@ -13,7 +13,8 @@ import (
 
 func passwordAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *authAttemptLimiter, dummyHash []byte) ssh.PasswordCallback {
 	return func(conn ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
-		if !limiter.Allow(conn.RemoteAddr().String(), time.Now()) { return nil, errors.New("authentication failed") }
+		now := time.Now()
+		if !limiter.Allow(conn.RemoteAddr().String(), now) || !limiter.AllowAccount(conn.User(), now) { return nil, errors.New("authentication failed") }
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		user, lookupErr := store.FetchUserByUsername(ctx, conn.User())
