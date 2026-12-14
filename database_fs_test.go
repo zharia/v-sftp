@@ -143,3 +143,66 @@ func TestDatabaseFilesystemUserIsolationAndTraversal(t *testing.T) {
 	if _, err := other.stat("private"); !os.IsNotExist(err) { t.Fatalf("other user can see private directory (stat error: %v)", err) }
 	if _, err := fs.stat("../outside"); !os.IsPermission(err) { t.Fatalf("traversal error = %v, want permission denied", err) }
 }
+
+
+func TestDatabaseFilesystemReadAtFetchesRequestedRanges(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	if err := fs.mkdir("docs", 0755); err != nil {
+		t.Fatal(err)
+	}
+	payload := make([]byte, 1024*1024)
+	for i := range payload {
+		payload[i] = byte(i * 31)
+	}
+	writer, err := fs.write("docs/large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) {
+		t.Fatalf("write = %d, %v; want %d, nil", n, err, len(payload))
+	}
+	if err := writer.(io.Closer).Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := fs.read("docs/large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := make([]byte, 32*1024)
+	offset := int64(384 * 1024)
+	n, err := reader.ReadAt(chunk, offset)
+	if err != nil {
+		t.Fatalf("range read: %v", err)
+	}
+	if n != len(chunk) {
+		t.Fatalf("range read = %d bytes, want %d", n, len(chunk))
+	}
+	for i, got := range chunk {
+		if want := payload[int(offset)+i]; got != want {
+			t.Fatalf("byte %d = %d, want %d", i, got, want)
+		}
+	}
+
+	// A read crossing EOF returns the available bytes and io.EOF, as required
+	// by io.ReaderAt.
+	tail := make([]byte, 32)
+	n, err = reader.ReadAt(tail, int64(len(payload)-7))
+	if n != 7 || err != io.EOF {
+		t.Fatalf("tail read = %d, %v; want 7, io.EOF", n, err)
+	}
+	if string(tail[:n]) != string(payload[len(payload)-7:]) {
+		t.Fatal("tail read returned incorrect bytes")
+	}
+	if n, err = reader.ReadAt(tail, int64(len(payload))); n != 0 || err != io.EOF {
+		t.Fatalf("read at EOF = %d, %v; want 0, io.EOF", n, err)
+	}
+	if n, err = reader.ReadAt(nil, 0); n != 0 || err != nil {
+		t.Fatalf("zero-length read = %d, %v; want 0, nil", n, err)
+	}
+	if n, err = reader.ReadAt(tail, -1); n != 0 || !os.IsInvalid(err) {
+		t.Fatalf("negative-offset read = %d, %v; want invalid argument", n, err)
+	}
+}
