@@ -856,6 +856,62 @@ func (fs *databaseFileSystem) rename(oldName, newName string) error {
 	return tx.Commit()
 }
 
+// renameReplace implements POSIX-style rename replacement for FUSE. The
+// destination is removed and the source subtree is rebound in one transaction;
+// file payload chunks belonging to the source are never copied.
+func (fs *databaseFileSystem) renameReplace(oldName, newName string) error {
+	oldName, err := fs.clean(oldName)
+	if err != nil { return err }
+	newName, err = fs.clean(newName)
+	if err != nil { return err }
+	if oldName == "" || newName == "" || strings.HasPrefix(newName, oldName+"/") { return os.ErrInvalid }
+	if oldName == newName { return nil }
+	tx, err := fs.db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+
+	var sourceID int64
+	var sourceDir bool
+	if err := tx.QueryRow(fs.q("SELECT id,is_directory FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, oldName).Scan(&sourceID, &sourceDir); err != nil {
+		if errors.Is(err, sql.ErrNoRows) { return os.ErrNotExist }
+		return err
+	}
+	parent := fs.parent(newName)
+	var parentIsDir bool
+	if err := tx.QueryRow(fs.q("SELECT is_directory FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, parent).Scan(&parentIsDir); err != nil || !parentIsDir { return os.ErrNotExist }
+
+	var destinationID int64
+	var destinationDir bool
+	destErr := tx.QueryRow(fs.q("SELECT id,is_directory FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, newName).Scan(&destinationID, &destinationDir)
+	if destErr != nil && !errors.Is(destErr, sql.ErrNoRows) { return destErr }
+	if destErr == nil {
+		if sourceDir && !destinationDir { return errors.New("not a directory") }
+		if !sourceDir && destinationDir { return errors.New("is a directory") }
+		if destinationDir {
+			var child int
+			err := tx.QueryRow(fs.q("SELECT 1 FROM sftp_files WHERE user_id=? AND parent_path=? LIMIT 1"), fs.userID, newName).Scan(&child)
+			if err == nil { return errors.New("directory not empty") }
+			if !errors.Is(err, sql.ErrNoRows) { return err }
+		} else {
+			if _, err := tx.Exec(fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=?"), fs.userID, destinationID); err != nil { return err }
+		}
+		if _, err := tx.Exec(fs.q("DELETE FROM sftp_files WHERE user_id=? AND id=?"), fs.userID, destinationID); err != nil { return err }
+	}
+
+	prefixLength := utf8.RuneCountInString(oldName) + 1
+	result, err := tx.Exec(fs.q(`UPDATE sftp_files
+		SET path=? || substr(path, ?),
+		    parent_path=CASE WHEN path=? THEN ? ELSE ? || substr(parent_path, ?) END
+		WHERE user_id=? AND (path=? OR substr(path,1,?)=?)`),
+		newName, prefixLength, oldName, parent, newName, prefixLength,
+		fs.userID, oldName, prefixLength, oldName+"/")
+	if err != nil { return err }
+	updated, err := result.RowsAffected()
+	if err != nil { return err }
+	if updated == 0 { return os.ErrNotExist }
+	return tx.Commit()
+}
+
 func (fs *databaseFileSystem) stat(name string) (os.FileInfo, error) {
 	name, err := fs.clean(name)
 	if err != nil {
