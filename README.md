@@ -195,6 +195,34 @@ Use a real bcrypt hash and an appropriately provisioned account. Public keys sho
 
 The server creates required data and log directories as needed. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
 
+## Linux FUSE database mount
+
+On Linux, v-sftp can expose one database-backed user's virtual root as a local filesystem mount. This is a **read-only** view in the initial release: local applications can browse directories, inspect metadata, and read file contents directly from SQLite or PostgreSQL without downloading the files through SFTP first.
+
+Requirements:
+- Linux with kernel FUSE support.
+- `/dev/fuse` accessible to the mounting user.
+- The user running the mount must have permission to access the configured database.
+- The selected v-sftp account must have both read and list permissions.
+
+Build and mount:
+
+```sh
+go build -o v-sftp .
+mkdir -p /mnt/v-sftp/alice
+./v-sftp mount-db-fuse alice /mnt/v-sftp/alice
+```
+
+The command loads the same `.env`, `DB_TYPE`, and `DB_DSN` configuration as the SFTP service. It mounts only the named account's virtual root, and enforces that account's read/list permission bits. The mount is read-only at both the FUSE mount and file-open layers; write attempts fail with `EROFS`.
+
+Unmount from another terminal:
+
+```sh
+fusermount3 -u /mnt/v-sftp/alice
+```
+
+The mount process remains in the foreground until the mount is unmounted or the process exits. Do not run the SFTP daemon and FUSE mount with different database files or connection settings if they are intended to expose the same data.
+
 ## Development
 
 ### Core checks
