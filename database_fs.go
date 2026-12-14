@@ -297,6 +297,13 @@ func (w *dbWriter) fenceLeaseTx(tx *sql.Tx) error {
 	if changed != 1 { err := errors.New("database writer lease is absent or expired"); w.recordLeaseFailure(err); return err }
 	return nil
 }
+// TransferError is invoked by pkg/sftp when the transport fails before the
+// client sends a successful CLOSE. Mark the writer terminal so cleanup cannot
+// accidentally publish a partial upload.
+func (w *dbWriter) TransferError(err error) {
+	if err != nil { w.recordLeaseFailure(fmt.Errorf("SFTP transfer interrupted: %w", err)) }
+}
+
 func (w *dbWriter) recordLeaseFailure(err error) {
 	if err == nil { return }
 	w.leaseMu.Lock()
