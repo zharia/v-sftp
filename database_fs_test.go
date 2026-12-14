@@ -52,7 +52,7 @@ func TestDatabaseFilesystemWriteStagesChunksBeforeAtomicPublish(t *testing.T) {
 
 	writer, err := fs.write("staged/large.bin")
 	if err != nil { t.Fatal(err) }
-	w := writer.(*dbWriter)
+	w := writer
 	payload := make([]byte, databaseFileChunkSize*3+17)
 	for i := range payload { payload[i] = byte(i*31 + 7) }
 
