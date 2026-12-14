@@ -227,16 +227,21 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 	// and one round trip per chunk. The caller owns p until Exec returns.
 	if off%databaseFileChunkSize == 0 && int64(len(p))%databaseFileChunkSize == 0 {
 		count := len(p) / databaseFileChunkSize
-		values := make([]string, count)
-		args := make([]any, 0, count*4)
-		for i := 0; i < count; i++ {
-			start := i * databaseFileChunkSize
-			values[i] = "(?,?,?,?)"
-			args = append(args, w.fs.userID, w.stageID, off/databaseFileChunkSize+int64(i), p[start:start+databaseFileChunkSize])
+		const maxChunksPerStatement = 128 // 512 bind parameters, below PostgreSQL's limit.
+		for first := 0; first < count; first += maxChunksPerStatement {
+			last := first + maxChunksPerStatement
+			if last > count { last = count }
+			values := make([]string, last-first)
+			args := make([]any, 0, (last-first)*4)
+			for i := first; i < last; i++ {
+				start := i * databaseFileChunkSize
+				values[i-first] = "(?,?,?,?)"
+				args = append(args, w.fs.userID, w.stageID, off/databaseFileChunkSize+int64(i), p[start:start+databaseFileChunkSize])
+			}
+			query := "INSERT INTO sftp_file_write_staging(user_id,stage_id,chunk_index,content) VALUES " + strings.Join(values, ",") +
+				" ON CONFLICT(user_id,stage_id,chunk_index) DO UPDATE SET content=excluded.content"
+			if _, err := tx.Exec(w.fs.q(query), args...); err != nil { return 0, err }
 		}
-		query := "INSERT INTO sftp_file_write_staging(user_id,stage_id,chunk_index,content) VALUES " + strings.Join(values, ",") +
-			" ON CONFLICT(user_id,stage_id,chunk_index) DO UPDATE SET content=excluded.content"
-		if _, err := tx.Exec(w.fs.q(query), args...); err != nil { return 0, err }
 		if err := tx.Commit(); err != nil { return 0, err }
 		if end > w.size { w.size = end }
 		return len(p), nil
