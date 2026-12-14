@@ -213,17 +213,17 @@ func TestDatabaseFilesystemRenameMovesPathsWithoutInvalidatingOpenReader(t *test
 	fs, db := testDatabaseFS(t)
 	defer db.Close()
 
-	if err := fs.mkdir("before", 0755); err != nil {
+	if err := fs.mkdir("before-東京", 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.mkdir("before/nested", 0755); err != nil {
+	if err := fs.mkdir("before-東京/nested", 0755); err != nil {
 		t.Fatal(err)
 	}
 	payload := make([]byte, 1024*1024)
 	for i := range payload {
 		payload[i] = byte(i * 17)
 	}
-	writer, err := fs.write("before/nested/large.bin")
+	writer, err := fs.write("before-東京/nested/large.bin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,17 +234,17 @@ func TestDatabaseFilesystemRenameMovesPathsWithoutInvalidatingOpenReader(t *test
 		t.Fatal(err)
 	}
 
-	reader, err := fs.read("before/nested/large.bin")
+	reader, err := fs.read("before-東京/nested/large.bin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.rename("before", "after"); err != nil {
+	if err := fs.rename("before-東京", "after-東京"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fs.stat("after/nested/large.bin"); err != nil {
+	if _, err := fs.stat("after-東京/nested/large.bin"); err != nil {
 		t.Fatalf("renamed file missing: %v", err)
 	}
-	if _, err := fs.stat("before/nested/large.bin"); !os.IsNotExist(err) {
+	if _, err := fs.stat("before-東京/nested/large.bin"); !os.IsNotExist(err) {
 		t.Fatalf("old path still exists: %v", err)
 	}
 
