@@ -2,7 +2,7 @@ name: Package validation
 
 on:
   push:
-    branches: [main, development]
+    branches: [main]
     paths:
       - ".goreleaser.yaml"
       - "packaging/**"
