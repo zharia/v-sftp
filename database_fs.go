@@ -269,19 +269,34 @@ func (fs *databaseFileSystem) rename(oldName, newName string) error {
 	parentInfo, parentErr := fs.stat(parent)
 	if parentErr != nil || !parentInfo.IsDir() { return os.ErrNotExist }
 	tx, err := fs.db.Begin(); if err != nil { return err }; defer tx.Rollback()
-	rows, err := tx.Query(fs.q("SELECT path,is_directory,content,mode,size,mod_time,access_time FROM sftp_files WHERE user_id=? AND (path=? OR substr(path,1,?)=?)"), fs.userID, oldName, len(oldName)+1, oldName+"/")
-	if err != nil { return err }
-	type item struct { p string; d bool; b []byte; m, s int64; mt, at time.Time }
-	var items []item
-	for rows.Next() { var v item; if err := rows.Scan(&v.p,&v.d,&v.b,&v.m,&v.s,&v.mt,&v.at); err != nil { rows.Close(); return err }; items=append(items,v) }
-	if err := rows.Err(); err != nil { rows.Close(); return err }; rows.Close()
-	_, err = tx.Exec(fs.q("DELETE FROM sftp_files WHERE user_id=? AND (path=? OR substr(path,1,?)=?)"), fs.userID, newName, len(newName)+1, newName+"/"); if err != nil { return err }
-	_, err = tx.Exec(fs.q("DELETE FROM sftp_files WHERE user_id=? AND (path=? OR substr(path,1,?)=?)"), fs.userID, oldName, len(oldName)+1, oldName+"/"); if err != nil { return err }
-	for _, v := range items {
-		dest := newName + strings.TrimPrefix(v.p, oldName)
-		_, err = tx.Exec(fs.q("INSERT INTO sftp_files(user_id,path,is_directory,content,mode,size,mod_time,access_time) VALUES(?,?,?,?,?,?,?,?)"), fs.userID,dest,v.d,v.b,v.m,v.s,v.mt,v.at)
-		if err != nil { return err }
+	// Moving a subtree changes only path metadata. Do not fetch and reinsert
+	// every descendant BLOB: large directory renames should remain metadata work.
+	rows, err := tx.Query(fs.q("SELECT path FROM sftp_files WHERE user_id=? AND (path=? OR substr(path,1,?)=?)"), fs.userID, oldName, len(oldName)+1, oldName+"/")
+	if err != nil {
+		return err
 	}
+	var paths []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			rows.Close()
+			return err
+		}
+		paths = append(paths, p)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	for _, source := range paths {
+		destination := newName + strings.TrimPrefix(source, oldName)
+		if _, err := tx.Exec(fs.q("UPDATE sftp_files SET path=? WHERE user_id=? AND path=?"), destination, fs.userID, source); err != nil {
+			return err
+		}
+	}
+
 	return tx.Commit()
 }
 
