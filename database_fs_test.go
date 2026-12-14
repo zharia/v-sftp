@@ -204,6 +204,19 @@ func TestDatabaseFilesystemReadAtFetchesRequestedRanges(t *testing.T) {
 		}
 	}
 
+	// An unaligned request straddling two independently stored chunks must
+	// return a contiguous byte range without exposing chunk boundaries.
+	boundaryOffset := int64(databaseFileChunkSize - 17)
+	boundary := make([]byte, 97)
+	if n, err := reader.ReadAt(boundary, boundaryOffset); err != nil || n != len(boundary) {
+		t.Fatalf("cross-chunk read = %d, %v; want %d, nil", n, err, len(boundary))
+	}
+	for i, got := range boundary {
+		if want := payload[int(boundaryOffset)+i]; got != want {
+			t.Fatalf("cross-chunk byte %d = %d, want %d", i, got, want)
+		}
+	}
+
 	// A read crossing EOF returns the available bytes and io.EOF, as required
 	// by io.ReaderAt.
 	tail := make([]byte, 32)
@@ -385,7 +398,7 @@ func TestEnsureFileChunkSchemaMigratesLegacyPayload(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if err := ensureFileChunkSchema(db,"sqlite"); err != nil { t.Fatal(err) }
 	var legacy any
-	if err := db.QueryRow("SELECT content FROM sftp_files WHERE user_id=? AND path=?","7","legacy.bin").Scan(&legacy); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT content FROM sftp_files WHERE user_id=? AND path=?",fs.userID,"legacy.bin").Scan(&legacy); err != nil { t.Fatal(err) }
 	if legacy != nil { t.Fatal("legacy inline payload was not cleared") }
 	var chunks int
 	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_chunks WHERE user_id=? AND file_id=(SELECT id FROM sftp_files WHERE user_id=? AND path=?)",fs.userID,fs.userID,"legacy.bin").Scan(&chunks); err != nil { t.Fatal(err) }
