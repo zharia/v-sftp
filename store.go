@@ -456,12 +456,18 @@ func reapExpiredFileWriteLeases(db *sql.DB, dbType string, now time.Time) error 
 	tx, err := db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
+	leaseExpired := "l.lease_until < ?"
+	deleteExpired := "lease_until < ?"
+	if !isPostgres {
+		leaseExpired = "julianday(l.lease_until) < julianday(?)"
+		deleteExpired = "julianday(lease_until) < julianday(?)"
+	}
 	deleteChunks := `DELETE FROM sftp_file_write_staging WHERE EXISTS (
 		SELECT 1 FROM sftp_file_writer_leases l WHERE
 		l.user_id=sftp_file_write_staging.user_id AND
-		l.stage_id=sftp_file_write_staging.stage_id AND l.lease_until < ?)`
+		l.stage_id=sftp_file_write_staging.stage_id AND ` + leaseExpired + `)`
 	if _, err := tx.Exec(rebindMigrationQuery(deleteChunks, isPostgres), now); err != nil { return err }
-	if _, err := tx.Exec(rebindMigrationQuery("DELETE FROM sftp_file_writer_leases WHERE lease_until < ?", isPostgres), now); err != nil { return err }
+	if _, err := tx.Exec(rebindMigrationQuery("DELETE FROM sftp_file_writer_leases WHERE "+deleteExpired, isPostgres), now); err != nil { return err }
 	return tx.Commit()
 }
 
