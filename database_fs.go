@@ -228,12 +228,12 @@ func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
 func (fs *databaseFileSystem) list(name string) ([]os.FileInfo, error) {
 	name, err := fs.clean(name); if err != nil { return nil, err }
 	e, err := fs.get(name); if err != nil { return nil, err }; if !e.dir { return nil, errors.New("not a directory") }
-	rows, err := fs.db.Query(fs.q("SELECT path,is_directory,mode,size,mod_time,access_time FROM sftp_files WHERE user_id=? AND parent_path=? AND path<>?"), fs.userID, name, name)
+	rows, err := fs.db.Query(fs.q("SELECT path,is_directory,mode,size,mod_time FROM sftp_files WHERE user_id=? AND parent_path=? AND path<>?"), fs.userID, name, name)
 	if err != nil { return nil, err }; defer rows.Close()
 	var out []os.FileInfo
 	for rows.Next() {
-		var p string; var dir bool; var mode, size int64; var mod, atime time.Time
-		if err := rows.Scan(&p,&dir,&mode,&size,&mod,&atime); err != nil { return nil, err }
+		var p string; var dir bool; var mode, size int64; var mod time.Time
+		if err := rows.Scan(&p,&dir,&mode,&size,&mod); err != nil { return nil, err }
 		m := os.FileMode(mode); if dir { m |= os.ModeDir }
 		out = append(out, dbFileInfo{name:path.Base(p), size:size, mode:m, mod:mod})
 	}
