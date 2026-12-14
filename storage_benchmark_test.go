@@ -72,31 +72,6 @@ func newStorageBenchmark(b *testing.B, backend string) *storageBenchmark {
 		b.Fatalf("unknown benchmark backend %q", backend)
 		return nil
 	}
-
-	// The normal filesystem path mirrors the server's current Close-only
-	// behaviour. This additional benchmark forces file data to stable storage
-	// before Close, making its durability cost more comparable to a committed
-	// SQLite transaction.
-	for _, payloadSize := range payloadSizes {
-		b.Run("filesystem-sync/write/"+payloadSize.name, func(b *testing.B) {
-			store := newStorageBenchmark(b, "filesystem-sync")
-			if err := store.prepareDir("bench"); err != nil {
-				b.Fatal(err)
-			}
-			payload := make([]byte, payloadSize.size)
-			for i := range payload {
-				payload[i] = byte(i)
-			}
-			b.SetBytes(int64(len(payload)))
-			b.ReportAllocs()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				if err := store.write("bench/payload.bin", payload); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
-	}
 }
 
 func (s *storageBenchmark) prepareDir(name string) error {
@@ -285,6 +260,31 @@ func BenchmarkStorage(b *testing.B) {
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				if err := store.list("bench"); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+
+	// The normal filesystem path mirrors the server's current Close-only
+	// behaviour. This additional benchmark forces file data to stable storage
+	// before Close, making its durability cost more comparable to a committed
+	// SQLite transaction.
+	for _, payloadSize := range payloadSizes {
+		b.Run("filesystem-sync/write/"+payloadSize.name, func(b *testing.B) {
+			store := newStorageBenchmark(b, "filesystem-sync")
+			if err := store.prepareDir("bench"); err != nil {
+				b.Fatal(err)
+			}
+			payload := make([]byte, payloadSize.size)
+			for i := range payload {
+				payload[i] = byte(i)
+			}
+			b.SetBytes(int64(len(payload)))
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if err := store.write("bench/payload.bin", payload); err != nil {
 					b.Fatal(err)
 				}
 			}
