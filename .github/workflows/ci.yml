@@ -4,7 +4,8 @@ on:
   push:
     branches:
       - main
-      - feature/sqlite-backed-vfs
+      - development
+      - workstream/sqlite-vfs
   workflow_dispatch: {}
 
 permissions:
@@ -22,3 +23,5 @@ jobs:
       - run: go mod download
       - run: go test ./...
       - run: go build ./...
+      - name: Benchmark storage backends
+        run: go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=1s
