@@ -80,9 +80,8 @@ func initLogger() (*zap.SugaredLogger, error) {
 }
 
 func main() {
-	err := godotenv.Load()
-	if err != nil {
-		log.Fatal("Error loading .env file")
+	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
+		log.Fatalf("Error loading .env file: %v", err)
 	}
 	if len(os.Args) == 4 && os.Args[1] == "mount-db-fuse" {
 		store := NewUserStore(getEnvOrDefault("DB_DSN", "./data/sftp.db"))
