@@ -275,7 +275,7 @@ func (fs *databaseFileSystem) list(name string) ([]os.FileInfo, error) {
 	return out, nil
 }
 
-func (fs *databaseFileSystem) remove(name string, recursive bool) error {
+func (fs *databaseFileSystem) remove(name string, directory bool) error {
 	name, err := fs.clean(name); if err != nil { return err }; if name == "" { return os.ErrPermission }
 	var isDirectory bool
 	err = fs.db.QueryRow(fs.q("SELECT is_directory FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).Scan(&isDirectory)
@@ -285,9 +285,9 @@ func (fs *databaseFileSystem) remove(name string, recursive bool) error {
 	if err != nil {
 		return err
 	}
-	if recursive && !isDirectory { return errors.New("not a directory") }
-	if !recursive && isDirectory { return errors.New("is a directory") }
-	if isDirectory && !recursive {
+	if directory && !isDirectory { return errors.New("not a directory") }
+	if !directory && isDirectory { return errors.New("is a directory") }
+	if directory {
 		var child int
 		err = fs.db.QueryRow(fs.q("SELECT 1 FROM sftp_files WHERE user_id=? AND parent_path=? LIMIT 1"), fs.userID, name).Scan(&child)
 		if err == nil {
@@ -297,7 +297,7 @@ func (fs *databaseFileSystem) remove(name string, recursive bool) error {
 			return err
 		}
 	}
-	_, err = fs.db.Exec(fs.q("DELETE FROM sftp_files WHERE user_id=? AND (path=? OR substr(path,1,?)=?)"), fs.userID, name, len(name)+1, name+"/")
+	_, err = fs.db.Exec(fs.q("DELETE FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name)
 	return err
 }
 
