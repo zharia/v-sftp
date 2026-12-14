@@ -648,7 +648,7 @@ func (fs *databaseFileSystem) writeExistingMode(name string) (*dbWriter, error) 
 	var fileID, revision, size, mode int64
 	var isDirectory bool
 	err = fs.db.QueryRow(fs.q("SELECT id,is_directory,size,mode,revision FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).
-		Scan(&fileID, &isDirectory, &size, &mode)
+		Scan(&fileID, &isDirectory, &size, &mode, &revision)
 	if errors.Is(err, sql.ErrNoRows) { return nil, os.ErrNotExist }
 	if err != nil { return nil, err }
 	if isDirectory { return nil, errors.New("is a directory") }
