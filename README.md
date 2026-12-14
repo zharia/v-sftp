@@ -144,7 +144,6 @@ There are no custom scripts in this repository. Useful Go commands:
 - Default log file: `./logs/sftp.log` (rotated: max size ~20MB, 7 backups, 14 days, compressed)
 - Console logs are also emitted. Set `LOG_LEVEL=debug` for more detail.
 
-
 ## Testing and benchmarks
 
 Run the automated tests and build:
@@ -154,88 +153,22 @@ go test ./...
 go build ./...
 ```
 
-The storage benchmark suite compares the host filesystem, an in-process map-backed memory filesystem, SQLite stored on disk, and SQLite in memory. It measures 4 KiB and 1 MiB reads/writes, metadata stat operations on small and 1 MiB files, and listing a directory containing 100 files. It also measures filesystem writes with an explicit `fsync` (`filesystem-sync`), since the server's normal filesystem path only closes the file whereas SQLite commits transactions using its configured durability guarantees. Setup and fixture creation are excluded from timed sections; allocation counts and throughput are reported by Go's benchmark runner.
+The storage benchmark suite compares the host filesystem, a real Linux `tmpfs` mounted at `/dev/shm`, SQLite stored on disk, and SQLite in memory. It measures 4 KiB and 1 MiB reads/writes, metadata stat operations on small and 1 MiB files, and listing a directory containing 100 files. The tmpfs benchmark verifies the mount type through `/proc/mounts`; it skips rather than substituting an in-process memory data structure if tmpfs is unavailable.
 
-See [BENCHMARKS.md](BENCHMARKS.md) for the initial CI baseline and interpretation. Run the full comparison locally:
+The suite also measures host-filesystem writes with an explicit `fsync` (`filesystem-sync`), since the server's ordinary filesystem path closes files without forcing them to stable storage. Setup and fixture creation are excluded from timed sections; allocation counts and throughput are reported by Go's benchmark runner.
 
-```sh
-go test -run '^
-
-
-## Project Structure
-```
-.
-├── README.md                   # This file
-├── main.go                     # Program entry; server setup & SSH/SFTP loop
-├── handlers.go                 # SFTP request handlers (read/write/cmd/list)
-├── store.go                    # User store (SQLite/PostgreSQL) and DDL bootstrap
-├── sqlite_ddl.sql              # SQLite schema for sftp_users
-├── postgres_ddl.sql            # PostgreSQL schema for sftp_users
-
-```
-
-
-## Security Notes
-- The server will create an RSA host key if none exists at `HOST_KEY_PATH`. For production, manage your host keys securely and with backups.
-- Always store password hashes (bcrypt), never plaintext passwords.
-- Consider running behind a firewall and restricting `LISTEN_ADDR` to known interfaces.
-
-
-## License
-MIT License — see LICENSE for details.
-
-
-## Maintenance and Contributions
-- Issues and PRs are welcome. Please include details about your environment and steps to reproduce problems.
-- Before submitting changes, run `go build` to ensure the project compiles and consider adding tests where possible.
-
-## Known Issues
-- None currently. -bench '^BenchmarkStorage' -benchmem -benchtime=3s
-```
-
-For more reliable comparisons, run multiple samples and compare them with `benchstat`:
+See [BENCHMARKS.md](BENCHMARKS.md) for methodology, interpretation, and current CI results. Run locally on Linux:
 
 ```sh
-go test -run '^
-
-
-## Project Structure
-```
-.
-├── README.md                   # This file
-├── main.go                     # Program entry; server setup & SSH/SFTP loop
-├── handlers.go                 # SFTP request handlers (read/write/cmd/list)
-├── store.go                    # User store (SQLite/PostgreSQL) and DDL bootstrap
-├── sqlite_ddl.sql              # SQLite schema for sftp_users
-├── postgres_ddl.sql            # PostgreSQL schema for sftp_users
-
+go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5 > storage-bench.txt
 ```
 
-
-## Security Notes
-- The server will create an RSA host key if none exists at `HOST_KEY_PATH`. For production, manage your host keys securely and with backups.
-- Always store password hashes (bcrypt), never plaintext passwords.
-- Consider running behind a firewall and restricting `LISTEN_ADDR` to known interfaces.
-
-
-## License
-MIT License — see LICENSE for details.
-
-
-## Maintenance and Contributions
-- Issues and PRs are welcome. Please include details about your environment and steps to reproduce problems.
-- Before submitting changes, run `go build` to ensure the project compiles and consider adding tests where possible.
-
-## Known Issues
-- None currently. -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5 > storage-bench.txt
-```
-
-The benchmark names identify the backend and operation. `filesystem-memory` uses the benchmark's dependency-free, map-backed Go filesystem. It is distinct from a kernel VFS and Linux tmpfs. `sqlite-memory` uses SQLite's `:memory:` mode and a single connection; it is not representative of a remote PostgreSQL server. Neither is equivalent to Linux tmpfs; see [BENCHMARKS.md](BENCHMARKS.md) for the distinction. Disk-backed results depend on the host filesystem, storage device, SQLite journaling/synchronous settings, and cache state. The ordinary filesystem write benchmark is a page-cache/Close baseline; compare SQLite commit durability against `filesystem-sync` as well. Benchmark output should therefore be compared on the same machine and under the same conditions. CI runs a shorter one-second sample of the suite on pushes to maintained branches.
+SQLite `:memory:` uses a single connection and remains a SQL/BLOB workload, not a filesystem. The tmpfs backend exercises the kernel VFS and filesystem syscalls. Results depend on the host kernel, filesystem, storage device, SQLite settings, and cache state. CI runs a shorter one-second sample on pushes to maintained branches.
 
 These are storage-layer benchmarks, not end-to-end SFTP network benchmarks: SSH encryption, packet framing, client behaviour, and network latency are intentionally excluded.
 
-
 ## Project Structure
+
 ```
 .
 ├── README.md                   # This file
@@ -244,23 +177,23 @@ These are storage-layer benchmarks, not end-to-end SFTP network benchmarks: SSH 
 ├── store.go                    # User store (SQLite/PostgreSQL) and DDL bootstrap
 ├── sqlite_ddl.sql              # SQLite schema for sftp_users
 ├── postgres_ddl.sql            # PostgreSQL schema for sftp_users
-
 ```
 
-
 ## Security Notes
+
 - The server will create an RSA host key if none exists at `HOST_KEY_PATH`. For production, manage your host keys securely and with backups.
 - Always store password hashes (bcrypt), never plaintext passwords.
 - Consider running behind a firewall and restricting `LISTEN_ADDR` to known interfaces.
 
-
 ## License
+
 MIT License — see LICENSE for details.
 
-
 ## Maintenance and Contributions
+
 - Issues and PRs are welcome. Please include details about your environment and steps to reproduce problems.
 - Before submitting changes, run `go build` to ensure the project compiles and consider adding tests where possible.
 
 ## Known Issues
+
 - None currently.
