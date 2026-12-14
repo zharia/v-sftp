@@ -176,17 +176,17 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 		}
 		attrs := r.Attributes()
 		if attrs == nil {
-			h.logger.Debugf("[Setstat] No attributes provided for %s", absPath)
+			h.logger.Debugf("[Setstat] No attributes provided for %s", r.Filepath)
 			return nil
 		}
 		// 1) Permissions (Mode)
 		if attrs.Mode != 0 {
 			perm := os.FileMode(attrs.Mode & 0o777)
 			if err := h.root.Chmod(path, perm); err != nil {
-				h.logger.Errorf("[Setstat] Chmod failed on %s: %v", absPath, err)
+				h.logger.Errorf("[Setstat] Chmod failed on %s: %v", r.Filepath, err)
 				return err
 			}
-			h.logger.Debugf("[Setstat] Applied chmod %04o to %s", uint32(perm), absPath)
+			h.logger.Debugf("[Setstat] Applied chmod %04o to %s", uint32(perm), r.Filepath)
 		}
 		// 2) Times (Atime/Mtime)
 		if attrs.Atime != 0 || attrs.Mtime != 0 {
@@ -202,20 +202,20 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			atime := time.Unix(int64(at), 0)
 			mtime := time.Unix(int64(mt), 0)
 			if err := h.root.Chtimes(path, atime, mtime); err != nil {
-				h.logger.Errorf("[Setstat] Chtimes failed on %s: %v", absPath, err)
+				h.logger.Errorf("[Setstat] Chtimes failed on %s: %v", r.Filepath, err)
 				return err
 			}
-			h.logger.Debugf("[Setstat] Applied chtimes atime=%v mtime=%v to %s", atime, mtime, absPath)
+			h.logger.Debugf("[Setstat] Applied chtimes atime=%v mtime=%v to %s", atime, mtime, r.Filepath)
 		}
 		// 3) Ownership (UID/GID) — unsupported on Windows.
 		if runtime.GOOS != "windows" && (attrs.UID != 0 || attrs.GID != 0) {
 			if err := h.root.Chown(path, int(attrs.UID), int(attrs.GID)); err != nil {
-				h.logger.Errorf("[Setstat] Chown failed on %s: %v", absPath, err)
+				h.logger.Errorf("[Setstat] Chown failed on %s: %v", r.Filepath, err)
 				return err
 			}
-			h.logger.Debugf("[Setstat] Applied chown uid=%d gid=%d to %s", attrs.UID, attrs.GID, absPath)
+			h.logger.Debugf("[Setstat] Applied chown uid=%d gid=%d to %s", attrs.UID, attrs.GID, r.Filepath)
 		} else if runtime.GOOS == "windows" && (attrs.UID != 0 || attrs.GID != 0) {
-			h.logger.Debugf("[Setstat] Skipping chown on Windows for %s (uid=%d gid=%d)", absPath, attrs.UID, attrs.GID)
+			h.logger.Debugf("[Setstat] Skipping chown on Windows for %s (uid=%d gid=%d)", r.Filepath, attrs.UID, attrs.GID)
 		}
 		// 4) Size (truncate). Ambiguity: FileStat lacks flags; to avoid destructive truncation to 0
 		// when size is not explicitly set, we only act when Size > 0.
@@ -223,7 +223,7 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			// Ensure it is a regular file before truncating
 			fi, statErr := h.root.Stat(path)
 			if statErr != nil {
-				h.logger.Errorf("[Setstat] Stat before truncate failed on %s: %v", absPath, statErr)
+				h.logger.Errorf("[Setstat] Stat before truncate failed on %s: %v", r.Filepath, statErr)
 				return statErr
 			}
 			if fi.Mode().IsRegular() {
@@ -231,16 +231,16 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 				if openErr != nil { return openErr }
 				defer file.Close()
 				if err := file.Truncate(int64(attrs.Size)); err != nil {
-					h.logger.Errorf("[Setstat] Truncate failed on %s: %v", absPath, err)
+					h.logger.Errorf("[Setstat] Truncate failed on %s: %v", r.Filepath, err)
 					return err
 				}
-				h.logger.Debugf("[Setstat] Applied truncate size=%d to %s", attrs.Size, absPath)
+				h.logger.Debugf("[Setstat] Applied truncate size=%d to %s", attrs.Size, r.Filepath)
 			} else {
-				h.logger.Warnf("[Setstat] Skip truncate: %s is not a regular file", absPath)
+				h.logger.Warnf("[Setstat] Skip truncate: %s is not a regular file", r.Filepath)
 			}
 		} else if attrs.Size == 0 {
 			// We cannot distinguish between 'set size to 0' and 'size not provided' without flags in this API.
-			h.logger.Debugf("[Setstat] Size=0 ignored for safety on %s (ambiguous: not applying truncate)", absPath)
+			h.logger.Debugf("[Setstat] Size=0 ignored for safety on %s (ambiguous: not applying truncate)", r.Filepath)
 		}
 		return nil
 	default:
