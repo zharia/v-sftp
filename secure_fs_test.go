@@ -53,7 +53,7 @@ func TestRootedFilesystemRejectsSymlinkEscapes(t *testing.T) {
 	if _, err := h.Fileread(&sftp.Request{Filepath: "/escape/secret.txt"}); err == nil {
 		t.Fatal("read through symlink escaping the user's root unexpectedly succeeded")
 	}
-	if _, err := h.Filewrite(&sftp.Request{Filepath: "/escape/overwritten.txt"}); err == nil {
+	if _, err := h.Filewrite(&sftp.Request{Filepath: "/escape/overwritten.txt", Flags: 2 | 8 | 16}); err == nil {
 		t.Fatal("write through symlink escaping the user's root unexpectedly succeeded")
 	}
 	if _, err := h.Filelist(&sftp.Request{Filepath: "/escape"}); err == nil {
