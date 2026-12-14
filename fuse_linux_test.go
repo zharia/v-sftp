@@ -261,7 +261,11 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	}
 
 	renamed := filepath.Join(mountpoint, "renamed.txt")
-	if err := os.Rename(file, renamed); err != nil { t.Fatal(err) }
+	if err := os.Rename(file, renamed); err != nil {
+		_, oldErr := store.stat("mounted.txt")
+		_, newErr := store.stat("renamed.txt")
+		t.Fatalf("mounted rename: %v (old path stat: %v; new path stat: %v)", err, oldErr, newErr)
+	}
 	if err := os.Chmod(renamed, 0600); err != nil { t.Fatal(err) }
 	if err := os.Truncate(renamed, 0); err != nil { t.Fatal(err) }
 	info, err := os.Stat(renamed)
