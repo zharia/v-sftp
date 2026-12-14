@@ -971,6 +971,11 @@ func TestDatabaseWriterTransferErrorAbortsPublication(t *testing.T) {
 	if _, err := writer.WriteAt([]byte("partial replacement"), 0); err != nil { t.Fatal(err) }
 	writer.TransferError(io.ErrUnexpectedEOF)
 	if err := writer.Close(); err == nil { t.Fatal("interrupted database transfer was published") }
+	var remainingLeases, remainingStages int
+	w := writer
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&remainingLeases); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&remainingStages); err != nil { t.Fatal(err) }
+	if remainingLeases != 0 || remainingStages != 0 { t.Fatalf("interrupted transfer left lease/staging rows: %d/%d", remainingLeases, remainingStages) }
 	reader, err := fs.read("disconnect/file.bin")
 	if err != nil { t.Fatal(err) }
 	got := make([]byte, len(original))
