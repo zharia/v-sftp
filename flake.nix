@@ -65,7 +65,7 @@
               description = "The v-sftp package to run.";
             };
             environmentFile = lib.mkOption {
-              type = lib.types.nullOr lib.types.path;
+              type = lib.types.nullOr lib.types.str;
               default = null;
               description = "Optional systemd EnvironmentFile containing v-sftp settings.";
             };
