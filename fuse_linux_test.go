@@ -296,11 +296,22 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	}
 	if err := os.Remove(created); err != nil { t.Fatalf("remove created FUSE file: %v", err) }
 
+	openWriter, err := os.OpenFile(file, os.O_WRONLY, 0)
+	if err != nil { t.Fatalf("open before rename: %v", err) }
 	renamed := filepath.Join(mountpoint, "renamed.txt")
 	if err := os.Rename(file, renamed); err != nil {
 		_, oldErr := store.stat("mounted.txt")
 		_, newErr := store.stat("renamed.txt")
 		t.Fatalf("mounted rename: %v (old path stat: %v; new path stat: %v)", err, oldErr, newErr)
+	}
+	if n, err := openWriter.WriteAt([]byte("post-rename"), 0); err != nil || n != len("post-rename") {
+		t.Fatalf("write through open handle after rename = %d, %v", n, err)
+	}
+	if err := openWriter.Close(); err != nil { t.Fatalf("release writer after rename: %v", err) }
+	renamedData, err := os.ReadFile(renamed)
+	if err != nil { t.Fatalf("read renamed file: %v", err) }
+	if len(renamedData) < len("post-rename") || string(renamedData[:len("post-rename")]) != "post-rename" {
+		t.Fatalf("renamed file did not receive open-handle write: %q", renamedData)
 	}
 	if err := os.Chmod(renamed, 0600); err != nil { t.Fatal(err) }
 	if err := os.Truncate(renamed, 0); err != nil { t.Fatal(err) }
