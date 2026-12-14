@@ -305,7 +305,11 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 	renameErr := error(nil)
 	if flags == 1 { renameErr = n.store.rename(oldPath, newPath) } else { renameErr = n.store.renameReplace(oldPath, newPath) }
 	if errno := fuseErr(renameErr); errno != 0 { return errno }
-	n.store.rebindWriters(oldPath, newPath)
+	oldClean, oldCleanErr := n.store.clean(oldPath)
+	newClean, newCleanErr := n.store.clean(newPath)
+	if oldCleanErr != nil { return fuseErr(oldCleanErr) }
+	if newCleanErr != nil { return fuseErr(newCleanErr) }
+	n.store.rebindWriters(oldClean, newClean)
 	return 0
 }
 
