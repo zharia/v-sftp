@@ -80,7 +80,7 @@ The database backend includes these changes:
 - Writer creation checks only the existing target's directory flag; it no longer loads an existing file's BLOB just to decide whether the target is a directory.
 - Remove and rename existence/type checks use metadata-only queries rather than fetching payloads.
 - Renaming a file or directory subtree is a single set-based SQL `UPDATE` of `path` and `parent_path`. It neither reads nor rewrites descendant BLOBs and retains row IDs for open readers.
-- A persisted, indexed `parent_path` column scopes directory listings to direct children. Startup migration adds the column to existing databases, backfills only legacy nested paths, and creates `(user_id,parent_path)` index. Directory validation and listing share one metadata-only query; parent-directory checks during create/write also use metadata-only `stat`. Empty-directory removal checks for one direct child through the same index instead of counting every descendant.
+- A persisted, indexed `parent_path` column scopes directory listings to direct children. Startup migration adds the column to existing databases, backfills only legacy nested paths, and creates `(user_id,parent_path)` index. Directory validation and listing share one metadata-only query; parent-directory checks during create/write also use metadata-only `stat`. SFTP `RMDIR` rejects non-empty directories using a single indexed direct-child lookup and deletes only an empty directory; it no longer recursively removes a subtree.
 - `setstat` reads metadata without loading the BLOB. It fetches and rewrites the payload only when the requested regular-file size actually changes.
 - `stat` queries metadata columns directly and never loads the BLOB.
 
