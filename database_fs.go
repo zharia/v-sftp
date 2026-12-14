@@ -92,11 +92,11 @@ func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
 		return nil, err
 	}
 	var isDirectory bool
-	var data []byte
-	// RETURNING combines the access-time update and BLOB retrieval into one
-	// database operation on both SQLite and PostgreSQL.
-	err = fs.db.QueryRow(fs.q("UPDATE sftp_files SET access_time=CURRENT_TIMESTAMP WHERE user_id=? AND path=? RETURNING is_directory,content"), fs.userID, name).
-		Scan(&isDirectory, &data)
+	var size int64
+	// Update access time and retrieve only metadata. File contents are fetched
+	// on demand by dbBlobReaderAt, in the exact ranges requested by SFTP.
+	err = fs.db.QueryRow(fs.q("UPDATE sftp_files SET access_time=CURRENT_TIMESTAMP WHERE user_id=? AND path=? RETURNING is_directory,size"), fs.userID, name).
+		Scan(&isDirectory, &size)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, os.ErrNotExist
 	}
@@ -106,9 +106,50 @@ func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
 	if isDirectory {
 		return nil, errors.New("is a directory")
 	}
-	// bytes.Reader references the driver-provided BLOB slice without another
-	// payload-sized copy.
-	return bytes.NewReader(data), nil
+	return &dbBlobReaderAt{fs: fs, name: name, size: size}, nil
+}
+
+// dbBlobReaderAt reads file contents in bounded ranges. SQLite substr(BLOB)
+// and PostgreSQL substr(bytea) both use one-based byte offsets, hence off+1.
+// This avoids materialising a whole file when an SFTP client requests a small
+// block from a large file.
+type dbBlobReaderAt struct {
+	fs   *databaseFileSystem
+	name string
+	size int64
+}
+
+func (r *dbBlobReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, os.ErrInvalid
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if off >= r.size {
+		return 0, io.EOF
+	}
+
+	want := int64(len(p))
+	if remaining := r.size - off; want > remaining {
+		want = remaining
+	}
+	var data []byte
+	err := r.fs.db.QueryRow(
+		r.fs.q("SELECT substr(content,?,?) FROM sftp_files WHERE user_id=? AND path=?"),
+		off+1, want, r.fs.userID, r.name,
+	).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, os.ErrNotExist
+	}
+	if err != nil {
+		return 0, err
+	}
+	n := copy(p, data)
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
 }
 
 type dbWriter struct {
