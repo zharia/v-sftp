@@ -595,6 +595,21 @@ func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
 	rangeData:=make([]byte,databaseFileChunkSize+29)
 	if n,err:=reader.ReadAt(rangeData,rangeOffset); err!=nil || n!=len(rangeData) { t.Fatalf("cross-chunk PostgreSQL read = %d, %v",n,err) }
 	for i:=range rangeData { if rangeData[i]!=payload[int(rangeOffset)+i] { t.Fatalf("PostgreSQL range byte %d differs",i) } }
+
+	update,err:=fs.writeExistingMode("renamed/large.bin")
+	if err!=nil { t.Fatal(err) }
+	patch:=[]byte("postgres-update")
+	if n,err:=update.WriteAt(patch,77); err!=nil || n!=len(patch) { t.Fatalf("PostgreSQL non-truncating write = %d, %v",n,err) }
+	if err:=update.Sync(); err!=nil { t.Fatal(err) }
+	if err:=update.Close(); err!=nil { t.Fatal(err) }
+	updatedReader,err:=fs.read("renamed/large.bin")
+	if err!=nil { t.Fatal(err) }
+	updated:=make([]byte,len(payload))
+	if n,err:=updatedReader.ReadAt(updated,0); err!=nil || n!=len(updated) { t.Fatalf("PostgreSQL updated read = %d, %v",n,err) }
+	want:=append([]byte(nil),payload...)
+	copy(want[77:],patch)
+	if !bytes.Equal(updated,want) { t.Fatal("PostgreSQL non-truncating update changed bytes outside its write range") }
+
 	if err:=fs.remove("renamed/large.bin",false); err!=nil { t.Fatal(err) }
 }
 
