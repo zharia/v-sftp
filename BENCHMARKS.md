@@ -55,17 +55,30 @@ The separate host-filesystem durability comparison measured 617.5 µs for 4 KiB 
 **Important comparison boundary:** lwext4 figures are from a C filesystem API using one large write call per file, while the Go figures measure v-sftp's Go storage adapters (which issue 32 KiB chunks for writes). They are useful for comparing the relative scale of real ext4-on-RAM operations against the current Go storage backends, but are not a controlled language-neutral benchmark or a claim that lwext4 is a drop-in replacement for v-sftp storage.
 
 
-### Ranged-read and rename measurements
+### Chunked ranged-read measurements
 
-GitHub Actions run [#77](https://github.com/zharia/v-sftp/actions/runs/49301242519) measured the ranged-reader and set-based rename paths:
+GitHub Actions run [#118](https://github.com/zharia/v-sftp/actions/runs/49303818269) measured the chunked payload implementation with a persistent open reader. The reader is opened before the timed loop, matching SFTP's open-file/read pattern; access-time updates are therefore not repeated for every ReadAt call. Range requests use a 1 MiB fixture and aligned offsets.
 
 | Workload | SQLite disk | SQLite memory |
 |---|---:|---:|
-| Read 32 KiB at offset 512 KiB from a 1 MiB file | 2.36 ms, 66.9 KiB/op | 2.23 ms, 66.9 KiB/op |
-| Read full 1 MiB file | 3.07 ms, 2.10 MiB/op | 2.92 ms, 2.10 MiB/op |
-| Rename directory containing 100 × 64 KiB files | 25.13 ms, 4.5 KiB/op | 17.32 ms, 4.5 KiB/op |
+| 4 KiB range | 52.8 µs, 33.3 KiB/op | 44.7 µs, 33.3 KiB/op |
+| 16 KiB range | 53.5 µs, 33.3 KiB/op | 44.2 µs, 33.3 KiB/op |
+| 32 KiB range | 53.5 µs, 33.3 KiB/op | 45.4 µs, 33.3 KiB/op |
+| 64 KiB range | 96.9 µs, 64.7 KiB/op | 84.8 µs, 64.7 KiB/op |
+| 256 KiB range | 320.7 µs, 257.0 KiB/op | 295.4 µs, 257.0 KiB/op |
+| Full 1 MiB read | 1.28 ms, 1.00 MiB/op | 1.21 ms, 1.00 MiB/op |
 
-A 32 KiB range read reduces application-side allocation by approximately 97% versus retrieving the complete 1 MiB BLOB, although the SQL `substr` operation still has significant latency. The set-based rename avoids payload-sized allocations and replaces per-descendant updates with one statement. These figures are runner-specific and should be remeasured with repeated, longer benchmark runs before being treated as stable performance claims.
+The aligned 32 KiB SFTP-sized read now returns one 32 KiB chunk. Allocation is approximately 33 KiB/op, versus approximately 2.1 MiB/op in the earlier whole-BLOB/SQL substring path. The earlier range measurements were around 2.36–3.21 ms, but their benchmark reopened the reader on every iteration; the new persistent-reader benchmark is more representative of an SFTP session, so the elapsed-time ratio is indicative rather than a strictly controlled algorithm-only comparison.
+
+The 32 KiB chunk size deliberately matches the common SFTP request size. Unaligned reads that straddle a chunk boundary are covered by unit tests and fetch both intersecting chunks. The range sweep is a short CI smoke benchmark, not a substitute for longer repeated runs on the target deployment hardware.
+
+The chunk representation has a write-side cost: a 1 MiB write creates 32 chunk rows. Inserts are batched into a single multi-row SQL statement per bounded batch, but the latest CI smoke sample still measured higher 1 MiB write latency than the former single-BLOB representation. This is the explicit trade-off for independently addressable range reads; chunk-size tuning should be based on representative read-size distributions before production rollout.
+
+The set-based rename avoids payload-sized allocations and replaces per-descendant updates with one statement. Rename measurements remain in run #77:
+
+| Workload | SQLite disk | SQLite memory |
+|---|---:|---:|
+| Rename directory containing 100 × 64 KiB files | 25.13 ms, 4.5 KiB/op | 17.32 ms, 4.5 KiB/op |
 
 Run [#84](https://github.com/zharia/v-sftp/actions/runs/49301557064) also measured the one-query, indexed directory-list path: listing 100 entries took 220 µs on SQLite disk and 208 µs on SQLite `:memory:`, with 67.3 KiB/op and 2,351 allocations/op. The earlier baseline run #55 measured 426 µs / 114.4 KiB / 3,747 allocations for SQLite disk and 418 µs / 114.4 KiB / 3,747 allocations for SQLite memory. This is roughly half the elapsed time and 41% fewer allocations in these CI samples; the benchmark fixture is intentionally small, so a larger multi-directory fixture is still needed to quantify the parent index's scaling benefit.
 
