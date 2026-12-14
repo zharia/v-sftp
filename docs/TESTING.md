@@ -9,6 +9,7 @@ The repository uses deliberately separate verification tiers. The default develo
 | Unit / core | `go test -short ./...`, `go vet ./...`, `go build ./...` | Isolated tests, SQLite in-memory storage contracts, authentication, host-key handling, filesystem confinement, health endpoints and compilation | Every push to `main`, `development` and the SQLite workstream |
 | Integration | `go test -tags=integration -count=1 ./...` with PostgreSQL | SFTP protocol over an in-process transport, FUSE node/operation contracts, PostgreSQL multi-connection and lease/reaper behaviour | Push to `main`, weekly schedule, manual dispatch |
 | End-to-end | OpenSSH client and an actual kernel FUSE mount | Real OpenSSH SFTP command-line interoperability and mounted filesystem behaviour through Linux VFS | Release tags, weekly schedule, manual dispatch |
+| Race / concurrency | Go race detector across unit, SFTP, FUSE and PostgreSQL groups | Data races and concurrent access defects | Weekly schedule or manual dispatch |
 | Benchmarks | Dedicated Go storage and RAM-backed ext4 jobs | Performance measurements; never a correctness gate for ordinary changes | Weekly schedule or manual dispatch |
 | Packaging / Nix | Existing package and Nix workflows | Distribution artifacts, manual pages, flake evaluation and package builds | Mainline packaging changes or manual dispatch |
 
@@ -16,7 +17,7 @@ The repository uses deliberately separate verification tiers. The default develo
 
 - Tests in `sftp_integration_test.go` and `fuse_linux_test.go` carry the `integration` build tag.
 - `openssh_interop_test.go` carries the `e2e` build tag.
-- The integration suite also runs the ordinary untagged tests. It enables the PostgreSQL tests through `POSTGRES_TEST_DSN`.
+- The integration workflow splits work into independent PostgreSQL storage/lease, SFTP protocol/disconnect, and FUSE operation jobs. PostgreSQL tests are enabled through `POSTGRES_TEST_DSN`; the protocol and FUSE tests use the `integration` tag.
 - The mounted FUSE test may skip when the kernel device is unavailable in a general integration environment. The dedicated E2E job sets `REQUIRE_FUSE_MOUNT=1`; missing `/dev/fuse` or a failed mount is therefore a hard failure, never a green skip.
 
 ## Developer commands
@@ -47,6 +48,8 @@ Mounted FUSE acceptance (Linux with a usable `/dev/fuse`):
 ```sh
 REQUIRE_FUSE_MOUNT=1 go test -tags=integration -run '^TestDatabaseFuseMountEndToEnd$' -count=1 -v .
 ```
+
+Race detection is deliberately separate from the fast gate. It has independent unit, protocol, FUSE and PostgreSQL jobs so a concurrency regression is attributed to the relevant subsystem.
 
 ## Gate interpretation
 
