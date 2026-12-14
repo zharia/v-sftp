@@ -682,6 +682,30 @@ func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
 	_, _ = db.Exec("DELETE FROM sftp_file_write_staging WHERE user_id=$1 AND stage_id=$2", userID, race.stageID)
 	_, _ = db.Exec("DELETE FROM sftp_file_writer_leases WHERE user_id=$1 AND stage_id=$2", userID, race.stageID)
 
+	// Exclusive-create reservations and FUSE rename replacement use the same
+	// portable schema and must behave identically on PostgreSQL.
+	exclusiveA, err := fs.write("renamed/exclusive.bin")
+	if err != nil { t.Fatal(err) }
+	exclusiveB, err := fsB.write("renamed/exclusive.bin")
+	if err != nil { t.Fatal(err) }
+	if err := exclusiveA.reserveExclusive(); err != nil { t.Fatalf("first PostgreSQL exclusive reservation: %v", err) }
+	if err := exclusiveB.reserveExclusive(); !errors.Is(err, os.ErrExist) { t.Fatalf("second PostgreSQL exclusive reservation = %v, want os.ErrExist", err) }
+	if err := exclusiveB.abort(); err != nil { t.Fatal(err) }
+	if err := exclusiveA.Close(); err != nil { t.Fatalf("publish PostgreSQL exclusive create: %v", err) }
+
+	for name, value := range map[string]string{"renamed/replace-source.txt":"source","renamed/replace-destination.txt":"destination"} {
+		w, err := fs.write(name)
+		if err != nil { t.Fatal(err) }
+		if _, err := w.WriteAt([]byte(value), 0); err != nil { t.Fatal(err) }
+		if err := w.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	}
+	if err := fs.renameReplace("renamed/replace-source.txt", "renamed/replace-destination.txt"); err != nil { t.Fatalf("PostgreSQL atomic rename replacement: %v", err) }
+	replacedReader, err := fs.read("renamed/replace-destination.txt")
+	if err != nil { t.Fatal(err) }
+	replaced := make([]byte, len("source"))
+	if n, err := replacedReader.ReadAt(replaced, 0); err != nil || n != len(replaced) { t.Fatalf("PostgreSQL replacement read = %d, %v", n, err) }
+	if string(replaced) != "source" { t.Fatalf("PostgreSQL replacement content = %q", replaced) }
+
 	if err:=fs.remove("renamed/large.bin",false); err!=nil { t.Fatal(err) }
 }
 
