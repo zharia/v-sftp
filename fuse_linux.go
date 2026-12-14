@@ -133,7 +133,7 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 	return n.Getattr(ctx, f, out)
 }
 
-func (n *databaseFuseNode) Open(ctx context.Context, flags uint32, out *fuse.OpenOut) (fs.FileHandle, uint32, syscall.Errno) {
+func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
 	if flags&uint32(syscall.O_APPEND) != 0 {
 		return nil, 0, syscall.EOPNOTSUPP
 	}
