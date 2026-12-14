@@ -486,7 +486,7 @@ func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	t.Cleanup(func(){ _ = db.Close() })
 	if err := db.Ping(); err != nil { t.Fatalf("connect PostgreSQL test database: %v",err) }
-	for _, table := range []string{"sftp_file_chunks","sftp_files","sftp_users"} {
+	for _, table := range []string{"sftp_file_write_staging","sftp_file_chunks","sftp_files","sftp_users"} {
 		if _,err:=db.Exec("DROP TABLE IF EXISTS "+table); err!=nil { t.Fatal(err) }
 	}
 	t.Cleanup(func(){
