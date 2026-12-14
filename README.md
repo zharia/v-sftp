@@ -197,7 +197,7 @@ The server creates required data and log directories as needed. If the configure
 
 ## Linux FUSE database mount
 
-On Linux, v-sftp can expose one database-backed user's virtual root as a local filesystem mount backed directly by SQLite or PostgreSQL. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, truncating writes, and basic directory/file removal.
+On Linux, v-sftp can expose one database-backed user's virtual root as a local filesystem mount backed directly by SQLite or PostgreSQL. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, truncating writes, basic directory/file removal, and transactional file/directory rename.
 
 Requirements:
 - Linux with kernel FUSE support.
@@ -218,8 +218,8 @@ The command loads the same `.env`, `DB_TYPE`, and `DB_DSN` configuration as the 
 The current writable contract is deliberately explicit:
 - New files can be created and written at arbitrary offsets.
 - Existing files can be replaced through an explicit truncate-on-open.
-- `mkdir`, `rm`, and `rmdir` use the account's write/delete permissions.
-- Non-truncating existing-file writes, append mode, read/write (`O_RDWR`) opens, rename, and setattr are not yet supported. These operations fail rather than silently weakening atomicity or data preservation.
+- `mkdir`, `rm`, `rmdir`, and same-filesystem file/directory rename use the account's write/delete permissions. Directory subtree moves update path metadata transactionally without copying payload chunks.
+- Non-truncating existing-file writes, append mode, read/write (`O_RDWR`) opens, and setattr are not yet supported. Unsupported operations fail rather than silently weakening atomicity or data preservation.
 - Files remain invisible as completed namespace entries until the writer is released successfully.
 
 Unmount from another terminal:
