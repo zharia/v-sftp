@@ -241,14 +241,10 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 		if flags&uint32(syscall.O_RDWR) != 0 && n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
 		var writer *dbWriter
 		var err error
-		if flags&uint32(syscall.O_TRUNC) != 0 {
-			info, statErr := n.store.stat(n.currentPath())
-			if statErr != nil { return nil, 0, fuseErr(statErr) }
-			var raw io.WriterAt
-			raw, err = n.store.writeMode(n.currentPath(), info.Mode().Perm())
-			if err == nil { writer = raw.(*dbWriter) }
-		} else {
-			writer, err = n.store.writeExistingMode(n.currentPath())
+		writer, err = n.store.writeExistingMode(n.currentPath())
+		if err == nil && flags&uint32(syscall.O_TRUNC) != 0 {
+			err = writer.Truncate(0)
+			if err != nil { _ = writer.abort(); writer = nil }
 		}
 		if err != nil { return nil, 0, fuseErr(err) }
 		return &databaseFuseHandle{writer:writer, node:n, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
@@ -330,7 +326,7 @@ func (n *databaseFuseNode) Rmdir(ctx context.Context, name string) syscall.Errno
 func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
 	if n.perms&PermWrite == 0 { return nil, nil, 0, syscall.EACCES }
 	if errno := n.checkMode(0300); errno != 0 { return nil, nil, 0, errno }
-	if name == "" || name == "." || name == ".." || path.Base(name) != name {
+	if !validFuseName(name) {
 		return nil, nil, 0, syscall.EINVAL
 	}
 	childName := n.child(name)
