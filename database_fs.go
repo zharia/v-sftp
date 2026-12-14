@@ -707,7 +707,7 @@ func (fs *databaseFileSystem) newWriter(name string, mode os.FileMode, baseFileI
 	return writer, nil
 }
 
-func (fs *databaseFileSystem) writeMode(name string, mode os.FileMode) (io.WriterAt, error) {
+func (fs *databaseFileSystem) writeMode(name string, mode os.FileMode) (*dbWriter, error) {
 	name, err := fs.clean(name); if err != nil { return nil, err }
 	if name == "" { return nil, errors.New("cannot write root directory") }
 	var isDirectory bool
