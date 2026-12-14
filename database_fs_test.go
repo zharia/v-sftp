@@ -636,6 +636,11 @@ func TestDatabaseFilesystemNonTruncatingWritePreservesUntouchedChunks(t *testing
 		t.Fatalf("non-truncating write = %d, %v", n, err)
 	}
 	if err := writer.Sync(); err != nil { t.Fatal(err) }
+	staged := make([]byte, len(replacement))
+	if n, err := writer.ReadAt(staged, offset); err != nil || n != len(staged) {
+		t.Fatalf("read staged update = %d, %v", n, err)
+	}
+	if !bytes.Equal(staged, replacement) { t.Fatalf("staged read = %q, want %q", staged, replacement) }
 	if err := writer.Close(); err != nil { t.Fatal(err) }
 
 	reader, err := fs.read("docs/existing.bin")
