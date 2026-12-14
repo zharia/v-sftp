@@ -69,6 +69,18 @@
 - [ ] Migration runtime and temporary storage growth are measured on representative data.
 - [ ] Downgrade policy is explicit; destructive reverse migrations are not implied.
 
+## P0 — Container and Kubernetes deployment
+
+- [ ] Container image builds reproducibly for every supported architecture and is published with immutable tags, provenance, and an SBOM.
+- [ ] Runtime image runs non-root with a read-only root filesystem, dropped capabilities, and no service-account token.
+- [ ] SSH host identity and all selected storage state survive Pod replacement and node rescheduling.
+- [ ] SIGTERM stops new sessions and gives active SFTP handlers a bounded shutdown window; forced termination behaviour is tested.
+- [ ] Startup, liveness, and readiness probes are verified against the actual Pod network namespace and dependency failure modes.
+- [ ] PVC restore and host-key recovery are rehearsed; storage class, access mode, capacity, and expansion policy are documented.
+- [ ] Network exposure and NetworkPolicies restrict SFTP and database paths; the health listener is not externally exposed.
+- [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback acceptance run.
+- [ ] Horizontal scaling remains disabled until cross-process PostgreSQL lease/reaper/recovery and shared SSH host-key coordination pass acceptance.
+
 ## P0 — SFTP protocol acceptance
 
 - [ ] OpenSSH sftp acceptance suite passes against the release candidate.
@@ -165,6 +177,9 @@ This is a target matrix, not a claim that production acceptance has passed.
 | Writable database FUSE | Experimental | Separate FUSE acceptance checklist |
 | Debian / RPM | GA target | Install, upgrade, service, removal |
 | Nix package | GA target | Reproducible package builds |
+| OCI container | Target | Image, security, upgrade, provenance and SBOM acceptance |
+| Kubernetes, single replica | Target | Pod lifecycle, persistent-volume, probe, network and restore acceptance |
+| Kubernetes, multiple replicas | Deferred | Cross-process PostgreSQL fencing and shared host-key coordination |
 | NixOS module | GA target | VM integration acceptance |
 | macOS / Windows archives | Distribution target only | Platform-specific protocol and filesystem acceptance |
 
