@@ -784,7 +784,7 @@ func TestDatabaseWriterPublicationFailurePreservesPreviousCompleteFile(t *testin
 	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read previous version = %d, %v", n, err) }
 	if !bytes.Equal(got, original) { t.Fatalf("failed publication changed visible file: %q", got) }
 	if _, err := db.Exec("DROP TRIGGER fail_publication"); err != nil { t.Fatal(err) }
-	if err := update.(io.Closer).Close(); err != nil { t.Fatalf("retry publication after removing injected failure: %v", err) }
+	if err := update.Close(); err != nil { t.Fatalf("retry publication after removing injected failure: %v", err) }
 	reader, err = fs.read("atomic/file.bin")
 	if err != nil { t.Fatal(err) }
 	got = make([]byte, len(replacement))
