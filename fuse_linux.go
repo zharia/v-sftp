@@ -130,6 +130,37 @@ func (n *databaseFuseNode) Mkdir(ctx context.Context, name string, mode uint32, 
 	return n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFDIR}), 0
 }
 
+// Rename implements the database-backed namespace move. The database layer
+// updates an entire directory subtree in one transaction without copying file
+// payload chunks. go-fuse updates its inode namespace after this returns success.
+func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	if flags != 0 {
+		return syscall.EOPNOTSUPP
+	}
+	if n.perms&PermDelete == 0 {
+		return syscall.EACCES
+	}
+	if name == "" || name == "." || name == ".." || path.Base(name) != name {
+		return syscall.EINVAL
+	}
+	destination, ok := newParent.(*databaseFuseNode)
+	if !ok || destination.store != n.store {
+		return syscall.EXDEV
+	}
+	if destination.perms&PermWrite == 0 {
+		return syscall.EACCES
+	}
+	if newName == "" || newName == "." || newName == ".." || path.Base(newName) != newName {
+		return syscall.EINVAL
+	}
+	oldPath := n.child(name)
+	newPath := destination.child(newName)
+	if oldPath == newPath {
+		return 0
+	}
+	return fuseErr(n.store.rename(oldPath, newPath))
+}
+
 func (n *databaseFuseNode) Unlink(ctx context.Context, name string) syscall.Errno {
 	if n.perms&PermDelete == 0 { return syscall.EACCES }
 	if name == "" || name == "." || name == ".." || path.Base(name) != name { return syscall.EINVAL }
