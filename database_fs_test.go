@@ -58,6 +58,31 @@ func TestDatabaseFilesystemRoundTripAndRename(t *testing.T) {
 	if _, err := fs.stat("docs/renamed.txt"); !os.IsNotExist(err) { t.Fatalf("removed file stat error = %v, want not-exist", err) }
 }
 
+
+func TestDatabaseFilesystemStatUsesStoredMetadata(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	_, err := db.Exec(`INSERT INTO sftp_files
+		(user_id, path, is_directory, content, mode, size, mod_time, access_time)
+		VALUES(?, ?, FALSE, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+		fs.userID, "large.bin", []byte("payload"), int64(0644), int64(1024*1024))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := fs.stat("large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != 1024*1024 {
+		t.Fatalf("stat size = %d, want %d", info.Size(), 1024*1024)
+	}
+	if info.IsDir() {
+		t.Fatal("regular file reported as directory")
+	}
+}
+
 func TestDatabaseFilesystemUserIsolationAndTraversal(t *testing.T) {
 	fs, db := testDatabaseFS(t)
 	defer db.Close()
