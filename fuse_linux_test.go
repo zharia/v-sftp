@@ -85,6 +85,30 @@ func TestDatabaseFuseRenameRejectsUnsupportedAndUnsafeRequests(t *testing.T) {
 
 
 
+func TestDatabaseFuseLookupPopulatesKernelOwnerAttributes(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	writer, err := store.writeMode("entry.txt", 0640)
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("entry"), 0); err != nil { t.Fatal(err) }
+	if err := writer.(io.Closer).Close(); err != nil { t.Fatal(err) }
+
+	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite}
+	out := &fuse.EntryOut{}
+	if _, errno := root.Lookup(context.Background(), "entry.txt", out); errno != 0 {
+		t.Fatalf("lookup errno = %v", errno)
+	}
+	if out.Uid != uint32(os.Getuid()) || out.Gid != uint32(os.Getgid()) {
+		t.Fatalf("kernel-visible owner = %d:%d, want %d:%d", out.Uid, out.Gid, os.Getuid(), os.Getgid())
+	}
+	if out.Mode&syscall.S_IFMT != syscall.S_IFREG || out.Mode&0777 != 0640 {
+		t.Fatalf("kernel-visible mode = %#o, want regular file 0640", out.Mode)
+	}
+	if out.Size != uint64(len("entry")) {
+		t.Fatalf("kernel-visible size = %d, want %d", out.Size, len("entry"))
+	}
+}
+
 func TestDatabaseFuseAppendModeAppendsAndRejectsStaleConcurrentHandle(t *testing.T) {
 	store, db := testDatabaseFS(t)
 	defer db.Close()
