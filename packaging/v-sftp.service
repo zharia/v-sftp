@@ -1,0 +1,33 @@
+[Unit]
+Description=v-sftp secure file transfer server
+Documentation=https://zharia.github.io/v-sftp/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=v-sftp
+Group=v-sftp
+EnvironmentFile=-/etc/v-sftp/v-sftp.env
+Environment=DB_TYPE=sqlite
+Environment=DB_DSN=/var/lib/v-sftp/sftp.db
+Environment=LISTEN_ADDR=0.0.0.0:2022
+Environment=HOST_KEY_PATH=/var/lib/v-sftp/host_key
+Environment=STORAGE_BACKEND=filesystem
+Environment=BASE_FS_ROOT=/var/lib/v-sftp/files
+Environment=LOG_PATH=/var/log/v-sftp/sftp.log
+Environment=LOG_LEVEL=info
+StateDirectory=v-sftp
+LogsDirectory=v-sftp
+UMask=0077
+ExecStart=/usr/bin/v-sftp
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/v-sftp /var/log/v-sftp
+
+[Install]
+WantedBy=multi-user.target
