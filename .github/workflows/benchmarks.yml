@@ -49,7 +49,7 @@ jobs:
           path: |
             ${{ runner.temp }}/lwext4
             ${{ runner.temp }}/lwext4-ramfs-bench
-          key: ubuntu-latest-lwext4-b2d8fe025940cf4091fc40334aedd64d56034cdc-v1
+          key: ubuntu-latest-lwext4-b2d8fe025940cf4091fc40334aedd64d56034cdc-${{ hashFiles('bench/lwext4-ramfs/main.c') }}
       - name: Build pinned lwext4 and benchmark harness
         if: steps.lwext4-cache.outputs.cache-hit != 'true'
         run: |
