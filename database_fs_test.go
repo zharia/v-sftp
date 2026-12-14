@@ -246,7 +246,7 @@ func TestDatabaseFilesystemSetstatPreservesPayloadWhenOnlyMetadataChanges(t *tes
 		t.Fatal(err)
 	}
 
-	if err := fs.setstat("docs/file.bin", &sftp.FileStat{Mode: 0600}); err != nil {
+	if err := fs.setstat("docs/file.bin", &sftp.FileStat{Mode: 0600}, sftp.FileAttrFlags{Permissions: true}); err != nil {
 		t.Fatal(err)
 	}
 	info, err := fs.stat("docs/file.bin")
@@ -555,8 +555,8 @@ func TestDatabaseFilesystemSetstatResizesChunkedPayload(t *testing.T) {
 	if err!=nil { t.Fatal(err) }
 	if _,err=writer.WriteAt(payload,0); err!=nil { t.Fatal(err) }
 	if err=writer.(io.Closer).Close(); err!=nil { t.Fatal(err) }
-	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:uint64(databaseFileChunkSize+10)}); err!=nil { t.Fatal(err) }
-	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:uint64(databaseFileChunkSize+40)}); err!=nil { t.Fatal(err) }
+	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:uint64(databaseFileChunkSize+10)}, sftp.FileAttrFlags{Size: true}); err!=nil { t.Fatal(err) }
+	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:uint64(databaseFileChunkSize+40)}, sftp.FileAttrFlags{Size: true}); err!=nil { t.Fatal(err) }
 	reader,err:=fs.read("docs/resize.bin")
 	if err!=nil { t.Fatal(err) }
 	got:=make([]byte,databaseFileChunkSize+40)
