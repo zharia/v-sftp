@@ -249,6 +249,7 @@ type dbWriter struct {
 	baseRevision int64
 	baseSize int64
 	preserveBase bool
+	exclusive bool
 	appendOnly bool
 	closed bool
 	leaseStop chan struct{}
