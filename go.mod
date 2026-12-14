@@ -1,6 +1,6 @@
 module codelabs.co.zm/v-sftp
 
-go 1.24.4
+go 1.25.0
 
 require (
 	github.com/hanwen/go-fuse/v2 v2.8.0
