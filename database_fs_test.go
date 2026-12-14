@@ -202,7 +202,7 @@ func TestDatabaseFilesystemReadAtFetchesRequestedRanges(t *testing.T) {
 	if n, err = reader.ReadAt(nil, 0); n != 0 || err != nil {
 		t.Fatalf("zero-length read = %d, %v; want 0, nil", n, err)
 	}
-	if n, err = reader.ReadAt(tail, -1); n != 0 || !os.IsInvalid(err) {
+	if n, err = reader.ReadAt(tail, -1); n != 0 || err != os.ErrInvalid {
 		t.Fatalf("negative-offset read = %d, %v; want invalid argument", n, err)
 	}
 }
