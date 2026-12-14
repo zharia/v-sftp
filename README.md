@@ -156,7 +156,7 @@ go build ./...
 
 The storage benchmark suite compares the filesystem backend with SQLite stored on disk and SQLite in memory. It measures 4 KiB and 1 MiB reads/writes, metadata stat operations on small and 1 MiB files, and listing a directory containing 100 files. It also measures filesystem writes with an explicit `fsync` (`filesystem-sync`), since the server's normal filesystem path only closes the file whereas SQLite commits transactions using its configured durability guarantees. Setup and fixture creation are excluded from timed sections; allocation counts and throughput are reported by Go's benchmark runner.
 
-Run the full comparison locally:
+See [BENCHMARKS.md](BENCHMARKS.md) for the initial CI baseline and interpretation. Run the full comparison locally:
 
 ```sh
 go test -run '^
