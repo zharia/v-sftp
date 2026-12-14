@@ -96,7 +96,7 @@ func splitSQLStatements(ddl string) []string {
 	inSingle, inDouble, inLineComment, inBlockComment := false, false, false, false
 	for i := 0; i < len(ddl); i++ {
 		ch := ddl[i]
-		if inLineComment { if ch == '\\n' { inLineComment = false }; continue }
+		if inLineComment { if ch == '\n' { inLineComment = false }; continue }
 		if inBlockComment { if ch == '*' && i+1 < len(ddl) && ddl[i+1] == '/' { inBlockComment = false; i++ }; continue }
 		if inSingle {
 			if ch == '\'' { if i+1 < len(ddl) && ddl[i+1] == '\'' { i++ } else { inSingle = false } }
