@@ -105,6 +105,7 @@ Create a .env file in the working directory:
 DB_TYPE=sqlite
 DB_DSN=./data/sftp.db
 LISTEN_ADDR=0.0.0.0:2022
+HEALTH_ADDR=127.0.0.1:8081
 HOST_KEY_PATH=./data/host_key
 STORAGE_BACKEND=filesystem
 BASE_FS_ROOT=./data/fs
