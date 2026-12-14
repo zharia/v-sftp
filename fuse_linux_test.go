@@ -453,9 +453,12 @@ func TestDatabaseFuseCreateHonoursExclusiveOpen(t *testing.T) {
 	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite | PermDelete}
 	_, handle, _, errno := root.Create(context.Background(), "exclusive.txt", uint32(syscall.O_WRONLY|syscall.O_EXCL), 0640, &fuse.EntryOut{})
 	if errno != 0 { t.Fatalf("first exclusive create = %v", errno) }
+	if _, _, _, errno := root.Create(context.Background(), "exclusive.txt", uint32(syscall.O_WRONLY|syscall.O_EXCL), 0640, &fuse.EntryOut{}); errno != syscall.EEXIST {
+		t.Fatalf("concurrent exclusive create = %v, want EEXIST", errno)
+	}
 	if errno := handle.(*databaseFuseHandle).Release(context.Background()); errno != 0 { t.Fatalf("release exclusive create: %v", errno) }
 	if _, _, _, errno := root.Create(context.Background(), "exclusive.txt", uint32(syscall.O_WRONLY|syscall.O_EXCL), 0640, &fuse.EntryOut{}); errno != syscall.EEXIST {
-		t.Fatalf("second exclusive create = %v, want EEXIST", errno)
+		t.Fatalf("exclusive create over published file = %v, want EEXIST", errno)
 	}
 }
 
