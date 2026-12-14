@@ -165,6 +165,7 @@ func ensureFilesystemSchema(db *sql.DB, dbType string) error {
 		size BIGINT NOT NULL DEFAULT 0,
 		mod_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		access_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		revision BIGINT NOT NULL DEFAULT 1,
 		UNIQUE(user_id, path)
 	)`, payloadType)
 	if !strings.EqualFold(dbType, "postgres") {
@@ -175,7 +176,24 @@ func ensureFilesystemSchema(db *sql.DB, dbType string) error {
 		return err
 	}
 	if err := ensureFilesystemParentPath(db, dbType); err != nil { return err }
+	if err := ensureFilesystemRevision(db, dbType); err != nil { return err }
 	return ensureFileChunkSchema(db, dbType)
+}
+
+// ensureFilesystemRevision installs the optimistic concurrency token used to
+// reject stale non-truncating writers instead of merging their chunk sets.
+func ensureFilesystemRevision(db *sql.DB, dbType string) error {
+	columns, err := filesystemTableColumns(db, dbType, "sftp_files")
+	if err != nil { return err }
+	if columns["revision"] { return nil }
+	_, err = db.Exec("ALTER TABLE sftp_files ADD COLUMN revision BIGINT NOT NULL DEFAULT 1")
+	if err != nil {
+		// Concurrent startup may have installed the column after inspection.
+		columns, checkErr := filesystemTableColumns(db, dbType, "sftp_files")
+		if checkErr == nil && columns["revision"] { return nil }
+		return err
+	}
+	return nil
 }
 
 // ensureFilesystemParentPath adds and populates the indexed parent-path key.
