@@ -92,6 +92,9 @@ func loadOrCreateHostKey(path string) (ssh.Signer, error) {
 			if err := file.Close(); err != nil {
 				return nil, fmt.Errorf("close host key %q: %w", path, err)
 			}
+			if err := syncHostKeyDirectory(path); err != nil {
+				return nil, fmt.Errorf("sync host key directory: %w", err)
+			}
 			signer, err := ssh.ParsePrivateKey(data)
 			if err != nil {
 				return nil, fmt.Errorf("parse newly generated host key: %w", err)
