@@ -246,6 +246,55 @@ func (w *dbWriter) flushStagedLocked() error {
 	return nil
 }
 
+// ReadAt exposes the writer's current view: the original file contents
+// overlaid with staged chunks. This allows FUSE O_RDWR handles to read their
+// own uncommitted writes without publishing them.
+func (w *dbWriter) ReadAt(p []byte, off int64) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed { return 0, os.ErrClosed }
+	if off < 0 { return 0, os.ErrInvalid }
+	if len(p) == 0 { return 0, nil }
+	if off >= w.size { return 0, io.EOF }
+
+	want := int64(len(p))
+	if remaining := w.size - off; want > remaining { want = remaining }
+	clear(p[:want])
+
+	if w.preserveBase && w.baseFileID != 0 && off < w.baseSize {
+		baseWant := want
+		if remaining := w.baseSize - off; baseWant > remaining { baseWant = remaining }
+		base := &dbBlobReaderAt{fs:w.fs, rowID:w.baseFileID, size:w.baseSize}
+		if _, err := base.ReadAt(p[:baseWant], off); err != nil && !errors.Is(err, io.EOF) {
+			return 0, err
+		}
+	}
+
+	firstChunk := off / databaseFileChunkSize
+	lastChunk := (off + want - 1) / databaseFileChunkSize
+	for index := firstChunk; index <= lastChunk; index++ {
+		chunk, ok := w.chunks[index]
+		if !ok {
+			var staged []byte
+			err := w.fs.db.QueryRow(w.fs.q(`SELECT content FROM sftp_file_write_staging
+				WHERE user_id=? AND stage_id=? AND chunk_index=?`), w.fs.userID, w.stageID, index).Scan(&staged)
+			if errors.Is(err, sql.ErrNoRows) { continue }
+			if err != nil { return 0, err }
+			chunk = staged
+		}
+		chunkStart := index * databaseFileChunkSize
+		readStart := off
+		if readStart < chunkStart { readStart = chunkStart }
+		readEnd := off + want
+		if chunkEnd := chunkStart + int64(len(chunk)); readEnd > chunkEnd { readEnd = chunkEnd }
+		if readEnd > readStart {
+			copy(p[readStart-off:readEnd-off], chunk[readStart-chunkStart:readEnd-chunkStart])
+		}
+	}
+	if want < int64(len(p)) { return int(want), io.EOF }
+	return int(want), nil
+}
+
 func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
