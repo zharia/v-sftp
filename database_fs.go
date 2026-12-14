@@ -225,15 +225,8 @@ func (w *dbWriter) Close() error {
 	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=?"), w.fs.userID, fileID); err != nil {
 		return err
 	}
-	chunkStmt, err := tx.Prepare(w.fs.q("INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content) VALUES(?,?,?,?)"))
-	if err != nil { return err }
-	defer chunkStmt.Close()
-	for offset := 0; offset < len(w.data); offset += databaseFileChunkSize {
-		end := offset + databaseFileChunkSize
-		if end > len(w.data) { end = len(w.data) }
-		if _, err := chunkStmt.Exec(w.fs.userID, fileID, offset/databaseFileChunkSize, w.data[offset:end]); err != nil {
-			return err
-		}
+	if err := insertDatabaseFileChunks(tx, w.fs, fileID, w.data); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -475,3 +468,30 @@ func (i dbFileInfo) Mode() os.FileMode { return i.mode }
 func (i dbFileInfo) ModTime() time.Time { return i.mod }
 func (i dbFileInfo) IsDir() bool { return i.mode.IsDir() }
 func (i dbFileInfo) Sys() any { return nil }
+
+
+type databaseSQLExecer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// insertDatabaseFileChunks batches chunk rows to avoid one database round trip
+// per SFTP-sized block, particularly important for PostgreSQL deployments.
+func insertDatabaseFileChunks(exec databaseSQLExecer, fs *databaseFileSystem, fileID int64, data []byte) error {
+	const maxChunksPerBatch = 128 // 512 bind parameters; safely below PostgreSQL's limit.
+	for first := 0; first < len(data); first += maxChunksPerBatch*databaseFileChunkSize {
+		last := first + maxChunksPerBatch*databaseFileChunkSize
+		if last > len(data) { last = len(data) }
+		count := (last-first+databaseFileChunkSize-1)/databaseFileChunkSize
+		values := make([]string, count)
+		args := make([]any, 0, count*4)
+		for i, offset := 0, first; offset < last; i, offset = i+1, offset+databaseFileChunkSize {
+			end := offset+databaseFileChunkSize
+			if end > last { end = last }
+			values[i] = "(?,?,?,?)"
+			args = append(args, fs.userID, fileID, int64(offset/databaseFileChunkSize), data[offset:end])
+		}
+		query := "INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content) VALUES "+strings.Join(values,",")
+		if _, err := exec.Exec(fs.q(query), args...); err != nil { return err }
+	}
+	return nil
+}
