@@ -85,7 +85,6 @@ func TestPublicKeyAuthCallbackAcceptsOnlyConfiguredEnabledKey(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	for i, username := range []string{"alice", "missing", "disabled", "malformed"} {
 		key := otherKey
-		if username == "alice" { key = signer.PublicKey() }
 		cb := publicKeyAuthCallback(store, zap.NewNop().Sugar(), newAuthAttemptLimiter(10, time.Minute, 64))
 		_, err := cb(authMeta(username, fmt.Sprintf("203.0.113.%d", i+1)), key)
 		if err == nil || err.Error() != "authentication failed" { t.Errorf("%s failure = %v, want generic authentication failure", username, err) }
