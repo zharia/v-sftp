@@ -39,5 +39,5 @@ jobs:
       - name: Verify executable and manual pages
         run: |
           test -x result/bin/v-sftp
-          test -s result/share/man/man1/v-sftp.1
-          test -s result/share/man/man1/v-sftp-mount-db-fuse.1
+          test -s result/share/man/man1/v-sftp.1.gz
+          test -s result/share/man/man1/v-sftp-mount-db-fuse.1.gz
