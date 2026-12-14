@@ -51,6 +51,12 @@ The storage foundation is ready for policy and external-adapter work only when:
 5. Performance work is benchmark-driven, with durability semantics documented and preserved.
 6. Backup/restore and database-failure recovery procedures are documented and exercised.
 
+### P1 — Local filesystem integration
+
+- [x] **Linux read-only FUSE adapter.** Mount an individual database user's virtual root; enforce read/list permissions and expose metadata, directory traversal, and chunk-backed reads.
+- [ ] **FUSE write lifecycle.** Add create, truncate, write, flush/fsync, rename, unlink, mkdir/rmdir, and setattr semantics. Preserve staged atomic publication, define close/release error handling, and test crash/disconnect recovery before enabling writable mounts.
+- [ ] **FUSE integration coverage.** Add mount-level tests on Linux CI where /dev/fuse is available, covering permissions, path isolation, sparse/range reads, large files, concurrent SFTP/FUSE readers, and unmount/restart behaviour.
+
 ## Deferred
 
 - Policy engine and fine-grained authorisation integration.
