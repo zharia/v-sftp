@@ -259,3 +259,70 @@ func TestDatabaseFilesystemRenameMovesPathsWithoutInvalidatingOpenReader(t *test
 		}
 	}
 }
+
+
+func TestEnsureFilesystemSchemaMigratesParentPaths(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE sftp_users (id INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO sftp_users(id) VALUES(7)"); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the pre-parent_path schema used by existing installations.
+	if _, err := db.Exec(`CREATE TABLE sftp_files (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		path TEXT NOT NULL,
+		is_directory BOOLEAN NOT NULL,
+		content BLOB,
+		mode INTEGER NOT NULL,
+		size INTEGER NOT NULL,
+		mod_time DATETIME NOT NULL,
+		access_time DATETIME NOT NULL,
+		UNIQUE(user_id,path)
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", "docs", "docs/sub", "docs/file", "docs/sub/nested"} {
+		_, err := db.Exec(`INSERT INTO sftp_files
+			(user_id,path,is_directory,content,mode,size,mod_time,access_time)
+			VALUES(?,?,?,NULL,493,0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+			7, name, name == "" || name == "docs" || name == "docs/sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := ensureFilesystemSchema(db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	wantParents := map[string]string{
+		"": "",
+		"docs": "",
+		"docs/sub": "docs",
+		"docs/file": "docs",
+		"docs/sub/nested": "docs/sub",
+	}
+	for name, want := range wantParents {
+		var got string
+		if err := db.QueryRow("SELECT parent_path FROM sftp_files WHERE user_id=? AND path=?", 7, name).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("parent_path(%q) = %q, want %q", name, got, want)
+		}
+	}
+	fs := &databaseFileSystem{db: db, dbType: "sqlite", userID: 7}
+	entries, err := fs.list("docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("docs listing returned %d entries, want 2", len(entries))
+	}
+}
