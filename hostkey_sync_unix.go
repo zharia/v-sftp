@@ -14,3 +14,11 @@ func syncHostKeyDirectory(keyPath string) error {
 	defer dir.Close()
 	return dir.Sync()
 }
+
+// syncRootDirectory persists a rooted directory-entry update after atomic publication.
+func syncRootDirectory(root *os.Root, directory string) error {
+	dir, err := root.Open(directory)
+	if err != nil { return err }
+	defer dir.Close()
+	return dir.Sync()
+}
