@@ -3,6 +3,7 @@ module codelabs.co.zm/v-sftp
 go 1.25.0
 
 require (
+	charm.land/bubbletea/v2 v2.3.0
 	github.com/hanwen/go-fuse/v2 v2.8.0
 	github.com/joho/godotenv v1.5.1
 	github.com/lib/pq v1.10.9
