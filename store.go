@@ -494,6 +494,17 @@ func ensureFileChunkSchema(db *sql.DB, dbType string) error {
 // reapExpiredFileWriteLeases atomically removes staging data only after its
 // database-coordinated writer lease has expired.
 func reapExpiredFileWriteLeases(db *sql.DB, dbType string, now time.Time) error {
+	var err error
+	for attempt := 0; attempt < 6; attempt++ {
+		err = reapExpiredFileWriteLeasesOnce(db, dbType, now)
+		if err == nil { return nil }
+		if strings.EqualFold(dbType, "postgres") || (!strings.Contains(strings.ToLower(err.Error()), "database is locked") && !strings.Contains(strings.ToLower(err.Error()), "sqlite_busy")) { return err }
+		time.Sleep(time.Duration(10*(1<<attempt)) * time.Millisecond)
+	}
+	return fmt.Errorf("reclaim expired writer leases after SQLite lock retries: %w", err)
+}
+
+func reapExpiredFileWriteLeasesOnce(db *sql.DB, dbType string, now time.Time) error {
 	isPostgres := strings.EqualFold(dbType, "postgres")
 	tx, err := db.Begin()
 	if err != nil { return err }
