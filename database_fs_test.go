@@ -459,6 +459,11 @@ func TestEnsureFilesystemSchemaMigratesParentPaths(t *testing.T) {
 	if err := ensureFilesystemSchema(db, "sqlite"); err != nil {
 		t.Fatalf("repeat schema migration: %v", err)
 	}
+	var migratedRevision int64
+	if err := db.QueryRow("SELECT revision FROM sftp_files WHERE user_id=? AND path=?", 7, "docs/file").Scan(&migratedRevision); err != nil {
+		t.Fatalf("read migrated file revision: %v", err)
+	}
+	if migratedRevision != 1 { t.Fatalf("migrated file revision = %d, want 1", migratedRevision) }
 	indexes, err := db.Query("PRAGMA index_list('sftp_files')")
 	if err != nil {
 		t.Fatal(err)
