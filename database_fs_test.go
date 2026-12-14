@@ -314,6 +314,34 @@ func TestEnsureFilesystemSchemaMigratesParentPaths(t *testing.T) {
 	if err := ensureFilesystemSchema(db, "sqlite"); err != nil {
 		t.Fatal(err)
 	}
+	// The migration must be safe to run again and must install its lookup index.
+	if err := ensureFilesystemSchema(db, "sqlite"); err != nil {
+		t.Fatalf("repeat schema migration: %v", err)
+	}
+	indexes, err := db.Query("PRAGMA index_list('sftp_files')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundParentIndex := false
+	for indexes.Next() {
+		var seq, unique, partial int
+		var name, origin string
+		if err := indexes.Scan(&seq, &name, &unique, &origin, &partial); err != nil {
+			indexes.Close()
+			t.Fatal(err)
+		}
+		if name == "idx_sftp_files_user_parent" {
+			foundParentIndex = true
+		}
+	}
+	if err := indexes.Err(); err != nil {
+		indexes.Close()
+		t.Fatal(err)
+	}
+	indexes.Close()
+	if !foundParentIndex {
+		t.Fatal("parent-path lookup index was not created")
+	}
 	wantParents := map[string]string{
 		"": "",
 		"docs": "",
