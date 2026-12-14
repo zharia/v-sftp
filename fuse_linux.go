@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"path"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -24,6 +25,7 @@ type databaseFuseNode struct {
 	store *databaseFileSystem
 	name string
 	perms Permission
+	pendingMu sync.Mutex
 	pending *dbWriter
 }
 
@@ -58,6 +60,31 @@ func validFuseName(name string) bool {
 	return name != "" && name != "." && name != ".." &&
 		path.Base(name) == name && !strings.ContainsAny(name, `/\\\\`) &&
 		!strings.ContainsRune(name, 0)
+}
+
+func (n *databaseFuseNode) setPending(writer *dbWriter) {
+	n.pendingMu.Lock()
+	n.pending = writer
+	n.pendingMu.Unlock()
+}
+
+func (n *databaseFuseNode) pendingWriter() *dbWriter {
+	n.pendingMu.Lock()
+	defer n.pendingMu.Unlock()
+	return n.pending
+}
+
+func (n *databaseFuseNode) writerFor(handle fs.FileHandle) *dbWriter {
+	if file, ok := handle.(*databaseFuseHandle); ok && file.writer != nil {
+		return file.writer
+	}
+	return n.pendingWriter()
+}
+
+func (n *databaseFuseNode) clearPending(writer *dbWriter) {
+	n.pendingMu.Lock()
+	if n.pending == writer { n.pending = nil }
+	n.pendingMu.Unlock()
 }
 
 func (n *databaseFuseNode) currentPath() string {
@@ -129,8 +156,8 @@ func (n *databaseFuseNode) Readdir(ctx context.Context) (fs.DirStream, syscall.E
 
 func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	pending := false
-	if n.pending != nil {
-		size, mode, active := n.pending.Snapshot()
+	if writer := n.writerFor(f); writer != nil {
+		size, mode, active := writer.Snapshot()
 		if active {
 			out.Mode = uint32(mode.Perm()) | syscall.S_IFREG
 			out.Size = uint64(size)
@@ -161,19 +188,19 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 	// represented by this filesystem, so reject ownership-only requests;
 	// incidental owner fields must not block a mode update.
 	if (uidRequested || gidRequested) && !modeRequested { return syscall.EPERM }
-	if n.pending != nil {
-		currentSize, _, active := n.pending.Snapshot()
+	if writer := n.writerFor(f); writer != nil {
+		currentSize, _, active := writer.Snapshot()
 		if active {
 			if value, ok := in.GetSize(); ok && value != uint64(currentSize) {
 				if value > uint64(^uint64(0)>>1) { return syscall.EFBIG }
-				if err := n.pending.Truncate(int64(value)); err != nil { return fuseErr(err) }
+				if err := writer.Truncate(int64(value)); err != nil { return fuseErr(err) }
 			}
 			var mode *os.FileMode
 			if value, ok := in.GetMode(); ok { v := os.FileMode(value); mode = &v }
 			var modTime, accessTime *time.Time
 			if value, ok := in.GetMTime(); ok { modTime = &value }
 			if value, ok := in.GetATime(); ok { accessTime = &value }
-			if err := n.pending.SetMetadata(mode, modTime, accessTime); err != nil { return fuseErr(err) }
+			if err := writer.SetMetadata(mode, modTime, accessTime); err != nil { return fuseErr(err) }
 			return n.Getattr(ctx, f, out)
 		}
 	}
@@ -221,8 +248,7 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 			writer, err = n.store.writeExistingMode(n.currentPath())
 		}
 		if err != nil { return nil, 0, fuseErr(err) }
-		n.pending = writer
-		return &databaseFuseHandle{writer:n.pending, node:n, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
+		return &databaseFuseHandle{writer:writer, node:n, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
 	}
 	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
 	reader, err := n.store.read(n.currentPath())
@@ -346,7 +372,9 @@ func (h *databaseFuseHandle) Fsync(ctx context.Context, flags uint32) syscall.Er
 
 func (h *databaseFuseHandle) Release(ctx context.Context) syscall.Errno {
 	if h.writer == nil { return 0 }
-	return fuseErr(h.writer.Close())
+	err := h.writer.Close()
+	if h.node != nil { h.node.clearPending(h.writer) }
+	return fuseErr(err)
 }
 
 func runDatabaseFuse(store *UserStore, username, mountpoint string) error {
