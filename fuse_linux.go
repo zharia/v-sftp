@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -23,8 +22,6 @@ type databaseFuseNode struct {
 	name string
 	perms Permission
 	pending *dbWriter
-	writerMu sync.Mutex
-	writers map[*dbWriter]struct{}
 }
 
 type databaseFuseHandle struct {
@@ -59,31 +56,6 @@ func (n *databaseFuseNode) currentPath() string {
 		return current
 	}
 	return n.name
-}
-
-func (n *databaseFuseNode) registerWriter(w *dbWriter) {
-	n.writerMu.Lock()
-	defer n.writerMu.Unlock()
-	if n.writers == nil { n.writers = make(map[*dbWriter]struct{}) }
-	n.writers[w] = struct{}{}
-}
-
-func (n *databaseFuseNode) unregisterWriter(w *dbWriter) {
-	n.writerMu.Lock()
-	defer n.writerMu.Unlock()
-	delete(n.writers, w)
-}
-
-func (n *databaseFuseNode) rebindWriters(name string) {
-	n.writerMu.Lock()
-	defer n.writerMu.Unlock()
-	for writer := range n.writers {
-		// A concurrent Release may have already closed a writer. In that
-		// case it has either published or is no longer eligible for rebinding.
-		if err := writer.SetName(name); err != nil && !errors.Is(err, os.ErrClosed) {
-			continue
-		}
-	}
 }
 
 func (n *databaseFuseNode) child(name string) string {
@@ -239,7 +211,6 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 		}
 		if err != nil { return nil, 0, fuseErr(err) }
 		n.pending = writer
-		n.registerWriter(writer)
 		return &databaseFuseHandle{writer:n.pending, node:n, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
 	}
 	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
@@ -292,11 +263,7 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 		return 0
 	}
 	if errno := fuseErr(n.store.rename(oldPath, newPath)); errno != 0 { return errno }
-	if child := n.GetChild(name); child != nil {
-		if childNode, ok := child.Operations().(*databaseFuseNode); ok {
-			childNode.rebindWriters(newPath)
-		}
-	}
+	n.store.rebindWriters(oldPath, newPath)
 	return 0
 }
 
@@ -327,7 +294,6 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 	writer, err := n.store.writeMode(childName, os.FileMode(mode))
 	if err != nil { return nil, nil, 0, fuseErr(err) }
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms, pending:writer.(*dbWriter)}
-	child.registerWriter(writer.(*dbWriter))
 	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG})
 	return inode, &databaseFuseHandle{writer:writer.(*dbWriter), node:child, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
 }
@@ -368,10 +334,6 @@ func (h *databaseFuseHandle) Fsync(ctx context.Context, flags uint32) syscall.Er
 
 func (h *databaseFuseHandle) Release(ctx context.Context) syscall.Errno {
 	if h.writer == nil { return 0 }
-	if h.node != nil {
-		h.node.unregisterWriter(h.writer)
-		if err := h.writer.SetName(h.node.currentPath()); err != nil && !errors.Is(err, os.ErrClosed) { return fuseErr(err) }
-	}
 	return fuseErr(h.writer.Close())
 }
 
