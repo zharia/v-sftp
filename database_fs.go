@@ -628,6 +628,9 @@ func (w *dbWriter) Close() error {
 		if w.appendOnly && currentSize != w.baseSize { return errors.New("append conflict") }
 		if currentRevision != w.baseRevision { return errors.New("concurrent write conflict: base file revision changed") }
 		if currentSize > w.size { w.size = currentSize }
+		chunkLimit := w.size / databaseFileChunkSize
+		if w.size%databaseFileChunkSize != 0 { chunkLimit++ }
+		if _, err := tx.Exec(w.fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index>=?"), w.fs.userID, fileID, chunkLimit); err != nil { return err }
 		updated, err := tx.Exec(w.fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=COALESCE(?,CURRENT_TIMESTAMP),access_time=COALESCE(?,access_time),revision=revision+1 WHERE user_id=? AND id=? AND revision=?"),
 			int64(w.mode.Perm()), w.size, w.modTime, w.accessTime, w.fs.userID, fileID, w.baseRevision)
 		if err != nil { return err }
