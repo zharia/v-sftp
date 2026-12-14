@@ -96,7 +96,7 @@ func TestDatabaseFuseOpenSupportsNonTruncatingWrites(t *testing.T) {
 	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
 
 	node := &databaseFuseNode{store: store, name: "docs/existing.txt", perms: PermRead | PermWrite}
-	handle, _, errno := node.Open(context.Background(), uint32(syscall.O_WRONLY), &fuse.OpenOut{})
+	handle, _, errno := node.Open(context.Background(), uint32(syscall.O_WRONLY))
 	if errno != 0 { t.Fatalf("non-truncating open errno = %v", errno) }
 	fh := handle.(*databaseFuseHandle)
 	replacement := []byte("middle")
@@ -131,7 +131,7 @@ func TestDatabaseFuseOpenReadWriteSeesStagedChanges(t *testing.T) {
 	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
 
 	node := &databaseFuseNode{store: store, name: "docs/shared.txt", perms: PermRead | PermWrite}
-	handle, _, errno := node.Open(context.Background(), uint32(syscall.O_RDWR), &fuse.OpenOut{})
+	handle, _, errno := node.Open(context.Background(), uint32(syscall.O_RDWR))
 	if errno != 0 { t.Fatalf("O_RDWR open errno = %v", errno) }
 	fh := handle.(*databaseFuseHandle)
 	first := make([]byte, len(original))
