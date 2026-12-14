@@ -163,7 +163,9 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 		}
 		// Handle directory removal
 		if path == "." { return os.ErrPermission }
-		if err := h.root.RemoveAll(path); err != nil {
+		// SFTP RMDIR removes an empty directory only. Recursive deletion is
+		// never implied by this protocol operation.
+		if err := h.root.Remove(path); err != nil {
 			h.logger.Errorf("Error removing directory: %v", err)
 			return err
 		}
