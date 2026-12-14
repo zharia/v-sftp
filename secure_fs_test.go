@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/pkg/sftp"
@@ -10,7 +11,9 @@ import (
 )
 
 func TestVirtualPathRejectsTraversalAndVolumePaths(t *testing.T) {
-	for _, input := range []string{"../secret", "/../secret", "nested/../../secret", "C:\\secret", "\x00bad"} {
+	inputs := []string{"../secret", "/../secret", "nested/../../secret", "\x00bad"}
+	if runtime.GOOS == "windows" { inputs = append(inputs, "C:\\secret") }
+	for _, input := range inputs {
 		if _, err := virtualPath(input); err == nil {
 			t.Errorf("virtualPath(%q) unexpectedly accepted an escaping or invalid path", input)
 		}
