@@ -244,12 +244,12 @@ The mount process remains in the foreground until the mount is unmounted or the 
 
 ```sh
 go mod download
-go test ./...
+go test -short ./...
 go vet ./...
 go build ./...
 ```
 
-The core GitHub Actions workflow runs the test suite with SQLite and PostgreSQL, then vets and builds the Go project. Dependency caching keeps routine feedback quick.
+The core GitHub Actions workflow is intentionally lean: isolated unit tests, vet and compilation only. PostgreSQL-backed tests, SFTP protocol/FUSE adapter integration, real OpenSSH interoperability, and mounted-kernel FUSE acceptance live in separate workflows. See [the test strategy](docs/TESTING.md) for exact tiers and local commands.
 
 ### Storage benchmarks
 
