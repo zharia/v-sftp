@@ -1,0 +1,102 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+)
+
+func TestLoadOrCreateHostKeyPersistsParseablePEM(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host_key")
+
+	first, err := loadOrCreateHostKey(path)
+	if err != nil {
+		t.Fatalf("create host key: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() {
+		t.Fatalf("host key is not a regular file: %v", info.Mode())
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatalf("host key permissions = %04o, want 0600", info.Mode().Perm())
+	}
+
+	second, err := loadOrCreateHostKey(path)
+	if err != nil {
+		t.Fatalf("reload host key: %v", err)
+	}
+	if string(first.PublicKey().Marshal()) != string(second.PublicKey().Marshal()) {
+		t.Fatal("reloading host key produced a different server identity")
+	}
+	if _, err := ssh.ParsePrivateKey(mustReadFile(t, path)); err != nil {
+		t.Fatalf("persisted key is not parseable PEM: %v", err)
+	}
+}
+
+func TestLoadOrCreateHostKeyRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	path := filepath.Join(dir, "host_key")
+	if err := os.WriteFile(target, []byte("not a private key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	if _, err := loadOrCreateHostKey(path); err == nil {
+		t.Fatal("host key symlink was accepted")
+	}
+}
+
+func TestLoadOrCreateHostKeyRejectsMalformedExistingKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host_key")
+	original := []byte("not PEM")
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadOrCreateHostKey(path); err == nil {
+		t.Fatal("malformed existing key was silently replaced")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(original) {
+		t.Fatal("malformed existing key was modified")
+	}
+}
+
+func TestLoadOrCreateHostKeyRejectsBroadPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not meaningful on Windows")
+	}
+	path := filepath.Join(t.TempDir(), "host_key")
+	signer, err := loadOrCreateHostKey(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signer == nil {
+		t.Fatal("expected generated signer")
+	}
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadOrCreateHostKey(path); err == nil {
+		t.Fatal("world-readable host key was accepted")
+	}
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
