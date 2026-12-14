@@ -1,0 +1,62 @@
+package main
+
+import (
+	"net"
+	"strings"
+	"sync"
+	"time"
+)
+
+// authAttemptLimiter applies a bounded per-source fixed-window limit. The
+// entry cap prevents unauthenticated clients from growing the map without
+// bound; when full, unknown sources are rejected until entries expire.
+type authAttemptLimiter struct {
+	mu sync.Mutex
+	entries map[string]authAttemptWindow
+	limit int
+	window time.Duration
+	maxEntries int
+}
+
+type authAttemptWindow struct {
+	started time.Time
+	count int
+}
+
+func newAuthAttemptLimiter(limit int, window time.Duration, maxEntries int) *authAttemptLimiter {
+	return &authAttemptLimiter{entries: make(map[string]authAttemptWindow), limit: limit, window: window, maxEntries: maxEntries}
+}
+
+func authSourceKey(remote string) string {
+	host, _, err := net.SplitHostPort(remote)
+	if err == nil { return strings.Trim(host, "[]") }
+	return remote
+}
+
+func (l *authAttemptLimiter) Allow(remote string, now time.Time) bool {
+	if l == nil || l.limit <= 0 || l.window <= 0 || l.maxEntries <= 0 { return false }
+	key := authSourceKey(remote)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	entry, exists := l.entries[key]
+	if exists && now.Sub(entry.started) >= l.window {
+		entry = authAttemptWindow{}
+		exists = false
+	}
+	if !exists {
+		if len(l.entries) >= l.maxEntries {
+			for source, candidate := range l.entries {
+				if now.Sub(candidate.started) >= l.window { delete(l.entries, source) }
+			}
+			if len(l.entries) >= l.maxEntries { return false }
+		}
+		entry.started = now
+	}
+	if entry.count >= l.limit {
+		if exists { l.entries[key] = entry }
+		return false
+	}
+	entry.count++
+	l.entries[key] = entry
+	return true
+}
