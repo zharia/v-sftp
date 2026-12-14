@@ -16,7 +16,7 @@ Workloads include 4 KiB and 1 MiB reads/writes, stat of a small and a 1 MiB file
 
 ## Current four-backend results
 
-GitHub Actions run [#34](https://github.com/zharia/v-sftp/actions/runs/49294410048), 2026-12-14:
+GitHub Actions run [#37](https://github.com/zharia/v-sftp/actions/runs/49294755551), 2026-12-14:
 
 - Runner: Ubuntu 26.04, Linux amd64
 - CPU: AMD EPYC 9V74 80-Core Processor
@@ -28,30 +28,30 @@ Times are per operation. These are hosted-runner microbenchmarks, not capacity g
 
 | Operation | Host filesystem | Memory filesystem | SQLite disk | SQLite memory |
 |---|---:|---:|---:|---:|
-| Write 4 KiB | 362.0 µs | **1.07 µs** | 1.876 ms | 186.7 µs |
-| Read 4 KiB | 3.63 µs | **97.3 ns** | 60.0 µs | 47.0 µs |
-| Write 1 MiB | 6.37 ms | **113.6 µs** | 8.66 ms | 6.64 ms |
-| Read 1 MiB | 47.4 µs | **37.7 µs** | 2.91 ms | 2.72 ms |
-| Stat (7-byte file) | 1.01 µs | **32.6 ns** | 33.2 µs | 27.0 µs |
-| Stat (1 MiB file) | 968 ns | **39.0 ns** | 1.143 ms | 1.069 ms |
-| List 100 files | 33.2 µs | **18.6 µs** | 445.3 µs | 424.1 µs |
+| Write 4 KiB | 401.4 µs | **1.10 µs** | 2.264 ms | 186.6 µs |
+| Read 4 KiB | 3.55 µs | **105.5 ns** | 62.7 µs | 52.2 µs |
+| Write 1 MiB | 4.82 ms | **129.6 µs** | 38.24 ms | 6.68 ms |
+| Read 1 MiB | 50.0 µs | **42.6 µs** | 3.16 ms | 2.84 ms |
+| Stat (7-byte file) | 955 ns | **32.2 ns** | 31.6 µs | 26.1 µs |
+| Stat (1 MiB file) | 986 ns | **39.7 ns** | 56.9 µs | 45.3 µs |
+| List 100 files | 34.4 µs | **20.2 µs** | 462.1 µs | 453.3 µs |
 
 The separate host-filesystem durability comparison in the same run measured:
 
 | Operation | Host filesystem with `fsync` |
 |---|---:|
-| Write 4 KiB | 556.6 µs |
-| Write 1 MiB | 4.77 ms |
+| Write 4 KiB | 647.4 µs |
+| Write 1 MiB | 6.78 ms |
 
 The ordinary filesystem write benchmark mirrors the current server path: write and close, without an explicit `fsync`. SQLite commits have their own journaling and synchronous behaviour. Compare SQLite writes with the `filesystem-sync` figures when durability is the relevant comparison, not only with the close-only filesystem baseline.
 
 ## Interpretation
 
 - The map-backed in-memory filesystem is fastest across every measured operation. It avoids syscalls, kernel VFS traversal, storage-device interaction, SQL execution, and database BLOB conversion. This is a lower-bound comparison for an in-process memory store, not a like-for-like durability comparison.
-- Against the host filesystem, the memory filesystem is approximately 339x faster for 4 KiB writes, 37x for 4 KiB reads, 56x for 1 MiB writes, and 1.3x for 1 MiB reads. The smaller read gap for 1 MiB reflects the host filesystem's warm page cache.
+- Against the host filesystem, the memory filesystem is approximately 364x faster for 4 KiB writes, 34x for 4 KiB reads, 37x for 1 MiB writes, and 1.2x for 1 MiB reads. The smaller read gap for 1 MiB reflects the host filesystem's warm page cache.
 - SQLite `:memory:` removes database-file I/O, but it does not remove SQL execution, BLOB handling, or allocation costs. It is substantially slower than the map-backed filesystem for these operations.
 - The database variants allocate about 27.5 KiB per 4 KiB write and about 9.6 MiB per 1 MiB write. Database reads allocate about 10 KiB and 2.1 MiB respectively. The memory filesystem write allocates one payload copy; its read path allocates only a small reader object.
-- The 1 MiB database stat operation allocates approximately 2.1 MiB. This is an implementation inefficiency, not an inherent cost of SQL metadata lookup: the current database `stat` path calls `get` and materialises the complete BLOB even though stat only needs metadata. A metadata-only query should eliminate most of this cost.
+- The database `stat` path now queries metadata columns directly rather than loading the file BLOB. For a 1 MiB file, allocations fell from approximately 2.1 MiB to 1.3 KiB, and latency fell from roughly 1.1–1.4 ms to 45–57 µs in the follow-up run. The regression test verifies that `stat` uses the stored size metadata.
 - The memory filesystem is intentionally an in-process map-backed implementation. A Linux `tmpfs` benchmark would be a useful additional comparator: tmpfs still uses the kernel VFS and syscalls and should not be conflated with either this backend or SQLite `:memory:`.
 
 ## Historical three-backend baseline
