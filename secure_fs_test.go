@@ -1,0 +1,116 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/pkg/sftp"
+	"go.uber.org/zap"
+)
+
+func TestVirtualPathRejectsTraversalAndVolumePaths(t *testing.T) {
+	for _, input := range []string{"../secret", "/../secret", "nested/../../secret", "C:\\secret", "\x00bad"} {
+		if _, err := virtualPath(input); err == nil {
+			t.Errorf("virtualPath(%q) unexpectedly accepted an escaping or invalid path", input)
+		}
+	}
+	for _, input := range []string{"/", "", ".", "/docs/report.txt"} {
+		if _, err := virtualPath(input); err != nil {
+			t.Errorf("virtualPath(%q) rejected a valid virtual path: %v", input, err)
+		}
+	}
+}
+
+func TestRootedFilesystemRejectsSymlinkEscapes(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+
+	userRoot := filepath.Join(base, "alice")
+	outside := t.TempDir()
+	if err := os.MkdirAll(userRoot, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("outside secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(userRoot, "escape")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+
+	user := &User{Username: "alice", RootPath: userRoot, Perms: PermRead | PermList | PermWrite | PermDelete}
+	root, err := openUserFilesystemRoot(user)
+	if err != nil {
+		t.Fatalf("openUserFilesystemRoot: %v", err)
+	}
+	defer root.Close()
+
+	h := &SftpHandler{user: user, logger: zap.NewNop().Sugar(), storageBackend: "filesystem", root: root}
+
+	if _, err := h.Fileread(&sftp.Request{Filepath: "/escape/secret.txt"}); err == nil {
+		t.Fatal("read through symlink escaping the user's root unexpectedly succeeded")
+	}
+	if _, err := h.Filewrite(&sftp.Request{Filepath: "/escape/overwritten.txt"}); err == nil {
+		t.Fatal("write through symlink escaping the user's root unexpectedly succeeded")
+	}
+	if _, err := h.Filelist(&sftp.Request{Filepath: "/escape"}); err == nil {
+		t.Fatal("directory listing through symlink escaping the user's root unexpectedly succeeded")
+	}
+	if _, err := h.Stat(&sftp.Request{Filepath: "/escape/secret.txt"}); err == nil {
+		t.Fatal("stat through symlink escaping the user's root unexpectedly succeeded")
+	}
+	if err := h.Filecmd(&sftp.Request{Method: SSH_FXP_REMOVE, Filepath: "/escape/secret.txt"}); err == nil {
+		t.Fatal("remove through symlink escaping the user's root unexpectedly succeeded")
+	}
+	if got, err := os.ReadFile(filepath.Join(outside, "secret.txt")); err != nil || string(got) != "outside secret" {
+		t.Fatalf("outside file changed: content=%q err=%v", got, err)
+	}
+}
+
+func TestRootedFilesystemAllowsInRootSymlinks(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+	userRoot := filepath.Join(base, "alice")
+	if err := os.MkdirAll(filepath.Join(userRoot, "inside"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(userRoot, "inside", "data.txt"), []byte("contained"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(userRoot, "inside"), filepath.Join(userRoot, "alias")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+
+	user := &User{Username: "alice", RootPath: userRoot, Perms: PermRead}
+	root, err := openUserFilesystemRoot(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	file, err := root.Open("alias/data.txt")
+	if err != nil {
+		t.Fatalf("in-root symlink should remain usable: %v", err)
+	}
+	defer file.Close()
+	buf := make([]byte, len("contained"))
+	if _, err := file.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+	if string(buf) != "contained" {
+		t.Fatalf("read %q, want contained", buf)
+	}
+}
+
+func TestOpenUserFilesystemRootRejectsEscapingRootSymlink(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(base, "alice")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	user := &User{Username: "alice", RootPath: filepath.Join(base, "alice")}
+	if root, err := openUserFilesystemRoot(user); err == nil {
+		root.Close()
+		t.Fatal("user root symlink escaping BASE_FS_ROOT unexpectedly opened")
+	}
+}
