@@ -236,6 +236,7 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 		t.Skipf("kernel FUSE device unavailable: %v", err)
 	}
 	store, db := testDatabaseFS(t)
+	db.SetMaxOpenConns(1) // SQLite :memory: databases are connection-local.
 	defer db.Close()
 	payload := []byte("database-backed FUSE integration")
 	initial, err := store.write("mounted.txt")
@@ -259,6 +260,15 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	if err := os.WriteFile(file, []byte("replacement through FUSE"), 0640); err != nil {
 		t.Fatalf("truncate-on-open write through FUSE: %v", err)
 	}
+	created := filepath.Join(mountpoint, "created.txt")
+	if err := os.WriteFile(created, payload, 0640); err != nil {
+		t.Fatalf("create through FUSE: %v", err)
+	}
+	createdData, err := os.ReadFile(created)
+	if err != nil || string(createdData) != string(payload) {
+		t.Fatalf("read created FUSE file = %q, %v", createdData, err)
+	}
+	if err := os.Remove(created); err != nil { t.Fatalf("remove created FUSE file: %v", err) }
 
 	renamed := filepath.Join(mountpoint, "renamed.txt")
 	if err := os.Rename(file, renamed); err != nil {
