@@ -184,7 +184,7 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			return h.dbFS.remove(r.Filepath, true)
 		case SSH_FXP_SET_STAT:
 			if !h.hasPermission(PermWrite) { return os.ErrPermission }
-			return h.dbFS.setstat(r.Filepath, r.Attributes())
+			return h.dbFS.setstat(r.Filepath, r.Attributes(), r.AttrFlags())
 		default:
 			return os.ErrInvalid
 		}
@@ -246,12 +246,13 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			return os.ErrPermission
 		}
 		attrs := r.Attributes()
+		attrFlags := r.AttrFlags()
 		if attrs == nil {
 			h.logger.Debugf("[Setstat] No attributes provided for %s", r.Filepath)
 			return nil
 		}
 		// 1) Permissions (Mode)
-		if attrs.Mode != 0 {
+		if attrFlags.Permissions {
 			perm := os.FileMode(attrs.Mode & 0o777)
 			if err := h.root.Chmod(path, perm); err != nil {
 				h.logger.Errorf("[Setstat] Chmod failed on %s: %v", r.Filepath, err)
@@ -260,18 +261,9 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			h.logger.Debugf("[Setstat] Applied chmod %04o to %s", uint32(perm), r.Filepath)
 		}
 		// 2) Times (Atime/Mtime)
-		if attrs.Atime != 0 || attrs.Mtime != 0 {
-			// If only one provided, reuse it for the other to keep API simple.
-			at := attrs.Atime
-			mt := attrs.Mtime
-			if at == 0 {
-				at = mt
-			}
-			if mt == 0 {
-				mt = at
-			}
-			atime := time.Unix(int64(at), 0)
-			mtime := time.Unix(int64(mt), 0)
+		if attrFlags.Acmdtime {
+			atime := time.Unix(int64(attrs.Atime), 0)
+			mtime := time.Unix(int64(attrs.Mtime), 0)
 			if err := h.root.Chtimes(path, atime, mtime); err != nil {
 				h.logger.Errorf("[Setstat] Chtimes failed on %s: %v", r.Filepath, err)
 				return err
@@ -290,7 +282,8 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 		}
 		// 4) Size (truncate). Ambiguity: FileStat lacks flags; to avoid destructive truncation to 0
 		// when size is not explicitly set, we only act when Size > 0.
-		if attrs.Size > 0 {
+		if attrFlags.Size {
+			if attrs.Size > uint64(1<<63-1) { return os.ErrInvalid }
 			// Ensure it is a regular file before truncating
 			fi, statErr := h.root.Stat(path)
 			if statErr != nil {
@@ -309,10 +302,7 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			} else {
 				h.logger.Warnf("[Setstat] Skip truncate: %s is not a regular file", r.Filepath)
 			}
-		} else if attrs.Size == 0 {
-			// We cannot distinguish between 'set size to 0' and 'size not provided' without flags in this API.
-			h.logger.Debugf("[Setstat] Size=0 ignored for safety on %s (ambiguous: not applying truncate)", r.Filepath)
-		}
+}
 		return nil
 	default:
 		h.logger.Warnf("Unsupported file command: %s", r.Method)
