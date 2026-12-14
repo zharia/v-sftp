@@ -63,6 +63,12 @@ Aligned full-chunk writes (the normal SFTP write shape) are batched into multi-r
 
 The file is not visible in `sftp_files` until `Close`. Close publishes metadata, replaces the live chunk set from staging, and deletes the staging rows in one transaction. Thus readers see either the previous complete file or the newly committed file, never a partially uploaded version. Failed publication leaves the staged data available for a retry. The staging table is created by the existing filesystem schema migration for both SQLite and PostgreSQL.
 
+### Abandoned write staging reclamation
+
+The staging table now carries an `updated_at` lease timestamp. Every successful aligned or partial `WriteAt` refreshes the lease. Schema initialisation reclaims staging rows older than seven days, which covers abandoned uploads left by process termination while avoiding aggressive cleanup in multi-node deployments. The migration adds the timestamp to existing staging tables and backfills pre-existing rows before applying expiry. Active writers are not reclaimed merely because another gateway instance starts.
+
+Reclamation is currently performed during filesystem schema initialisation, not by a background sweeper. A long-running process therefore does not continuously scan or delete staging rows; the next service start performs the bounded-age cleanup.
+
 ### Chunked ranged-read measurements
 
 GitHub Actions run [#118](https://github.com/zharia/v-sftp/actions/runs/49303818269) measured the chunked payload implementation with a persistent open reader. The reader is opened before the timed loop, matching SFTP's open-file/read pattern; access-time updates are therefore not repeated for every ReadAt call. Range requests use a 1 MiB fixture and aligned offsets.
