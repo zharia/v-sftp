@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"path"
 	"strings"
@@ -132,8 +133,14 @@ func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fu
 
 func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	if n.perms&PermWrite == 0 { return syscall.EACCES }
-	if value, ok := in.GetUID(); ok && value != uint32(os.Getuid()) { return syscall.EPERM }
-	if value, ok := in.GetGID(); ok && value != uint32(os.Getgid()) { return syscall.EPERM }
+	if value, ok := in.GetUID(); ok && value != uint32(os.Getuid()) {
+		log.Printf("FUSE setattr rejected uid change: requested=%d mount=%d", value, os.Getuid())
+		return syscall.EPERM
+	}
+	if value, ok := in.GetGID(); ok && value != uint32(os.Getgid()) {
+		log.Printf("FUSE setattr rejected gid change: requested=%d mount=%d", value, os.Getgid())
+		return syscall.EPERM
+	}
 	if n.pending != nil {
 		currentSize, _, active := n.pending.Snapshot()
 		if active {
