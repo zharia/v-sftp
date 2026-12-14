@@ -191,9 +191,30 @@ func (fs *databaseFileSystem) rename(oldName, newName string) error {
 }
 
 func (fs *databaseFileSystem) stat(name string) (os.FileInfo, error) {
-	e, err := fs.get(name); if err != nil { return nil, err }
-	var size int64 = int64(len(e.data)); if e.dir { size = 0 }
-	return dbFileInfo{name:path.Base(e.path), size:size, mode:e.mode, mod:e.mod}, nil
+	name, err := fs.clean(name)
+	if err != nil {
+		return nil, err
+	}
+
+	var filePath string
+	var isDirectory bool
+	var mode, size int64
+	var modTime time.Time
+	err = fs.db.QueryRow(fs.q("SELECT path,is_directory,mode,size,mod_time FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).
+		Scan(&filePath, &isDirectory, &mode, &size, &modTime)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, os.ErrNotExist
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	fileMode := os.FileMode(mode)
+	if isDirectory {
+		fileMode |= os.ModeDir
+		size = 0
+	}
+	return dbFileInfo{name: path.Base(filePath), size: size, mode: fileMode, mod: modTime}, nil
 }
 func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat) error {
 	if attrs == nil { return nil }
