@@ -34,8 +34,16 @@ func authSourceKey(remote string) string {
 }
 
 func (l *authAttemptLimiter) Allow(remote string, now time.Time) bool {
+	return l.allowKey("source:"+authSourceKey(remote), now)
+}
+
+func (l *authAttemptLimiter) AllowAccount(username string, now time.Time) bool {
+	if strings.TrimSpace(username) == "" { return false }
+	return l.allowKey("account:"+strings.ToLower(username), now)
+}
+
+func (l *authAttemptLimiter) allowKey(key string, now time.Time) bool {
 	if l == nil || l.limit <= 0 || l.window <= 0 || l.maxEntries <= 0 { return false }
-	key := authSourceKey(remote)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	entry, exists := l.entries[key]
