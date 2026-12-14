@@ -1,12 +1,15 @@
 package main
 
 import (
+	"errors"
 	"context"
 	"database/sql"
 	"fmt"
 	"log"
 	"os"
+	"path"
 	"strings"
+	"time"
 
 	"go.uber.org/zap"
 )
@@ -54,6 +57,7 @@ func NewUserStore(dsn string) *UserStore {
 		logger.Fatalf("Failed to apply DDL: %v", err)
 	}
 
+	if err := ensureFilesystemSchema(db, dbType); err != nil { logger.Fatalf("Failed to initialise filesystem schema: %v", err) }
 	return &UserStore{db: db, logger: logger, dbType: dbType }
 }
 
@@ -142,4 +146,351 @@ func (s *UserStore) FetchUserByUsername(ctx context.Context, username string) (*
         return nil, err
     }
     return &user, nil
+}
+
+ 
+// ensureFilesystemSchema is independent of the user-table bootstrap so existing
+// installations receive the virtual filesystem table on upgrade.
+func ensureFilesystemSchema(db *sql.DB, dbType string) error {
+	payloadType := "BLOB"
+	if strings.EqualFold(dbType, "postgres") { payloadType = "BYTEA" }
+	ddl := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS sftp_files (
+		id BIGSERIAL PRIMARY KEY,
+		user_id INTEGER NOT NULL REFERENCES sftp_users(id) ON DELETE CASCADE,
+		path TEXT NOT NULL,
+		parent_path TEXT NOT NULL DEFAULT '',
+		is_directory BOOLEAN NOT NULL DEFAULT FALSE,
+		content %s,
+		mode BIGINT NOT NULL DEFAULT 420,
+		size BIGINT NOT NULL DEFAULT 0,
+		mod_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		access_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(user_id, path)
+	)`, payloadType)
+	if !strings.EqualFold(dbType, "postgres") {
+		ddl = strings.Replace(ddl, "BIGSERIAL PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT", 1)
+		ddl = strings.ReplaceAll(ddl, "TIMESTAMP NOT NULL", "DATETIME NOT NULL")
+	}
+	if _, err := db.Exec(ddl); err != nil {
+		return err
+	}
+	if err := ensureFilesystemParentPath(db, dbType); err != nil { return err }
+	return ensureFileChunkSchema(db, dbType)
+}
+
+// ensureFilesystemParentPath adds and populates the indexed parent-path key.
+// It keeps directory listings proportional to the number of direct children
+// rather than scanning every file belonging to a user.
+func filesystemTableColumns(db *sql.DB, dbType, table string) (map[string]bool, error) {
+	columns := make(map[string]bool)
+	if strings.EqualFold(dbType, "postgres") {
+		rows, err := db.Query(rebindMigrationQuery("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=?", true), table)
+		if err != nil { return nil, err }
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil { return nil, err }
+			columns[name] = true
+		}
+		return columns, rows.Err()
+	}
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil { return nil, err }
+	defer rows.Close()
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil { return nil, err }
+		columns[name] = true
+	}
+	return columns, rows.Err()
+}
+
+func ensureFilesystemParentPath(db *sql.DB, dbType string) error {
+	if strings.EqualFold(dbType, "postgres") {
+		if _, err := db.Exec("ALTER TABLE sftp_files ADD COLUMN IF NOT EXISTS parent_path TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	} else {
+		rows, err := db.Query("PRAGMA table_info(sftp_files)")
+		if err != nil {
+			return err
+		}
+		hasParentPath := false
+		for rows.Next() {
+			var cid, notNull, primaryKey int
+			var name, columnType string
+			var defaultValue any
+			if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+				rows.Close()
+				return err
+			}
+			if name == "parent_path" {
+				hasParentPath = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		if !hasParentPath {
+			if _, err := db.Exec("ALTER TABLE sftp_files ADD COLUMN parent_path TEXT NOT NULL DEFAULT ''"); err != nil {
+				// A concurrent process may have completed the same migration.
+				check, checkErr := db.Query("PRAGMA table_info(sftp_files)")
+				if checkErr != nil {
+					return err
+				}
+				found := false
+				for check.Next() {
+					var cid, notNull, primaryKey int
+					var name, columnType string
+					var defaultValue any
+					if scanErr := check.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); scanErr != nil {
+						check.Close()
+						return scanErr
+					}
+					if name == "parent_path" {
+						found = true
+					}
+				}
+				checkErr = check.Err()
+				check.Close()
+				if checkErr != nil || !found {
+					return err
+				}
+			}
+		}
+	}
+
+	rows, err := db.Query("SELECT id,path FROM sftp_files WHERE parent_path='' AND path LIKE '%/%'")
+	if err != nil {
+		return err
+	}
+	type pathRecord struct {
+		id int64
+		path string
+	}
+	var records []pathRecord
+	for rows.Next() {
+		var record pathRecord
+		if err := rows.Scan(&record.id, &record.path); err != nil {
+			rows.Close()
+			return err
+		}
+		records = append(records, record)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	updateQuery := "UPDATE sftp_files SET parent_path=? WHERE id=?"
+	if strings.EqualFold(dbType, "postgres") {
+		updateQuery = "UPDATE sftp_files SET parent_path=$1 WHERE id=$2"
+	}
+	stmt, err := tx.Prepare(updateQuery)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, record := range records {
+		parent := path.Dir(record.path)
+		if parent == "." {
+			parent = ""
+		}
+		if _, err := stmt.Exec(parent, record.id); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	_, err = db.Exec("CREATE INDEX IF NOT EXISTS idx_sftp_files_user_parent ON sftp_files(user_id,parent_path)")
+	return err
+}
+
+
+// ensureFileChunkSchema creates the portable chunk table and migrates legacy
+// inline BLOBs. Migration is idempotent: a file is considered migrated once
+// its legacy content column is NULL.
+func ensureFileChunkSchema(db *sql.DB, dbType string) error {
+	payloadType := "BLOB"
+	isPostgres := strings.EqualFold(dbType, "postgres")
+	if isPostgres {
+		payloadType = "BYTEA"
+	}
+	ddl := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS sftp_file_chunks (
+		user_id INTEGER NOT NULL,
+		file_id BIGINT NOT NULL,
+		chunk_index BIGINT NOT NULL,
+		content %s NOT NULL,
+		PRIMARY KEY(user_id,file_id,chunk_index)
+	)`, payloadType)
+	if !isPostgres {
+		ddl = strings.Replace(ddl, "file_id BIGINT", "file_id INTEGER", 1)
+		ddl = strings.Replace(ddl, "chunk_index BIGINT", "chunk_index INTEGER", 1)
+	}
+	if _, err := db.Exec(ddl); err != nil {
+		return err
+	}
+	stagingDDL := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS sftp_file_write_staging (
+		user_id INTEGER NOT NULL,
+		stage_id TEXT NOT NULL,
+		chunk_index BIGINT NOT NULL,
+		content %s NOT NULL,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		PRIMARY KEY(user_id,stage_id,chunk_index)
+	)`, payloadType)
+	if !isPostgres { stagingDDL = strings.Replace(stagingDDL, "chunk_index BIGINT", "chunk_index INTEGER", 1) }
+	if _, err := db.Exec(stagingDDL); err != nil { return err }
+
+	// Upgrade staging tables created before leases were tracked. Keep the
+	// column nullable during ALTER for SQLite compatibility, then backfill.
+	columns, err := filesystemTableColumns(db, dbType, "sftp_file_write_staging")
+	if err != nil { return err }
+	if !columns["updated_at"] {
+		if _, err := db.Exec("ALTER TABLE sftp_file_write_staging ADD COLUMN updated_at TIMESTAMP"); err != nil { return err }
+	}
+	if _, err := db.Exec("UPDATE sftp_file_write_staging SET updated_at=CURRENT_TIMESTAMP WHERE updated_at IS NULL"); err != nil { return err }
+	leaseDDL := `CREATE TABLE IF NOT EXISTS sftp_file_writer_leases (
+		user_id INTEGER NOT NULL, stage_id TEXT NOT NULL, lease_until TIMESTAMP NOT NULL,
+		PRIMARY KEY(user_id,stage_id))`
+	if _, err := db.Exec(leaseDDL); err != nil { return err }
+	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_sftp_file_writer_leases_expiry ON sftp_file_writer_leases(lease_until)"); err != nil { return err }
+	// Adopt legacy staging rows from their last write timestamp.
+	legacyLeaseQuery := `INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until)
+		SELECT user_id,stage_id,MAX(updated_at) + INTERVAL '7 days' FROM sftp_file_write_staging
+		GROUP BY user_id,stage_id ON CONFLICT(user_id,stage_id) DO NOTHING`
+	if !isPostgres {
+		legacyLeaseQuery = `INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until)
+			SELECT user_id,stage_id,datetime(MAX(updated_at), '+7 days') FROM sftp_file_write_staging
+			GROUP BY user_id,stage_id ON CONFLICT(user_id,stage_id) DO NOTHING`
+	}
+	if _, err := db.Exec(legacyLeaseQuery); err != nil { return err }
+	if err := reapExpiredFileWriteLeases(db, dbType, time.Now().UTC()); err != nil { return err }
+
+	// Migrate one legacy file at a time and extract its payload in bounded
+	// chunks. Retaining every legacy BLOB in a slice made startup memory usage
+	// proportional to the entire database's payload volume.
+	for {
+		var fileID, userID, payloadSize int64
+		err := db.QueryRow(`SELECT id,user_id,length(content) FROM sftp_files
+			WHERE is_directory=FALSE AND content IS NOT NULL
+			ORDER BY id LIMIT 1`).Scan(&fileID, &userID, &payloadSize)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		func() {
+			defer tx.Rollback()
+			// Recheck after acquiring the transaction. PostgreSQL locks the
+			// row so concurrent startup migrations cannot split the same file.
+			lockQuery := `SELECT length(content) FROM sftp_files
+				WHERE id=? AND user_id=? AND content IS NOT NULL`
+			if isPostgres {
+				lockQuery += " FOR UPDATE"
+			}
+			if err = tx.QueryRow(rebindMigrationQuery(lockQuery, isPostgres), fileID, userID).Scan(&payloadSize); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					err = nil
+				}
+				return
+			}
+
+			insertSQL := `INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
+				VALUES(?,?,?,?)`
+			readSQL := `SELECT substr(content,?,?) FROM sftp_files WHERE id=? AND user_id=?`
+			clearSQL := `UPDATE sftp_files SET content=NULL WHERE id=? AND user_id=?`
+			insert, prepareErr := tx.Prepare(rebindMigrationQuery(insertSQL, isPostgres))
+			if prepareErr != nil {
+				err = prepareErr
+				return
+			}
+			defer insert.Close()
+			for offset := int64(0); offset < payloadSize; offset += databaseFileChunkSize {
+				length := int64(databaseFileChunkSize)
+				if payloadSize-offset < length {
+					length = payloadSize-offset
+				}
+				var chunk []byte
+				if scanErr := tx.QueryRow(rebindMigrationQuery(readSQL, isPostgres), offset+1, length, fileID, userID).Scan(&chunk); scanErr != nil {
+					err = scanErr
+					return
+				}
+				if _, insertErr := insert.Exec(userID, fileID, offset/databaseFileChunkSize, chunk); insertErr != nil {
+					err = insertErr
+					return
+				}
+			}
+			_, err = tx.Exec(rebindMigrationQuery(clearSQL, isPostgres), fileID, userID)
+			if err != nil {
+				return
+			}
+			err = tx.Commit()
+		}()
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// reapExpiredFileWriteLeases atomically removes staging data only after its
+// database-coordinated writer lease has expired.
+func reapExpiredFileWriteLeases(db *sql.DB, dbType string, now time.Time) error {
+	isPostgres := strings.EqualFold(dbType, "postgres")
+	tx, err := db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	leaseExpired := "l.lease_until < ?"
+	deleteExpired := "lease_until < ?"
+	var cutoff any = now
+	if !isPostgres {
+		leaseExpired = "julianday(l.lease_until) < julianday(?)"
+		deleteExpired = "julianday(lease_until) < julianday(?)"
+		// modernc SQLite does not consistently bind time.Time values as a
+		// date string accepted by SQLite's date functions. Bind an explicit
+		// UTC timestamp instead, so julianday(?) is never NULL.
+		cutoff = now.UTC().Format("2006-01-02 15:04:05.999999999")
+	}
+	deleteChunks := `DELETE FROM sftp_file_write_staging WHERE EXISTS (
+		SELECT 1 FROM sftp_file_writer_leases l WHERE
+		l.user_id=sftp_file_write_staging.user_id AND
+		l.stage_id=sftp_file_write_staging.stage_id AND ` + leaseExpired + `)`
+	if _, err := tx.Exec(rebindMigrationQuery(deleteChunks, isPostgres), cutoff); err != nil { return err }
+	if _, err := tx.Exec(rebindMigrationQuery("DELETE FROM sftp_file_writer_leases WHERE "+deleteExpired, isPostgres), cutoff); err != nil { return err }
+	return tx.Commit()
+}
+
+// rebindMigrationQuery converts positional question marks to PostgreSQL's
+// numbered placeholders without interpreting question marks inside literals.
+func rebindMigrationQuery(query string, postgres bool) string {
+	if !postgres {
+		return query
+	}
+	var b strings.Builder
+	index := 1
+	for _, r := range query {
+		if r == '?' {
+			fmt.Fprintf(&b, "$%d", index)
+			index++
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

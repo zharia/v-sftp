@@ -1,0 +1,686 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"database/sql"
+	"io"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/pkg/sftp"
+	_ "modernc.org/sqlite"
+)
+
+func testDatabaseFS(t *testing.T) (*databaseFileSystem, *sql.DB) {
+	t.Helper()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	// SQLite :memory: databases are connection-local. The FUSE integration
+	// test serves requests from multiple goroutines, so pin this fixture to
+	// one connection rather than letting database/sql open empty databases.
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`CREATE TABLE sftp_files (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		path TEXT NOT NULL,
+		parent_path TEXT NOT NULL DEFAULT '',
+		is_directory BOOLEAN NOT NULL,
+		content BLOB,
+		mode INTEGER NOT NULL,
+		size INTEGER NOT NULL,
+		mod_time DATETIME NOT NULL,
+		access_time DATETIME NOT NULL,
+		UNIQUE(user_id,path)
+	)`)
+	if err != nil { db.Close(); t.Fatal(err) }
+	if err := ensureFileChunkSchema(db, "sqlite"); err != nil { db.Close(); t.Fatal(err) }
+	fs := &databaseFileSystem{db:db, dbType:"sqlite", userID:7}
+	if err := fs.ensureRoot(); err != nil { db.Close(); t.Fatal(err) }
+	return fs, db
+}
+
+
+func TestDatabaseFilesystemWriteStagesChunksBeforeAtomicPublish(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("staged", 0755); err != nil { t.Fatal(err) }
+
+	writer, err := fs.write("staged/large.bin")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	payload := make([]byte, databaseFileChunkSize*3+17)
+	for i := range payload { payload[i] = byte(i*31 + 7) }
+
+	// Deliberately write out of order and cross chunk boundaries.
+	if n, err := writer.WriteAt(payload[databaseFileChunkSize-9:databaseFileChunkSize*2+13], databaseFileChunkSize-9); err != nil || n != len(payload[databaseFileChunkSize-9:databaseFileChunkSize*2+13]) {
+		t.Fatalf("middle WriteAt = %d, %v", n, err)
+	}
+	if n, err := writer.WriteAt(payload[:databaseFileChunkSize-9], 0); err != nil || n != databaseFileChunkSize-9 {
+		t.Fatalf("first WriteAt = %d, %v", n, err)
+	}
+	if n, err := writer.WriteAt(payload[databaseFileChunkSize*2+13:], int64(databaseFileChunkSize*2+13)); err != nil || n != len(payload)-(databaseFileChunkSize*2+13) {
+		t.Fatalf("final WriteAt = %d, %v", n, err)
+	}
+
+	var stagedChunks int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&stagedChunks); err != nil { t.Fatal(err) }
+	if stagedChunks != 0 { t.Fatalf("staged chunks before buffer flush = %d, want 0", stagedChunks) }
+	if len(w.chunks) != 4 { t.Fatalf("buffered chunks = %d, want 4", len(w.chunks)) }
+	if _, err := fs.stat("staged/large.bin"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file became visible before Close: %v", err)
+	}
+
+	if err := w.Close(); err != nil { t.Fatal(err) }
+	info, err := fs.stat("staged/large.bin")
+	if err != nil { t.Fatal(err) }
+	if info.Size() != int64(len(payload)) { t.Fatalf("published size = %d, want %d", info.Size(), len(payload)) }
+	reader, err := fs.read("staged/large.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len(payload))
+	if n, err := reader.ReadAt(got, 0); err != nil && err != io.EOF { t.Fatal(err) } else if n != len(payload) { t.Fatalf("ReadAt = %d, want %d", n, len(payload)) }
+	if !bytes.Equal(got, payload) { t.Fatal("published payload differs from staged writes") }
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&stagedChunks); err != nil { t.Fatal(err) }
+	if stagedChunks != 0 { t.Fatalf("staging rows after publish = %d, want 0", stagedChunks) }
+}
+
+
+func TestDatabaseFilesystemWriterSyncPersistsWithoutPublishing(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("sync", 0755); err != nil { t.Fatal(err) }
+
+	writer, err := fs.writeMode("sync/file.bin", 0600)
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	if _, err := w.WriteAt([]byte("first"), 0); err != nil { t.Fatal(err) }
+	if err := w.Sync(); err != nil { t.Fatal(err) }
+
+	var staged int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
+	if staged != 1 { t.Fatalf("staged rows after Sync = %d, want 1", staged) }
+	if _, err := fs.stat("sync/file.bin"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file became visible after Sync but before Close: %v", err)
+	}
+
+	if _, err := w.WriteAt([]byte("-second"), 5); err != nil { t.Fatal(err) }
+	if err := w.Close(); err != nil { t.Fatal(err) }
+	info, err := fs.stat("sync/file.bin")
+	if err != nil { t.Fatal(err) }
+	if info.Size() != int64(len("first-second")) { t.Fatalf("published size = %d", info.Size()) }
+	if info.Mode().Perm() != 0600 { t.Fatalf("published mode = %o, want 600", info.Mode().Perm()) }
+	reader, err := fs.read("sync/file.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len("first-second"))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) {
+		t.Fatalf("published read = %d, %v", n, err)
+	}
+	if string(got) != "first-second" { t.Fatalf("published content = %q", got) }
+}
+
+
+func TestDatabaseFilesystemWriteStagingLeaseRefreshAndExpiry(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("leases", 0755); err != nil { t.Fatal(err) }
+
+	writer, err := fs.write("leases/active.bin")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	chunk := make([]byte, databaseFileChunkSize)
+	if _, err := writer.WriteAt(chunk, 0); err != nil { t.Fatal(err) }
+	if err := w.flushStagedLocked(); err != nil { t.Fatal(err) }
+
+	// Simulate an old lease, then prove a subsequent write and flush renew it.
+	if _, err := db.Exec("UPDATE sftp_file_write_staging SET updated_at=datetime('now','-8 days') WHERE stage_id=?", w.stageID); err != nil { t.Fatal(err) }
+	chunk[0] = 0x7f
+	if _, err := writer.WriteAt(chunk, 0); err != nil { t.Fatal(err) }
+	if err := w.flushStagedLocked(); err != nil { t.Fatal(err) }
+	var renewed int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE stage_id=? AND updated_at > datetime('now','-1 minute')", w.stageID).Scan(&renewed); err != nil { t.Fatal(err) }
+	if renewed != 1 { t.Fatalf("renewed staging rows = %d, want 1", renewed) }
+
+	// An abandoned staging ID older than the seven-day lease is reclaimed
+	// during schema initialisation, without affecting the active writer.
+	if _, err := db.Exec(`INSERT INTO sftp_file_write_staging(user_id,stage_id,chunk_index,content,updated_at)
+		VALUES(?,?,?,?,datetime('now','-8 days'))`, fs.userID, "abandoned-test-stage", 0, chunk); err != nil { t.Fatal(err) }
+	if _, err := db.Exec(`INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until) VALUES(?,?,datetime('now','-1 day'))`, fs.userID, "abandoned-test-stage"); err != nil { t.Fatal(err) }
+	if err := ensureFileChunkSchema(db, "sqlite"); err != nil { t.Fatal(err) }
+	var abandoned, active int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE stage_id='abandoned-test-stage'").Scan(&abandoned); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE stage_id=?", w.stageID).Scan(&active); err != nil { t.Fatal(err) }
+	if abandoned != 0 { t.Fatalf("abandoned rows remaining = %d, want 0", abandoned) }
+	if active != 1 { t.Fatalf("active rows remaining = %d, want 1", active) }
+	if err := w.Close(); err != nil { t.Fatal(err) }
+}
+
+func TestDatabaseFilesystemRoundTripAndRename(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	if err := fs.mkdir("docs", 0755); err != nil { t.Fatal(err) }
+	rootEntries, err := fs.list("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rootEntries) != 1 || rootEntries[0].Name() != "docs" {
+		t.Fatalf("root listing = %#v, want only docs", rootEntries)
+	}
+	writer, err := fs.write("docs/report.txt")
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("world"), 5); err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("hello"), 0); err != nil { t.Fatal(err) }
+	if closer, ok := writer.(io.Closer); ok { if err := closer.Close(); err != nil { t.Fatal(err) } } else { t.Fatal("database writer must be closeable") }
+
+	reader, err := fs.read("docs/report.txt")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, 10)
+	if n, err := reader.ReadAt(got, 0); err != nil && err != io.EOF { t.Fatal(err) } else if n != 10 { t.Fatalf("read %d bytes, want 10", n) }
+	if string(got) != "helloworld" { t.Fatalf("read %q, want %q", got, "helloworld") }
+
+	entries, err := fs.list("docs")
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 1 || entries[0].Name() != "report.txt" { t.Fatalf("unexpected directory entries: %#v", entries) }
+
+	if err := fs.rename("docs/report.txt", "docs/renamed.txt"); err != nil { t.Fatal(err) }
+	if _, err := fs.stat("docs/renamed.txt"); err != nil { t.Fatal(err) }
+	if err := fs.remove("docs", true); err == nil {
+		t.Fatal("removing a non-empty directory should fail")
+	}
+	if err := fs.remove("docs", false); err == nil {
+		t.Fatal("file removal must reject a directory")
+	}
+	if err := fs.remove("docs/renamed.txt", false); err != nil { t.Fatal(err) }
+	if _, err := fs.stat("docs/renamed.txt"); !os.IsNotExist(err) { t.Fatalf("removed file stat error = %v, want not-exist", err) }
+	if err := fs.remove("docs", true); err != nil {
+		t.Fatalf("remove now-empty directory: %v", err)
+	}
+}
+
+
+func TestDatabaseFilesystemStatUsesStoredMetadata(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	_, err := db.Exec(`INSERT INTO sftp_files
+		(user_id, path, is_directory, content, mode, size, mod_time, access_time)
+		VALUES(?, ?, FALSE, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+		fs.userID, "large.bin", []byte("payload"), int64(0644), int64(1024*1024))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := fs.stat("large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != 1024*1024 {
+		t.Fatalf("stat size = %d, want %d", info.Size(), 1024*1024)
+	}
+	if info.IsDir() {
+		t.Fatal("regular file reported as directory")
+	}
+}
+
+
+func TestDatabaseFilesystemSetstatPreservesPayloadWhenOnlyMetadataChanges(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	if err := fs.mkdir("docs", 0755); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := fs.write("docs/file.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("payload remains unchanged")
+	if _, err := writer.WriteAt(payload, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.(*dbWriter).Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fs.setstat("docs/file.bin", &sftp.FileStat{Mode: 0600}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := fs.stat("docs/file.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != int64(len(payload)) {
+		t.Fatalf("size after metadata update = %d, want %d", info.Size(), len(payload))
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("mode after metadata update = %o, want 600", info.Mode().Perm())
+	}
+	reader, err := fs.read("docs/file.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(payload))
+	if _, err := reader.ReadAt(got, 0); err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(payload) {
+		t.Fatalf("payload after metadata update = %q, want %q", got, payload)
+	}
+}
+
+func TestDatabaseFilesystemUserIsolationAndTraversal(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	other := &databaseFileSystem{db:db, dbType:"sqlite", userID:8}
+	if err := other.ensureRoot(); err != nil { t.Fatal(err) }
+	if err := fs.mkdir("private", 0755); err != nil { t.Fatal(err) }
+	writer, err := fs.write("private/secret")
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("secret"), 0); err != nil { t.Fatal(err) }
+	if err := writer.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	if _, err := other.stat("private"); !os.IsNotExist(err) { t.Fatalf("other user can see private directory (stat error: %v)", err) }
+	if _, err := fs.stat("../outside"); !os.IsPermission(err) { t.Fatalf("traversal error = %v, want permission denied", err) }
+}
+
+
+func TestDatabaseFilesystemReadAtFetchesRequestedRanges(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	if err := fs.mkdir("docs", 0755); err != nil {
+		t.Fatal(err)
+	}
+	payload := make([]byte, 1024*1024)
+	for i := range payload {
+		payload[i] = byte(i * 31)
+	}
+	writer, err := fs.write("docs/large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) {
+		t.Fatalf("write = %d, %v; want %d, nil", n, err, len(payload))
+	}
+	if err := writer.(io.Closer).Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := fs.read("docs/large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := make([]byte, 32*1024)
+	offset := int64(databaseFileChunkSize - 123) // deliberately cross a chunk boundary
+	n, err := reader.ReadAt(chunk, offset)
+	if err != nil {
+		t.Fatalf("range read: %v", err)
+	}
+	if n != len(chunk) {
+		t.Fatalf("range read = %d bytes, want %d", n, len(chunk))
+	}
+	for i, got := range chunk {
+		if want := payload[int(offset)+i]; got != want {
+			t.Fatalf("byte %d = %d, want %d", i, got, want)
+		}
+	}
+
+	// An unaligned request straddling two independently stored chunks must
+	// return a contiguous byte range without exposing chunk boundaries.
+	boundaryOffset := int64(databaseFileChunkSize - 17)
+	boundary := make([]byte, 97)
+	if n, err := reader.ReadAt(boundary, boundaryOffset); err != nil || n != len(boundary) {
+		t.Fatalf("cross-chunk read = %d, %v; want %d, nil", n, err, len(boundary))
+	}
+	for i, got := range boundary {
+		if want := payload[int(boundaryOffset)+i]; got != want {
+			t.Fatalf("cross-chunk byte %d = %d, want %d", i, got, want)
+		}
+	}
+
+	// A read crossing EOF returns the available bytes and io.EOF, as required
+	// by io.ReaderAt.
+	tail := make([]byte, 32)
+	n, err = reader.ReadAt(tail, int64(len(payload)-7))
+	if n != 7 || err != io.EOF {
+		t.Fatalf("tail read = %d, %v; want 7, io.EOF", n, err)
+	}
+	if string(tail[:n]) != string(payload[len(payload)-7:]) {
+		t.Fatal("tail read returned incorrect bytes")
+	}
+	if n, err = reader.ReadAt(tail, int64(len(payload))); n != 0 || err != io.EOF {
+		t.Fatalf("read at EOF = %d, %v; want 0, io.EOF", n, err)
+	}
+	if n, err = reader.ReadAt(nil, 0); n != 0 || err != nil {
+		t.Fatalf("zero-length read = %d, %v; want 0, nil", n, err)
+	}
+	if n, err = reader.ReadAt(tail, -1); n != 0 || err != os.ErrInvalid {
+		t.Fatalf("negative-offset read = %d, %v; want invalid argument", n, err)
+	}
+}
+
+
+func TestDatabaseFilesystemRenameMovesPathsWithoutInvalidatingOpenReader(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	if err := fs.mkdir("before-東京", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.mkdir("before-東京/nested", 0755); err != nil {
+		t.Fatal(err)
+	}
+	payload := make([]byte, 1024*1024)
+	for i := range payload {
+		payload[i] = byte(i * 17)
+	}
+	writer, err := fs.write("before-東京/nested/large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) {
+		t.Fatalf("write = %d, %v; want %d, nil", n, err, len(payload))
+	}
+	if err := writer.(io.Closer).Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := fs.read("before-東京/nested/large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.rename("before-東京", "after-東京"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.stat("after-東京/nested/large.bin"); err != nil {
+		t.Fatalf("renamed file missing: %v", err)
+	}
+	if _, err := fs.stat("before-東京/nested/large.bin"); !os.IsNotExist(err) {
+		t.Fatalf("old path still exists: %v", err)
+	}
+
+	got := make([]byte, 32*1024)
+	const offset = 512 * 1024
+	if n, err := reader.ReadAt(got, offset); err != nil || n != len(got) {
+		t.Fatalf("open reader after rename = %d, %v; want %d, nil", n, err, len(got))
+	}
+	for i, value := range got {
+		if want := payload[offset+i]; value != want {
+			t.Fatalf("renamed reader byte %d = %d, want %d", i, value, want)
+		}
+	}
+}
+
+
+func TestEnsureFilesystemSchemaMigratesParentPaths(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE sftp_users (id INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO sftp_users(id) VALUES(7)"); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate the pre-parent_path schema used by existing installations.
+	if _, err := db.Exec(`CREATE TABLE sftp_files (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		path TEXT NOT NULL,
+		is_directory BOOLEAN NOT NULL,
+		content BLOB,
+		mode INTEGER NOT NULL,
+		size INTEGER NOT NULL,
+		mod_time DATETIME NOT NULL,
+		access_time DATETIME NOT NULL,
+		UNIQUE(user_id,path)
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"", "docs", "docs/sub", "docs/file", "docs/sub/nested"} {
+		_, err := db.Exec(`INSERT INTO sftp_files
+			(user_id,path,is_directory,content,mode,size,mod_time,access_time)
+			VALUES(?,?,?,NULL,493,0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+			7, name, name == "" || name == "docs" || name == "docs/sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := ensureFilesystemSchema(db, "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	// The migration must be safe to run again and must install its lookup index.
+	if err := ensureFilesystemSchema(db, "sqlite"); err != nil {
+		t.Fatalf("repeat schema migration: %v", err)
+	}
+	indexes, err := db.Query("PRAGMA index_list('sftp_files')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundParentIndex := false
+	for indexes.Next() {
+		var seq, unique, partial int
+		var name, origin string
+		if err := indexes.Scan(&seq, &name, &unique, &origin, &partial); err != nil {
+			indexes.Close()
+			t.Fatal(err)
+		}
+		if name == "idx_sftp_files_user_parent" {
+			foundParentIndex = true
+		}
+	}
+	if err := indexes.Err(); err != nil {
+		indexes.Close()
+		t.Fatal(err)
+	}
+	indexes.Close()
+	if !foundParentIndex {
+		t.Fatal("parent-path lookup index was not created")
+	}
+	wantParents := map[string]string{
+		"": "",
+		"docs": "",
+		"docs/sub": "docs",
+		"docs/file": "docs",
+		"docs/sub/nested": "docs/sub",
+	}
+	for name, want := range wantParents {
+		var got string
+		if err := db.QueryRow("SELECT parent_path FROM sftp_files WHERE user_id=? AND path=?", 7, name).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("parent_path(%q) = %q, want %q", name, got, want)
+		}
+	}
+	fs := &databaseFileSystem{db: db, dbType: "sqlite", userID: 7}
+	entries, err := fs.list("docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("docs listing returned %d entries, want 2", len(entries))
+	}
+}
+
+
+// Legacy inline BLOBs are migrated exactly once into independently addressable
+// chunks, and the old payload column is cleared after the transaction commits.
+func TestEnsureFileChunkSchemaMigratesLegacyPayload(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	payload := make([]byte, databaseFileChunkSize+19)
+	for i := range payload { payload[i] = byte(i*13) }
+	_, err := db.Exec(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
+		VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`, fs.userID,"legacy.bin","",false,payload,0644,len(payload))
+	if err != nil { t.Fatal(err) }
+	if err := ensureFileChunkSchema(db,"sqlite"); err != nil { t.Fatal(err) }
+	var legacy any
+	if err := db.QueryRow("SELECT content FROM sftp_files WHERE user_id=? AND path=?",fs.userID,"legacy.bin").Scan(&legacy); err != nil { t.Fatal(err) }
+	if legacy != nil { t.Fatal("legacy inline payload was not cleared") }
+	var chunks int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_chunks WHERE user_id=? AND file_id=(SELECT id FROM sftp_files WHERE user_id=? AND path=?)",fs.userID,fs.userID,"legacy.bin").Scan(&chunks); err != nil { t.Fatal(err) }
+	if chunks != 2 { t.Fatalf("chunk count = %d, want 2",chunks) }
+	reader, err := fs.read("legacy.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte,len(payload))
+	if n,err:=reader.ReadAt(got,0); err!=nil || n!=len(payload) { t.Fatalf("read migrated payload = %d, %v",n,err) }
+	for i:=range payload { if got[i]!=payload[i] { t.Fatalf("migrated byte %d = %d, want %d",i,got[i],payload[i]) } }
+}
+
+// Resizing truncates discarded chunks and zero-fills any extended sparse range.
+func TestDatabaseFilesystemSetstatResizesChunkedPayload(t *testing.T) {
+	fs,db:=testDatabaseFS(t)
+	defer db.Close()
+	if err:=fs.mkdir("docs",0755); err!=nil { t.Fatal(err) }
+	payload:=make([]byte,databaseFileChunkSize+100)
+	for i:=range payload { payload[i]=byte(i*7) }
+	writer,err:=fs.write("docs/resize.bin")
+	if err!=nil { t.Fatal(err) }
+	if _,err=writer.WriteAt(payload,0); err!=nil { t.Fatal(err) }
+	if err=writer.(io.Closer).Close(); err!=nil { t.Fatal(err) }
+	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:uint64(databaseFileChunkSize+10)}); err!=nil { t.Fatal(err) }
+	if err=fs.setstat("docs/resize.bin",&sftp.FileStat{Size:uint64(databaseFileChunkSize+40)}); err!=nil { t.Fatal(err) }
+	reader,err:=fs.read("docs/resize.bin")
+	if err!=nil { t.Fatal(err) }
+	got:=make([]byte,databaseFileChunkSize+40)
+	if n,err:=reader.ReadAt(got,0); err!=nil || n!=len(got) { t.Fatalf("resized read = %d, %v",n,err) }
+	for i:=0;i<databaseFileChunkSize+10;i++ { if got[i]!=payload[i] { t.Fatalf("retained byte %d = %d, want %d",i,got[i],payload[i]) } }
+	for i:=databaseFileChunkSize+10;i<len(got);i++ { if got[i]!=0 { t.Fatalf("extended byte %d = %d, want zero",i,got[i]) } }
+}
+
+
+// The CI PostgreSQL service exercises the same chunked payload contract against
+// the network database driver, including migration of a legacy inline bytea.
+func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
+	dsn := os.Getenv("POSTGRES_TEST_DSN")
+	if dsn == "" { t.Skip("POSTGRES_TEST_DSN is not configured") }
+	db, err := sql.Open("postgres", dsn)
+	if err != nil { t.Fatal(err) }
+	t.Cleanup(func(){ _ = db.Close() })
+	if err := db.Ping(); err != nil { t.Fatalf("connect PostgreSQL test database: %v",err) }
+	for _, table := range []string{"sftp_file_write_staging","sftp_file_chunks","sftp_files","sftp_users"} {
+		if _,err:=db.Exec("DROP TABLE IF EXISTS "+table); err!=nil { t.Fatal(err) }
+	}
+	t.Cleanup(func(){
+		for _,table:=range []string{"sftp_file_chunks","sftp_files","sftp_users"} { _,_ = db.Exec("DROP TABLE IF EXISTS "+table) }
+	})
+	if _,err:=db.Exec("CREATE TABLE sftp_users (id SERIAL PRIMARY KEY)"); err!=nil { t.Fatal(err) }
+	var userID int
+	if err:=db.QueryRow("INSERT INTO sftp_users DEFAULT VALUES RETURNING id").Scan(&userID); err!=nil { t.Fatal(err) }
+	if err:=ensureFilesystemSchema(db,"postgres"); err!=nil { t.Fatal(err) }
+	fs:=&databaseFileSystem{db:db,dbType:"postgres",userID:userID}
+	defer fs.close()
+	if err:=fs.ensureRoot(); err!=nil { t.Fatal(err) }
+
+	legacyPayload:=make([]byte,databaseFileChunkSize+23)
+	for i:=range legacyPayload { legacyPayload[i]=byte(i*19) }
+	if _,err:=db.Exec(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
+		VALUES($1,$2,'',FALSE,$3,420,$4,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,userID,"legacy.bin",legacyPayload,len(legacyPayload)); err!=nil { t.Fatal(err) }
+	if err:=ensureFileChunkSchema(db,"postgres"); err!=nil { t.Fatal(err) }
+	legacyReader,err:=fs.read("legacy.bin")
+	if err!=nil { t.Fatal(err) }
+	legacyGot:=make([]byte,len(legacyPayload))
+	if n,err:=legacyReader.ReadAt(legacyGot,0); err!=nil || n!=len(legacyGot) { t.Fatalf("legacy PostgreSQL read = %d, %v",n,err) }
+	for i:=range legacyPayload { if legacyGot[i]!=legacyPayload[i] { t.Fatalf("legacy PostgreSQL byte %d differs",i) } }
+
+	if err:=fs.mkdir("docs",0755); err!=nil { t.Fatal(err) }
+	payload:=make([]byte,3*databaseFileChunkSize+101)
+	for i:=range payload { payload[i]=byte(i*23) }
+	writer,err:=fs.write("docs/large.bin")
+	if err!=nil { t.Fatal(err) }
+	if n,err:=writer.WriteAt(payload,0); err!=nil || n!=len(payload) { t.Fatalf("PostgreSQL write = %d, %v",n,err) }
+	if err:=writer.(io.Closer).Close(); err!=nil { t.Fatal(err) }
+	reader,err:=fs.read("docs/large.bin")
+	if err!=nil { t.Fatal(err) }
+	if err:=fs.rename("docs","renamed"); err!=nil { t.Fatal(err) }
+	rangeOffset:=int64(databaseFileChunkSize-11)
+	rangeData:=make([]byte,databaseFileChunkSize+29)
+	if n,err:=reader.ReadAt(rangeData,rangeOffset); err!=nil || n!=len(rangeData) { t.Fatalf("cross-chunk PostgreSQL read = %d, %v",n,err) }
+	for i:=range rangeData { if rangeData[i]!=payload[int(rangeOffset)+i] { t.Fatalf("PostgreSQL range byte %d differs",i) } }
+
+	update,err:=fs.writeExistingMode("renamed/large.bin")
+	if err!=nil { t.Fatal(err) }
+	patch:=[]byte("postgres-update")
+	if n,err:=update.WriteAt(patch,77); err!=nil || n!=len(patch) { t.Fatalf("PostgreSQL non-truncating write = %d, %v",n,err) }
+	if err:=update.Sync(); err!=nil { t.Fatal(err) }
+	if err:=update.Close(); err!=nil { t.Fatal(err) }
+	updatedReader,err:=fs.read("renamed/large.bin")
+	if err!=nil { t.Fatal(err) }
+	updated:=make([]byte,len(payload))
+	if n,err:=updatedReader.ReadAt(updated,0); err!=nil || n!=len(updated) { t.Fatalf("PostgreSQL updated read = %d, %v",n,err) }
+	want:=append([]byte(nil),payload...)
+	copy(want[77:],patch)
+	if !bytes.Equal(updated,want) { t.Fatal("PostgreSQL non-truncating update changed bytes outside its write range") }
+
+	if err:=fs.remove("renamed/large.bin",false); err!=nil { t.Fatal(err) }
+}
+
+
+func TestDatabaseFilesystemNonTruncatingWritePreservesUntouchedChunks(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	if err := fs.mkdir("docs", 0755); err != nil { t.Fatal(err) }
+	original := make([]byte, databaseFileChunkSize*3+19)
+	for i := range original { original[i] = byte((i*31 + 7) % 251) }
+	initial, err := fs.write("docs/existing.bin")
+	if err != nil { t.Fatal(err) }
+	if n, err := initial.WriteAt(original, 0); err != nil || n != len(original) {
+		t.Fatalf("initial write = %d, %v", n, err)
+	}
+	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
+
+	writer, err := fs.writeExistingMode("docs/existing.bin")
+	if err != nil { t.Fatal(err) }
+	replacement := []byte("updated-middle-of-existing-file")
+	offset := int64(databaseFileChunkSize + 113)
+	if n, err := writer.WriteAt(replacement, offset); err != nil || n != len(replacement) {
+		t.Fatalf("non-truncating write = %d, %v", n, err)
+	}
+	if err := writer.Sync(); err != nil { t.Fatal(err) }
+	staged := make([]byte, len(replacement))
+	if n, err := writer.ReadAt(staged, offset); err != nil || n != len(staged) {
+		t.Fatalf("read staged update = %d, %v", n, err)
+	}
+	if !bytes.Equal(staged, replacement) { t.Fatalf("staged read = %q, want %q", staged, replacement) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+
+	reader, err := fs.read("docs/existing.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len(original))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) {
+		t.Fatalf("read updated file = %d, %v", n, err)
+	}
+	want := append([]byte(nil), original...)
+	copy(want[int(offset):], replacement)
+	if !bytes.Equal(got, want) {
+		t.Fatal("non-truncating update changed bytes outside the requested range")
+	}
+}
+
+func TestDatabaseFilesystemLiveLeaseProtectsIdleStaging(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("idle", 0755); err != nil { t.Fatal(err) }
+	writer, err := fs.write("idle/open.bin")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	defer w.stopLeaseHeartbeat()
+	if _, err := w.WriteAt([]byte("durable staged bytes"), 0); err != nil { t.Fatal(err) }
+	if err := w.Sync(); err != nil { t.Fatal(err) }
+	// Staging data can be old while the writer lease remains live.
+	if _, err := db.Exec("UPDATE sftp_file_write_staging SET updated_at=datetime('now','-8 days') WHERE user_id=? AND stage_id=?", fs.userID, w.stageID); err != nil { t.Fatal(err) }
+	if err := reapExpiredFileWriteLeases(db, "sqlite", time.Now().UTC()); err != nil { t.Fatal(err) }
+	var staged int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
+	if staged != 1 { t.Fatalf("live idle writer staging rows = %d, want 1", staged) }
+	// Once the database lease expires, both its chunks and lease are reclaimed.
+	if _, err := db.Exec("UPDATE sftp_file_writer_leases SET lease_until=datetime('now','-1 minute') WHERE user_id=? AND stage_id=?", fs.userID, w.stageID); err != nil { t.Fatal(err) }
+	if err := reapExpiredFileWriteLeases(db, "sqlite", time.Now().UTC()); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
+	if staged != 0 { t.Fatalf("expired writer staging rows = %d, want 0", staged) }
+}

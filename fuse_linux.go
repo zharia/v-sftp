@@ -1,0 +1,363 @@
+//go:build linux
+
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/hanwen/go-fuse/v2/fs"
+	"github.com/hanwen/go-fuse/v2/fuse"
+)
+
+type databaseFuseNode struct {
+	fs.Inode
+	store *databaseFileSystem
+	name string
+	perms Permission
+	pending *dbWriter
+}
+
+type databaseFuseHandle struct {
+	reader io.ReaderAt
+	writer *dbWriter
+	node *databaseFuseNode
+	append bool
+}
+
+var (
+	_ fs.NodeLookuper = (*databaseFuseNode)(nil)
+	_ fs.NodeReaddirer = (*databaseFuseNode)(nil)
+	_ fs.NodeGetattrer = (*databaseFuseNode)(nil)
+	_ fs.NodeOpener = (*databaseFuseNode)(nil)
+	_ fs.NodeMkdirer = (*databaseFuseNode)(nil)
+	_ fs.NodeUnlinker = (*databaseFuseNode)(nil)
+	_ fs.NodeRmdirer = (*databaseFuseNode)(nil)
+	_ fs.NodeRenamer = (*databaseFuseNode)(nil)
+	_ fs.NodeCreater = (*databaseFuseNode)(nil)
+	_ fs.NodeSetattrer = (*databaseFuseNode)(nil)
+
+	_ fs.FileReader = (*databaseFuseHandle)(nil)
+	_ fs.FileWriter = (*databaseFuseHandle)(nil)
+	_ fs.FileFlusher = (*databaseFuseHandle)(nil)
+	_ fs.FileFsyncer = (*databaseFuseHandle)(nil)
+	_ fs.FileReleaser = (*databaseFuseHandle)(nil)
+)
+
+
+func (n *databaseFuseNode) currentPath() string {
+	if current := n.Inode.Path(nil); current != "" {
+		return current
+	}
+	return n.name
+}
+
+func (n *databaseFuseNode) child(name string) string {
+	parent := n.currentPath()
+	if parent == "" { return name }
+	return path.Join(parent, name)
+}
+
+func fuseErr(err error) syscall.Errno {
+	switch {
+	case err == nil: return 0
+	case errors.Is(err, os.ErrNotExist): return syscall.ENOENT
+	case errors.Is(err, os.ErrPermission): return syscall.EACCES
+	case errors.Is(err, os.ErrExist): return syscall.EEXIST
+	case errors.Is(err, os.ErrInvalid): return syscall.EINVAL
+	case err.Error() == "directory not empty": return syscall.ENOTEMPTY
+	case err.Error() == "is a directory": return syscall.EISDIR
+	case err.Error() == "not a directory": return syscall.ENOTDIR
+	case err.Error() == "append conflict": return syscall.EAGAIN
+	case strings.Contains(strings.ToLower(err.Error()), "unique constraint") ||
+		strings.Contains(strings.ToLower(err.Error()), "duplicate key"): return syscall.EEXIST
+	default: return syscall.EIO
+	}
+}
+
+func fuseMode(info os.FileInfo) uint32 {
+	mode := uint32(info.Mode().Perm())
+	if info.IsDir() { return mode | syscall.S_IFDIR }
+	return mode | syscall.S_IFREG
+}
+
+func (n *databaseFuseNode) checkMode(required os.FileMode) syscall.Errno {
+	info, err := n.store.stat(n.currentPath())
+	if err != nil { return fuseErr(err) }
+	if info.Mode().Perm()&required != required { return syscall.EACCES }
+	return 0
+}
+
+func (n *databaseFuseNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if n.perms&PermList == 0 { return nil, syscall.EACCES }
+	if errno := n.checkMode(0100); errno != 0 { return nil, errno }
+	childName := n.child(name)
+	info, err := n.store.stat(childName)
+	if err != nil { return nil, fuseErr(err) }
+	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms}
+	return n.NewInode(ctx, child, fs.StableAttr{Mode:fuseMode(info)}), 0
+}
+
+func (n *databaseFuseNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
+	if n.perms&PermList == 0 { return nil, syscall.EACCES }
+	if errno := n.checkMode(0500); errno != 0 { return nil, errno }
+	entries, err := n.store.list(n.currentPath())
+	if err != nil { return nil, fuseErr(err) }
+	out := make([]fuse.DirEntry, 0, len(entries)+2)
+	out = append(out, fuse.DirEntry{Name:".", Mode:syscall.S_IFDIR}, fuse.DirEntry{Name:"..", Mode:syscall.S_IFDIR})
+	for _, entry := range entries {
+		out = append(out, fuse.DirEntry{Name:entry.Name(), Mode:fuseMode(entry)})
+	}
+	return fs.NewListDirStream(out), 0
+}
+
+func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	pending := false
+	if n.pending != nil {
+		size, mode, active := n.pending.Snapshot()
+		if active {
+			out.Mode = uint32(mode.Perm()) | syscall.S_IFREG
+			out.Size = uint64(size)
+			pending = true
+		}
+	}
+	if !pending {
+		info, err := n.store.stat(n.currentPath())
+		if err != nil { return fuseErr(err) }
+		out.Mode = fuseMode(info)
+		out.Size = uint64(info.Size())
+		out.Mtime = uint64(info.ModTime().Unix())
+		out.Atime = out.Mtime
+	}
+	out.Uid = uint32(os.Getuid())
+	out.Gid = uint32(os.Getgid())
+	out.Nlink = 1
+	if out.Mode&syscall.S_IFMT == syscall.S_IFDIR { out.Nlink = 2 }
+	return 0
+}
+
+func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if n.perms&PermWrite == 0 { return syscall.EACCES }
+	_, uidRequested := in.GetUID()
+	_, gidRequested := in.GetGID()
+	_, modeRequested := in.GetMode()
+	// Linux may bundle ownership fields with chmod. Ownership is not
+	// represented by this filesystem, so reject ownership-only requests;
+	// incidental owner fields must not block a mode update.
+	if (uidRequested || gidRequested) && !modeRequested { return syscall.EPERM }
+	if n.pending != nil {
+		currentSize, _, active := n.pending.Snapshot()
+		if active {
+			if value, ok := in.GetSize(); ok && value != uint64(currentSize) {
+				if value != 0 { return syscall.EBUSY }
+				if err := n.pending.TruncateZero(); err != nil { return fuseErr(err) }
+			}
+			var mode *os.FileMode
+			if value, ok := in.GetMode(); ok { v := os.FileMode(value); mode = &v }
+			var modTime, accessTime *time.Time
+			if value, ok := in.GetMTime(); ok { modTime = &value }
+			if value, ok := in.GetATime(); ok { accessTime = &value }
+			if err := n.pending.SetMetadata(mode, modTime, accessTime); err != nil { return fuseErr(err) }
+			return n.Getattr(ctx, f, out)
+		}
+	}
+
+	var mode *os.FileMode
+	if value, ok := in.GetMode(); ok {
+		v := os.FileMode(value)
+		mode = &v
+	}
+	var size *int64
+	if value, ok := in.GetSize(); ok {
+		if value > uint64(^uint64(0)>>1) { return syscall.EFBIG }
+		v := int64(value)
+		size = &v
+	}
+	var modTime, accessTime *time.Time
+	if value, ok := in.GetMTime(); ok { modTime = &value }
+	if value, ok := in.GetATime(); ok { accessTime = &value }
+
+	if err := n.store.setattr(n.currentPath(), mode, size, modTime, accessTime); err != nil {
+		return fuseErr(err)
+	}
+	return n.Getattr(ctx, f, out)
+}
+
+func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
+	writable := flags&(uint32(syscall.O_WRONLY)|uint32(syscall.O_RDWR)) != 0
+	requiredMode := os.FileMode(0400)
+	if writable { requiredMode = 0200 }
+	if flags&uint32(syscall.O_RDWR) != 0 { requiredMode = 0600 }
+	if errno := n.checkMode(requiredMode); errno != 0 { return nil, 0, errno }
+	if writable {
+		if n.perms&PermWrite == 0 { return nil, 0, syscall.EACCES }
+		if flags&uint32(syscall.O_RDWR) != 0 && n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
+		var writer *dbWriter
+		var err error
+		if flags&uint32(syscall.O_TRUNC) != 0 {
+			info, statErr := n.store.stat(n.currentPath())
+			if statErr != nil { return nil, 0, fuseErr(statErr) }
+			var raw io.WriterAt
+			raw, err = n.store.writeMode(n.currentPath(), info.Mode().Perm())
+			if err == nil { writer = raw.(*dbWriter) }
+		} else {
+			writer, err = n.store.writeExistingMode(n.currentPath())
+		}
+		if err != nil { return nil, 0, fuseErr(err) }
+		n.pending = writer
+		return &databaseFuseHandle{writer:n.pending, node:n, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
+	}
+	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
+	reader, err := n.store.read(n.currentPath())
+	if err != nil { return nil, 0, fuseErr(err) }
+	return &databaseFuseHandle{reader:reader}, fuse.FOPEN_KEEP_CACHE, 0
+}
+
+func (n *databaseFuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if n.perms&PermWrite == 0 { return nil, syscall.EACCES }
+	if errno := n.checkMode(0300); errno != 0 { return nil, errno }
+	if name == "" || name == "." || name == ".." || path.Base(name) != name { return nil, syscall.EINVAL }
+	childName := n.child(name)
+	if err := n.store.mkdir(childName, os.FileMode(mode)); err != nil { return nil, fuseErr(err) }
+	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms}
+	return n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFDIR}), 0
+}
+
+// Rename implements the database-backed namespace move. The database layer
+// updates an entire directory subtree in one transaction without copying file
+// payload chunks. go-fuse updates its inode namespace after this returns success.
+func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	if flags != 0 {
+		return syscall.EOPNOTSUPP
+	}
+	if n.perms&PermDelete == 0 {
+		return syscall.EACCES
+	}
+	if errno := n.checkMode(0300); errno != 0 { return errno }
+	if name == "" || name == "." || name == ".." || path.Base(name) != name || strings.ContainsAny(name, `/\\`) {
+		return syscall.EINVAL
+	}
+	destination, ok := newParent.(*databaseFuseNode)
+	if !ok || destination.store != n.store {
+		return syscall.EXDEV
+	}
+	if destination.perms&PermWrite == 0 {
+		return syscall.EACCES
+	}
+	if errno := destination.checkMode(0300); errno != 0 { return errno }
+	if newName == "" || newName == "." || newName == ".." || path.Base(newName) != newName || strings.ContainsAny(newName, `/\\`) {
+		return syscall.EINVAL
+	}
+	oldPath := n.child(name)
+	newPath := destination.child(newName)
+	if oldPath == newPath {
+		if _, err := n.store.stat(oldPath); err != nil {
+			return fuseErr(err)
+		}
+		return 0
+	}
+	if errno := fuseErr(n.store.rename(oldPath, newPath)); errno != 0 { return errno }
+	n.store.rebindWriters(oldPath, newPath)
+	return 0
+}
+
+func (n *databaseFuseNode) Unlink(ctx context.Context, name string) syscall.Errno {
+	if n.perms&PermDelete == 0 { return syscall.EACCES }
+	if errno := n.checkMode(0300); errno != 0 { return errno }
+	if name == "" || name == "." || name == ".." || path.Base(name) != name { return syscall.EINVAL }
+	return fuseErr(n.store.remove(n.child(name), false))
+}
+
+func (n *databaseFuseNode) Rmdir(ctx context.Context, name string) syscall.Errno {
+	if n.perms&PermDelete == 0 { return syscall.EACCES }
+	if errno := n.checkMode(0300); errno != 0 { return errno }
+	if name == "" || name == "." || name == ".." || path.Base(name) != name { return syscall.EINVAL }
+	return fuseErr(n.store.remove(n.child(name), true))
+}
+
+func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	if n.perms&PermWrite == 0 { return nil, nil, 0, syscall.EACCES }
+	if errno := n.checkMode(0300); errno != 0 { return nil, nil, 0, errno }
+	if name == "" || name == "." || name == ".." || path.Base(name) != name {
+		return nil, nil, 0, syscall.EINVAL
+	}
+	childName := n.child(name)
+	if flags&uint32(syscall.O_EXCL) != 0 {
+		if _, err := n.store.stat(childName); err == nil { return nil, nil, 0, syscall.EEXIST } else if !errors.Is(err, os.ErrNotExist) { return nil, nil, 0, fuseErr(err) }
+	}
+	writer, err := n.store.writeMode(childName, os.FileMode(mode))
+	if err != nil { return nil, nil, 0, fuseErr(err) }
+	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms, pending:writer.(*dbWriter)}
+	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG})
+	return inode, &databaseFuseHandle{writer:writer.(*dbWriter), node:child, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
+}
+
+func (h *databaseFuseHandle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
+	var n int
+	var err error
+	if h.writer != nil {
+		n, err = h.writer.ReadAt(dest, off)
+	} else if h.reader != nil {
+		n, err = h.reader.ReadAt(dest, off)
+	} else {
+		return nil, syscall.EBADF
+	}
+	if err != nil && !errors.Is(err, io.EOF) { return nil, fuseErr(err) }
+	return fuse.ReadResultData(dest[:n]), 0
+}
+
+func (h *databaseFuseHandle) Write(ctx context.Context, data []byte, off int64) (uint32, syscall.Errno) {
+	if h.writer == nil { return 0, syscall.EBADF }
+	var n int
+	var err error
+	if h.append { n, err = h.writer.Append(data) } else { n, err = h.writer.WriteAt(data, off) }
+	if err != nil { return uint32(n), fuseErr(err) }
+	return uint32(n), 0
+}
+
+func (h *databaseFuseHandle) Flush(ctx context.Context) syscall.Errno {
+	if h.writer == nil { return 0 }
+	return fuseErr(h.writer.Sync())
+}
+
+func (h *databaseFuseHandle) Fsync(ctx context.Context, flags uint32) syscall.Errno {
+	if h.writer == nil { return 0 }
+	return fuseErr(h.writer.Sync())
+}
+
+
+func (h *databaseFuseHandle) Release(ctx context.Context) syscall.Errno {
+	if h.writer == nil { return 0 }
+	return fuseErr(h.writer.Close())
+}
+
+func runDatabaseFuse(store *UserStore, username, mountpoint string) error {
+	if mountpoint == "" || username == "" { return errors.New("usage: v-sftp mount-db-fuse <username> <mountpoint>") }
+	user, err := store.FetchUserByUsername(context.Background(), username)
+	if err != nil { return err }
+	if user.Disabled { return errors.New("user is disabled") }
+	if user.Perms&PermRead == 0 || user.Perms&PermList == 0 {
+		return errors.New("FUSE browsing requires both read and list permissions")
+	}
+	if err := os.MkdirAll(mountpoint, 0755); err != nil { return err }
+	dbfs := &databaseFileSystem{db:store.db, dbType:store.dbType, userID:user.ID}
+	if err := dbfs.ensureRoot(); err != nil { return err }
+	root := &databaseFuseNode{store:dbfs, name:"", perms:user.Perms}
+	server, err := fs.Mount(mountpoint, root, &fs.Options{
+		MountOptions: fuse.MountOptions{
+			FsName:"v-sftp",
+			Name:"v-sftp database view",
+			Options:nil,
+		},
+	})
+	if err != nil { return err }
+	server.Wait()
+	dbfs.close()
+	return nil
+}
