@@ -177,7 +177,30 @@ func ensureFilesystemSchema(db *sql.DB, dbType string) error {
 	}
 	if err := ensureFilesystemParentPath(db, dbType); err != nil { return err }
 	if err := ensureFilesystemRevision(db, dbType); err != nil { return err }
-	return ensureFileChunkSchema(db, dbType)
+	if err := ensureFileChunkSchema(db, dbType); err != nil { return err }
+	return recordFilesystemSchemaVersion(db, dbType)
+}
+
+const filesystemSchemaVersion = 4
+
+// recordFilesystemSchemaVersion is written only after all idempotent schema
+// ensure/migration steps complete successfully. A failed migration therefore
+// cannot advertise the target schema version.
+func recordFilesystemSchemaVersion(db *sql.DB, dbType string) error {
+	ddl := `CREATE TABLE IF NOT EXISTS sftp_schema_versions (
+		component TEXT PRIMARY KEY,
+		version INTEGER NOT NULL,
+		applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+	)`
+	if !strings.EqualFold(dbType, "postgres") {
+		ddl = strings.ReplaceAll(ddl, "TIMESTAMP NOT NULL", "DATETIME NOT NULL")
+	}
+	if _, err := db.Exec(ddl); err != nil { return err }
+	_, err := db.Exec(`INSERT INTO sftp_schema_versions(component,version,applied_at)
+		VALUES('filesystem',?,CURRENT_TIMESTAMP)
+		ON CONFLICT(component) DO UPDATE SET version=excluded.version,applied_at=excluded.applied_at
+		WHERE excluded.version > sftp_schema_versions.version`, filesystemSchemaVersion)
+	return err
 }
 
 // ensureFilesystemRevision installs the optimistic concurrency token used to
