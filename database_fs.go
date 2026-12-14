@@ -567,8 +567,12 @@ func (w *dbWriter) Close() error {
 		if w.appendOnly && currentSize != w.baseSize { return errors.New("append conflict") }
 		if currentRevision != w.baseRevision { return errors.New("concurrent write conflict: base file revision changed") }
 		if currentSize > w.size { w.size = currentSize }
-		if _, err = tx.Exec(w.fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=COALESCE(?,CURRENT_TIMESTAMP),access_time=COALESCE(?,access_time),revision=revision+1 WHERE user_id=? AND id=? AND revision=?"),
-			int64(w.mode.Perm()), w.size, w.modTime, w.accessTime, w.fs.userID, fileID, w.baseRevision); err != nil { return err }
+		updated, err := tx.Exec(w.fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=COALESCE(?,CURRENT_TIMESTAMP),access_time=COALESCE(?,access_time),revision=revision+1 WHERE user_id=? AND id=? AND revision=?"),
+			int64(w.mode.Perm()), w.size, w.modTime, w.accessTime, w.fs.userID, fileID, w.baseRevision)
+		if err != nil { return err }
+		changed, err := updated.RowsAffected()
+		if err != nil { return err }
+		if changed != 1 { return errors.New("concurrent write conflict: file revision changed during publication") }
 		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
 			SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
 			WHERE user_id=? AND stage_id=?
