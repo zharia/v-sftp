@@ -1,0 +1,59 @@
+name: End-to-end acceptance
+
+on:
+  push:
+    tags: ["v*"]
+  schedule:
+    - cron: "41 3 * * 4"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  openssh:
+    name: OpenSSH client interoperability
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Install OpenSSH client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-client
+      - run: go mod download
+      - name: Exercise real OpenSSH SFTP client against the server
+        run: go test -tags=e2e -run '^TestOpenSSHClientSFTPInterop$' -count=1 -v .
+
+  fuse-mount:
+    name: Real kernel FUSE mount acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Prepare FUSE device
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fuse3
+          sudo modprobe fuse
+          test -c /dev/fuse
+          sudo chmod 666 /dev/fuse
+      - run: go mod download
+      - name: Exercise mounted filesystem through kernel VFS
+        env:
+          REQUIRE_FUSE_MOUNT: "1"
+        run: go test -tags=integration -run '^TestDatabaseFuseMountEndToEnd$' -count=1 -v .
