@@ -4,7 +4,7 @@
 >
 > **Production status:** not yet approved for production. Track the release gates in the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md). See [health and liveness probes](docs/HEALTH_CHECKS.md) for service monitoring.
 >
-> Explore [installation and distribution](docs/PACKAGING.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap).
+> Explore [installation and distribution](docs/PACKAGING.md), [database FUSE support](docs/DATABASE_FUSE.md), [health and liveness probes](docs/HEALTH_CHECKS.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap).
 
 <p align="center">
   <strong>A practical, self-hosted SFTP service — with a database at its heart.</strong>
@@ -62,7 +62,7 @@ That is a modest ambition, but a consequential one: **more control over data, fe
 | Database storage | SQLite and PostgreSQL |
 | Database file layout | Chunked payloads, metadata-oriented operations, bounded range reads |
 | Database writes | Bounded staging and atomic publication when the write handle closes |
-| Operations | Environment-based configuration and rotating logs |
+| Operations | Environment-based configuration, rotating logs, liveness and readiness probes |\n| Linux FUSE | Database-backed mount with staged writes, permissions and lease fencing |
 
 ### Storage at a glance
 
