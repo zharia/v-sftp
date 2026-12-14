@@ -234,6 +234,7 @@ func main() {
 							handler := &SftpHandler{user: user, logger: logger, storageBackend: storageBackend}
 			if storageBackend == "database" {
 				handler.dbFS = &databaseFileSystem{db: store.db, dbType: store.dbType, userID: user.ID}
+				defer handler.dbFS.close()
 				if err := handler.dbFS.ensureRoot(); err != nil { logger.Errorf("Failed to initialise virtual root for %s: %v", username, err); channel.Close(); return }
 			}
 							handlers := sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler}
