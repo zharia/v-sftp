@@ -272,16 +272,7 @@ func (w *dbWriter) ReadAt(p []byte, off int64) (int, error) {
 
 	firstChunk := off / databaseFileChunkSize
 	lastChunk := (off + want - 1) / databaseFileChunkSize
-	for index := firstChunk; index <= lastChunk; index++ {
-		chunk, ok := w.chunks[index]
-		if !ok {
-			var staged []byte
-			err := w.fs.db.QueryRow(w.fs.q(`SELECT content FROM sftp_file_write_staging
-				WHERE user_id=? AND stage_id=? AND chunk_index=?`), w.fs.userID, w.stageID, index).Scan(&staged)
-			if errors.Is(err, sql.ErrNoRows) { continue }
-			if err != nil { return 0, err }
-			chunk = staged
-		}
+	overlay := func(index int64, chunk []byte) {
 		chunkStart := index * databaseFileChunkSize
 		readStart := off
 		if readStart < chunkStart { readStart = chunkStart }
@@ -290,6 +281,24 @@ func (w *dbWriter) ReadAt(p []byte, off int64) (int, error) {
 		if readEnd > readStart {
 			copy(p[readStart-off:readEnd-off], chunk[readStart-chunkStart:readEnd-chunkStart])
 		}
+	}
+
+	rows, err := w.fs.db.Query(w.fs.q(`SELECT chunk_index,content FROM sftp_file_write_staging
+		WHERE user_id=? AND stage_id=? AND chunk_index BETWEEN ? AND ?`),
+		w.fs.userID, w.stageID, firstChunk, lastChunk)
+	if err != nil { return 0, err }
+	for rows.Next() {
+		var index int64
+		var chunk []byte
+		if err := rows.Scan(&index, &chunk); err != nil { rows.Close(); return 0, err }
+		overlay(index, chunk)
+	}
+	if err := rows.Err(); err != nil { rows.Close(); return 0, err }
+	if err := rows.Close(); err != nil { return 0, err }
+
+	// In-memory chunks are newer than any previously flushed staging row.
+	for index, chunk := range w.chunks {
+		if index >= firstChunk && index <= lastChunk { overlay(index, chunk) }
 	}
 	if want < int64(len(p)) { return int(want), io.EOF }
 	return int(want), nil
