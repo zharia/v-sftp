@@ -84,7 +84,7 @@ func (fs *databaseFileSystem) mkdir(name string, mode os.FileMode) error {
 	name, err := fs.clean(name); if err != nil { return err }
 	if name == "" { return fs.ensureRoot() }
 	parent := fs.parent(name)
-	parentEntry, parentErr := fs.get(parent); if parentErr != nil || !parentEntry.dir { return os.ErrNotExist }
+	parentInfo, parentErr := fs.stat(parent); if parentErr != nil || !parentInfo.IsDir() { return os.ErrNotExist }
 	if _, err = fs.db.Exec(fs.q(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
 		VALUES(?,?,?,TRUE,NULL,?,0,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`), fs.userID, name, parent, int64(mode.Perm())); err != nil { return err }
 	return nil
@@ -221,7 +221,7 @@ func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
 		return nil, err
 	}
 	parent := fs.parent(name)
-	parentEntry, parentErr := fs.get(parent); if parentErr != nil || !parentEntry.dir { return nil, os.ErrNotExist }
+	parentInfo, parentErr := fs.stat(parent); if parentErr != nil || !parentInfo.IsDir() { return nil, os.ErrNotExist }
 	return &dbWriter{fs:fs, name:name, mode:0644, data:[]byte{}}, nil
 }
 
