@@ -1,0 +1,54 @@
+name: Package validation
+
+on:
+  push:
+    branches: [main, development]
+    paths:
+      - ".goreleaser.yaml"
+      - "packaging/**"
+      - "man/**"
+      - "docs/PACKAGING.md"
+      - ".github/workflows/package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate Linux packages and manual pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Validate packaging scripts
+        run: |
+          sh -n packaging/postinstall.sh
+          sh -n packaging/preremove.sh
+      - name: Validate manual pages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y groff-base
+          groff -man -Tutf8 man/v-sftp.1 >/dev/null
+          groff -man -Tutf8 man/v-sftp-mount-db-fuse.1 >/dev/null
+      - name: Build release snapshot
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean
+      - name: Verify generated packages
+        run: |
+          find dist -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name 'checksums.txt' \) -print
+          test -n "$(find dist -name '*.deb' -print -quit)"
+          test -n "$(find dist -name '*.rpm' -print -quit)"
+          test -n "$(find dist -name '*.tar.gz' -print -quit)"
