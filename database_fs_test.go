@@ -79,6 +79,39 @@ func TestDatabaseFilesystemWriteStagesChunksBeforeAtomicPublish(t *testing.T) {
 	if stagedChunks != 0 { t.Fatalf("staging rows after publish = %d, want 0", stagedChunks) }
 }
 
+
+func TestDatabaseFilesystemWriteStagingLeaseRefreshAndExpiry(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("leases", 0755); err != nil { t.Fatal(err) }
+
+	writer, err := fs.write("leases/active.bin")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	chunk := make([]byte, databaseFileChunkSize)
+	if _, err := writer.WriteAt(chunk, 0); err != nil { t.Fatal(err) }
+
+	// Simulate an old lease, then prove a subsequent write renews it.
+	if _, err := db.Exec("UPDATE sftp_file_write_staging SET updated_at=datetime('now','-8 days') WHERE stage_id=?", w.stageID); err != nil { t.Fatal(err) }
+	chunk[0] = 0x7f
+	if _, err := writer.WriteAt(chunk, 0); err != nil { t.Fatal(err) }
+	var renewed int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE stage_id=? AND updated_at > datetime('now','-1 minute')", w.stageID).Scan(&renewed); err != nil { t.Fatal(err) }
+	if renewed != 1 { t.Fatalf("renewed staging rows = %d, want 1", renewed) }
+
+	// An abandoned staging ID older than the seven-day lease is reclaimed
+	// during schema initialisation, without affecting the active writer.
+	if _, err := db.Exec(`INSERT INTO sftp_file_write_staging(user_id,stage_id,chunk_index,content,updated_at)
+		VALUES(?,?,?,?,datetime('now','-8 days'))`, fs.userID, "abandoned-test-stage", 0, chunk); err != nil { t.Fatal(err) }
+	if err := ensureFileChunkSchema(db, "sqlite"); err != nil { t.Fatal(err) }
+	var abandoned, active int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE stage_id='abandoned-test-stage'").Scan(&abandoned); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE stage_id=?", w.stageID).Scan(&active); err != nil { t.Fatal(err) }
+	if abandoned != 0 { t.Fatalf("abandoned rows remaining = %d, want 0", abandoned) }
+	if active != 1 { t.Fatalf("active rows remaining = %d, want 1", active) }
+	if err := w.Close(); err != nil { t.Fatal(err) }
+}
+
 func TestDatabaseFilesystemRoundTripAndRename(t *testing.T) {
 	fs, db := testDatabaseFS(t)
 	defer db.Close()
