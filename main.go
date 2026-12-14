@@ -296,13 +296,8 @@ func main() {
 		}(nConn)
 	}
 
-	// Closing transports above interrupts active SFTP sessions. Wait briefly
-	// for handlers to unwind and complete their staged-write cleanup.
-	activeMu.Lock()
-	for conn := range activeConnections {
-		_ = conn.Close()
-	}
-	activeMu.Unlock()
+	// Give existing clients a bounded drain window after readiness has
+	// been withdrawn and new SSH accepts have stopped.
 	done := make(chan struct{})
 	go func() {
 		sessions.Wait()
@@ -310,9 +305,20 @@ func main() {
 	}()
 	select {
 	case <-done:
-		logger.Info("All SFTP sessions stopped cleanly")
+		logger.Info("All SFTP sessions drained cleanly")
 	case <-time.After(20 * time.Second):
-		logger.Warn("Timed out waiting for SFTP sessions to stop")
+		logger.Warn("SFTP drain window expired; closing remaining transports")
+		activeMu.Lock()
+		for conn := range activeConnections {
+			_ = conn.Close()
+		}
+		activeMu.Unlock()
+		select {
+		case <-done:
+			logger.Info("All SFTP sessions stopped after forced transport close")
+		case <-time.After(3 * time.Second):
+			logger.Warn("Timed out waiting for SFTP handlers after forced transport close")
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
