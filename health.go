@@ -12,11 +12,17 @@ import (
 type healthState struct {
 	ready atomic.Bool
 	db *sql.DB
+	check func(context.Context) error
 	checksTimeout time.Duration
+}
+
+func (s *healthState) setReadinessCheck(check func(context.Context) error) {
+	s.check = check
 }
 
 func newHealthHandler(db *sql.DB) (*healthState, http.Handler) {
 	state := &healthState{db: db, checksTimeout: 2 * time.Second}
+	if db != nil { state.check = db.PingContext }
 	mux := http.NewServeMux()
 	mux.HandleFunc("/livez", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -38,7 +44,7 @@ func newHealthHandler(db *sql.DB) (*healthState, http.Handler) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), state.checksTimeout)
 		defer cancel()
-		if state.db == nil || state.db.PingContext(ctx) != nil {
+		if state.check == nil || state.check(ctx) != nil {
 			writeHealthResponse(w, http.StatusServiceUnavailable, "not_ready")
 			return
 		}
