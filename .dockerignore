@@ -1,0 +1,15 @@
+.git
+.github
+.idea
+.vscode
+.env
+.env.*
+!.env.example
+data
+logs
+*.db
+*.sqlite
+*.sqlite3
+coverage*
+dist
+tmp
