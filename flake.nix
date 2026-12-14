@@ -15,7 +15,7 @@
             version = "0.1.0";
             src = self;
             subPackages = [ "." ];
-            vendorHash = pkgs.lib.fakeHash;
+            vendorHash = "sha256-iznushAI2ENHpm7fNT6uGCe8XpnqXWi0QIlAkjJl+tc=";
             ldflags = [ "-s" "-w" ];
             doCheck = true;
             postInstall = ''
