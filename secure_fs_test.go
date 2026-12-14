@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/pkg/sftp"
@@ -150,4 +151,51 @@ func TestRootedFilesystemRmdirNeverRecursivelyDeletes(t *testing.T) {
 	if err := h.Filecmd(&sftp.Request{Method: SSH_FXP_RMDIR, Filepath: "/nonempty"}); err == nil { t.Fatal("RMDIR recursively removed a non-empty directory") }
 	if got, err := os.ReadFile(filepath.Join(userRoot, "nonempty", "keep.txt")); err != nil || string(got) != "keep" { t.Fatalf("non-empty directory contents changed: %q %v", got, err) }
 	if err := h.Filecmd(&sftp.Request{Method: SSH_FXP_RMDIR, Filepath: "/empty"}); err != nil { t.Fatalf("RMDIR empty directory: %v", err) }
+}
+
+func TestRootedFilesystemConfinementUnderSymlinkReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" { t.Skip("atomic symlink replacement semantics differ on Windows") }
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+	userRoot := filepath.Join(base, "alice")
+	safe := filepath.Join(userRoot, "safe")
+	outside := t.TempDir()
+	if err := os.MkdirAll(safe, 0750); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(safe, "secret.txt"), []byte("inside!"), 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("outside"), 0600); err != nil { t.Fatal(err) }
+	alias := filepath.Join(userRoot, "alias")
+	if err := os.Symlink("safe", alias); err != nil { t.Skipf("symlink creation unavailable: %v", err) }
+	user := &User{Username: "alice", RootPath: userRoot, Perms: PermRead | PermList}
+	root, err := openUserFilesystemRoot(user)
+	if err != nil { t.Fatal(err) }
+	defer root.Close()
+	h := &SftpHandler{user: user, logger: zap.NewNop().Sugar(), storageBackend: "filesystem", root: root}
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	var swapErr error
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		next := filepath.Join(userRoot, "alias.next")
+		for i := 0; i < 500; i++ {
+			_ = os.Remove(next)
+			target := "safe"
+			if i%2 == 1 { target = outside }
+			if err := os.Symlink(target, next); err != nil { swapErr = err; close(stop); return }
+			if err := os.Rename(next, alias); err != nil { swapErr = err; close(stop); return }
+		}
+		close(stop)
+	}()
+	for {
+		select { case <-stop: goto finished; default: }
+		reader, err := h.Fileread(&sftp.Request{Filepath: "/alias/secret.txt"})
+		if err != nil { continue }
+		buf := make([]byte, len("outside"))
+		n, readErr := reader.ReadAt(buf, 0)
+		if n > 0 && string(buf[:n]) == "outside" { t.Fatal("symlink replacement race exposed data outside the user's root") }
+		if readErr != nil && readErr.Error() != "EOF" { /* replacement races may legitimately invalidate the open */ }
+	}
+	finished:
+	wg.Wait()
+	if swapErr != nil { t.Fatalf("replace symlink during confinement test: %v", swapErr) }
 }
