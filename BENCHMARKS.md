@@ -15,7 +15,7 @@ These are microbenchmark results from a hosted CI machine, not a capacity guaran
 
 ## Results
 
-The following values are from the first passing benchmark run. Times are per operation.
+The following values are from the first passing benchmark run, before the in-memory filesystem backend was added. Times are per operation.
 
 | Operation | Filesystem | SQLite disk | SQLite memory |
 |---|---:|---:|---:|
@@ -45,9 +45,19 @@ A subsequent passing CI run added a stat benchmark against a 1 MiB file:
 
 The database variants allocated approximately 2.1 MiB per stat operation, while the filesystem path allocated 368 bytes. This is not an inherent cost of SQL metadata lookup: the current database implementation's `stat` path calls `get`, and `get` selects and materializes the complete BLOB even though stat only needs metadata. A metadata-only query should remove most of this penalty. The benchmark makes this optimisation measurable.
 
+## In-memory filesystem comparison
+
+The suite now includes `filesystem-memory`, implemented with Afero `MemMapFs`. This is a pure Go in-process filesystem: file contents and directory entries reside in process memory, and operations use filesystem-style APIs rather than SQL. It provides the closest apples-to-apples comparison against the existing filesystem operation adapter without requiring privileged mounts.
+
+Do not conflate this with either SQLite `:memory:` or Linux `tmpfs`:
+
+- `filesystem-memory` measures a filesystem abstraction backed by Go memory structures.
+- `sqlite-memory` measures SQLite SQL and BLOB operations without a database file.
+- `tmpfs` is a kernel filesystem mounted in RAM; it still incurs kernel VFS and syscall costs. It is not currently included because hosted CI generally cannot rely on mount privileges.
+
 ## Interpretation
 
-- The host filesystem was fastest in this run, especially for reads and metadata operations.
+- The host filesystem was fastest in the initial three-backend run, especially for reads and metadata operations. The new `filesystem-memory` backend must be measured in the updated CI run before drawing a ranking that includes it.
 - SQLite in memory was materially faster than disk-backed SQLite for small writes, but only modestly faster for 1 MiB writes and reads. SQL execution, BLOB conversion/copying, and allocation costs remain even when the database file is absent.
 - Database writes allocated about 27.5 KiB per 4 KiB operation and about 9.6 MiB per 1 MiB operation. Database reads allocated about 10 KiB and 2.1 MiB respectively. This is a significant memory-pressure difference from the filesystem path.
 - The 1 MiB filesystem read result reflects a warm page-cache workload; it is not a cold-storage throughput measurement.
@@ -61,7 +71,11 @@ These benchmarks exercise the storage layer directly. They exclude SSH encryptio
 Run on the target machine:
 
 ```sh
-go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5 > storage-bench.txt
+go test -run '^
+```
+
+Compare repeated samples with `benchstat`. Keep the OS, filesystem, storage device, SQLite settings, power profile, and cache conditions consistent between runs.
+ -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5 > storage-bench.txt
 ```
 
 Compare repeated samples with `benchstat`. Keep the OS, filesystem, storage device, SQLite settings, power profile, and cache conditions consistent between runs.
