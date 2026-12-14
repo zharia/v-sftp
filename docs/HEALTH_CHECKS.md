@@ -35,7 +35,7 @@ curl --fail http://127.0.0.1:8081/readyz
 curl --fail http://127.0.0.1:8081/healthz
 ```
 
-For Kubernetes, use separate probes:
+For Kubernetes, set `HEALTH_ADDR=0.0.0.0:8081` so kubelet can reach the Pod listener (the default remains loopback for host deployments), then use separate probes:
 
 ```yaml
 livenessProbe:
