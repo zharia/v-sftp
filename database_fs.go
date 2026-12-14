@@ -210,6 +210,8 @@ type dbWriter struct {
 	bufferedBytes int
 	size int64
 	mode os.FileMode
+	modTime *time.Time
+	accessTime *time.Time
 	baseFileID int64
 	baseSize int64
 	preserveBase bool
@@ -356,6 +358,16 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 // the file. Publication remains an atomic operation performed by Close.
 // Snapshot returns the current staged size and mode for FUSE getattr while
 // a newly-created inode is not yet published in the namespace.
+func (w *dbWriter) SetMetadata(mode *os.FileMode, modTime, accessTime *time.Time) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed { return os.ErrClosed }
+	if mode != nil { w.mode = mode.Perm() }
+	if modTime != nil { value := *modTime; w.modTime = &value }
+	if accessTime != nil { value := *accessTime; w.accessTime = &value }
+	return nil
+}
+
 func (w *dbWriter) Snapshot() (int64, os.FileMode, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -410,17 +422,17 @@ func (w *dbWriter) Close() error {
 		if err != nil { return err }
 		if fileID != w.baseFileID { return os.ErrExist }
 		if currentSize > w.size { w.size = currentSize }
-		if _, err = tx.Exec(w.fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=CURRENT_TIMESTAMP WHERE user_id=? AND id=?"),
-			int64(w.mode.Perm()), w.size, w.fs.userID, fileID); err != nil { return err }
+		if _, err = tx.Exec(w.fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=COALESCE(?,CURRENT_TIMESTAMP),access_time=COALESCE(?,access_time) WHERE user_id=? AND id=?"),
+			int64(w.mode.Perm()), w.size, w.modTime, w.accessTime, w.fs.userID, fileID); err != nil { return err }
 		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
 			SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
 			WHERE user_id=? AND stage_id=?
 			ON CONFLICT(user_id,file_id,chunk_index) DO UPDATE SET content=excluded.content`), fileID, w.fs.userID, w.stageID); err != nil { return err }
 	} else {
 		err = tx.QueryRow(w.fs.q(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
-			VALUES(?,?,?,FALSE,NULL,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
-			ON CONFLICT(user_id,path) DO UPDATE SET parent_path=excluded.parent_path,is_directory=FALSE,content=NULL,mode=excluded.mode,size=excluded.size,mod_time=CURRENT_TIMESTAMP
-			RETURNING id`), w.fs.userID, w.name, parent, int64(w.mode.Perm()), w.size).Scan(&fileID)
+			VALUES(?,?,?,FALSE,NULL,?,?,COALESCE(?,CURRENT_TIMESTAMP),COALESCE(?,CURRENT_TIMESTAMP))
+			ON CONFLICT(user_id,path) DO UPDATE SET parent_path=excluded.parent_path,is_directory=FALSE,content=NULL,mode=excluded.mode,size=excluded.size,mod_time=excluded.mod_time,access_time=excluded.access_time
+			RETURNING id`), w.fs.userID, w.name, parent, int64(w.mode.Perm()), w.size, w.modTime, w.accessTime).Scan(&fileID)
 		if err != nil { return err }
 		if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=?"), w.fs.userID, fileID); err != nil { return err }
 		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
