@@ -210,6 +210,8 @@ type dbWriter struct {
 	bufferedBytes int
 	size int64
 	mode os.FileMode
+	baseFileID int64
+	preserveBase bool
 	closed bool
 }
 
@@ -267,7 +269,15 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 				err := w.fs.db.QueryRow(w.fs.q(`SELECT content FROM sftp_file_write_staging
 					WHERE user_id=? AND stage_id=? AND chunk_index=?`), w.fs.userID, w.stageID, chunkIndex).Scan(&existing)
 				if err != nil && !errors.Is(err, sql.ErrNoRows) { return 0, err }
-				if err == nil { copy(chunk, existing) }
+				if err == nil {
+					copy(chunk, existing)
+				} else if w.preserveBase && chunkIndex*databaseFileChunkSize < w.size {
+					var base []byte
+					baseErr := w.fs.db.QueryRow(w.fs.q(`SELECT content FROM sftp_file_chunks
+						WHERE user_id=? AND file_id=? AND chunk_index=?`), w.fs.userID, w.baseFileID, chunkIndex).Scan(&base)
+					if baseErr != nil && !errors.Is(baseErr, sql.ErrNoRows) { return 0, baseErr }
+					if baseErr == nil { copy(chunk, base) }
+				}
 			}
 			w.chunks[chunkIndex] = chunk
 			w.bufferedBytes += len(chunk)
@@ -313,15 +323,30 @@ func (w *dbWriter) Close() error {
 		return os.ErrNotExist
 	}
 	var fileID int64
-	err = tx.QueryRow(w.fs.q(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
-		VALUES(?,?,?,FALSE,NULL,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
-		ON CONFLICT(user_id,path) DO UPDATE SET parent_path=excluded.parent_path,is_directory=FALSE,content=NULL,mode=excluded.mode,size=excluded.size,mod_time=CURRENT_TIMESTAMP
-		RETURNING id`), w.fs.userID, w.name, parent, int64(w.mode.Perm()), w.size).Scan(&fileID)
-	if err != nil { return err }
-	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=?"), w.fs.userID, fileID); err != nil { return err }
-	if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
-		SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
-		WHERE user_id=? AND stage_id=?`), fileID, w.fs.userID, w.stageID); err != nil { return err }
+	if w.preserveBase {
+		var currentSize int64
+		err = tx.QueryRow(w.fs.q("SELECT id,size FROM sftp_files WHERE user_id=? AND path=? AND is_directory=FALSE"), w.fs.userID, w.name).Scan(&fileID, &currentSize)
+		if errors.Is(err, sql.ErrNoRows) { return os.ErrNotExist }
+		if err != nil { return err }
+		if fileID != w.baseFileID { return os.ErrExist }
+		if currentSize > w.size { w.size = currentSize }
+		if _, err = tx.Exec(w.fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=CURRENT_TIMESTAMP WHERE user_id=? AND id=?"),
+			int64(w.mode.Perm()), w.size, w.fs.userID, fileID); err != nil { return err }
+		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
+			SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
+			WHERE user_id=? AND stage_id=?
+			ON CONFLICT(user_id,file_id,chunk_index) DO UPDATE SET content=excluded.content`), fileID, w.fs.userID, w.stageID); err != nil { return err }
+	} else {
+		err = tx.QueryRow(w.fs.q(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
+			VALUES(?,?,?,FALSE,NULL,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+			ON CONFLICT(user_id,path) DO UPDATE SET parent_path=excluded.parent_path,is_directory=FALSE,content=NULL,mode=excluded.mode,size=excluded.size,mod_time=CURRENT_TIMESTAMP
+			RETURNING id`), w.fs.userID, w.name, parent, int64(w.mode.Perm()), w.size).Scan(&fileID)
+		if err != nil { return err }
+		if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=?"), w.fs.userID, fileID); err != nil { return err }
+		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
+			SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
+			WHERE user_id=? AND stage_id=?`), fileID, w.fs.userID, w.stageID); err != nil { return err }
+	}
 	// Publish the remaining bounded in-memory chunks in the same transaction.
 	indexes := make([]int64, 0, len(w.chunks))
 	for index := range w.chunks { indexes = append(indexes, index) }
@@ -351,22 +376,39 @@ func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
 	return fs.writeMode(name, 0644)
 }
 
+func (fs *databaseFileSystem) newWriter(name string, mode os.FileMode, baseFileID int64, baseSize int64, preserveBase bool) (*dbWriter, error) {
+	stageToken := make([]byte, 16)
+	if _, err := rand.Read(stageToken); err != nil { return nil, err }
+	return &dbWriter{fs:fs, name:name, stageID:hex.EncodeToString(stageToken), chunks:make(map[int64][]byte),
+		mode:mode.Perm(), size:baseSize, baseFileID:baseFileID, preserveBase:preserveBase}, nil
+}
+
 func (fs *databaseFileSystem) writeMode(name string, mode os.FileMode) (io.WriterAt, error) {
 	name, err := fs.clean(name); if err != nil { return nil, err }
 	if name == "" { return nil, errors.New("cannot write root directory") }
 	var isDirectory bool
 	err = fs.db.QueryRow(fs.q("SELECT is_directory FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).Scan(&isDirectory)
-	if err == nil && isDirectory {
-		return nil, errors.New("is a directory")
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
+	if err == nil && isDirectory { return nil, errors.New("is a directory") }
+	if err != nil && !errors.Is(err, sql.ErrNoRows) { return nil, err }
 	parent := fs.parent(name)
 	parentInfo, parentErr := fs.stat(parent); if parentErr != nil || !parentInfo.IsDir() { return nil, os.ErrNotExist }
-	stageToken := make([]byte, 16)
-	if _, err := rand.Read(stageToken); err != nil { return nil, err }
-	return &dbWriter{fs:fs, name:name, stageID:hex.EncodeToString(stageToken), chunks:make(map[int64][]byte), mode:mode.Perm()}, nil
+	return fs.newWriter(name, mode, 0, 0, false)
+}
+
+// writeExistingMode opens an existing regular file for a non-truncating
+// update. Unmodified chunks remain in place; staged chunks atomically overlay
+// them at publication, so memory use remains bounded by the write buffer.
+func (fs *databaseFileSystem) writeExistingMode(name string) (*dbWriter, error) {
+	name, err := fs.clean(name); if err != nil { return nil, err }
+	if name == "" { return nil, errors.New("cannot write root directory") }
+	var fileID, size, mode int64
+	var isDirectory bool
+	err = fs.db.QueryRow(fs.q("SELECT id,is_directory,size,mode FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).
+		Scan(&fileID, &isDirectory, &size, &mode)
+	if errors.Is(err, sql.ErrNoRows) { return nil, os.ErrNotExist }
+	if err != nil { return nil, err }
+	if isDirectory { return nil, errors.New("is a directory") }
+	return fs.newWriter(name, os.FileMode(mode), fileID, size, true)
 }
 
 func (fs *databaseFileSystem) list(name string) ([]os.FileInfo, error) {
