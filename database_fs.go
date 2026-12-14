@@ -534,12 +534,12 @@ func (w *dbWriter) Close() error {
 	tx, err := w.fs.db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
-	leaseQuery := `SELECT 1 FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=? AND lease_until>?`
-	if strings.EqualFold(w.fs.dbType, "postgres") { leaseQuery += " FOR UPDATE" }
-	var leaseOK int
-	if err := tx.QueryRow(w.fs.q(leaseQuery), w.fs.userID, w.stageID, time.Now().UTC()).Scan(&leaseOK); err != nil {
-		return fmt.Errorf("writer lease is absent or expired; refusing publication: %w", err)
-	}
+	leaseResult, err := tx.Exec(w.fs.q(`UPDATE sftp_file_writer_leases SET lease_until=? WHERE user_id=? AND stage_id=? AND lease_until>?`),
+		time.Now().UTC().Add(databaseWriterLeaseDuration), w.fs.userID, w.stageID, time.Now().UTC())
+	if err != nil { return fmt.Errorf("fence writer lease before publication: %w", err) }
+	leaseRows, err := leaseResult.RowsAffected()
+	if err != nil { return fmt.Errorf("verify writer lease before publication: %w", err) }
+	if leaseRows != 1 { return errors.New("writer lease is absent or expired; refusing publication") }
 	parent := w.fs.parent(w.name)
 	var parentOK int
 	if err = tx.QueryRow(w.fs.q("SELECT 1 FROM sftp_files WHERE user_id=? AND path=? AND is_directory=TRUE"), w.fs.userID, parent).Scan(&parentOK); err != nil {
