@@ -252,12 +252,30 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 // Filelist lists files in a directory within the user's root directory.
 // Handles directory listing requests
 func (h *SftpHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
-	h.logger.Debugf("[Filelist] User: %s, Path: %s", h.user.Username, r.Filepath)
+	h.logger.Debugf("[Filelist] User: %s, Method: %s, Path: %s", h.user.Username, r.Method, r.Filepath)
+	if r.Method == "Stat" {
+		if !h.hasPermission(PermList) && !h.hasPermission(PermRead) { return nil, os.ErrPermission }
+		if h.storageBackend == "database" {
+			info, err := h.dbFS.stat(r.Filepath)
+			if err != nil { return nil, err }
+			return listerFromFileInfo([]os.FileInfo{info}), nil
+		}
+		path, err := virtualPath(r.Filepath)
+		if err != nil { return nil, err }
+		if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
+		info, err := h.root.Stat(path)
+		if err != nil { return nil, err }
+		return listerFromFileInfo([]os.FileInfo{info}), nil
+	}
 	if !h.hasPermission(PermList) {
 		h.logger.Warnf("List permission denied for user: %s", h.user.Username)
 		return nil, os.ErrPermission
 	}
-	if h.storageBackend == "database" { fis, err := h.dbFS.list(r.Filepath); if err != nil { return nil, err }; return listerFromFileInfo(fis), nil }
+	if h.storageBackend == "database" {
+		fis, err := h.dbFS.list(r.Filepath)
+		if err != nil { return nil, err }
+		return listerFromFileInfo(fis), nil
+	}
 	path, err := virtualPath(r.Filepath)
 	if err != nil { return nil, err }
 	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
