@@ -83,6 +83,32 @@ func TestDatabaseFuseRenameRejectsUnsupportedAndUnsafeRequests(t *testing.T) {
 }
 
 
+
+func TestDatabaseFuseAppendModeAppendsAndRejectsStaleConcurrentHandle(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	seed, err := store.write("append.txt")
+	if err != nil { t.Fatal(err) }
+	if _, err := seed.WriteAt([]byte("base"), 0); err != nil { t.Fatal(err) }
+	if err := seed.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	node := &databaseFuseNode{store:store, name:"append.txt", perms:PermRead | PermWrite}
+	firstHandle, _, errno := node.Open(context.Background(), uint32(syscall.O_WRONLY|syscall.O_APPEND))
+	if errno != 0 { t.Fatalf("append open = %v", errno) }
+	secondHandle, _, errno := node.Open(context.Background(), uint32(syscall.O_WRONLY|syscall.O_APPEND))
+	if errno != 0 { t.Fatalf("second append open = %v", errno) }
+	first, second := firstHandle.(*databaseFuseHandle), secondHandle.(*databaseFuseHandle)
+	if n, errno := first.Write(context.Background(), []byte("-one"), 0); errno != 0 || n != 4 { t.Fatalf("first append = %d, %v", n, errno) }
+	if n, errno := second.Write(context.Background(), []byte("-two"), 0); errno != 0 || n != 4 { t.Fatalf("second staged append = %d, %v", n, errno) }
+	if errno := first.Release(context.Background()); errno != 0 { t.Fatalf("first release = %v", errno) }
+	if errno := second.Release(context.Background()); errno != syscall.EAGAIN { t.Fatalf("stale concurrent append release = %v, want EAGAIN", errno) }
+	reader, err := store.read("append.txt")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, 8)
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read = %d, %v", n, err) }
+	if string(got) != "base-one" { t.Fatalf("contents = %q, want base-one", got) }
+}
+
+
 func TestDatabaseFuseOpenSupportsNonTruncatingWrites(t *testing.T) {
 	store, db := testDatabaseFS(t)
 	defer db.Close()
