@@ -887,7 +887,7 @@ func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat, attrFla
 		return err
 	}
 	if attrFlags.Permissions { mode = int64(attrs.Mode & 0777) }
-	if attrFlags.Acmdtime { modTime = time.Unix(int64(attrs.Mtime), 0); accessTime = time.Unix(int64(attrs.Atime), 0) }
+	if attrFlags.Acmodtime { modTime = time.Unix(int64(attrs.Mtime), 0); accessTime = time.Unix(int64(attrs.Atime), 0) }
 	if attrFlags.Size && attrs.Size > uint64(1<<63-1) { return os.ErrInvalid }
 
 	if isDirectory || !attrFlags.Size || int64(attrs.Size) == size {
