@@ -60,7 +60,7 @@ The storage foundation is ready for policy and external-adapter work only when:
 - [x] **FUSE read/write handles.** Support O_RDWR with account read/write permission checks and read-your-writes semantics for both in-memory and durably staged chunks.
 - [x] **FUSE setattr.** Support mode changes, timestamps, truncation including size zero, and sparse extension transactionally; reject ownership changes because file UID/GID is not modelled.
 - [x] **FUSE owner-mode enforcement.** Enforce owner read/write/execute bits in addition to v-sftp account permissions, without relying on kernel `default_permissions`.
-- [ ] **Complete FUSE write contract.** Add append semantics. Preserve atomic publication and define close/release error handling.
+- [ ] **Complete FUSE write contract.** Append writes are supported per open handle with optimistic stale-writer rejection; transparent cross-process append serialization and retry semantics remain. Preserve atomic publication and define close/release error handling.
 - [ ] **FUSE lifecycle hardening.** Test process crash, unmount with open writers, failed release/publication, staging lease expiry, and concurrent SFTP/FUSE access before treating writable mounts as production-ready.
 - [x] **Basic mounted FUSE integration.** On Linux when /dev/fuse is available, exercise mounted open/read, truncate-on-open writes, create/read/remove, rename, chmod, truncate-to-zero, and post-rename path resolution.
 - [ ] **Extended FUSE integration coverage.** Add path isolation, sparse/range reads, large files, concurrent SFTP/FUSE readers, and unmount/restart recovery.
