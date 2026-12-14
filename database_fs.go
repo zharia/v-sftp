@@ -283,6 +283,15 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 	return len(p), nil
 }
 
+// Sync persists buffered chunks to the durable staging table without publishing
+// the file. Publication remains an atomic operation performed by Close.
+func (w *dbWriter) Sync() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed { return os.ErrClosed }
+	return w.flushStagedLocked()
+}
+
 func (w *dbWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
