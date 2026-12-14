@@ -464,6 +464,11 @@ func TestEnsureFilesystemSchemaMigratesParentPaths(t *testing.T) {
 		t.Fatalf("read migrated file revision: %v", err)
 	}
 	if migratedRevision != 1 { t.Fatalf("migrated file revision = %d, want 1", migratedRevision) }
+	var schemaVersion int
+	if err := db.QueryRow("SELECT version FROM sftp_schema_versions WHERE component='filesystem'").Scan(&schemaVersion); err != nil {
+		t.Fatalf("read filesystem schema version: %v", err)
+	}
+	if schemaVersion != filesystemSchemaVersion { t.Fatalf("filesystem schema version = %d, want %d", schemaVersion, filesystemSchemaVersion) }
 	indexes, err := db.Query("PRAGMA index_list('sftp_files')")
 	if err != nil {
 		t.Fatal(err)
