@@ -456,23 +456,39 @@ func reapExpiredFileWriteLeases(db *sql.DB, dbType string, now time.Time) error 
 	tx, err := db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
-	leaseExpired := "l.lease_until < ?"
-	deleteExpired := "lease_until < ?"
-	var cutoff any = now
+
+	var cutoff any = now.UTC()
+	leaseExpired := "lease_until < ?"
 	if !isPostgres {
-		leaseExpired = "julianday(l.lease_until) < julianday(?)"
-		deleteExpired = "julianday(lease_until) < julianday(?)"
-		// modernc SQLite does not consistently bind time.Time values as a
-		// date string accepted by SQLite's date functions. Bind an explicit
-		// UTC timestamp instead, so julianday(?) is never NULL.
+		// Bind an explicit timestamp string for SQLite date comparison.
 		cutoff = now.UTC().Format("2006-01-02 15:04:05.999999999")
+		leaseExpired = "julianday(lease_until) < julianday(?)"
 	}
-	deleteChunks := `DELETE FROM sftp_file_write_staging WHERE EXISTS (
-		SELECT 1 FROM sftp_file_writer_leases l WHERE
-		l.user_id=sftp_file_write_staging.user_id AND
-		l.stage_id=sftp_file_write_staging.stage_id AND ` + leaseExpired + `)`
-	if _, err := tx.Exec(rebindMigrationQuery(deleteChunks, isPostgres), cutoff); err != nil { return err }
-	if _, err := tx.Exec(rebindMigrationQuery("DELETE FROM sftp_file_writer_leases WHERE "+deleteExpired, isPostgres), cutoff); err != nil { return err }
+
+	// Delete and return expired lease identities first. PostgreSQL locks the
+	// lease rows: renewal either wins first (so the expiry predicate no longer
+	// matches), or observes the deleted row and fails closed. SQLite serializes
+	// concurrent writers. Staging deletion is in the same transaction.
+	rows, err := tx.Query(rebindMigrationQuery(
+		"DELETE FROM sftp_file_writer_leases WHERE "+leaseExpired+" RETURNING user_id,stage_id", isPostgres), cutoff)
+	if err != nil { return fmt.Errorf("claim expired writer leases: %w", err) }
+	type expiredLease struct { userID int; stageID string }
+	var expired []expiredLease
+	for rows.Next() {
+		var item expiredLease
+		if err := rows.Scan(&item.userID, &item.stageID); err != nil { rows.Close(); return err }
+		expired = append(expired, item)
+	}
+	if err := rows.Err(); err != nil { rows.Close(); return err }
+	if err := rows.Close(); err != nil { return err }
+
+	for _, item := range expired {
+		if _, err := tx.Exec(rebindMigrationQuery(
+			"DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", isPostgres),
+			item.userID, item.stageID); err != nil {
+			return fmt.Errorf("reclaim staging for expired writer %s: %w", item.stageID, err)
+		}
+	}
 	return tx.Commit()
 }
 
