@@ -80,7 +80,7 @@ func TestRootedFilesystemAllowsInRootSymlinks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(userRoot, "inside", "data.txt"), []byte("contained"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(userRoot, "inside"), filepath.Join(userRoot, "alias")); err != nil {
+	if err := os.Symlink("inside", filepath.Join(userRoot, "alias")); err != nil {
 		t.Skipf("symlink creation unavailable: %v", err)
 	}
 
