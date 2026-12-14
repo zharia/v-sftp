@@ -55,7 +55,8 @@ The storage foundation is ready for policy and external-adapter work only when:
 
 - [x] **Linux FUSE read path.** Mount an individual database user's virtual root; enforce read/list permissions and expose metadata, directory traversal, and chunk-backed reads.
 - [x] **Initial staged FUSE write path.** Support create, truncate-on-open, arbitrary-offset writes, flush/fsync staging, atomic publication on release, mkdir, unlink, and rmdir with account permission checks.
-- [ ] **Complete FUSE write contract.** Add non-truncating random-offset updates with read/modify staging, append semantics, rename, setattr, and explicit O_RDWR behaviour. Preserve atomic publication and define close/release error handling.
+- [x] **Transactional FUSE rename.** Support same-mount file and directory moves, including subtree path updates, without copying payload chunks; reject cross-mount moves and unsupported rename flags.
+- [ ] **Complete FUSE write contract.** Add non-truncating random-offset updates with read/modify staging, append semantics, setattr, and explicit O_RDWR behaviour. Preserve atomic publication and define close/release error handling.
 - [ ] **FUSE lifecycle hardening.** Test process crash, unmount with open writers, failed release/publication, staging lease expiry, and concurrent SFTP/FUSE access before treating writable mounts as production-ready.
 - [ ] **FUSE integration coverage.** Add mount-level tests on Linux CI where /dev/fuse is available, covering permissions, path isolation, sparse/range reads, large files, concurrent SFTP/FUSE readers, and unmount/restart behaviour.
 
