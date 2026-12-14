@@ -609,6 +609,54 @@ func (fs *databaseFileSystem) stat(name string) (os.FileInfo, error) {
 	}
 	return dbFileInfo{name: path.Base(filePath), size: size, mode: fileMode, mod: modTime}, nil
 }
+// setattr applies FUSE metadata changes in one transaction. Unlike the SFTP
+// FileStat contract, the pointer fields distinguish an omitted size from an
+// explicit zero-length truncate.
+func (fs *databaseFileSystem) setattr(name string, mode *os.FileMode, size *int64, modTime, accessTime *time.Time) error {
+	name, err := fs.clean(name)
+	if err != nil { return err }
+	tx, err := fs.db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+
+	var fileID, storedMode, storedSize int64
+	var isDirectory bool
+	var storedModTime, storedAccessTime time.Time
+	err = tx.QueryRow(fs.q("SELECT id,is_directory,mode,size,mod_time,access_time FROM sftp_files WHERE user_id=? AND path=?"),
+		fs.userID, name).Scan(&fileID, &isDirectory, &storedMode, &storedSize, &storedModTime, &storedAccessTime)
+	if errors.Is(err, sql.ErrNoRows) { return os.ErrNotExist }
+	if err != nil { return err }
+	if size != nil && isDirectory { return errors.New("is a directory") }
+	if size != nil && *size < 0 { return os.ErrInvalid }
+
+	if mode != nil { storedMode = int64(mode.Perm()) }
+	if modTime != nil { storedModTime = *modTime }
+	if accessTime != nil { storedAccessTime = *accessTime }
+	if size != nil {
+		storedSize = *size
+		lastChunk := storedSize / databaseFileChunkSize
+		lastRemainder := storedSize % databaseFileChunkSize
+		if lastRemainder == 0 {
+			if _, err := tx.Exec(fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index>=?"),
+				fs.userID, fileID, lastChunk); err != nil { return err }
+		} else {
+			if _, err := tx.Exec(fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index>?"),
+				fs.userID, fileID, lastChunk); err != nil { return err }
+			var tail []byte
+			tailErr := tx.QueryRow(fs.q("SELECT content FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index=?"),
+				fs.userID, fileID, lastChunk).Scan(&tail)
+			if tailErr != nil && !errors.Is(tailErr, sql.ErrNoRows) { return tailErr }
+			if len(tail) > int(lastRemainder) {
+				if _, err := tx.Exec(fs.q("UPDATE sftp_file_chunks SET content=? WHERE user_id=? AND file_id=? AND chunk_index=?"),
+					tail[:int(lastRemainder)], fs.userID, fileID, lastChunk); err != nil { return err }
+			}
+		}
+	}
+	if _, err := tx.Exec(fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=?,access_time=?,content=NULL WHERE user_id=? AND id=?"),
+		storedMode, storedSize, storedModTime, storedAccessTime, fs.userID, fileID); err != nil { return err }
+	return tx.Commit()
+}
+
 func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat) error {
 	if attrs == nil {
 		return nil
