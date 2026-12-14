@@ -76,3 +76,43 @@
  .header nav .nav-menu a{padding:11px 12px;border-bottom:1px solid rgba(16,26,29,.08);font-size:12px}
  .header nav .nav-menu a:last-child{border-bottom:0}
 }
+
+
+/* Benchmark register — high-density editorial table with a deliberate horizontal scroll boundary. */
+.benchmarks{background:#e9e7dd}
+.bench-callouts{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;margin:48px 0 34px;background:#c8cbbf;border:1px solid #c8cbbf}
+.bench-callouts>div{padding:24px 25px;background:#f1efe6}
+.bench-callouts span{display:block;color:#78934b;font:700 clamp(29px,3.2vw,43px)/1 var(--mono);letter-spacing:-2px}
+.bench-callouts b{display:block;margin-top:13px;color:#172321;font-size:13px}
+.bench-callouts small{display:block;margin-top:7px;color:#718079;font-size:10px;line-height:1.65}
+.bench-table-shell{border:1px solid #c6c9bd;background:#f5f3eb;box-shadow:0 22px 48px rgba(28,37,29,.07)}
+.bench-table-top{display:flex;align-items:end;justify-content:space-between;gap:20px;padding:23px 25px;border-bottom:1px solid #d5d7cc}
+.bench-table-top span{display:block;color:#81964e;font:9px var(--mono);letter-spacing:1.4px}
+.bench-table-top b{display:block;margin-top:8px;color:#182321;font-size:19px;letter-spacing:-.5px}
+.bench-table-top>small{color:#7a8580;font:9px var(--mono);text-align:right}
+.bench-scroll{overflow-x:auto;overscroll-behavior-inline:contain}
+.bench-table{width:100%;min-width:1120px;border-collapse:collapse;text-align:left;font-size:11px}
+.bench-table th,.bench-table td{padding:13px 15px;border-bottom:1px solid #e0e1d8;vertical-align:middle}
+.bench-table thead th{position:sticky;top:0;background:#e6e8dd;color:#64716a;font:9px var(--mono);letter-spacing:.65px;text-transform:uppercase;white-space:nowrap}
+.bench-table td{color:#52615b;white-space:nowrap}
+.bench-table td:first-child{min-width:165px}
+.bench-table td strong{display:block;color:#1b2926;font-size:11px}
+.bench-table td small{display:block;margin-top:4px;color:#89938b;font-size:9px}
+.bench-table td a{color:#668c36;font-weight:700;text-decoration:none}
+.bench-table td a:hover{text-decoration:underline}
+.bench-table td .rev{font:10px var(--mono);letter-spacing:-.3px}
+.bench-table .bench-value{color:#1e2c25;font:700 12px var(--mono);font-variant-numeric:tabular-nums}
+.bench-table .bench-group th{padding:12px 15px;background:#18231f;color:#c4e68a;font:9px var(--mono);letter-spacing:1.1px;text-align:left}
+.bench-table tbody tr:not(.bench-group):hover{background:#edf0e4}
+.bench-notes{display:grid;grid-template-columns:160px 1fr;gap:12px 24px;margin-top:22px;padding:19px 22px;background:#dedfd2;border-left:3px solid #9fbd64}
+.bench-notes>b{grid-row:span 2;color:#788d50;font:9px var(--mono);letter-spacing:1px}
+.bench-notes p{margin:0;color:#69756e;font-size:10px;line-height:1.8}
+@media(max-width:760px){
+ .bench-callouts{grid-template-columns:1fr}
+ .bench-callouts>div{padding:18px 20px}
+ .bench-table-top{align-items:flex-start;flex-direction:column;padding:18px}
+ .bench-table-top>small{text-align:left;line-height:1.6}
+ .bench-table{min-width:1080px}
+ .bench-notes{grid-template-columns:1fr;gap:9px}
+ .bench-notes>b{grid-row:auto}
+}
