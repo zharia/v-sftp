@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -46,11 +46,11 @@ func newAtomicFSWriter(root *os.Root, target string, flags sftp.FileOpenFlags) (
 
 	mode := os.FileMode(0644)
 	if exists { mode = info.Mode().Perm() }
-	parent := path.Dir(target)
+	parent := filepath.Dir(target)
 	for attempt := 0; attempt < 8; attempt++ {
 		var random [16]byte
 		if _, err := rand.Read(random[:]); err != nil { return nil, err }
-		temp := path.Join(parent, atomicUploadTempPrefix+hex.EncodeToString(random[:]))
+		temp := filepath.Join(parent, atomicUploadTempPrefix+hex.EncodeToString(random[:]))
 		openFlags := os.O_RDWR | os.O_CREATE | os.O_EXCL
 		if flags.Append { openFlags |= os.O_APPEND }
 		file, err := root.OpenFile(temp, openFlags, 0644)
