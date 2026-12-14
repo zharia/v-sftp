@@ -24,7 +24,7 @@ func findTmpfsMount() (string, error) {
 		if len(fields) < 3 || fields[2] != "tmpfs" {
 			continue
 		}
-		mount := strings.NewReplacer("\040", " ", "\011", "\t", "\134", "\\").Replace(fields[1])
+		mount := strings.NewReplacer("\\040", " ", "\\011", "\t", "\\134", "\\").Replace(fields[1])
 		if mount == "/dev/shm" {
 			info, statErr := os.Stat(mount)
 			if statErr == nil && info.IsDir() {
