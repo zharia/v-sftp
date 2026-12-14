@@ -135,18 +135,18 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 	if _, ok := in.GetUID(); ok { return syscall.EPERM }
 	if _, ok := in.GetGID(); ok { return syscall.EPERM }
 	if n.pending != nil {
-		currentSize, currentMode, active := n.pending.Snapshot()
+		currentSize, _, active := n.pending.Snapshot()
 		if active {
-			// O_TRUNC may be followed by a kernel SETATTR(size=0) for the
-			// same open handle. The truncation is already represented by the
-			// staged writer; accept an identical size/mode without publishing.
 			if value, ok := in.GetSize(); ok && value != uint64(currentSize) {
 				if value != 0 { return syscall.EBUSY }
 				if err := n.pending.TruncateZero(); err != nil { return fuseErr(err) }
 			}
-			if value, ok := in.GetMode(); ok && os.FileMode(value).Perm() != currentMode.Perm() { return syscall.EBUSY }
-			if _, ok := in.GetMTime(); ok { return syscall.EBUSY }
-			if _, ok := in.GetATime(); ok { return syscall.EBUSY }
+			var mode *os.FileMode
+			if value, ok := in.GetMode(); ok { v := os.FileMode(value); mode = &v }
+			var modTime, accessTime *time.Time
+			if value, ok := in.GetMTime(); ok { modTime = &value }
+			if value, ok := in.GetATime(); ok { accessTime = &value }
+			if err := n.pending.SetMetadata(mode, modTime, accessTime); err != nil { return fuseErr(err) }
 			return n.Getattr(ctx, f, out)
 		}
 	}
