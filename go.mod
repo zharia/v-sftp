@@ -3,8 +3,6 @@ module codelabs.co.zm/v-sftp
 go 1.24.4
 
 require (
-	github.com/spf13/afero v1.12.0
-	golang.org/x/text v0.14.0
 	github.com/joho/godotenv v1.5.1
 	github.com/lib/pq v1.10.9
 	github.com/pkg/sftp v1.13.9
