@@ -4,7 +4,7 @@
 >
 > **Production status:** not yet approved for production. Track the release gates in the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md). See [health and liveness probes](docs/HEALTH_CHECKS.md) for service monitoring.
 >
-> Explore [installation and distribution](docs/PACKAGING.md), [database FUSE support](docs/DATABASE_FUSE.md), [health and liveness probes](docs/HEALTH_CHECKS.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap).
+> Explore [installation and distribution](docs/PACKAGING.md), [Kubernetes deployment](deploy/kubernetes/README.md), [database FUSE support](docs/DATABASE_FUSE.md), [health and liveness probes](docs/HEALTH_CHECKS.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap).
 
 <p align="center">
   <strong>A practical, self-hosted SFTP service — with a database at its heart.</strong>
@@ -160,6 +160,10 @@ DB_DSN=postgres://user:password@db-host:5432/sftp?sslmode=require
 Database mode stores virtual directories, metadata, and file content in the configured SQL database. SQLite uses BLOB storage; PostgreSQL uses BYTEA. The host SSH key and application logs remain ordinary files. Each authenticated user receives a database-backed virtual root; BASE_FS_ROOT is not used.
 
 Uploads are staged and become visible as completed files when the SFTP write handle closes successfully. Existing files are not automatically migrated when changing storage backends.
+
+## Container and Kubernetes deployment
+
+A non-root OCI image and Kustomize deployment are provided. The supported initial profile is a single replica with persistent storage for the SSH host key and SQLite database. PostgreSQL is supported through a separate overlay, but horizontal scaling remains disabled pending multi-process storage and host-key acceptance. See the [Kubernetes deployment guide](deploy/kubernetes/README.md).
 
 ## User accounts and permissions
 
