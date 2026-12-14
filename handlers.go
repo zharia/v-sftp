@@ -75,23 +75,87 @@ func (h *SftpHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 
 // Filewrite writes a file to the user's root directory.
 // Handles upload/open-for-write requests
+type dbAppendWriterAt struct { *dbWriter }
+
+func (w *dbAppendWriterAt) WriteAt(p []byte, _ int64) (int, error) { return w.Append(p) }
+
+type appendFileWriterAt struct { *os.File }
+
+func (w *appendFileWriterAt) WriteAt(p []byte, _ int64) (int, error) { return w.File.Write(p) }
+
+func openFileOSFlags(flags sftp.FileOpenFlags, readWrite bool) int {
+	mode := os.O_WRONLY
+	if readWrite { mode = os.O_RDWR } else if flags.Read { mode = os.O_RDONLY }
+	if flags.Creat { mode |= os.O_CREATE }
+	if flags.Trunc { mode |= os.O_TRUNC }
+	if flags.Excl { mode |= os.O_EXCL }
+	if flags.Append { mode |= os.O_APPEND }
+	return mode
+}
+
+func (h *SftpHandler) openDatabaseWriter(r *sftp.Request, flags sftp.FileOpenFlags) (*dbWriter, error) {
+	name, err := h.dbFS.clean(r.Filepath)
+	if err != nil { return nil, err }
+	if name == "" { return nil, os.ErrInvalid }
+	info, statErr := h.dbFS.stat(name)
+	exists := statErr == nil
+	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) { return nil, statErr }
+	if flags.Creat && flags.Excl && exists { return nil, os.ErrExist }
+	if flags.Trunc {
+		if !exists && !flags.Creat { return nil, os.ErrNotExist }
+		return h.dbFS.write(name)
+	}
+	if exists {
+		return h.dbFS.writeExistingMode(name)
+	}
+	if !flags.Creat { return nil, os.ErrNotExist }
+	writer, err := h.dbFS.write(name)
+	if err != nil { return nil, err }
+	if flags.Excl { writer.exclusive = true }
+	return writer, nil
+}
+
 func (h *SftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 	h.logger.Debugf("[Filewrite] User: %s, Path: %s", h.user.Username, r.Filepath)
-	if !h.hasPermission(PermWrite) {
-		h.logger.Warnf("Write permission denied for user: %s", h.user.Username)
-		return nil, os.ErrPermission
+	if !h.hasPermission(PermWrite) { return nil, os.ErrPermission }
+	flags := r.Pflags()
+	if !flags.Write && !flags.Append { return nil, os.ErrPermission }
+	if h.storageBackend == "database" {
+		writer, err := h.openDatabaseWriter(r, flags)
+		if err != nil { return nil, err }
+		if flags.Append { return &dbAppendWriterAt{dbWriter: writer}, nil }
+		return writer, nil
 	}
-	if h.storageBackend == "database" { return h.dbFS.write(r.Filepath) }
 	path, err := virtualPath(r.Filepath)
 	if err != nil { return nil, err }
 	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
 	if path == "." { return nil, os.ErrInvalid }
-	if err := h.root.MkdirAll(filepath.Dir(path), 0755); err != nil { return nil, err }
-	file, err := h.root.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-	if err != nil {
-		h.logger.Errorf("Error opening file for write: %v", err)
-		return nil, err
+	file, err := h.root.OpenFile(path, openFileOSFlags(flags, false), 0644)
+	if err != nil { return nil, err }
+	if flags.Append { return &appendFileWriterAt{File: file}, nil }
+	return file, nil
+}
+
+// OpenFile provides read/write handles for SFTP clients that open a file with
+// both read and write permissions. The pkg/sftp server otherwise exposes only
+// one direction per handle.
+func (h *SftpHandler) OpenFile(r *sftp.Request) (sftp.WriterAtReaderAt, error) {
+	if !h.hasPermission(PermWrite) || !h.hasPermission(PermRead) { return nil, os.ErrPermission }
+	flags := r.Pflags()
+	if !flags.Read || (!flags.Write && !flags.Append) { return nil, os.ErrInvalid }
+	if h.storageBackend == "database" {
+		writer, err := h.openDatabaseWriter(r, flags)
+		if err != nil { return nil, err }
+		if flags.Append { return &dbAppendWriterAt{dbWriter: writer}, nil }
+		return writer, nil
 	}
+	path, err := virtualPath(r.Filepath)
+	if err != nil { return nil, err }
+	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
+	if path == "." { return nil, os.ErrInvalid }
+	file, err := h.root.OpenFile(path, openFileOSFlags(flags, true), 0644)
+	if err != nil { return nil, err }
+	if flags.Append { return &appendFileWriterAt{File: file}, nil }
 	return file, nil
 }
 
