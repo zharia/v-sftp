@@ -84,6 +84,14 @@ func main() {
 	if err != nil {
 		log.Fatal("Error loading .env file")
 	}
+	if len(os.Args) == 4 && os.Args[1] == "mount-db-fuse" {
+		store := NewUserStore(getEnvOrDefault("DB_DSN", "./data/sftp.db"))
+		defer store.db.Close()
+		if err := runDatabaseFuse(store, os.Args[2], os.Args[3]); err != nil {
+			log.Fatalf("FUSE mount failed: %v", err)
+		}
+		return
+	}
 	logger, err := initLogger()
 	if err != nil {
 		panic(err)
