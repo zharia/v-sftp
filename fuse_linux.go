@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -380,16 +381,19 @@ func runDatabaseFuse(store *UserStore, username, mountpoint string) error {
 	stopSignals := make(chan os.Signal, 1)
 	signal.Notify(stopSignals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(stopSignals)
-	unmounted := make(chan struct{})
+	waitDone := make(chan struct{})
 	go func() {
-		select {
-		case <-stopSignals:
-			if err := server.Unmount(); err != nil { /* Wait below still observes the server state. */ }
-		case <-unmounted:
-		}
+		server.Wait()
+		close(waitDone)
 	}()
-	server.Wait()
-	close(unmounted)
+	select {
+	case <-waitDone:
+	case sig := <-stopSignals:
+		if err := server.Unmount(); err != nil {
+			return fmt.Errorf("unmount FUSE filesystem after %s: %w", sig, err)
+		}
+		<-waitDone
+	}
 	dbfs.close()
 	return nil
 }
