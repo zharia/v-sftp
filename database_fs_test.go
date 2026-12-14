@@ -814,3 +814,43 @@ func TestDatabaseFilesystemRejectsStaleConcurrentUpdateWriter(t *testing.T) {
 	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read committed version = %d, %v", n, err) }
 	if string(got) != "FIRSTnal-content" { t.Fatalf("visible content = %q, want first writer's complete patch", got) }
 }
+
+func TestSQLiteLeaseRenewalRacesReaperAcrossIndependentPools(t *testing.T) {
+	dbPath := t.TempDir() + string(os.PathSeparator) + "lease-race.db"
+	dbA, err := sql.Open("sqlite", dbPath)
+	if err != nil { t.Fatal(err) }
+	dbB, err := sql.Open("sqlite", dbPath)
+	if err != nil { dbA.Close(); t.Fatal(err) }
+	defer dbA.Close()
+	defer dbB.Close()
+	dbA.SetMaxOpenConns(4)
+	dbB.SetMaxOpenConns(4)
+	if _, err := dbA.Exec(`CREATE TABLE sftp_files (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,path TEXT NOT NULL,parent_path TEXT NOT NULL DEFAULT '',is_directory BOOLEAN NOT NULL,content BLOB,mode INTEGER NOT NULL,size INTEGER NOT NULL,mod_time DATETIME NOT NULL,access_time DATETIME NOT NULL,revision BIGINT NOT NULL DEFAULT 1,UNIQUE(user_id,path))`); err != nil { t.Fatal(err) }
+	if err := ensureFileChunkSchema(dbA, "sqlite"); err != nil { t.Fatal(err) }
+	fs := &databaseFileSystem{db: dbA, dbType: "sqlite", userID: 91}
+	if err := fs.ensureRoot(); err != nil { t.Fatal(err) }
+	if err := fs.mkdir("race", 0755); err != nil { t.Fatal(err) }
+	writer, err := fs.write("race/file")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	w.stopLeaseHeartbeat()
+	if _, err := w.WriteAt([]byte("durable"), 0); err != nil { t.Fatal(err) }
+	if err := w.Sync(); err != nil { t.Fatal(err) }
+	if _, err := dbA.Exec("UPDATE sftp_file_writer_leases SET lease_until=strftime('%Y-%m-%d %H:%M:%f','now','+0.05 seconds') WHERE user_id=? AND stage_id=?", fs.userID, w.stageID); err != nil { t.Fatal(err) }
+	start := make(chan struct{})
+	renewDone := make(chan error, 1)
+	reapDone := make(chan error, 1)
+	go func() { <-start; renewDone <- w.renewLease() }()
+	go func() { <-start; reapDone <- reapExpiredFileWriteLeases(dbB, "sqlite", time.Now().UTC().Add(100*time.Millisecond)) }()
+	close(start)
+	renewErr := <-renewDone
+	if err := <-reapDone; err != nil { t.Fatal(err) }
+	var leases, chunks int
+	if err := dbB.QueryRow("SELECT COUNT(*) FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&leases); err != nil { t.Fatal(err) }
+	if err := dbB.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&chunks); err != nil { t.Fatal(err) }
+	if renewErr == nil {
+		if leases != 1 || chunks != 1 { t.Fatalf("renewal won but lease/staging diverged: leases=%d chunks=%d", leases, chunks) }
+	} else if leases != 0 || chunks != 0 {
+		t.Fatalf("reaper won but left orphaned state: renewErr=%v leases=%d chunks=%d", renewErr, leases, chunks)
+	}
+}
