@@ -70,7 +70,10 @@ func TestDatabaseFuseRenameRejectsUnsupportedAndUnsafeRequests(t *testing.T) {
 	if got := root.Rename(context.Background(), "missing", root, "other", 0); got != syscall.ENOENT {
 		t.Fatalf("missing source errno = %v, want ENOENT", got)
 	}
-	if got := root.Rename(context.Background(), "moved", root, "moved", 0); got != 0 {
+	if got := target.Rename(context.Background(), "moved", target, "moved", 0); got != 0 {
 		t.Fatalf("same-path rename errno = %v, want success", got)
+	}
+	if got := root.Rename(context.Background(), "missing", root, "missing", 0); got != syscall.ENOENT {
+		t.Fatalf("missing same-path rename errno = %v, want ENOENT", got)
 	}
 }
