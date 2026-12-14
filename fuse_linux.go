@@ -19,6 +19,7 @@ type databaseFuseNode struct {
 	store *databaseFileSystem
 	name string
 	perms Permission
+	pending *dbWriter
 }
 
 type databaseFuseHandle struct {
@@ -72,13 +73,21 @@ func (n *databaseFuseNode) Readdir(ctx context.Context) (fs.DirStream, syscall.E
 
 func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	info, err := n.store.stat(n.name)
-	if err != nil { return fuseErr(err) }
-	out.Mode = fuseMode(info)
-	out.Size = uint64(info.Size())
-	out.Mtime = uint64(info.ModTime().Unix())
-	out.Atime = out.Mtime
+	if err != nil {
+		if n.pending == nil || !errors.Is(err, os.ErrNotExist) { return fuseErr(err) }
+		size, mode := n.pending.Snapshot()
+		out.Mode = uint32(mode.Perm()) | syscall.S_IFREG
+		out.Size = uint64(size)
+	} else {
+		out.Mode = fuseMode(info)
+		out.Size = uint64(info.Size())
+		out.Mtime = uint64(info.ModTime().Unix())
+		out.Atime = out.Mtime
+	}
+	out.Uid = uint32(os.Getuid())
+	out.Gid = uint32(os.Getgid())
 	out.Nlink = 1
-	if info.IsDir() { out.Nlink = 2 }
+	if out.Mode&syscall.S_IFMT == syscall.S_IFDIR { out.Nlink = 2 }
 	return 0
 }
 
@@ -111,7 +120,7 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 	childName := n.child(name)
 	writer, err := n.store.writeMode(childName, os.FileMode(mode))
 	if err != nil { return nil, nil, 0, fuseErr(err) }
-	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms}
+	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms, pending:writer.(*dbWriter)}
 	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG})
 	return inode, &databaseFuseHandle{writer:writer.(*dbWriter)}, fuse.FOPEN_DIRECT_IO, 0
 }
