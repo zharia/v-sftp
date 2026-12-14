@@ -374,6 +374,19 @@ func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 // the file. Publication remains an atomic operation performed by Close.
 // Snapshot returns the current staged size and mode for FUSE getattr while
 // a newly-created inode is not yet published in the namespace.
+// SetName rebinds an open writer to the inode's current namespace path.
+// FUSE permits renaming an open file; publication must follow the moved inode.
+func (w *dbWriter) SetName(name string) error {
+	name, err := w.fs.clean(name)
+	if err != nil { return err }
+	if name == "" { return errors.New("cannot publish root directory") }
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed { return os.ErrClosed }
+	w.name = name
+	return nil
+}
+
 func (w *dbWriter) SetMetadata(mode *os.FileMode, modTime, accessTime *time.Time) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
