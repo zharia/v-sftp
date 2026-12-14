@@ -153,17 +153,17 @@ go test ./...
 go build ./...
 ```
 
-The storage benchmark suite compares the host filesystem, a real Linux `tmpfs` mounted at `/dev/shm`, SQLite stored on disk, and SQLite in memory. It measures 4 KiB and 1 MiB reads/writes, metadata stat operations on small and 1 MiB files, and listing a directory containing 100 files. The tmpfs benchmark verifies the mount type through `/proc/mounts`; it skips rather than substituting an in-process memory data structure if tmpfs is unavailable.
+The Go storage benchmark suite compares the host filesystem with SQLite on disk and SQLite `:memory:`. CI also builds and runs a separate lwext4 benchmark: a real ext4 filesystem implementation operating on a RAM-backed block device through sector read/write callbacks. It measures 4 KiB and 1 MiB reads/writes, inode lookups, and listing a directory containing 100 files. This is not tmpfs, an in-process map, or SQLite `:memory:`; lwext4 performs actual ext4 filesystem work over a memory-resident block device.
 
 The suite also measures host-filesystem writes with an explicit `fsync` (`filesystem-sync`), since the server's ordinary filesystem path closes files without forcing them to stable storage. Setup and fixture creation are excluded from timed sections; allocation counts and throughput are reported by Go's benchmark runner.
 
-See [BENCHMARKS.md](BENCHMARKS.md) for methodology, interpretation, and current CI results. Run locally on Linux:
+See [BENCHMARKS.md](BENCHMARKS.md) for methodology, interpretation, and current CI results. Run the Go benchmarks locally on Linux:
 
 ```sh
 go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5 > storage-bench.txt
 ```
 
-SQLite `:memory:` uses a single connection and remains a SQL/BLOB workload, not a filesystem. The tmpfs backend exercises the kernel VFS and filesystem syscalls. Results depend on the host kernel, filesystem, storage device, SQLite settings, and cache state. CI runs a shorter one-second sample on pushes to maintained branches.
+SQLite `:memory:` uses a single connection and remains a SQL/BLOB workload, not a filesystem. The lwext4 RAM block-device benchmark is separately built and executed by CI using a pinned upstream revision. Results depend on filesystem geometry, journal settings, compiler, SQLite settings, and host characteristics. See [BENCHMARKS.md](BENCHMARKS.md) for the precise method and reproduction commands.
 
 These are storage-layer benchmarks, not end-to-end SFTP network benchmarks: SSH encryption, packet framing, client behaviour, and network latency are intentionally excluded.
 
