@@ -275,7 +275,14 @@ func (s *storageBenchmark) stat(name string) error {
 
 func (s *storageBenchmark) list(name string) error {
 	if s.memFS != nil {
-		return s.memFS.ReadDir(name)
+		entries, err := s.memFS.ReadDir(name)
+		if err != nil {
+			return err
+		}
+		if len(entries) != 100 {
+			return fmt.Errorf("directory contains %d entries, want 100", len(entries))
+		}
+		return nil
 	}
 	if s.fs != nil {
 		_, err := s.fs.list(name)
