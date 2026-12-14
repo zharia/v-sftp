@@ -102,9 +102,13 @@ func main() {
 	// Ensure base users root exists (where user root dirs will be created)
 	storageBackend := strings.ToLower(getEnvOrDefault("STORAGE_BACKEND", "filesystem"))
 	if storageBackend != "filesystem" && storageBackend != "database" { logger.Fatalf("Invalid STORAGE_BACKEND %q: expected filesystem or database", storageBackend) }
+	storageRoot := ""
 	if storageBackend == "filesystem" {
-		usersBase := getEnvOrDefault("BASE_FS_ROOT", "./data/fs")
-		if err := os.MkdirAll(usersBase, 0755); err != nil { logger.Warnf("Failed to create USERS_ROOT (%s): %v", usersBase, err) }
+		storageRoot = getEnvOrDefault("BASE_FS_ROOT", "./data/fs")
+		if err := os.MkdirAll(storageRoot, 0755); err != nil { logger.Fatalf("Failed to create USERS_ROOT (%s): %v", storageRoot, err) }
+		info, err := os.Stat(storageRoot)
+		if err != nil { logger.Fatalf("Failed to inspect USERS_ROOT (%s): %v", storageRoot, err) }
+		if !info.IsDir() { logger.Fatalf("USERS_ROOT (%s) is not a directory", storageRoot) }
 	}
 
 	logger.Infof("Starting SFTP server on %s", listenAddr)
@@ -135,6 +139,15 @@ func main() {
 
 	healthAddr := getEnvOrDefault("HEALTH_ADDR", "127.0.0.1:8081")
 	healthState, healthHandler := newHealthHandler(store.db)
+	healthState.setReadinessCheck(func(ctx context.Context) error {
+		if err := store.db.PingContext(ctx); err != nil { return err }
+		if storageBackend == "filesystem" {
+			info, err := os.Stat(storageRoot)
+			if err != nil { return err }
+			if !info.IsDir() { return os.ErrInvalid }
+		}
+		return nil
+	})
 	healthListener, err := net.Listen("tcp", healthAddr)
 	if err != nil {
 		_ = listener.Close()
