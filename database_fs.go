@@ -226,19 +226,55 @@ func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
 }
 
 func (fs *databaseFileSystem) list(name string) ([]os.FileInfo, error) {
-	name, err := fs.clean(name); if err != nil { return nil, err }
-	e, err := fs.get(name); if err != nil { return nil, err }; if !e.dir { return nil, errors.New("not a directory") }
-	rows, err := fs.db.Query(fs.q("SELECT path,is_directory,mode,size,mod_time FROM sftp_files WHERE user_id=? AND parent_path=? AND path<>?"), fs.userID, name, name)
-	if err != nil { return nil, err }; defer rows.Close()
+	name, err := fs.clean(name)
+	if err != nil {
+		return nil, err
+	}
+	// Fetch the directory metadata and its direct children in one query.
+	// The path unique index serves the directory lookup; the parent-path
+	// index serves the child lookup. No file payloads are selected.
+	rows, err := fs.db.Query(fs.q(`SELECT path,is_directory,mode,size,mod_time
+		FROM sftp_files WHERE user_id=? AND (path=? OR parent_path=?)`),
+		fs.userID, name, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	foundDirectory := false
+	isDirectory := false
 	var out []os.FileInfo
 	for rows.Next() {
-		var p string; var dir bool; var mode, size int64; var mod time.Time
-		if err := rows.Scan(&p,&dir,&mode,&size,&mod); err != nil { return nil, err }
-		m := os.FileMode(mode); if dir { m |= os.ModeDir }
-		out = append(out, dbFileInfo{name:path.Base(p), size:size, mode:m, mod:mod})
+		var p string
+		var dir bool
+		var mode, size int64
+		var mod time.Time
+		if err := rows.Scan(&p, &dir, &mode, &size, &mod); err != nil {
+			return nil, err
+		}
+		if p == name {
+			foundDirectory = true
+			isDirectory = dir
+			continue
+		}
+		fileMode := os.FileMode(mode)
+		if dir {
+			fileMode |= os.ModeDir
+		}
+		out = append(out, dbFileInfo{name: path.Base(p), size: size, mode: fileMode, mod: mod})
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if !foundDirectory {
+		return nil, os.ErrNotExist
+	}
+	if !isDirectory {
+		return nil, errors.New("not a directory")
+	}
+	return out, nil
 }
+
 func (fs *databaseFileSystem) remove(name string, recursive bool) error {
 	name, err := fs.clean(name); if err != nil { return err }; if name == "" { return os.ErrPermission }
 	var isDirectory bool
