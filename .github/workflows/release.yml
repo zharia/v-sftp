@@ -1,87 +1,46 @@
-name: Release v-sftp
+name: Release packages
 
 on:
   push:
-    tags:
-      - 'v*'
-  workflow_dispatch: {}
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build
+        required: true
+        type: string
 
 permissions:
   contents: write
 
-jobs:
-  build:
-    name: Build binaries (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
+jobs:
+  release:
+    name: Build and publish distributions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          check-latest: true
           cache: true
-
-      - name: Show Go environment
-        run: go env
-
-      - name: Download dependencies
-        run: go mod download
-
-      - name: Build (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          CGO_ENABLED: '0'
-        run: go build -trimpath -ldflags "-s -w" -o v-sftp-${{ runner.os }}-${{ runner.arch }}.exe .
-
-      - name: Build (*nix)
-        if: runner.os != 'Windows'
-        env:
-          CGO_ENABLED: '0'
-        run: go build -trimpath -ldflags "-s -w" -o v-sftp-${{ runner.os }}-${{ runner.arch }} .
-
-      - name: Upload artifact (Windows)
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: v-sftp-${{ runner.os }}-${{ runner.arch }}
-          path: v-sftp-${{ runner.os }}-${{ runner.arch }}.exe
-          if-no-files-found: error
-
-      - name: Upload artifact (*nix)
-        if: runner.os != 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: v-sftp-${{ runner.os }}-${{ runner.arch }}
-          path: v-sftp-${{ runner.os }}-${{ runner.arch }}
-          if-no-files-found: error
-
-  release:
-    name: Create GitHub Release and attach binaries
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - name: Download all build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: v-sftp-*
-          merge-multiple: false
-
-      - name: List downloaded artifacts
+          cache-dependency-path: go.sum
+      - name: Verify source
         run: |
-          ls -R
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+          go test ./...
+          go vet ./...
+      - name: Build archives and Linux packages
+        uses: goreleaser/goreleaser-action@v6
         with:
-          files: |
-            v-sftp-*/v-sftp*
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
