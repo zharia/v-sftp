@@ -93,7 +93,9 @@ func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
 	}
 	var isDirectory bool
 	var data []byte
-	err = fs.db.QueryRow(fs.q("SELECT is_directory,content FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).
+	// RETURNING combines the access-time update and BLOB retrieval into one
+	// database operation on both SQLite and PostgreSQL.
+	err = fs.db.QueryRow(fs.q("UPDATE sftp_files SET access_time=CURRENT_TIMESTAMP WHERE user_id=? AND path=? RETURNING is_directory,content"), fs.userID, name).
 		Scan(&isDirectory, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, os.ErrNotExist
@@ -104,9 +106,8 @@ func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
 	if isDirectory {
 		return nil, errors.New("is a directory")
 	}
-	// The driver materialises the BLOB once; bytes.Reader then references that
-	// slice without another payload-sized copy.
-	_, _ = fs.db.Exec(fs.q("UPDATE sftp_files SET access_time=CURRENT_TIMESTAMP WHERE user_id=? AND path=?"), fs.userID, name)
+	// bytes.Reader references the driver-provided BLOB slice without another
+	// payload-sized copy.
 	return bytes.NewReader(data), nil
 }
 
@@ -160,11 +161,12 @@ func (w *dbWriter) Close() error {
 func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
 	name, err := fs.clean(name); if err != nil { return nil, err }
 	if name == "" { return nil, errors.New("cannot write root directory") }
-	if existing, err := fs.get(name); err == nil {
-		if existing.dir {
-			return nil, errors.New("is a directory")
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	var isDirectory bool
+	err = fs.db.QueryRow(fs.q("SELECT is_directory FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).Scan(&isDirectory)
+	if err == nil && isDirectory {
+		return nil, errors.New("is a directory")
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	parent := fs.parent(name)
@@ -189,10 +191,17 @@ func (fs *databaseFileSystem) list(name string) ([]os.FileInfo, error) {
 }
 func (fs *databaseFileSystem) remove(name string, recursive bool) error {
 	name, err := fs.clean(name); if err != nil { return err }; if name == "" { return os.ErrPermission }
-	e, err := fs.get(name); if err != nil { return err }
-	if recursive && !e.dir { return errors.New("not a directory") }
-	if !recursive && e.dir { return errors.New("is a directory") }
-	if e.dir && !recursive {
+	var isDirectory bool
+	err = fs.db.QueryRow(fs.q("SELECT is_directory FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).Scan(&isDirectory)
+	if errors.Is(err, sql.ErrNoRows) {
+		return os.ErrNotExist
+	}
+	if err != nil {
+		return err
+	}
+	if recursive && !isDirectory { return errors.New("not a directory") }
+	if !recursive && isDirectory { return errors.New("is a directory") }
+	if isDirectory && !recursive {
 		var count int
 		err = fs.db.QueryRow(fs.q("SELECT COUNT(*) FROM sftp_files WHERE user_id=? AND substr(path,1,?)=?"), fs.userID, len(name)+1, name+"/").Scan(&count)
 		if err != nil { return err }; if count > 0 { return errors.New("directory not empty") }
@@ -205,9 +214,11 @@ func (fs *databaseFileSystem) rename(oldName, newName string) error {
 	oldName, err := fs.clean(oldName); if err != nil { return err }
 	newName, err = fs.clean(newName); if err != nil { return err }
 	if oldName == "" || newName == "" || strings.HasPrefix(newName, oldName+"/") { return os.ErrInvalid }
-	if _, err = fs.get(oldName); err != nil { return err }
-	if _, err = fs.get(newName); err == nil { return os.ErrExist } else if !errors.Is(err, os.ErrNotExist) { return err }
-	parent := fs.parent(newName); parentEntry, parentErr := fs.get(parent); if parentErr != nil || !parentEntry.dir { return os.ErrNotExist }
+	if _, err = fs.stat(oldName); err != nil { return err }
+	if _, err = fs.stat(newName); err == nil { return os.ErrExist } else if !errors.Is(err, os.ErrNotExist) { return err }
+	parent := fs.parent(newName)
+	parentInfo, parentErr := fs.stat(parent)
+	if parentErr != nil || !parentInfo.IsDir() { return os.ErrNotExist }
 	tx, err := fs.db.Begin(); if err != nil { return err }; defer tx.Rollback()
 	rows, err := tx.Query(fs.q("SELECT path,is_directory,content,mode,size,mod_time,access_time FROM sftp_files WHERE user_id=? AND (path=? OR substr(path,1,?)=?)"), fs.userID, oldName, len(oldName)+1, oldName+"/")
 	if err != nil { return err }
