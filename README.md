@@ -145,9 +145,94 @@ There are no custom scripts in this repository. Useful Go commands:
 - Console logs are also emitted. Set `LOG_LEVEL=debug` for more detail.
 
 
-## Testing
-- There are currently no automated tests in this repository. TODO: add unit tests for path resolution, permission checks, and store operations.
-- You can manually verify with any SFTP client (e.g., `sftp`, FileZilla, WinSCP) using a user configured in the DB.
+## Testing and benchmarks
+
+Run the automated tests and build:
+
+```sh
+go test ./...
+go build ./...
+```
+
+The storage benchmark suite compares the filesystem backend with SQLite stored on disk and SQLite in memory. It measures 4 KiB and 1 MiB reads/writes, metadata stat operations, and listing a directory containing 100 files. Setup and fixture creation are excluded from timed sections; allocation counts and throughput are reported by Go's benchmark runner.
+
+Run the full comparison locally:
+
+```sh
+go test -run '^
+
+
+## Project Structure
+```
+.
+├── README.md                   # This file
+├── main.go                     # Program entry; server setup & SSH/SFTP loop
+├── handlers.go                 # SFTP request handlers (read/write/cmd/list)
+├── store.go                    # User store (SQLite/PostgreSQL) and DDL bootstrap
+├── sqlite_ddl.sql              # SQLite schema for sftp_users
+├── postgres_ddl.sql            # PostgreSQL schema for sftp_users
+
+```
+
+
+## Security Notes
+- The server will create an RSA host key if none exists at `HOST_KEY_PATH`. For production, manage your host keys securely and with backups.
+- Always store password hashes (bcrypt), never plaintext passwords.
+- Consider running behind a firewall and restricting `LISTEN_ADDR` to known interfaces.
+
+
+## License
+MIT License — see LICENSE for details.
+
+
+## Maintenance and Contributions
+- Issues and PRs are welcome. Please include details about your environment and steps to reproduce problems.
+- Before submitting changes, run `go build` to ensure the project compiles and consider adding tests where possible.
+
+## Known Issues
+- None currently. -bench '^BenchmarkStorage' -benchmem -benchtime=3s
+```
+
+For more reliable comparisons, run multiple samples and compare them with `benchstat`:
+
+```sh
+go test -run '^
+
+
+## Project Structure
+```
+.
+├── README.md                   # This file
+├── main.go                     # Program entry; server setup & SSH/SFTP loop
+├── handlers.go                 # SFTP request handlers (read/write/cmd/list)
+├── store.go                    # User store (SQLite/PostgreSQL) and DDL bootstrap
+├── sqlite_ddl.sql              # SQLite schema for sftp_users
+├── postgres_ddl.sql            # PostgreSQL schema for sftp_users
+
+```
+
+
+## Security Notes
+- The server will create an RSA host key if none exists at `HOST_KEY_PATH`. For production, manage your host keys securely and with backups.
+- Always store password hashes (bcrypt), never plaintext passwords.
+- Consider running behind a firewall and restricting `LISTEN_ADDR` to known interfaces.
+
+
+## License
+MIT License — see LICENSE for details.
+
+
+## Maintenance and Contributions
+- Issues and PRs are welcome. Please include details about your environment and steps to reproduce problems.
+- Before submitting changes, run `go build` to ensure the project compiles and consider adding tests where possible.
+
+## Known Issues
+- None currently. -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5 > storage-bench.txt
+```
+
+The benchmark names identify the backend and operation. `sqlite-memory` uses SQLite's `:memory:` mode and a single connection; it is not representative of a remote PostgreSQL server. Disk-backed results depend on the host filesystem, storage device, SQLite journaling/synchronous settings, and cache state. Benchmark output should therefore be compared on the same machine and under the same conditions. CI runs a shorter one-second sample of the suite on pushes to maintained branches.
+
+These are storage-layer benchmarks, not end-to-end SFTP network benchmarks: SSH encryption, packet framing, client behaviour, and network latency are intentionally excluded.
 
 
 ## Project Structure
