@@ -519,3 +519,35 @@ func TestPrepareDatabaseFuseMountpointRequiresEmptyDirectory(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0600); err != nil { t.Fatal(err) }
 	if _, err := prepareDatabaseFuseMountpoint(file); err == nil { t.Fatal("regular file accepted as mountpoint") }
 }
+
+
+func TestDatabaseFuseOpenTruncatePreservesFileIdentityAndPublishesEmptyFile(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	seed, err := store.write("truncate-open.txt")
+	if err != nil { t.Fatal(err) }
+	if _, err := seed.WriteAt([]byte("old contents must disappear"), 0); err != nil { t.Fatal(err) }
+	if err := seed.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	before, err := store.stat("truncate-open.txt")
+	if err != nil { t.Fatal(err) }
+
+	node := &databaseFuseNode{store:store, name:"truncate-open.txt", perms:PermRead | PermWrite}
+	handle, _, errno := node.Open(context.Background(), uint32(syscall.O_WRONLY|syscall.O_TRUNC))
+	if errno != 0 { t.Fatalf("open O_TRUNC: %v", errno) }
+	if errno := handle.(*databaseFuseHandle).Release(context.Background()); errno != 0 { t.Fatalf("release O_TRUNC: %v", errno) }
+	after, err := store.stat("truncate-open.txt")
+	if err != nil { t.Fatal(err) }
+	if after.Size() != 0 { t.Fatalf("truncated size = %d, want 0", after.Size()) }
+	if before.Name() != after.Name() { t.Fatalf("file name changed: %q -> %q", before.Name(), after.Name()) }
+}
+
+func TestDatabaseFuseCreateRejectsPathSeparators(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite | PermDelete}
+	for _, name := range []string{"a/b", `a\\b`, ".", "..", ""} {
+		if _, _, _, errno := root.Create(context.Background(), name, uint32(syscall.O_WRONLY), 0644, &fuse.EntryOut{}); errno != syscall.EINVAL {
+			t.Errorf("Create(%q) = %v, want EINVAL", name, errno)
+		}
+	}
+}
