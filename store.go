@@ -172,7 +172,8 @@ func ensureFilesystemSchema(db *sql.DB, dbType string) error {
 	if _, err := db.Exec(ddl); err != nil {
 		return err
 	}
-	return ensureFilesystemParentPath(db, dbType)
+	if err := ensureFilesystemParentPath(db, dbType); err != nil { return err }
+	return ensureFileChunkSchema(db, dbType)
 }
 
 // ensureFilesystemParentPath adds and populates the indexed parent-path key.
@@ -286,4 +287,60 @@ func ensureFilesystemParentPath(db *sql.DB, dbType string) error {
 	}
 	_, err = db.Exec("CREATE INDEX IF NOT EXISTS idx_sftp_files_user_parent ON sftp_files(user_id,parent_path)")
 	return err
+}
+
+
+// ensureFileChunkSchema creates the portable chunk table and migrates legacy
+// inline BLOBs. Migration is idempotent: a file is considered migrated once
+// its legacy content column is NULL.
+func ensureFileChunkSchema(db *sql.DB, dbType string) error {
+	payloadType := "BLOB"
+	if strings.EqualFold(dbType, "postgres") { payloadType = "BYTEA" }
+	ddl := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS sftp_file_chunks (
+		user_id INTEGER NOT NULL,
+		file_id BIGINT NOT NULL,
+		chunk_index BIGINT NOT NULL,
+		content %s NOT NULL,
+		PRIMARY KEY(user_id,file_id,chunk_index)
+	)`, payloadType)
+	if !strings.EqualFold(dbType, "postgres") {
+		ddl = strings.Replace(ddl, "file_id BIGINT", "file_id INTEGER", 1)
+		ddl = strings.Replace(ddl, "chunk_index BIGINT", "chunk_index INTEGER", 1)
+	}
+	if _, err := db.Exec(ddl); err != nil { return err }
+
+	rows, err := db.Query("SELECT id,user_id,content FROM sftp_files WHERE is_directory=FALSE AND content IS NOT NULL")
+	if err != nil { return err }
+	type legacyFile struct { id int64; userID int64; data []byte }
+	var legacy []legacyFile
+	for rows.Next() {
+		var item legacyFile
+		if err := rows.Scan(&item.id,&item.userID,&item.data); err != nil { rows.Close(); return err }
+		legacy = append(legacy,item)
+	}
+	if err := rows.Err(); err != nil { rows.Close(); return err }
+	if err := rows.Close(); err != nil { return err }
+	if len(legacy)==0 { return nil }
+
+	tx, err := db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	insertSQL := "INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content) VALUES(?,?,?,?)"
+	clearSQL := "UPDATE sftp_files SET content=NULL WHERE id=? AND user_id=?"
+	if strings.EqualFold(dbType,"postgres") {
+		insertSQL = "INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content) VALUES($1,$2,$3,$4)"
+		clearSQL = "UPDATE sftp_files SET content=NULL WHERE id=$1 AND user_id=$2"
+	}
+	insert, err := tx.Prepare(insertSQL)
+	if err != nil { return err }
+	defer insert.Close()
+	for _, item := range legacy {
+		for offset:=0; offset<len(item.data); offset+=databaseFileChunkSize {
+			end:=offset+databaseFileChunkSize
+			if end>len(item.data) { end=len(item.data) }
+			if _,err:=insert.Exec(item.userID,item.id,offset/databaseFileChunkSize,item.data[offset:end]); err!=nil { return err }
+		}
+		if _,err:=tx.Exec(clearSQL,item.id,item.userID); err!=nil { return err }
+	}
+	return tx.Commit()
 }
