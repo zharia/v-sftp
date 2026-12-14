@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 	"testing"
 
 	fusefs "github.com/hanwen/go-fuse/v2/fs"
@@ -274,8 +275,11 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
 	mountpoint := t.TempDir()
 	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite | PermDelete}
+	noCache := time.Duration(0)
 	server, err := fusefs.Mount(mountpoint, root, &fusefs.Options{
-		MountOptions:fuse.MountOptions{FsName:"v-sftp-test", Name:"v-sftp integration test", Options:nil},
+		EntryTimeout: &noCache,
+		AttrTimeout: &noCache,
+		MountOptions:fuse.MountOptions{FsName:"v-sftp-test", Name:"v-sftp integration test", Options:[]string{"default_permissions"}},
 	})
 	if err != nil {
 		if os.Getenv("REQUIRE_FUSE_MOUNT") == "1" {
