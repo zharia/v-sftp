@@ -573,12 +573,21 @@ func (w *dbWriter) Close() error {
 			WHERE user_id=? AND stage_id=?
 			ON CONFLICT(user_id,file_id,chunk_index) DO UPDATE SET content=excluded.content`), fileID, w.fs.userID, w.stageID); err != nil { return err }
 	} else {
-		err = tx.QueryRow(w.fs.q(`INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
+		insert := `INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
 			VALUES(?,?,?,FALSE,NULL,?,?,COALESCE(?,CURRENT_TIMESTAMP),COALESCE(?,CURRENT_TIMESTAMP))
 			ON CONFLICT(user_id,path) DO UPDATE SET parent_path=excluded.parent_path,is_directory=FALSE,content=NULL,mode=excluded.mode,size=excluded.size,mod_time=excluded.mod_time,access_time=excluded.access_time,revision=sftp_files.revision+1
 			WHERE sftp_files.is_directory=FALSE
-			RETURNING id`), w.fs.userID, w.name, parent, int64(w.mode.Perm()), w.size, w.modTime, w.accessTime).Scan(&fileID)
-		if errors.Is(err, sql.ErrNoRows) { return errors.New("cannot replace a directory with a file") }
+			RETURNING id`
+		if w.exclusive {
+			insert = `INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
+				VALUES(?,?,?,FALSE,NULL,?,?,COALESCE(?,CURRENT_TIMESTAMP),COALESCE(?,CURRENT_TIMESTAMP))
+				ON CONFLICT(user_id,path) DO NOTHING RETURNING id`
+		}
+		err = tx.QueryRow(w.fs.q(insert), w.fs.userID, w.name, parent, int64(w.mode.Perm()), w.size, w.modTime, w.accessTime).Scan(&fileID)
+		if errors.Is(err, sql.ErrNoRows) {
+			if w.exclusive { return os.ErrExist }
+			return errors.New("cannot replace a directory with a file")
+		}
 		if err != nil { return err }
 		if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=?"), w.fs.userID, fileID); err != nil { return err }
 		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
