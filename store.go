@@ -295,7 +295,10 @@ func ensureFilesystemParentPath(db *sql.DB, dbType string) error {
 // its legacy content column is NULL.
 func ensureFileChunkSchema(db *sql.DB, dbType string) error {
 	payloadType := "BLOB"
-	if strings.EqualFold(dbType, "postgres") { payloadType = "BYTEA" }
+	isPostgres := strings.EqualFold(dbType, "postgres")
+	if isPostgres {
+		payloadType = "BYTEA"
+	}
 	ddl := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS sftp_file_chunks (
 		user_id INTEGER NOT NULL,
 		file_id BIGINT NOT NULL,
@@ -303,36 +306,101 @@ func ensureFileChunkSchema(db *sql.DB, dbType string) error {
 		content %s NOT NULL,
 		PRIMARY KEY(user_id,file_id,chunk_index)
 	)`, payloadType)
-	if !strings.EqualFold(dbType, "postgres") {
+	if !isPostgres {
 		ddl = strings.Replace(ddl, "file_id BIGINT", "file_id INTEGER", 1)
 		ddl = strings.Replace(ddl, "chunk_index BIGINT", "chunk_index INTEGER", 1)
 	}
-	if _, err := db.Exec(ddl); err != nil { return err }
+	if _, err := db.Exec(ddl); err != nil {
+		return err
+	}
 
-	rows, err := db.Query("SELECT id,user_id,content FROM sftp_files WHERE is_directory=FALSE AND content IS NOT NULL")
-	if err != nil { return err }
-	type legacyFile struct { id int64; userID int64; data []byte }
-	var legacy []legacyFile
-	for rows.Next() {
-		var item legacyFile
-		if err := rows.Scan(&item.id,&item.userID,&item.data); err != nil { rows.Close(); return err }
-		legacy = append(legacy,item)
-	}
-	if err := rows.Err(); err != nil { rows.Close(); return err }
-	if err := rows.Close(); err != nil { return err }
-	if len(legacy)==0 { return nil }
+	// Migrate one legacy file at a time and extract its payload in bounded
+	// chunks. Retaining every legacy BLOB in a slice made startup memory usage
+	// proportional to the entire database's payload volume.
+	for {
+		var fileID, userID, payloadSize int64
+		err := db.QueryRow(`SELECT id,user_id,length(content) FROM sftp_files
+			WHERE is_directory=FALSE AND content IS NOT NULL
+			ORDER BY id LIMIT 1`).Scan(&fileID, &userID, &payloadSize)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 
-	tx, err := db.Begin()
-	if err != nil { return err }
-	defer tx.Rollback()
-	clearSQL := "UPDATE sftp_files SET content=NULL WHERE id=? AND user_id=?"
-	if strings.EqualFold(dbType,"postgres") {
-		clearSQL = "UPDATE sftp_files SET content=NULL WHERE id=$1 AND user_id=$2"
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		func() {
+			defer tx.Rollback()
+			// Recheck after acquiring the transaction. PostgreSQL locks the
+			// row so concurrent startup migrations cannot split the same file.
+			lockQuery := `SELECT length(content) FROM sftp_files
+				WHERE id=? AND user_id=? AND content IS NOT NULL`
+			if isPostgres {
+				lockQuery += " FOR UPDATE"
+			}
+			if err = tx.QueryRow(rebindMigrationQuery(lockQuery, isPostgres), fileID, userID).Scan(&payloadSize); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					err = nil
+				}
+				return
+			}
+
+			insertSQL := `INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
+				VALUES(?,?,?,?)`
+			readSQL := `SELECT substr(content,?,?) FROM sftp_files WHERE id=? AND user_id=?`
+			clearSQL := `UPDATE sftp_files SET content=NULL WHERE id=? AND user_id=?`
+			insert, prepareErr := tx.Prepare(rebindMigrationQuery(insertSQL, isPostgres))
+			if prepareErr != nil {
+				err = prepareErr
+				return
+			}
+			defer insert.Close()
+			for offset := int64(0); offset < payloadSize; offset += databaseFileChunkSize {
+				length := int64(databaseFileChunkSize)
+				if payloadSize-offset < length {
+					length = payloadSize-offset
+				}
+				var chunk []byte
+				if scanErr := tx.QueryRow(rebindMigrationQuery(readSQL, isPostgres), offset+1, length, fileID, userID).Scan(&chunk); scanErr != nil {
+					err = scanErr
+					return
+				}
+				if _, insertErr := insert.Exec(userID, fileID, offset/databaseFileChunkSize, chunk); insertErr != nil {
+					err = insertErr
+					return
+				}
+			}
+			_, err = tx.Exec(rebindMigrationQuery(clearSQL, isPostgres), fileID, userID)
+			if err != nil {
+				return
+			}
+			err = tx.Commit()
+		}()
+		if err != nil {
+			return err
+		}
 	}
-	for _, item := range legacy {
-		fs := &databaseFileSystem{dbType: dbType, userID: int(item.userID)}
-		if err := insertDatabaseFileChunks(tx, fs, item.id, item.data); err != nil { return err }
-		if _,err:=tx.Exec(clearSQL,item.id,item.userID); err!=nil { return err }
+}
+
+// rebindMigrationQuery converts positional question marks to PostgreSQL's
+// numbered placeholders without interpreting question marks inside literals.
+func rebindMigrationQuery(query string, postgres bool) string {
+	if !postgres {
+		return query
 	}
-	return tx.Commit()
+	var b strings.Builder
+	index := 1
+	for _, r := range query {
+		if r == '?' {
+			fmt.Fprintf(&b, "$%d", index)
+			index++
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
