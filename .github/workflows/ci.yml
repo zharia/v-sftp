@@ -24,30 +24,10 @@ jobs:
       - run: go test ./...
       - run: go build ./...
       - name: Benchmark Go storage backends
-        run: go test -run '^
+        run: go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=1s
       - name: Build lwext4 with RAM block device
         run: |
-          git clone --depth 1 https://github.com/gkostka/lwext4.git "$RUNNER_TEMP/lwext4"
-          git -C "$RUNNER_TEMP/lwext4" fetch --depth 1 origin b2d8fe025940cf4091fc40334aedd64d56034cdc
-          git -C "$RUNNER_TEMP/lwext4" checkout b2d8fe025940cf4091fc40334aedd64d56034cdc
-          make -C "$RUNNER_TEMP/lwext4" generic
-          cmake --build "$RUNNER_TEMP/lwext4/build_generic" --target lwext4 --parallel 2
-          cc -O2 -pthread \
-            -I"$RUNNER_TEMP/lwext4/include" \
-            -I"$RUNNER_TEMP/lwext4/build_generic/include" \
-            -I"$RUNNER_TEMP/lwext4/examples/blockdev-template" \
-            bench/lwext4-ramfs/main.c \
-            "$RUNNER_TEMP/lwext4/examples/blockdev-template/my_blockdev.c" \
-            "$RUNNER_TEMP/lwext4/examples/blockdev-template/ram_storage.c" \
-            "$RUNNER_TEMP/lwext4/build_generic/src/liblwext4.a" \
-            -o "$RUNNER_TEMP/lwext4-ramfs-bench"
-      - name: Benchmark ext4 filesystem on RAM block device
-        run: "$RUNNER_TEMP/lwext4-ramfs-bench"
- -bench '^BenchmarkStorage' -benchmem -benchtime=1s
-      - name: Build lwext4 with RAM block device
-        run: |
-          git clone --depth 1 https://github.com/gkostka/lwext4.git "$RUNNER_TEMP/lwext4"
-          git -C "$RUNNER_TEMP/lwext4" fetch --depth 1 origin b2d8fe025940cf4091fc40334aedd64d56034cdc
+          git clone https://github.com/gkostka/lwext4.git "$RUNNER_TEMP/lwext4"
           git -C "$RUNNER_TEMP/lwext4" checkout b2d8fe025940cf4091fc40334aedd64d56034cdc
           make -C "$RUNNER_TEMP/lwext4" generic
           cmake --build "$RUNNER_TEMP/lwext4/build_generic" --target lwext4 --parallel 2
