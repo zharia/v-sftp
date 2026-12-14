@@ -94,12 +94,13 @@ func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
 	if err != nil {
 		return nil, err
 	}
+	var rowID int64
 	var isDirectory bool
 	var size int64
 	// Update access time and retrieve only metadata. File contents are fetched
 	// on demand by dbBlobReaderAt, in the exact ranges requested by SFTP.
-	err = fs.db.QueryRow(fs.q("UPDATE sftp_files SET access_time=CURRENT_TIMESTAMP WHERE user_id=? AND path=? RETURNING is_directory,size"), fs.userID, name).
-		Scan(&isDirectory, &size)
+	err = fs.db.QueryRow(fs.q("UPDATE sftp_files SET access_time=CURRENT_TIMESTAMP WHERE user_id=? AND path=? RETURNING id,is_directory,size"), fs.userID, name).
+		Scan(&rowID, &isDirectory, &size)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, os.ErrNotExist
 	}
@@ -109,7 +110,7 @@ func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
 	if isDirectory {
 		return nil, errors.New("is a directory")
 	}
-	return &dbBlobReaderAt{fs: fs, name: name, size: size}, nil
+	return &dbBlobReaderAt{fs: fs, rowID: rowID, size: size}, nil
 }
 
 // dbBlobReaderAt reads file contents in bounded ranges. SQLite substr(BLOB)
@@ -118,8 +119,8 @@ func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
 // block from a large file.
 type dbBlobReaderAt struct {
 	fs   *databaseFileSystem
-	name string
-	size int64
+	rowID int64
+	size  int64
 }
 
 func (r *dbBlobReaderAt) ReadAt(p []byte, off int64) (int, error) {
@@ -139,14 +140,14 @@ func (r *dbBlobReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	}
 	r.fs.readRangeOnce.Do(func() {
 		r.fs.readRangeStmt, r.fs.readRangeErr = r.fs.db.Prepare(
-			r.fs.q("SELECT substr(content,?,?) FROM sftp_files WHERE user_id=? AND path=?"),
+			r.fs.q("SELECT substr(content,?,?) FROM sftp_files WHERE user_id=? AND id=?"),
 		)
 	})
 	if r.fs.readRangeErr != nil {
 		return 0, r.fs.readRangeErr
 	}
 	var data []byte
-	err := r.fs.readRangeStmt.QueryRow(off+1, want, r.fs.userID, r.name).Scan(&data)
+	err := r.fs.readRangeStmt.QueryRow(off+1, want, r.fs.userID, r.rowID).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, os.ErrNotExist
 	}
@@ -289,6 +290,9 @@ func (fs *databaseFileSystem) rename(oldName, newName string) error {
 		return err
 	}
 	rows.Close()
+	if len(paths) == 0 {
+		return os.ErrNotExist
+	}
 
 	for _, source := range paths {
 		destination := newName + strings.TrimPrefix(source, oldName)
