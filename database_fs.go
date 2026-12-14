@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pkg/sftp"
 )
@@ -269,35 +270,25 @@ func (fs *databaseFileSystem) rename(oldName, newName string) error {
 	parentInfo, parentErr := fs.stat(parent)
 	if parentErr != nil || !parentInfo.IsDir() { return os.ErrNotExist }
 	tx, err := fs.db.Begin(); if err != nil { return err }; defer tx.Rollback()
-	// Moving a subtree changes only path metadata. Do not fetch and reinsert
-	// every descendant BLOB: large directory renames should remain metadata work.
-	rows, err := tx.Query(fs.q("SELECT path FROM sftp_files WHERE user_id=? AND (path=? OR substr(path,1,?)=?)"), fs.userID, oldName, len(oldName)+1, oldName+"/")
+	// Moving a subtree changes only path metadata. A single set-based UPDATE
+	// avoids reading or rewriting any file BLOB and avoids one SQL round trip
+	// per descendant. SQL substr is character-indexed, so use rune count.
+	prefixLength := utf8.RuneCountInString(oldName) + 1
+	result, err := tx.Exec(fs.q(`UPDATE sftp_files
+		SET path=? || substr(path, ?),
+		    parent_path=CASE WHEN path=? THEN ? ELSE ? || substr(parent_path, ?) END
+		WHERE user_id=? AND (path=? OR substr(path,1,?)=?)`),
+		newName, prefixLength, oldName, fs.parent(newName), newName, prefixLength,
+		fs.userID, oldName, prefixLength, oldName+"/")
 	if err != nil {
 		return err
 	}
-	var paths []string
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			rows.Close()
-			return err
-		}
-		paths = append(paths, p)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+	updated, err := result.RowsAffected()
+	if err != nil {
 		return err
 	}
-	rows.Close()
-	if len(paths) == 0 {
+	if updated == 0 {
 		return os.ErrNotExist
-	}
-
-	for _, source := range paths {
-		destination := newName + strings.TrimPrefix(source, oldName)
-		if _, err := tx.Exec(fs.q("UPDATE sftp_files SET path=?,parent_path=? WHERE user_id=? AND path=?"), destination, fs.parent(destination), fs.userID, source); err != nil {
-			return err
-		}
 	}
 
 	return tx.Commit()
