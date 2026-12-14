@@ -846,7 +846,7 @@ func (fs *databaseFileSystem) setattr(name string, mode *os.FileMode, size *int6
 			}
 		}
 	}
-	if _, err := tx.Exec(fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=?,access_time=?,content=NULL WHERE user_id=? AND id=?"),
+	if _, err := tx.Exec(fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=?,access_time=?,content=NULL,revision=revision+1 WHERE user_id=? AND id=?"),
 		storedMode, storedSize, storedModTime, storedAccessTime, fs.userID, fileID); err != nil { return err }
 	return tx.Commit()
 }
@@ -881,7 +881,7 @@ func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat) error {
 	}
 
 	if isDirectory || attrs.Size <= 0 || int64(attrs.Size) == size {
-		_, err = fs.db.Exec(fs.q("UPDATE sftp_files SET mode=?,mod_time=?,access_time=? WHERE user_id=? AND path=?"),
+		_, err = fs.db.Exec(fs.q("UPDATE sftp_files SET mode=?,mod_time=?,access_time=?,revision=revision+1 WHERE user_id=? AND path=?"),
 			mode, modTime, accessTime, fs.userID, name)
 		return err
 	}
@@ -911,7 +911,7 @@ func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat) error {
 			if _, err := tx.Exec(fs.q("UPDATE sftp_file_chunks SET content=? WHERE user_id=? AND file_id=? AND chunk_index=?"), tail, fs.userID, fileID, lastChunk); err != nil { return err }
 		}
 	}
-	_, err = tx.Exec(fs.q("UPDATE sftp_files SET mode=?,content=NULL,size=?,mod_time=?,access_time=? WHERE user_id=? AND id=?"),
+	_, err = tx.Exec(fs.q("UPDATE sftp_files SET mode=?,content=NULL,size=?,mod_time=?,access_time=?,revision=revision+1 WHERE user_id=? AND id=?"),
 		mode, targetSize, modTime, accessTime, fs.userID, fileID)
 	if err != nil { return err }
 	return tx.Commit()
