@@ -59,6 +59,14 @@ func (fs *databaseFileSystem) ensureRoot() error {
 	return err
 }
 
+// close releases session-scoped prepared statements. The underlying
+// database/sql pool remains owned by UserStore.
+func (fs *databaseFileSystem) close() {
+	if fs.readChunkStmt != nil {
+		_ = fs.readChunkStmt.Close()
+	}
+}
+
 type dbEntry struct {
 	path string
 	dir bool
