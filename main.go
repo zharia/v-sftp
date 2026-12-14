@@ -124,57 +124,9 @@ func main() {
 	if err != nil { logger.Fatalf("Failed to initialise authentication verifier: %v", err) }
 	sshConfig := &ssh.ServerConfig{
 		NoClientAuth: false,
-		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
-			if !authLimiter.Allow(c.RemoteAddr().String(), time.Now()) { return nil, errors.New("authentication failed") }
-			cxt, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			user, lookupErr := store.FetchUserByUsername(cxt, c.User())
-			candidateHash := dummyPasswordHash
-			eligible := lookupErr == nil && user != nil && !user.Disabled && user.PasswordHash.Valid
-			if eligible { candidateHash = []byte(user.PasswordHash.String) }
-			// Always perform a bcrypt verification, including unknown, disabled,
-			// and key-only accounts, to reduce username-enumeration timing leaks.
-			passwordErr := bcrypt.CompareHashAndPassword(candidateHash, pass)
-			if !eligible || passwordErr != nil {
-				if lookupErr != nil { logger.Warnf("Password authentication lookup failed: %v", lookupErr) }
-				logger.Warn("Password authentication rejected")
-				return nil, errors.New("authentication failed")
-			}
-			//attach user info to session
-			perms := &ssh.Permissions{Extensions: map[string]string{"username": user.Username}}
-			return perms, nil
-		},
-		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-			if !authLimiter.Allow(c.RemoteAddr().String(), time.Now()) { return nil, errors.New("authentication failed") }
-			cxt, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			user, err := store.FetchUserByUsername(cxt, c.User())
-			if err != nil {
-				logger.Warnf("Public-key authentication lookup failed: %v", err)
-				return nil, errors.New("authentication failed")
-			}
-			if user.Disabled {
-				return nil, errors.New("authentication failed")
-			}
-			if !user.PublicKey.Valid {
-				return nil, errors.New("authentication failed")
-			}
-			authorizedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(user.PublicKey.String))
-			if err != nil {
-				logger.Warnf("Stored public-key configuration is invalid: %v", err)
-				return nil, errors.New("authentication failed")
-			}
-			// compare marshaled keys to avoid depending on ssh.KeysEqual
-			if !bytes.Equal(key.Marshal(), authorizedKey.Marshal()) {
-				logger.Warnf("Public-key authentication rejected")
-				return nil, errors.New("authentication failed")
-			}
-			//attach user info to session
-			perms := &ssh.Permissions{Extensions: map[string]string{"username": user.Username}}
-			return perms, nil
-		},
+		PasswordCallback: passwordAuthCallback(store, logger, authLimiter, dummyPasswordHash),
+		PublicKeyCallback: publicKeyAuthCallback(store, logger, authLimiter),
 	}
-
 	sshConfig.AddHostKey(hostSigner)
 	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
