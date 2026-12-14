@@ -24,6 +24,9 @@ type databaseFileSystem struct {
 	dbType string
 	userID int
 
+	readChunkOnce sync.Once
+	readChunkStmt *sql.Stmt
+	readChunkErr error
 }
 
 func (fs *databaseFileSystem) q(query string) string {
@@ -139,36 +142,59 @@ func (r *dbBlobReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	}
 	firstChunk := off / databaseFileChunkSize
 	lastChunk := (off + want - 1) / databaseFileChunkSize
-	rows, err := r.fs.db.Query(r.fs.q(`SELECT chunk_index,content FROM sftp_file_chunks
-		WHERE user_id=? AND file_id=? AND chunk_index BETWEEN ? AND ? ORDER BY chunk_index`),
-		r.fs.userID, r.rowID, firstChunk, lastChunk)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-
 	clear(p[:want])
-	for rows.Next() {
-		var index int64
-		var data sql.RawBytes
-		if err := rows.Scan(&index, &data); err != nil {
+
+	// The common SFTP read is one aligned 32 KiB chunk. A prepared QueryRow
+	// avoids the Rows iterator and per-row bookkeeping for this hot path.
+	if firstChunk == lastChunk {
+		r.fs.readChunkOnce.Do(func() {
+			r.fs.readChunkStmt, r.fs.readChunkErr = r.fs.db.Prepare(r.fs.q(`SELECT content
+				FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index=?`))
+		})
+		if r.fs.readChunkErr != nil {
+			return 0, r.fs.readChunkErr
+		}
+		var data []byte
+		err := r.fs.readChunkStmt.QueryRow(r.fs.userID, r.rowID, firstChunk).Scan(&data)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return 0, err
 		}
-		chunkStart := index * databaseFileChunkSize
-		readStart := off
-		if readStart < chunkStart {
-			readStart = chunkStart
+		if err == nil {
+			start := off - firstChunk*databaseFileChunkSize
+			if start < int64(len(data)) {
+				copy(p[:want], data[start:])
+			}
 		}
-		readEnd := off + want
-		if chunkEnd := chunkStart + int64(len(data)); readEnd > chunkEnd {
-			readEnd = chunkEnd
+	} else {
+		rows, err := r.fs.db.Query(r.fs.q(`SELECT chunk_index,content FROM sftp_file_chunks
+			WHERE user_id=? AND file_id=? AND chunk_index BETWEEN ? AND ? ORDER BY chunk_index`),
+			r.fs.userID, r.rowID, firstChunk, lastChunk)
+		if err != nil {
+			return 0, err
 		}
-		if readEnd > readStart {
-			copy(p[readStart-off:readEnd-off], data[readStart-chunkStart:readEnd-chunkStart])
+		defer rows.Close()
+		for rows.Next() {
+			var index int64
+			var data sql.RawBytes
+			if err := rows.Scan(&index, &data); err != nil {
+				return 0, err
+			}
+			chunkStart := index * databaseFileChunkSize
+			readStart := off
+			if readStart < chunkStart {
+				readStart = chunkStart
+			}
+			readEnd := off + want
+			if chunkEnd := chunkStart + int64(len(data)); readEnd > chunkEnd {
+				readEnd = chunkEnd
+			}
+			if readEnd > readStart {
+				copy(p[readStart-off:readEnd-off], data[readStart-chunkStart:readEnd-chunkStart])
+			}
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return 0, err
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
 	}
 	if want < int64(len(p)) {
 		return int(want), io.EOF
