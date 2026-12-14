@@ -41,7 +41,7 @@ Avoid shell history exposure when handling credentials; use your cluster's exter
 - Startup and liveness use /livez, which does not depend on database availability.
 - Readiness uses /readyz, which checks startup and database connectivity (and the filesystem root in filesystem mode).
 - Kubelet probes use the Pod IP on port 8081. The ConfigMap therefore sets HEALTH_ADDR=0.0.0.0:8081.
-- SIGTERM/SIGINT marks the Pod unready, stops new SSH accepts, closes active transports, waits up to 20 seconds for SFTP handlers to unwind, and shuts down the health server. The Pod has a 30-second termination grace period. Forced termination can still interrupt in-flight transfers.
+- SIGTERM/SIGINT marks the Pod unready and stops new SSH accepts. Existing sessions receive a 20-second drain window; remaining transports are then closed and handlers receive a further bounded cleanup interval. The Pod has a 30-second termination grace period. Forced termination can still interrupt in-flight transfers.
 
 ## Security posture
 
