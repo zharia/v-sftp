@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"database/sql"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
@@ -15,96 +13,29 @@ import (
 )
 
 
-type memoryFilesystem struct {
-	files map[string][]byte
-	dirs  map[string]struct{}
-}
 
-func newMemoryFilesystem() *memoryFilesystem {
-	return &memoryFilesystem{
-		files: make(map[string][]byte),
-		dirs:  map[string]struct{}{".": {}},
+func findTmpfsMount() (string, error) {
+	mounts, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		return "", err
 	}
-}
-
-func cleanMemoryPath(name string) string {
-	return filepath.ToSlash(filepath.Clean(name))
-}
-
-func (m *memoryFilesystem) MkdirAll(name string) error {
-	name = cleanMemoryPath(name)
-	for current := name; current != "." && current != "/"; current = filepath.ToSlash(filepath.Dir(current)) {
-		if _, exists := m.files[current]; exists {
-			return fmt.Errorf("%s: not a directory", current)
+	for _, line := range strings.Split(string(mounts), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[2] != "tmpfs" {
+			continue
 		}
-		m.dirs[current] = struct{}{}
-		parent := filepath.ToSlash(filepath.Dir(current))
-		if parent == current {
-			break
-		}
-	}
-	return nil
-}
-
-func (m *memoryFilesystem) WriteFile(name string, payload []byte) error {
-	name = cleanMemoryPath(name)
-	parent := filepath.ToSlash(filepath.Dir(name))
-	if _, exists := m.dirs[parent]; !exists {
-		return fmt.Errorf("%s: parent directory does not exist", parent)
-	}
-	m.files[name] = append([]byte(nil), payload...)
-	return nil
-}
-
-func (m *memoryFilesystem) ReadFile(name string) ([]byte, error) {
-	data, exists := m.files[cleanMemoryPath(name)]
-	if !exists {
-		return nil, os.ErrNotExist
-	}
-	return data, nil
-}
-
-func (m *memoryFilesystem) Stat(name string) error {
-	name = cleanMemoryPath(name)
-	if _, exists := m.files[name]; exists {
-		return nil
-	}
-	if _, exists := m.dirs[name]; exists {
-		return nil
-	}
-	return os.ErrNotExist
-}
-
-func (m *memoryFilesystem) ReadDir(name string) ([]string, error) {
-	name = cleanMemoryPath(name)
-	if _, exists := m.dirs[name]; !exists {
-		return nil, os.ErrNotExist
-	}
-	prefix := strings.TrimSuffix(name, "/") + "/"
-	children := make(map[string]struct{})
-	for path := range m.files {
-		if strings.HasPrefix(path, prefix) {
-			remainder := strings.TrimPrefix(path, prefix)
-			if remainder != "" {
-				children[strings.SplitN(remainder, "/", 2)[0]] = struct{}{}
+		mount := strings.NewReplacer("\040", " ", "\011", "\t", "\134", "\\").Replace(fields[1])
+		if mount == "/dev/shm" {
+			info, statErr := os.Stat(mount)
+			if statErr == nil && info.IsDir() {
+				return mount, nil
 			}
 		}
 	}
-	for path := range m.dirs {
-		if strings.HasPrefix(path, prefix) && path != name {
-			remainder := strings.TrimPrefix(path, prefix)
-			if remainder != "" {
-				children[strings.SplitN(remainder, "/", 2)[0]] = struct{}{}
-			}
-		}
-	}
-	entries := make([]string, 0, len(children))
-	for child := range children {
-		entries = append(entries, child)
-	}
-	sort.Strings(entries)
-	return entries, nil
-}// These benchmarks compare the storage operations beneath the SFTP protocol.
+	return "", fmt.Errorf("no mounted tmpfs at /dev/shm")
+}
+
+// These benchmarks compare the storage operations beneath the SFTP protocol.
 // Setup, schema creation, and fixture population are deliberately excluded
 // from timed regions. Run with:
 //
@@ -117,7 +48,6 @@ type storageBenchmark struct {
 	root string
 	db   *sql.DB
 	fs   *databaseFileSystem
-	memFS *memoryFilesystem
 	syncWrites bool
 }
 
@@ -130,8 +60,17 @@ func newStorageBenchmark(b *testing.B, backend string) *storageBenchmark {
 			b.Fatal(err)
 		}
 		return &storageBenchmark{name: backend, root: root, syncWrites: backend == "filesystem-sync"}
-	case "filesystem-memory":
-		return &storageBenchmark{name: backend, memFS: newMemoryFilesystem()}
+	case "tmpfs":
+		mount, err := findTmpfsMount()
+		if err != nil {
+			b.Skipf("real tmpfs is unavailable: %v", err)
+		}
+		tmpRoot, err := os.MkdirTemp(mount, "v-sftp-bench-")
+		if err != nil {
+			b.Skipf("cannot create benchmark directory on tmpfs: %v", err)
+		}
+		b.Cleanup(func() { _ = os.RemoveAll(tmpRoot) })
+		return &storageBenchmark{name: backend, root: tmpRoot}
 	case "sqlite-disk", "sqlite-memory":
 		dsn := filepath.Join(root, "bench.db")
 		if backend == "sqlite-memory" {
@@ -171,9 +110,6 @@ func newStorageBenchmark(b *testing.B, backend string) *storageBenchmark {
 }
 
 func (s *storageBenchmark) prepareDir(name string) error {
-	if s.memFS != nil {
-		return s.memFS.MkdirAll(name)
-	}
 	if s.fs != nil {
 		if _, err := s.fs.get(name); err == nil {
 			return nil
@@ -186,9 +122,6 @@ func (s *storageBenchmark) prepareDir(name string) error {
 }
 
 func (s *storageBenchmark) write(name string, payload []byte) error {
-	if s.memFS != nil {
-		return s.memFS.WriteFile(name, payload)
-	}
 	if s.fs != nil {
 		w, err := s.fs.write(name)
 		if err != nil {
@@ -233,11 +166,7 @@ func (s *storageBenchmark) write(name string, payload []byte) error {
 
 func (s *storageBenchmark) read(name string, dst []byte) error {
 	var reader io.ReaderAt
-	if s.memFS != nil {
-		data, err := s.memFS.ReadFile(name)
-		if err != nil { return err }
-		reader = bytes.NewReader(data)
-	} else if s.fs != nil {
+	if s.fs != nil {
 		r, err := s.fs.read(name)
 		if err != nil {
 			return err
@@ -262,9 +191,6 @@ func (s *storageBenchmark) read(name string, dst []byte) error {
 }
 
 func (s *storageBenchmark) stat(name string) error {
-	if s.memFS != nil {
-		return s.memFS.Stat(name)
-	}
 	if s.fs != nil {
 		_, err := s.fs.stat(name)
 		return err
@@ -274,16 +200,6 @@ func (s *storageBenchmark) stat(name string) error {
 }
 
 func (s *storageBenchmark) list(name string) error {
-	if s.memFS != nil {
-		entries, err := s.memFS.ReadDir(name)
-		if err != nil {
-			return err
-		}
-		if len(entries) != 100 {
-			return fmt.Errorf("directory contains %d entries, want 100", len(entries))
-		}
-		return nil
-	}
 	if s.fs != nil {
 		_, err := s.fs.list(name)
 		return err
@@ -293,7 +209,7 @@ func (s *storageBenchmark) list(name string) error {
 }
 
 func BenchmarkStorage(b *testing.B) {
-	backends := []string{"filesystem", "filesystem-memory", "sqlite-disk", "sqlite-memory"}
+	backends := []string{"filesystem", "tmpfs", "sqlite-disk", "sqlite-memory"}
 	payloadSizes := []struct {
 		name string
 		size int
