@@ -369,6 +369,10 @@ func (w *dbWriter) reserveExclusive() error {
 func (w *dbWriter) abort() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.abortLocked()
+}
+
+func (w *dbWriter) abortLocked() error {
 	if w.closed { return nil }
 	w.stopLeaseHeartbeat()
 	tx, err := w.fs.db.Begin()
@@ -647,7 +651,7 @@ func (w *dbWriter) Close() error {
 	if w.closed { return nil }
 	w.stopLeaseHeartbeat()
 	if err := w.checkLease(); err != nil {
-		cleanupErr := w.abort()
+		cleanupErr := w.abortLocked()
 		if cleanupErr != nil { return fmt.Errorf("%w (staging cleanup failed: %v)", err, cleanupErr) }
 		return err
 	}
