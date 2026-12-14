@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1118">
+<title>v-sftp — Keep the protocol. Choose the storage.</title>
+<meta name="description" content="A self-hosted SFTP service with isolated user spaces and a choice between conventional filesystem storage and a SQL-backed virtual filesystem.">
+<meta property="og:title" content="v-sftp — Keep the protocol. Choose the storage.">
+<meta property="og:description" content="Secure file exchange. Your infrastructure. Your storage model.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+<script defer src="assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="header"><div class="wrap nav-wrap">
+<a class="brand" href="#top" aria-label="v-sftp home"><img src="assets/mark.svg" alt=""><span>v-sftp<small>VIRTUAL FILE TRANSFER</small></span></a>
+<button class="nav-toggle" aria-expanded="false" aria-controls="nav" aria-label="Toggle navigation"><i></i><i></i></button>
+<nav id="nav"><a href="#why">Why v-sftp</a><a href="#architecture">Architecture</a><a href="#capabilities">Capabilities</a><a href="#storage">Storage</a><a href="#operations">Operations</a><a href="#roadmap">Roadmap</a></nav>
+<a class="nav-cta" href="https://github.com/zharia/v-sftp" target="_blank" rel="noopener">GitHub <b>↗</b></a>
+</div></header>
+<main id="main">
+<section class="hero" id="top"><div class="hero-grid wrap">
+<div class="hero-copy"><div class="eyebrow"><span></span> SELF-HOSTED FILE INFRASTRUCTURE</div>
+<h1>Keep the protocol.<br><em>Choose the storage.</em></h1>
+<p class="lead">A practical SFTP service with a different centre of gravity: your files can live in the filesystem you know, or in the SQL database you already operate.</p>
+<div class="actions"><a class="btn btn-lime" href="#operations">Get started <b>↗</b></a><a class="btn btn-ghost" href="https://github.com/zharia/v-sftp" target="_blank" rel="noopener">Explore the source <b>↗</b></a></div>
+<div class="hero-meta"><span><i></i> Written in Go</span><span>SSH / SFTP</span><span>SQLite + PostgreSQL</span></div>
+</div>
+<div class="hero-visual" role="img" aria-label="SFTP clients connect through v-sftp authentication and a virtual filesystem to host filesystem or SQL database storage.">
+<div class="visual-head"><span>THE V-SFTP MODEL</span><span class="pulse">● STORAGE-AGNOSTIC</span></div>
+<div class="client-row"><div><b class="client-window">⌘</b><small>SFTP CLIENTS</small></div><div><b class="client-terminal">›_</b><small>AUTOMATION</small></div><div><b class="client-api">⇄</b><small>INTEGRATIONS</small></div></div>
+<div class="connector"><span></span><b>SSH · SFTP</b><span></span></div>
+<div class="core"><div class="core-mark"><svg viewBox="0 0 48 48"><path d="M24 4 42 14v20L24 44 6 34V14L24 4Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M14 17h20M14 24h13M14 31h17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="34" cy="24" r="3" fill="#c4f36a"/></svg></div><div><strong>v-sftp</strong><small>AUTHENTICATE · ISOLATE · ROUTE</small></div><label>VIRTUAL ROOT</label></div>
+<div class="fork"><i></i><i></i></div>
+<div class="storage-nodes"><div><b class="node-icon">▤</b><span><strong>Filesystem</strong><small>DIRECTORIES & FILES</small></span><b class="node-arrow">↘</b></div><div><b class="node-icon">◉</b><span><strong>SQL database</strong><small>CHUNKED CONTENT</small></span><b class="node-arrow">↗</b></div></div>
+<div class="visual-foot"><span>ONE SFTP INTERFACE</span><span>TWO STORAGE MODELS</span></div><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div>
+</div></div>
+<div class="wrap hero-ruler"><span>BUILT FOR SELF-HOSTING</span><i></i><span>NO PROPRIETARY CLIENT REQUIRED</span><i></i><span>OPEN SOURCE · MIT</span></div>
+</section>
+<div class="proof"><div class="wrap proof-grid"><div><b>01</b><span>Familiar protocol</span></div><div><b>02</b><span>Isolated user spaces</span></div><div><b>03</b><span>Interchangeable storage</span></div><div><b>04</b><span>Inspectable infrastructure</span></div></div></div>
+
+<section class="section problem" id="why"><div class="wrap">
+<div class="section-head"><div><div class="eyebrow dark">THE PROBLEM</div><h2>File transfer is simple.<br><i>Its infrastructure often isn't.</i></h2></div><div class="intro"><p>Teams need a dependable way to receive and deliver files. Yet the storage, identity, backup and operational machinery around that exchange can become fragmented across services and platforms.</p><p>v-sftp brings the transfer boundary and storage model into one service you can run, inspect and adapt.</p></div></div>
+<div class="problem-grid"><article><span>A / 01</span><h3>Too much platform for a file drop</h3><p>A straightforward exchange can end up depending on a larger managed service, a separate storage layer and a maze of integration glue.</p></article><article><span>B / 02</span><h3>Storage becomes another silo</h3><p>File payloads may sit outside the database and operational systems teams already know how to back up, govern and observe.</p></article><article><span>C / 03</span><h3>Access boundaries need care</h3><p>Shared transfer endpoints need clear user isolation and explicit permissions—not a shared directory where every account can wander.</p></article></div>
+</div></section>
+
+<section class="section dark-section" id="architecture"><div class="wrap">
+<div class="section-kicker"><div class="eyebrow">THE ARCHITECTURE</div><span>01 — FROM CONNECTION TO CONTENT</span></div>
+<div class="section-head dark-head"><h2>One protocol.<br><em>Two ways to keep your data.</em></h2><div class="intro"><p>Clients speak standard SSH/SFTP. v-sftp authenticates the account, confines it to its virtual root, checks permissions and delegates the operation to the selected backend.</p><a class="arrow-link" href="https://github.com/zharia/v-sftp/blob/workstream/sqlite-vfs/README.md">Read the technical overview ↗</a></div></div>
+<div class="pipeline">
+<div class="pipe-item"><span>01</span><b>⇄</b><strong>Connect</strong><small>SSH / SFTP session</small></div><i>→</i><div class="pipe-item"><span>02</span><b>⌁</b><strong>Authenticate</strong><small>Password or public key</small></div><i>→</i><div class="pipe-item"><span>03</span><b>▦</b><strong>Constrain</strong><small>User root + permissions</small></div><i>→</i><div class="pipe-item"><span>04</span><b>◈</b><strong>Persist</strong><small>Filesystem or SQL</small></div>
+</div>
+<div class="architecture-notes"><article><span>PROTOCOL</span><h3>Compatibility at the edge</h3><p>Use the clients, scripts and automation already built around SFTP. No proprietary transfer agent is required.</p></article><article><span>IDENTITY</span><h3>One account, one boundary</h3><p>Every account receives an isolated virtual root and an explicit read, list, write and delete permission set.</p></article><article><span>PERSISTENCE</span><h3>A backend behind the interface</h3><p>The server uses a host filesystem or a SQL-backed virtual filesystem. The backend is selected for the service deployment.</p></article></div>
+</div></section>
+
+<section class="section features" id="capabilities"><div class="wrap">
+<div class="section-kicker dark-kicker"><div class="eyebrow dark">CAPABILITY MAP</div><span>02 — THE USEFUL PARTS OF FILE INFRASTRUCTURE</span></div>
+<div class="section-head compact"><h2>Practical by design.<br><i>Deliberate by default.</i></h2><div class="intro"><p>Not a sprawling managed-file-transfer suite. A focused service with a small operational footprint and a storage layer designed to be understood.</p></div></div>
+<div class="feature-grid">
+<article><span class="feature-icon">⌑</span><small>01 / PROTOCOL</small><h3>Standard SFTP</h3><p>Continue using established command-line tools, desktop clients and automated transfer jobs.</p></article>
+<article><span class="feature-icon">⌘</span><small>02 / IDENTITY</small><h3>Two authentication paths</h3><p>Password authentication with bcrypt hashes, or SSH public-key authentication.</p></article>
+<article><span class="feature-icon">▣</span><small>03 / ISOLATION</small><h3>Per-user virtual roots</h3><p>Separate account namespaces with explicit read, list, write and delete permissions.</p></article>
+<article><span class="feature-icon">◉</span><small>04 / STORAGE</small><h3>SQLite & PostgreSQL</h3><p>A SQL-backed virtual filesystem with metadata and chunked file payloads.</p></article>
+<article><span class="feature-icon">↯</span><small>05 / DATA PATH</small><h3>Bounded I/O</h3><p>Range reads and staged writes avoid treating every file as one unbounded in-memory object.</p></article>
+<article><span class="feature-icon">▤</span><small>06 / LINUX</small><h3>FUSE integration</h3><p>An experimental adapter can expose a database-backed user root as a local mount.</p></article>
+</div>
+<div class="feature-bottom"><span>FOCUSED SURFACE AREA</span><i></i><a class="arrow-link" href="https://github.com/zharia/v-sftp">Inspect implementation ↗</a></div>
+</div></section>
+
+<section class="section storage-section" id="storage"><div class="wrap">
+<div class="section-kicker dark-kicker"><div class="eyebrow dark">THE STORAGE MODEL</div><span>03 — CHOOSE AT DEPLOYMENT</span></div>
+<div class="section-head"><h2>Keep files familiar.<br><i>Or make SQL the home.</i></h2><div class="intro"><p>Storage is not a protocol constraint. Choose the persistence model that suits your operating environment without changing how SFTP clients connect.</p></div></div>
+<div class="storage-grid"><article class="storage-card"><div class="storage-card-top"><span>OPTION 01</span><b>/</b></div><h3>Filesystem-backed</h3><p>Use a conventional host directory tree. A natural fit when files should remain ordinary files and existing filesystem tools are part of the operational model.</p><div class="storage-line"><span>HOST PATHS</span><span>DIRECT FILES ↗</span></div></article><article class="storage-card sql-card"><div class="storage-card-top"><span>OPTION 02</span><b>◉</b></div><h3>Database-backed</h3><p>Represent directories and file metadata in SQL, with payloads stored in independently addressable chunks.</p><div class="storage-line"><span>SQL + CHUNKS</span><span>VIRTUAL FILESYSTEM ↗</span></div></article></div>
+<div class="chunk-explainer"><div class="chunk-copy"><span class="micro-label">WHY CHUNKS?</span><h3>A file is a namespace entry<br>and a sequence of chunks.</h3><p>Separating metadata from content enables bounded range reads and targeted updates. During a non-truncating write, untouched chunks can remain in place while modified content is staged.</p></div><div class="chunk-diagram"><div class="chunk-file"><span>FILE OBJECT</span><b>report.bin</b><small>FILE ID · 1042</small></div><div class="chunk-arrow">CONTENT MAP <b>→</b></div><div class="chunk-list"><div><span>CHUNK 0000</span><i></i><b>0–1 MB</b></div><div class="selected"><span>CHUNK 0001</span><i></i><b>1–2 MB</b><em>RANGE READ</em></div><div><span>CHUNK 0002</span><i></i><b>2–3 MB</b></div><div><span>CHUNK 0003</span><i></i><b>3–4 MB</b></div><div class="faded"><span>…</span><i></i><b>MORE CHUNKS</b></div></div></div></div>
+<div class="write-lifecycle"><div class="lifecycle-heading"><span class="micro-label">WRITE LIFECYCLE</span><h3>Stage first. Publish on success.</h3><p>Database writes are staged separately from the currently published file state.</p></div><div class="life-step"><b>01</b><strong>Write</strong><p>Changed bytes are buffered and coalesced within a bounded memory budget.</p></div><div class="life-step"><b>02</b><strong>Flush</strong><p>Staging chunks are persisted without exposing a partial replacement.</p></div><div class="life-step"><b>03</b><strong>Close</strong><p>Successful close atomically publishes the completed file state.</p></div></div>
+<p class="caveat">The database backend is a persistence option, not a clustering protocol. Cross-instance writer lifecycle, crash recovery and lease/reclamation races remain active verification work. Changing storage configuration does not migrate existing files.</p>
+</div></section>
+
+<section class="section benefits" id="benefits"><div class="wrap">
+<div class="section-head"><div><div class="eyebrow dark">WHY IT MATTERS</div><h2>More control.<br><i>Fewer needless dependencies.</i></h2></div><div class="intro"><p>Useful infrastructure is infrastructure people can inspect, host, repair and improve. v-sftp aims to make secure file exchange easier to operate close to the systems that need it.</p></div></div>
+<div class="benefit-grid"><article><b>01</b><h3>Own the deployment</h3><p>Run the service on infrastructure you control, with your own database, host keys, network exposure and operational policies.</p></article><article><b>02</b><h3>Reuse what works</h3><p>Retain the broad SFTP client ecosystem and, in database mode, use SQL engines your team already understands.</p></article><article><b>03</b><h3>Make boundaries explicit</h3><p>Keep account isolation and permissions part of the service rather than relying on an informal shared-directory convention.</p></article><article><b>04</b><h3>Understand the data path</h3><p>Chunking, staging and publication semantics are visible engineering choices, not hidden behind a proprietary service.</p></article></div>
+</div></section>
+
+<section class="section operations" id="operations"><div class="wrap">
+<div class="section-kicker dark-kicker"><div class="eyebrow dark">GETTING STARTED</div><span>04 — BUILD, CONFIGURE, CONNECT</span></div>
+<div class="section-head"><h2>From source<br><i>to SFTP.</i></h2><div class="intro"><p>v-sftp is written in Go. The project requires Go 1.24.4 or later and a <code>.env</code> file in the working directory at startup.</p><a class="arrow-link" href="https://github.com/zharia/v-sftp/blob/workstream/sqlite-vfs/README.md">Full configuration reference ↗</a></div></div>
+<div class="quickstart"><div class="quick-steps"><article><b>01</b><div><strong>Clone and build</strong><p>Fetch the source and compile the service.</p></div></article><article><b>02</b><div><strong>Configure</strong><p>Set the database, listener, host key and storage backend.</p></div></article><article><b>03</b><div><strong>Run</strong><p>Start the binary and connect with any standard SFTP client.</p></div></article></div><div class="code-panel"><div class="code-head"><span><i></i><i></i><i></i> QUICK START</span><b>GO · SHELL</b></div><pre><code><em># Get the source</em>
+git clone https://github.com/zharia/v-sftp.git
+cd v-sftp
+
+<em># Build</em>
+go mod download
+go build -o v-sftp .
+
+<em># .env — filesystem backend</em>
+DB_TYPE=sqlite
+DB_DSN=./data/sftp.db
+LISTEN_ADDR=0.0.0.0:2022
+HOST_KEY_PATH=./data/host_key
+STORAGE_BACKEND=filesystem
+BASE_FS_ROOT=./data/fs
+
+<em># Run</em>
+./v-sftp</code></pre></div></div>
+<div class="security-notes"><div><b>SECURITY BASICS</b><span>Protect your SSH host key · Prefer public-key authentication · Restrict network exposure · Back up the database and filesystem data · Verify PostgreSQL TLS certificates.</span></div><div><b>LINUX FUSE</b><span>An experimental <code>mount-db-fuse</code> command can expose one database-backed account as a local mount. It requires Linux FUSE and access to <code>/dev/fuse</code>.</span></div></div>
+</div></section>
+
+<section class="section roadmap" id="roadmap"><div class="wrap">
+<div class="section-kicker dark-kicker"><div class="eyebrow dark">ENGINEERING STATUS</div><span>05 — CORRECTNESS BEFORE SURFACE AREA</span></div>
+<div class="section-head"><h2>A foundation<br><i>under active verification.</i></h2><div class="intro"><p>The core service and both storage models are implemented. The database-backed filesystem and writable FUSE path still need deeper concurrency, failure-recovery and lifecycle verification.</p></div></div>
+<div class="status-grid"><div class="status-list"><div><span>Core SFTP service</span><b class="tag done">IMPLEMENTED</b></div><div><span>Filesystem backend</span><b class="tag done">IMPLEMENTED</b></div><div><span>SQLite / PostgreSQL backend</span><b class="tag progress">VERIFYING</b></div><div><span>Writable Linux FUSE</span><b class="tag experimental">EXPERIMENTAL</b></div><div><span>Multi-instance lifecycle</span><b class="tag progress">IN PROGRESS</b></div></div><div class="status-copy"><h3>What must be proven next</h3><ol><li>Writer leases cannot expire while a live writer still owns staged data.</li><li>Failure, disconnect and process-crash recovery preserve atomic visibility.</li><li>SQLite and PostgreSQL pass the same filesystem contract.</li><li>Concurrent readers, writers, renames and append handles behave predictably.</li><li>End-to-end SFTP and FUSE tests cover real client lifecycles.</li></ol><a class="arrow-link" href="https://github.com/zharia/v-sftp/blob/workstream/sqlite-vfs/ROADMAP.md">Read the detailed roadmap ↗</a></div></div>
+<div class="honesty-note"><b>ENGINEERING HONESTY</b><p>v-sftp is an evolving project, not a claim of production-grade multi-instance readiness. The writable FUSE mount and database writer lifecycle should be treated as experimental until the outstanding acceptance criteria are satisfied.</p></div>
+</div></section>
+<section class="closing"><div class="wrap closing-inner"><div><div class="eyebrow">TAKE A CLOSER LOOK</div><h2>Make file transfer<br><em>part of your infrastructure.</em></h2></div><div class="actions"><a class="btn btn-lime" href="https://github.com/zharia/v-sftp" target="_blank" rel="noopener">View project on GitHub ↗</a><a class="btn btn-outline" href="https://github.com/zharia/v-sftp/actions" target="_blank" rel="noopener">CI & benchmarks ↗</a></div></div></section>
+</main>
+<footer class="footer"><div class="wrap footer-main"><a class="brand" href="#top"><img src="assets/mark.svg" alt=""><span>v-sftp<small>OPEN INFRASTRUCTURE</small></span></a><p>Secure file exchange. Your infrastructure. Your storage model.</p><div class="footer-links"><a href="#architecture">Architecture</a><a href="#storage">Storage</a><a href="#roadmap">Roadmap</a><a href="https://github.com/zharia/v-sftp/blob/main/LICENSE">MIT License</a></div></div><div class="wrap footer-bottom"><span>© 2026 v-sftp contributors</span><span>Built for operators who prefer to own their infrastructure.</span><a href="https://github.com/zharia/v-sftp">GitHub ↗</a></div></footer>
+</body></html>
