@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -14,26 +13,6 @@ import (
 
 
 
-func findTmpfsMount() (string, error) {
-	mounts, err := os.ReadFile("/proc/mounts")
-	if err != nil {
-		return "", err
-	}
-	for _, line := range strings.Split(string(mounts), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 3 || fields[2] != "tmpfs" {
-			continue
-		}
-		mount := strings.NewReplacer("\\040", " ", "\\011", "\t", "\\134", "\\").Replace(fields[1])
-		if mount == "/dev/shm" {
-			info, statErr := os.Stat(mount)
-			if statErr == nil && info.IsDir() {
-				return mount, nil
-			}
-		}
-	}
-	return "", fmt.Errorf("no mounted tmpfs at /dev/shm")
-}
 
 // These benchmarks compare the storage operations beneath the SFTP protocol.
 // Setup, schema creation, and fixture population are deliberately excluded
@@ -60,17 +39,6 @@ func newStorageBenchmark(b *testing.B, backend string) *storageBenchmark {
 			b.Fatal(err)
 		}
 		return &storageBenchmark{name: backend, root: root, syncWrites: backend == "filesystem-sync"}
-	case "tmpfs":
-		mount, err := findTmpfsMount()
-		if err != nil {
-			b.Skipf("real tmpfs is unavailable: %v", err)
-		}
-		tmpRoot, err := os.MkdirTemp(mount, "v-sftp-bench-")
-		if err != nil {
-			b.Skipf("cannot create benchmark directory on tmpfs: %v", err)
-		}
-		b.Cleanup(func() { _ = os.RemoveAll(tmpRoot) })
-		return &storageBenchmark{name: backend, root: tmpRoot}
 	case "sqlite-disk", "sqlite-memory":
 		dsn := filepath.Join(root, "bench.db")
 		if backend == "sqlite-memory" {
@@ -209,7 +177,7 @@ func (s *storageBenchmark) list(name string) error {
 }
 
 func BenchmarkStorage(b *testing.B) {
-	backends := []string{"filesystem", "tmpfs", "sqlite-disk", "sqlite-memory"}
+	backends := []string{"filesystem", "sqlite-disk", "sqlite-memory"}
 	payloadSizes := []struct {
 		name string
 		size int
