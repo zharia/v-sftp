@@ -110,7 +110,7 @@ LOG_PATH=./logs/sftp.log
 LOG_LEVEL=info
 ```
 
-The application loads .env at startup and exits if the file is absent.
+The application loads .env when present; process environment variables can be used directly and take precedence over values loaded from the file.
 
 ### 2. Build and run
 
