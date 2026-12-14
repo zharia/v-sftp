@@ -237,9 +237,22 @@ func TestDatabaseFuseSetattrSupportsZeroTruncateAndMetadata(t *testing.T) {
 	}
 	for i, value := range zeros { if value != 0 { t.Fatalf("extended byte %d = %d, want zero", i, value) } }
 
-	owner := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_UID, Owner:fuse.Owner{Uid:1234}}}
-	if errno := node.Setattr(context.Background(), nil, owner, out); errno != syscall.EPERM {
-		t.Fatalf("ownership setattr errno = %v, want EPERM", errno)
+	// Some Linux FUSE setattr requests carry the caller's unchanged owner
+	// alongside chmod. Such fields are harmless no-ops because this VFS
+	// exposes the mounting process identity rather than persistent ownership.
+	unchangedOwner := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{
+		Valid:fuse.FATTR_UID | fuse.FATTR_GID,
+		Owner:fuse.Owner{Uid:uint32(os.Getuid()), Gid:uint32(os.Getgid())},
+	}}
+	if errno := node.Setattr(context.Background(), nil, unchangedOwner, out); errno != 0 {
+		t.Fatalf("identity-preserving ownership setattr errno = %v, want success", errno)
+	}
+	changedOwner := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{
+		Valid:fuse.FATTR_UID,
+		Owner:fuse.Owner{Uid:uint32(os.Getuid()) + 1},
+	}}
+	if errno := node.Setattr(context.Background(), nil, changedOwner, out); errno != syscall.EPERM {
+		t.Fatalf("ownership-changing setattr errno = %v, want EPERM", errno)
 	}
 }
 
