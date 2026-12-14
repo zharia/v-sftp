@@ -726,3 +726,23 @@ func TestDatabaseWriterCloseRefusesExpiredLease(t *testing.T) {
 		t.Fatalf("file became visible with expired lease: %v", err)
 	}
 }
+
+func TestDatabaseWriterCannotFlushOrPublishAfterReclamation(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("reclaimed", 0755); err != nil { t.Fatal(err) }
+	writer, err := fs.write("reclaimed/file")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	defer w.stopLeaseHeartbeat()
+	if _, err := w.WriteAt([]byte("staged bytes"), 0); err != nil { t.Fatal(err) }
+	if _, err := db.Exec("UPDATE sftp_file_writer_leases SET lease_until=datetime('now','-1 minute') WHERE user_id=? AND stage_id=?", fs.userID, w.stageID); err != nil { t.Fatal(err) }
+	if err := reapExpiredFileWriteLeases(db, "sqlite", time.Now().UTC()); err != nil { t.Fatal(err) }
+	if err := w.Sync(); err == nil { t.Fatal("Sync recreated or used a reclaimed writer lease") }
+	if err := w.Close(); err == nil { t.Fatal("Close published after lease reclamation") }
+	if _, err := fs.stat("reclaimed/file"); !errors.Is(err, os.ErrNotExist) { t.Fatalf("reclaimed file became visible: %v", err) }
+	var stagingRows, leaseRows int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&stagingRows); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&leaseRows); err != nil { t.Fatal(err) }
+	if stagingRows != 0 || leaseRows != 0 { t.Fatalf("reclaimed writer rows remain: staging=%d leases=%d", stagingRows, leaseRows) }
+}
