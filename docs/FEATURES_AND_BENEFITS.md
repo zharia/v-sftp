@@ -49,7 +49,7 @@ The storage backend is selected for the service deployment. Changing the backend
 
 The Linux FUSE adapter exposes an account's database-backed virtual root as a local mount. Its implemented operation set includes metadata lookup, directory listing, chunk-backed reads, staged writes, read-your-writes, append handling with stale-writer rejection, truncate and extension, metadata updates, directory operations, rename/replacement, and exclusive-create reservations.
 
-FUSE remains a separately gated capability. Host-level mounted acceptance, forced-unmount recovery, concurrent SFTP/FUSE workloads and other lifecycle checks must be completed before writable FUSE is treated as production-approved. It is not enabled inside the standard SFTP container.
+The FUSE adapter and its supported filesystem operations are implemented. Host-level mounted acceptance, forced-unmount recovery, concurrent SFTP/FUSE workloads and other lifecycle checks remain separate production-acceptance gates. This distinction does not mean the adapter itself is unfinished. FUSE is not enabled inside the standard SFTP container.
 
 ### Operations and deployment
 
@@ -92,7 +92,7 @@ Implemented does not mean production-approved. The current project posture is **
 | Graceful process shutdown | Implemented | Verify under real client/session and active-write termination |
 | OCI container | Build validated in CI | Publish and verify release images from main/tags |
 | Kubernetes manifests | Schema-validated in CI | Live-cluster install, upgrade, rollback and PVC restore acceptance |
-| Writable Linux FUSE | Implemented, experimental | Host-level lifecycle and concurrency acceptance |
+| Writable Linux FUSE adapter | Implemented | Host-level mounted lifecycle, forced-unmount recovery and concurrency acceptance |
 | Horizontal scaling | Not enabled | Requires cross-process PostgreSQL lease/reaper/recovery and shared host-key coordination |
 
 ## Deployment profiles
@@ -117,6 +117,6 @@ See [Kubernetes deployment](../deploy/kubernetes/README.md), [health checks](HEA
 
 Infrastructure is most useful when its operators can understand it, host it, recover it and change it. v-sftp is an attempt to make one unglamorous but essential piece of digital infrastructure more tractable: secure file exchange under the operator's own control.
 
-The achievement is not merely another SFTP daemon. It is the combination of a familiar protocol, explicit identity boundaries, two storage models, a chunk-oriented database data path, staged publication, a local FUSE integration, health semantics, graceful shutdown and a hardened deployment route—all accompanied by an explicit account of what remains to be proven.
+The achievement is not merely another SFTP daemon. It is the combination of a familiar protocol, explicit identity boundaries, two storage models, a chunk-oriented database data path, staged publication, a completed local FUSE integration, health semantics, graceful shutdown and a hardened deployment route—all accompanied by an explicit account of what remains to be proven.
 
 That is the standard worth being proud of: useful capability, visible engineering, and honest operational boundaries.
