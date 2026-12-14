@@ -458,16 +458,21 @@ func reapExpiredFileWriteLeases(db *sql.DB, dbType string, now time.Time) error 
 	defer tx.Rollback()
 	leaseExpired := "l.lease_until < ?"
 	deleteExpired := "lease_until < ?"
+	var cutoff any = now
 	if !isPostgres {
 		leaseExpired = "julianday(l.lease_until) < julianday(?)"
 		deleteExpired = "julianday(lease_until) < julianday(?)"
+		// modernc SQLite does not consistently bind time.Time values as a
+		// date string accepted by SQLite's date functions. Bind an explicit
+		// UTC timestamp instead, so julianday(?) is never NULL.
+		cutoff = now.UTC().Format("2006-01-02 15:04:05.999999999")
 	}
 	deleteChunks := `DELETE FROM sftp_file_write_staging WHERE EXISTS (
 		SELECT 1 FROM sftp_file_writer_leases l WHERE
 		l.user_id=sftp_file_write_staging.user_id AND
 		l.stage_id=sftp_file_write_staging.stage_id AND ` + leaseExpired + `)`
-	if _, err := tx.Exec(rebindMigrationQuery(deleteChunks, isPostgres), now); err != nil { return err }
-	if _, err := tx.Exec(rebindMigrationQuery("DELETE FROM sftp_file_writer_leases WHERE "+deleteExpired, isPostgres), now); err != nil { return err }
+	if _, err := tx.Exec(rebindMigrationQuery(deleteChunks, isPostgres), cutoff); err != nil { return err }
+	if _, err := tx.Exec(rebindMigrationQuery("DELETE FROM sftp_file_writer_leases WHERE "+deleteExpired, isPostgres), cutoff); err != nil { return err }
 	return tx.Commit()
 }
 
