@@ -68,8 +68,10 @@ The database writer uses bounded in-memory chunk buffering. Staging and publicat
 - A failed publication is not reported as success. The adapter does not promise that an application which ignores writeback errors has durable data.
 - SFTP and FUSE can access the same database. Concurrent modifications are protected by the same optimistic revision and writer lease rules; a conflicting writer receives an error.
 
-## Acceptance boundary
+## Implementation and acceptance boundary
 
-The adapter has unit and database contract tests for path validation, permissions, create/exclusive-create, random-offset writes, append conflicts, read-your-writes, truncate/extend, metadata, rename replacement, and open-handle rename. The optional mounted end-to-end test runs only when `/dev/fuse` is available.
+The FUSE adapter is implemented. Its unit and database contract tests cover path validation, permissions, create/exclusive-create, random-offset writes, append conflicts, read-your-writes, truncate/extend, metadata, rename replacement, and open-handle rename. The mounted end-to-end test exercises the adapter through the Linux kernel VFS when `/dev/fuse` is available.
+
+A missing host-level acceptance result must not be read as missing FUSE functionality: it means the completed adapter has not yet been verified against every target host's kernel, FUSE helper, service account and database deployment.
 
 A passing CI run does not prove that the target host permits FUSE mounts. Before enabling writable FUSE in production, run the mounted acceptance test on the actual kernel, FUSE helper, service account, and database deployment. Exercise unmount with open handles, process termination, concurrent SFTP/FUSE writes, and recovery after an interrupted upload. Keep FUSE disabled in production until that host-level acceptance is recorded.
