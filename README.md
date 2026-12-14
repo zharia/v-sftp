@@ -2,7 +2,7 @@
 
 > **Project website:** [v-sftp — Keep the protocol. Choose the storage.](https://zharia.github.io/v-sftp/)
 >
-> **Production status:** not yet approved for production. Track the release gates in the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
+> **Production status:** not yet approved for production. Track the release gates in the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md). See [health and liveness probes](docs/HEALTH_CHECKS.md) for service monitoring.
 >
 > Explore [installation and distribution](docs/PACKAGING.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap).
 
