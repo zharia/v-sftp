@@ -29,7 +29,12 @@ jobs:
         run: |
           git clone https://github.com/gkostka/lwext4.git "$RUNNER_TEMP/lwext4"
           git -C "$RUNNER_TEMP/lwext4" checkout b2d8fe025940cf4091fc40334aedd64d56034cdc
-          make -C "$RUNNER_TEMP/lwext4" generic
+          cmake -S "$RUNNER_TEMP/lwext4" -B "$RUNNER_TEMP/lwext4/build_generic" \
+            -DLIB_ONLY=TRUE \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DVERSION_MAJOR=1 -DVERSION_MINOR=0 -DVERSION_PATCH=0 \
+            -DVERSION=1.0.0-b2d8fe0
           cmake --build "$RUNNER_TEMP/lwext4/build_generic" --target lwext4 --parallel 2
           cc -O2 -pthread \
             -I"$RUNNER_TEMP/lwext4/include" \
