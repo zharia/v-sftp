@@ -34,13 +34,14 @@ func TestHealthReadinessHonoursRequestDeadline(t *testing.T) {
 	state, handler := newHealthHandler(nil)
 	state.ready.Store(true)
 	state.checksTimeout = time.Millisecond
+	state.setReadinessCheck(func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
 	r := httptest.NewRequest(http.MethodGet, "/readyz", nil)
-	ctx, cancel := context.WithCancel(r.Context())
-	cancel()
-	r = r.WithContext(ctx)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
-	if w.Code != http.StatusServiceUnavailable { t.Fatalf("readiness with unavailable DB = %d", w.Code) }
+	if w.Code != http.StatusServiceUnavailable { t.Fatalf("readiness with timed-out dependency = %d", w.Code) }
 }
 
 func TestHealthEndpointsRejectOtherMethods(t *testing.T) {
