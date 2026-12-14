@@ -1,61 +1,101 @@
 # v-sftp
 
-A minimal, self-hosted SFTP server written in Go. It supports password and public‑key authentication backed by a SQL user store (SQLite by default, PostgreSQL optional). Each user is confined to a per‑user root directory with configurable permissions (read/list/write/delete). Logs are written to a rotating log file.
+<p align="center">
+  <strong>A practical, self-hosted SFTP service — with a database at its heart.</strong>
+</p>
+<p align="center">Secure file transfer, isolated user spaces, and storage choices from familiar directories to a SQL-backed virtual filesystem.</p>
+<p align="center">
+  <a href="https://github.com/zharia/v-sftp/actions/workflows/ci.yml"><img alt="Core CI" src="https://github.com/zharia/v-sftp/actions/workflows/ci.yml/badge.svg?branch=workstream%2Fsqlite-vfs"></a>
+  <a href="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml"><img alt="Storage benchmarks" src="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml/badge.svg?branch=workstream%2Fsqlite-vfs"></a>
+  <img alt="Go 1.24.4+" src="https://img.shields.io/badge/Go-1.24.4%2B-00ADD8?logo=go&logoColor=white">
+  <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg">
+</p>
 
+---
 
-## Development workflow
+## What is v-sftp?
 
-The mandatory branch structure and rules are documented in [CONTRIBUTING.md](CONTRIBUTING.md). Defined active workstreams are listed in [WORKSTREAMS.md](WORKSTREAMS.md). Use `development` for general work; do not create ad hoc feature or task branches.
+**v-sftp is a lightweight, self-hosted SFTP server written in Go.** It gives teams and applications a straightforward way to exchange files over the established SSH File Transfer Protocol, while retaining control over identity, permissions, and data storage.
 
-## Overview
-- Protocols: SSH/SFTP
-- Auth methods: Password (bcrypt) and/or SSH public key
-- Per‑user virtual filesystem roots with path‑traversal protection
-- Permission bitmask per user: 1=Read, 2=List, 4=Write, 8=Delete
-- Auto‑applies DB schema at startup if the `sftp_users` table is missing (uses `sqlite_ddl.sql` or `postgres_ddl.sql`)
-- Rotating structured logs via lumberjack + zap
-- Setstat support: chmod, timestamps and safe truncate (Size>0); host ownership changes apply only to filesystem mode
+It supports password and SSH public-key authentication, isolated per-user virtual roots, and two storage modes:
 
+- **Filesystem storage** for conventional directory-backed deployments.
+- **Database storage** for a SQL-backed virtual filesystem using SQLite or PostgreSQL.
 
-## Stack and Project Metadata
-- Language: Go (Go modules)
-- Go version in go.mod: 1.24.4
-- Package manager: Go modules (go.mod/go.sum)
-- Main entry point: `main.go`
-- Executable artifact (example present): `v-sftp.exe`
-- Key dependencies:
-  - github.com/pkg/sftp — SFTP server machinery
-  - golang.org/x/crypto — SSH, bcrypt
-  - go.uber.org/zap — logging
-  - gopkg.in/natefinch/lumberjack.v2 — log rotation
-  - github.com/joho/godotenv — environment file loading
-  - database drivers: modernc.org/sqlite (default), github.com/lib/pq (PostgreSQL)
+The database backend goes beyond placing entire files in BLOB columns. It stores payloads in independently addressable chunks, supports bounded range reads, and stages writes before atomically publishing completed files. File metadata and content can therefore live in a database you already operate.
 
+v-sftp is deliberately focused: a dependable SFTP boundary and a sound storage foundation, without requiring a sprawling platform or proprietary storage service.
 
-## Requirements
-- Go toolchain matching the version in go.mod (1.24.x) or newer
-- OS: Windows/Linux/macOS supported by Go and the selected DB driver
-- If using SQLite (default): no external DB needed
-- If using PostgreSQL: reachable PostgreSQL instance and a valid DSN
+## Why it matters
 
+File transfer is infrastructure, but infrastructure should not become a tax on every team that needs it. v-sftp aims to make controlled file exchange easier to deploy, understand, and operate.
 
-## Configuration (Environment Variables)
-The server reads configuration from a `.env` file at startup (required). If the `.env` file is missing, the process exits with an error.
+- **Your infrastructure, your rules.** Self-host the service and retain control over the database, host keys, network exposure, and operational policies.
+- **A familiar protocol.** Use the broad ecosystem of SFTP clients and automation already deployed in production.
+- **Clear user boundaries.** Each account receives an isolated virtual root and an explicit permission set.
+- **Storage flexibility.** Start with ordinary directories, or keep file metadata and content in SQLite or PostgreSQL.
+- **Measured engineering.** Storage performance is benchmarked independently, with methodology and trade-offs documented.
 
-- DB_TYPE: Database driver name (default: `sqlite`). Supported values: `sqlite`, `postgres`.
-- DB_DSN: Database DSN/connection string (default: `./data/sftp.db`).
-  - SQLite example: `DB_TYPE=sqlite`, `DB_DSN=./data/sftp.db`
-  - PostgreSQL example: `DB_TYPE=postgres`, `DB_DSN=postgres://user:pass@host:5432/dbname?sslmode=disable`
-- LISTEN_ADDR: TCP address for the SFTP server (default: `0.0.0.0:2022`).
-- HOST_KEY_PATH: Path to SSH host private key file (default: `./data/host_key`). If missing, a new RSA key will be generated here on first run.
-- STORAGE_BACKEND: Storage backend for the entire server: `filesystem` (default) or `database`.
-- BASE_FS_ROOT: Filesystem backend only. Base directory under which each user’s root directory is created or enforced (default: `./data/fs`).
-- LOG_PATH: Log file path (default: `./logs/sftp.log`). Directory is created if needed.
-- LOG_LEVEL: `info` (default) or `debug`.
+## A small contribution to a better world
 
-Example .env:
+The world does not need another opaque file-transfer platform that turns a simple exchange of data into a dependency on somebody else's cloud.
 
+Useful infrastructure is infrastructure people can inspect, host, repair, and improve. By making secure file exchange easier to self-host, and by supporting open database engines alongside ordinary filesystem storage, v-sftp can help organisations retain custody of their information, reduce unnecessary platform dependence, and make better use of systems they already understand.
+
+That is a modest ambition, but a consequential one: **more control over data, fewer needless dependencies, and dependable tools operated close to the people and services that need them.**
+
+## Capabilities
+
+| Area | Current capability |
+|---|---|
+| Protocol | SSH / SFTP |
+| Authentication | Password (bcrypt) and SSH public key |
+| User isolation | Per-user virtual filesystem root |
+| Permissions | Read, list, write, and delete permission bits |
+| Filesystem storage | Host filesystem, rooted beneath the configured base directory |
+| Database storage | SQLite and PostgreSQL |
+| Database file layout | Chunked payloads, metadata-oriented operations, bounded range reads |
+| Database writes | Bounded staging and atomic publication when the write handle closes |
+| Operations | Environment-based configuration and rotating logs |
+
+### Storage at a glance
+
+```text
+                     SFTP clients
+                          |
+                    SSH / SFTP server
+                          |
+                 Authentication + users
+                          |
+                 Per-user virtual root
+                          |
+                 Storage backend choice
+                    /             \
+             filesystem         database
+                  |             /       \
+             host paths      SQLite   PostgreSQL
+                                |
+                     chunked file payloads
+                     bounded range reads
+                     staged atomic writes
 ```
+
+The selected storage backend applies to the server as a whole; users do not independently choose a backend. Changing the setting does not migrate existing files.
+
+## Getting started
+
+### Requirements
+
+- Go **1.24.4** or later.
+- A .env configuration file.
+- SQLite (default) or a reachable PostgreSQL instance.
+- A host key path writable by the service.
+
+### 1. Configure
+
+Create a .env file in the working directory:
+
+```dotenv
 DB_TYPE=sqlite
 DB_DSN=./data/sftp.db
 LISTEN_ADDR=0.0.0.0:2022
@@ -66,138 +106,162 @@ LOG_PATH=./logs/sftp.log
 LOG_LEVEL=info
 ```
 
+The application loads .env at startup and exits if the file is absent.
 
-## Storage backends
-
-`STORAGE_BACKEND` selects one backend for the whole server; users cannot select different backends.
-
-- `filesystem` (default): preserves the existing per-user directory roots under `BASE_FS_ROOT`.
-- `database`: stores each user’s directory entries, file metadata and file contents in the configured SQL database (`BLOB` in SQLite, `BYTEA` in PostgreSQL). The host SSH key and application logs remain ordinary files. Database paths are isolated by authenticated user ID. Upload contents are published when the SFTP write handle closes. In database mode, `root_path` is not used; each user receives a virtual root in the database.
-
-Changing the setting does not migrate existing files between backends. Select the backend before creating files, or migrate data separately.
-
-## Database and Users
-On startup, the server checks for a `sftp_users` table and applies the appropriate DDL file if it’s missing:
-- SQLite: `sqlite_ddl.sql`
-- PostgreSQL: `postgres_ddl.sql`
-
-Schema fields (abbreviated; see SQL files):
-- id (pk), display_name, group_name, username (unique)
-- password_hash (bcrypt, nullable if using only key auth)
-- public_key (OpenSSH authorized_key string)
-- root_path (user’s filesystem root; if empty, defaults to `BASE_FS_ROOT/<username>`)
-- perms (bitmask: 1=Read, 2=List, 4=Write, 8=Delete)
-- disabled (bool)
-
-Notes:
-- Password auth uses bcrypt.CompareHashAndPassword. Store a bcrypt hash in `password_hash`.
-  - You can generate bcrypt hashes with your own tooling or a small Go helper. Ensure you use a reasonable cost.
-- Public‑key auth expects the same key material as appears in an `authorized_keys` entry (single‑line OpenSSH format).
-- The server ensures resolved file paths remain inside the user’s root and prevents `..` traversal.
-
-
-## Setup and Run
-1) Prepare a `.env` file (see Configuration above).
-2) Ensure data directories exist or let the app create them on startup:
-   - Host key directory (from `HOST_KEY_PATH`)
-   - User base FS directory (`BASE_FS_ROOT`)
-   - Log directory (from `LOG_PATH`)
-
-Run from source:
-
-- Build: `go build -o v-sftp .`
-- Run: `go run .`
-- Or run the built binary: `./v-sftp` (Windows: `v-sftp.exe`)
-
-The server will listen on `LISTEN_ADDR` and log to both console and the rotating log file.
-
-
-## Managing Users
-Insert user rows into `sftp_users`. Examples (adjust paths/values as needed):
-
-SQLite (illustrative):
-```
-INSERT INTO sftp_users (display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
-VALUES ('Alice Doe', 'default', 'alice', '$2y$...bcrypt-hash...', NULL, 'C:/sftp/alice', 1+2+4+8, 0);
-```
-
-PostgreSQL (illustrative):
-```
-INSERT INTO sftp_users (display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
-VALUES ('Bob Doe', 'default', 'bob', '$2y$...bcrypt-hash...', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... bob@host', '/srv/sftp/bob', 7, FALSE);
-```
-
-Tips:
-- `perms` is a bitmask; add the values you need (Read=1, List=2, Write=4, Delete=8). For read+list+write use 1+2+4=7.
-- If `root_path` is empty, it will default to `BASE_FS_ROOT/<username>` and be created if missing.
-- Setting `disabled` disables login for that user.
-
-
-## Scripts and Developer Commands
-There are no custom scripts in this repository. Useful Go commands:
-- `go mod tidy` — ensure dependencies are in sync
-- `go build .` — build the server
-- `go run .` — run the server from source
-
-
-## Logs
-- Default log file: `./logs/sftp.log` (rotated: max size ~20MB, 7 backups, 14 days, compressed)
-- Console logs are also emitted. Set `LOG_LEVEL=debug` for more detail.
-
-## Roadmap
-
-The current storage-foundation priorities and acceptance criteria are tracked in [ROADMAP.md](ROADMAP.md). Policy engines and external storage adapters are deliberately deferred until the database-backed SFTP foundation has passed the outstanding correctness, concurrency, and end-to-end verification work.
-
-## Testing and benchmarks
-
-Run the automated tests and build:
+### 2. Build and run
 
 ```sh
+go build -o v-sftp .
+./v-sftp
+```
+
+Or run directly from source:
+
+```sh
+go run .
+```
+
+The default listener is 0.0.0.0:2022. Choose an address appropriate to your network and firewall configuration.
+
+### 3. Choose a storage backend
+
+**Filesystem (default)**
+
+```dotenv
+STORAGE_BACKEND=filesystem
+BASE_FS_ROOT=./data/fs
+```
+
+Each user's root is maintained beneath BASE_FS_ROOT.
+
+**Database**
+
+```dotenv
+STORAGE_BACKEND=database
+DB_TYPE=sqlite
+DB_DSN=./data/sftp.db
+```
+
+For PostgreSQL:
+
+```dotenv
+STORAGE_BACKEND=database
+DB_TYPE=postgres
+DB_DSN=postgres://user:password@db-host:5432/sftp?sslmode=require
+```
+
+Database mode stores virtual directories, metadata, and file content in the configured SQL database. SQLite uses BLOB storage; PostgreSQL uses BYTEA. The host SSH key and application logs remain ordinary files. Each authenticated user receives a database-backed virtual root; BASE_FS_ROOT is not used.
+
+Uploads are staged and become visible as completed files when the SFTP write handle closes successfully. Existing files are not automatically migrated when changing storage backends.
+
+## User accounts and permissions
+
+User records are stored in sftp_users. The schema is bootstrapped from sqlite_ddl.sql for SQLite or postgres_ddl.sql for PostgreSQL.
+
+The main fields include username, display and group names, bcrypt password hash, optional OpenSSH public key, root path, permissions, and disabled status.
+
+| Value | Permission |
+|---:|---|
+| 1 | Read |
+| 2 | List |
+| 4 | Write |
+| 8 | Delete |
+
+Combine values to grant multiple permissions. For example, 7 grants read, list, and write.
+
+Illustrative SQLite account:
+
+```sql
+INSERT INTO sftp_users
+  (display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
+VALUES
+  ('Alice Doe', 'default', 'alice', '$2y$...bcrypt-hash...', NULL, '', 7, 0);
+```
+
+Use a real bcrypt hash and an appropriately provisioned account. Public keys should be supplied in the standard single-line OpenSSH authorized-key format. An empty filesystem root_path defaults to BASE_FS_ROOT/<username>.
+
+## Configuration reference
+
+| Variable | Default | Purpose |
+|---|---|---|
+| DB_TYPE | sqlite | SQL driver: sqlite or postgres |
+| DB_DSN | ./data/sftp.db | Database path or connection string |
+| LISTEN_ADDR | 0.0.0.0:2022 | SSH/SFTP listen address |
+| HOST_KEY_PATH | ./data/host_key | SSH host private-key path |
+| STORAGE_BACKEND | filesystem | filesystem or database |
+| BASE_FS_ROOT | ./data/fs | Filesystem backend's user-root directory |
+| LOG_PATH | ./logs/sftp.log | Rotating log file |
+| LOG_LEVEL | info | info or debug |
+
+The server creates required data and log directories as needed. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
+
+## Development
+
+### Core checks
+
+```sh
+go mod download
 go test ./...
+go vet ./...
 go build ./...
 ```
 
-The Go storage benchmark suite compares the host filesystem with SQLite on disk and SQLite `:memory:`. CI also builds and runs a separate lwext4 benchmark: a real ext4 filesystem implementation operating on a RAM-backed block device through sector read/write callbacks. It measures 4 KiB and 1 MiB reads/writes, inode lookups, and listing a directory containing 100 files. This is not tmpfs, an in-process map, or SQLite `:memory:`; lwext4 performs actual ext4 filesystem work over a memory-resident block device.
+The core GitHub Actions workflow runs the test suite with SQLite and PostgreSQL, then vets and builds the Go project. Dependency caching keeps routine feedback quick.
 
-The suite also measures host-filesystem writes with an explicit `fsync` (`filesystem-sync`), since the server's ordinary filesystem path closes files without forcing them to stable storage. Setup and fixture creation are excluded from timed sections; allocation counts and throughput are reported by Go's benchmark runner.
+### Storage benchmarks
 
-See [BENCHMARKS.md](BENCHMARKS.md) for methodology, interpretation, and current CI results. Run the Go benchmarks locally on Linux:
+Benchmarks run in a separate workflow so a performance experiment does not delay or block mandatory correctness and build checks.
+
+Run the Go storage benchmark suite locally:
 
 ```sh
-go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5 > storage-bench.txt
+go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5
 ```
 
-SQLite `:memory:` uses a single connection and remains a SQL/BLOB workload, not a filesystem. The lwext4 RAM block-device benchmark is separately built and executed by CI using a pinned upstream revision. Results depend on filesystem geometry, journal settings, compiler, SQLite settings, and host characteristics. See [BENCHMARKS.md](BENCHMARKS.md) for the precise method and reproduction commands.
+The benchmark workflow also builds and runs lwext4: a real ext4 filesystem implementation operating on a RAM-backed block device through sector callbacks. It is not tmpfs, an in-process map, or SQLite :memory:.
 
-These are storage-layer benchmarks, not end-to-end SFTP network benchmarks: SSH encryption, packet framing, client behaviour, and network latency are intentionally excluded.
+See **[BENCHMARKS.md](BENCHMARKS.md)** for methodology, caveats, reproducible commands, and measured results.
 
-## Project Structure
+## Roadmap
 
-```
+The immediate objective is a robust storage foundation: cross-database parity, race-safe staging reclamation, concurrent access semantics, end-to-end SFTP coverage, failure recovery, and useful operational diagnostics.
+
+Policy engines and external storage/data-plane adapters are deliberately deferred until those foundation exit criteria are met.
+
+See **[ROADMAP.md](ROADMAP.md)** for current priorities and acceptance criteria.
+
+## Security and operations
+
+- Use public-key authentication where practical and protect private keys.
+- Store bcrypt password hashes, never plaintext passwords.
+- Protect the SSH host key and include it in your backup and recovery plan.
+- Restrict network exposure with firewall rules and an appropriate listen address.
+- Use PostgreSQL TLS verification appropriate to your deployment; do not disable certificate verification in production.
+- Back up the database consistently. Database mode places user file content in that database.
+- Review the roadmap before treating database-backed storage as production-ready for multi-instance deployments; lease/reclamation and broader concurrency verification remain active foundation work.
+
+## Project structure
+
+```text
 .
-├── README.md                   # This file
-├── main.go                     # Program entry; server setup & SSH/SFTP loop
-├── handlers.go                 # SFTP request handlers (read/write/cmd/list)
-├── store.go                    # User store (SQLite/PostgreSQL) and DDL bootstrap
-├── sqlite_ddl.sql              # SQLite schema for sftp_users
-├── postgres_ddl.sql            # PostgreSQL schema for sftp_users
+├── main.go
+├── handlers.go
+├── store.go
+├── database_fs.go
+├── sqlite_ddl.sql
+├── postgres_ddl.sql
+├── bench/
+├── .github/workflows/
+├── BENCHMARKS.md
+└── ROADMAP.md
 ```
 
-## Security Notes
+## Contributing
 
-- The server will create an RSA host key if none exists at `HOST_KEY_PATH`. For production, manage your host keys securely and with backups.
-- Always store password hashes (bcrypt), never plaintext passwords.
-- Consider running behind a firewall and restricting `LISTEN_ADDR` to known interfaces.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the repository's branch and workstream policy, and [WORKSTREAMS.md](WORKSTREAMS.md) for active workstreams.
+
+Issues and improvements are welcome. Please include reproducible steps, relevant logs with secrets removed, and the environment in which the behaviour was observed.
 
 ## License
 
-MIT License — see LICENSE for details.
-
-## Maintenance and Contributions
-
-- Issues and PRs are welcome. Please include details about your environment and steps to reproduce problems.
-- Before submitting changes, run `go build` to ensure the project compiles and consider adding tests where possible.
-
-## Known Issues
-
-- None currently.
+MIT — see [LICENSE](LICENSE).
