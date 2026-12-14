@@ -20,6 +20,10 @@ type databaseFileSystem struct {
 	db *sql.DB
 	dbType string
 	userID int
+
+	readRangeOnce sync.Once
+	readRangeStmt *sql.Stmt
+	readRangeErr error
 }
 
 func (fs *databaseFileSystem) q(query string) string {
@@ -133,11 +137,16 @@ func (r *dbBlobReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	if remaining := r.size - off; want > remaining {
 		want = remaining
 	}
+	r.fs.readRangeOnce.Do(func() {
+		r.fs.readRangeStmt, r.fs.readRangeErr = r.fs.db.Prepare(
+			r.fs.q("SELECT substr(content,?,?) FROM sftp_files WHERE user_id=? AND path=?"),
+		)
+	})
+	if r.fs.readRangeErr != nil {
+		return 0, r.fs.readRangeErr
+	}
 	var data []byte
-	err := r.fs.db.QueryRow(
-		r.fs.q("SELECT substr(content,?,?) FROM sftp_files WHERE user_id=? AND path=?"),
-		off+1, want, r.fs.userID, r.name,
-	).Scan(&data)
+	err := r.fs.readRangeStmt.QueryRow(off+1, want, r.fs.userID, r.name).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, os.ErrNotExist
 	}
