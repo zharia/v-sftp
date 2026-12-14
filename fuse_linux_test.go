@@ -6,9 +6,11 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"syscall"
 	"testing"
 
+	fusefs "github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
 
@@ -226,4 +228,39 @@ func TestDatabaseFuseSetattrRejectsActiveWriter(t *testing.T) {
 		t.Fatalf("setattr with active writer errno = %v, want EBUSY", errno)
 	}
 	_ = writer.(io.Closer).Close()
+}
+
+
+func TestDatabaseFuseMountEndToEnd(t *testing.T) {
+	if _, err := os.Stat("/dev/fuse"); err != nil {
+		t.Skipf("kernel FUSE device unavailable: %v", err)
+	}
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	mountpoint := t.TempDir()
+	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite | PermDelete}
+	server, err := fusefs.Mount(mountpoint, root, &fusefs.Options{
+		MountOptions:fuse.MountOptions{FsName:"v-sftp-test", Name:"v-sftp integration test", Options:[]string{"default_permissions"}},
+	})
+	if err != nil { t.Skipf("FUSE mount unavailable in this environment: %v", err) }
+	defer func() {
+		if err := server.Unmount(); err != nil { t.Errorf("unmount FUSE test mount: %v", err) }
+	}()
+
+	file := filepath.Join(mountpoint, "mounted.txt")
+	payload := []byte("database-backed FUSE integration")
+	if err := os.WriteFile(file, payload, 0640); err != nil { t.Fatal(err) }
+	got, err := os.ReadFile(file)
+	if err != nil { t.Fatal(err) }
+	if string(got) != string(payload) { t.Fatalf("mounted read = %q, want %q", got, payload) }
+
+	renamed := filepath.Join(mountpoint, "renamed.txt")
+	if err := os.Rename(file, renamed); err != nil { t.Fatal(err) }
+	if err := os.Chmod(renamed, 0600); err != nil { t.Fatal(err) }
+	if err := os.Truncate(renamed, 0); err != nil { t.Fatal(err) }
+	info, err := os.Stat(renamed)
+	if err != nil { t.Fatal(err) }
+	if info.Size() != 0 { t.Fatalf("mounted file size after truncate = %d, want 0", info.Size()) }
+	if info.Mode().Perm() != 0600 { t.Fatalf("mounted file mode = %o, want 600", info.Mode().Perm()) }
+	if err := os.Remove(renamed); err != nil { t.Fatal(err) }
 }
