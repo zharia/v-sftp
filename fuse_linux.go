@@ -10,6 +10,7 @@ import (
 	"path"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
@@ -100,6 +101,36 @@ func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fu
 	out.Nlink = 1
 	if out.Mode&syscall.S_IFMT == syscall.S_IFDIR { out.Nlink = 2 }
 	return 0
+}
+
+func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if n.perms&PermWrite == 0 { return syscall.EACCES }
+	if _, ok := in.GetUID(); ok { return syscall.EPERM }
+	if _, ok := in.GetGID(); ok { return syscall.EPERM }
+	if n.pending != nil {
+		_, _, active := n.pending.Snapshot()
+		if active { return syscall.EBUSY }
+	}
+
+	var mode *os.FileMode
+	if value, ok := in.GetMode(); ok {
+		v := os.FileMode(value)
+		mode = &v
+	}
+	var size *int64
+	if value, ok := in.GetSize(); ok {
+		if value > uint64(^uint64(0)>>1) { return syscall.EFBIG }
+		v := int64(value)
+		size = &v
+	}
+	var modTime, accessTime *time.Time
+	if value, ok := in.GetMTime(); ok { modTime = &value }
+	if value, ok := in.GetATime(); ok { accessTime = &value }
+
+	if err := n.store.setattr(n.name, mode, size, modTime, accessTime); err != nil {
+		return fuseErr(err)
+	}
+	return n.Getattr(ctx, f, out)
 }
 
 func (n *databaseFuseNode) Open(ctx context.Context, flags uint32, out *fuse.OpenOut) (fs.FileHandle, uint32, syscall.Errno) {
