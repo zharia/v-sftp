@@ -49,9 +49,17 @@ var (
 )
 
 
+func (n *databaseFuseNode) currentPath() string {
+	if current := n.Inode.Path(nil); current != "" {
+		return current
+	}
+	return n.name
+}
+
 func (n *databaseFuseNode) child(name string) string {
-	if n.name == "" { return name }
-	return path.Join(n.name, name)
+	parent := n.currentPath()
+	if parent == "" { return name }
+	return path.Join(parent, name)
 }
 
 func fuseErr(err error) syscall.Errno {
@@ -87,7 +95,7 @@ func (n *databaseFuseNode) Lookup(ctx context.Context, name string, out *fuse.En
 
 func (n *databaseFuseNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 	if n.perms&PermList == 0 { return nil, syscall.EACCES }
-	entries, err := n.store.list(n.name)
+	entries, err := n.store.list(n.currentPath())
 	if err != nil { return nil, fuseErr(err) }
 	out := make([]fuse.DirEntry, 0, len(entries)+2)
 	out = append(out, fuse.DirEntry{Name:".", Mode:syscall.S_IFDIR}, fuse.DirEntry{Name:"..", Mode:syscall.S_IFDIR})
@@ -108,7 +116,7 @@ func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fu
 		}
 	}
 	if !pending {
-		info, err := n.store.stat(n.name)
+		info, err := n.store.stat(n.currentPath())
 		if err != nil { return fuseErr(err) }
 		out.Mode = fuseMode(info)
 		out.Size = uint64(info.Size())
@@ -155,7 +163,7 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 	if value, ok := in.GetMTime(); ok { modTime = &value }
 	if value, ok := in.GetATime(); ok { accessTime = &value }
 
-	if err := n.store.setattr(n.name, mode, size, modTime, accessTime); err != nil {
+	if err := n.store.setattr(n.currentPath(), mode, size, modTime, accessTime); err != nil {
 		return fuseErr(err)
 	}
 	return n.Getattr(ctx, f, out)
@@ -178,14 +186,14 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 			raw, err = n.store.writeMode(n.name, info.Mode().Perm())
 			if err == nil { writer = raw.(*dbWriter) }
 		} else {
-			writer, err = n.store.writeExistingMode(n.name)
+			writer, err = n.store.writeExistingMode(n.currentPath())
 		}
 		if err != nil { return nil, 0, fuseErr(err) }
 		n.pending = writer
 		return &databaseFuseHandle{writer:n.pending}, fuse.FOPEN_DIRECT_IO, 0
 	}
 	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
-	reader, err := n.store.read(n.name)
+	reader, err := n.store.read(n.currentPath())
 	if err != nil { return nil, 0, fuseErr(err) }
 	return &databaseFuseHandle{reader:reader}, fuse.FOPEN_KEEP_CACHE, 0
 }
