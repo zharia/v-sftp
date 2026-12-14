@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/pkg/sftp"
 	_ "modernc.org/sqlite"
 )
 
@@ -80,6 +81,52 @@ func TestDatabaseFilesystemStatUsesStoredMetadata(t *testing.T) {
 	}
 	if info.IsDir() {
 		t.Fatal("regular file reported as directory")
+	}
+}
+
+
+func TestDatabaseFilesystemSetstatPreservesPayloadWhenOnlyMetadataChanges(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	if err := fs.mkdir("docs", 0755); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := fs.write("docs/file.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("payload remains unchanged")
+	if _, err := writer.WriteAt(payload, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.(*dbWriter).Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fs.setstat("docs/file.bin", &sftp.FileStat{Mode: 0600}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := fs.stat("docs/file.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() != int64(len(payload)) {
+		t.Fatalf("size after metadata update = %d, want %d", info.Size(), len(payload))
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("mode after metadata update = %o, want 600", info.Mode().Perm())
+	}
+	reader, err := fs.read("docs/file.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(payload))
+	if _, err := reader.ReadAt(got, 0); err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(payload) {
+		t.Fatalf("payload after metadata update = %q, want %q", got, payload)
 	}
 }
 
