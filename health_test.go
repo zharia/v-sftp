@@ -45,10 +45,22 @@ func TestHealthReadinessHonoursRequestDeadline(t *testing.T) {
 
 func TestHealthEndpointsRejectOtherMethods(t *testing.T) {
 	_, handler := newHealthHandler(nil)
-	for _, path := range []string{"/livez", "/readyz"} {
+	for _, path := range []string{"/livez", "/readyz", "/healthz"} {
 		r := httptest.NewRequest(http.MethodPost, path, nil)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		if w.Code != http.StatusMethodNotAllowed { t.Fatalf("%s POST = %d", path, w.Code) }
 	}
+}
+
+
+func TestHealthzAliasesReadiness(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	state, handler := newHealthHandler(db)
+	state.ready.Store(true)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if w.Code != http.StatusOK { t.Fatalf("healthz = %d, want 200", w.Code) }
 }
