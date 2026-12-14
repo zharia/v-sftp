@@ -27,6 +27,7 @@ type databaseFuseNode struct {
 type databaseFuseHandle struct {
 	reader io.ReaderAt
 	writer *dbWriter
+	append bool
 }
 
 var (
@@ -72,6 +73,7 @@ func fuseErr(err error) syscall.Errno {
 	case err.Error() == "directory not empty": return syscall.ENOTEMPTY
 	case err.Error() == "is a directory": return syscall.EISDIR
 	case err.Error() == "not a directory": return syscall.ENOTDIR
+	case err.Error() == "append conflict": return syscall.EAGAIN
 	case strings.Contains(strings.ToLower(err.Error()), "unique constraint") ||
 		strings.Contains(strings.ToLower(err.Error()), "duplicate key"): return syscall.EEXIST
 	default: return syscall.EIO
@@ -187,9 +189,6 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 }
 
 func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	if flags&uint32(syscall.O_APPEND) != 0 {
-		return nil, 0, syscall.EOPNOTSUPP
-	}
 	writable := flags&(uint32(syscall.O_WRONLY)|uint32(syscall.O_RDWR)) != 0
 	requiredMode := os.FileMode(0400)
 	if writable { requiredMode = 0200 }
@@ -211,7 +210,7 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 		}
 		if err != nil { return nil, 0, fuseErr(err) }
 		n.pending = writer
-		return &databaseFuseHandle{writer:n.pending}, fuse.FOPEN_DIRECT_IO, 0
+		return &databaseFuseHandle{writer:n.pending, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
 	}
 	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
 	reader, err := n.store.read(n.currentPath())
@@ -293,7 +292,7 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 	if err != nil { return nil, nil, 0, fuseErr(err) }
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms, pending:writer.(*dbWriter)}
 	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG})
-	return inode, &databaseFuseHandle{writer:writer.(*dbWriter)}, fuse.FOPEN_DIRECT_IO, 0
+	return inode, &databaseFuseHandle{writer:writer.(*dbWriter), append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
 }
 
 func (h *databaseFuseHandle) Read(ctx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
@@ -312,7 +311,9 @@ func (h *databaseFuseHandle) Read(ctx context.Context, dest []byte, off int64) (
 
 func (h *databaseFuseHandle) Write(ctx context.Context, data []byte, off int64) (uint32, syscall.Errno) {
 	if h.writer == nil { return 0, syscall.EBADF }
-	n, err := h.writer.WriteAt(data, off)
+	var n int
+	var err error
+	if h.append { n, err = h.writer.Append(data) } else { n, err = h.writer.WriteAt(data, off) }
 	if err != nil { return uint32(n), fuseErr(err) }
 	return uint32(n), 0
 }
