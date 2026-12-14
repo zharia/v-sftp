@@ -62,54 +62,32 @@ func NewUserStore(dsn string) *UserStore {
 }
 
 func applyDDLIfNeeded(dbType string, db *sql.DB, logger *zap.SugaredLogger) error {
-	logger.Infof("Checking for sftp_users table")
-	// Try a simple query against the table
-	var tmp int
-	err := db.QueryRow("SELECT 1 FROM sftp_users LIMIT 1").Scan(&tmp)
-	if err == nil {
+	var exists bool
+	var err error
+	if strings.EqualFold(dbType, "postgres") {
+		err = db.QueryRow("SELECT to_regclass('sftp_users') IS NOT NULL").Scan(&exists)
+	} else {
+		err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='sftp_users')").Scan(&exists)
+	}
+	if err != nil { return fmt.Errorf("inspect user schema: %w", err) }
+	if exists {
 		logger.Infof("sftp_users table exists")
 		return nil
 	}
-	logger.Warnf("sftp_users table not found or inaccessible (%v). Attempting to apply ddl.sql", err)
-
-	ddlBytes, rerr := os.ReadFile(dbType + "_ddl.sql")
-	if rerr != nil {
-		logger.Errorf("Failed to read ddl.sql: %v", rerr)
-		return rerr
+	logger.Infof("sftp_users table is absent; applying initial schema")
+	ddlBytes, err := os.ReadFile(dbType + "_ddl.sql")
+	if err != nil { return fmt.Errorf("read %s_ddl.sql: %w", dbType, err) }
+	tx, err := db.Begin()
+	if err != nil { return fmt.Errorf("begin initial schema transaction: %w", err) }
+	defer tx.Rollback()
+	for _, statement := range splitSQLStatements(string(ddlBytes)) {
+		statement = strings.TrimSpace(statement)
+		if statement == "" { continue }
+		if _, err := tx.Exec(statement); err != nil { return fmt.Errorf("apply initial schema statement: %w", err) }
 	}
-	ddl := string(ddlBytes)
-
-	// Execute the DDL. Some drivers/drivers' Exec may not accept multiple statements;
-	// try Exec as-is first, then fallback to splitting on semicolon.
-	if _, execErr := db.Exec(ddl); execErr == nil {
-		logger.Infof("Applied ddl.sql successfully")
-		return nil
-	} else {
-		logger.Warnf("Exec of ddl.sql failed: %v — attempting split-exec", execErr)
-		// naive split; acceptable for simple SQL files
-		statements := splitSQLStatements(ddl)
-		tx, terr := db.Begin()
-		if terr != nil {
-			logger.Errorf("Failed to begin transaction for applying DDL: %v", terr)
-			return terr
-		}
-		for _, stmt := range statements {
-			if stmt = trimWhitespace(stmt); stmt == "" {
-				continue
-			}
-			if _, serr := tx.Exec(stmt); serr != nil {
-				_ = tx.Rollback()
-				logger.Errorf("Failed to execute statement: %v", serr)
-				return serr
-			}
-		}
-		if cerr := tx.Commit(); cerr != nil {
-			logger.Errorf("Failed to commit DDL transaction: %v", cerr)
-			return cerr
-		}
-		logger.Infof("Applied ddl.sql successfully (split-exec)")
-		return nil
-	}
+	if err := tx.Commit(); err != nil { return fmt.Errorf("commit initial schema: %w", err) }
+	logger.Infof("Applied initial user schema")
+	return nil
 }
 
 func splitSQLStatements(ddl string) []string {
