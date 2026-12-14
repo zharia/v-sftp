@@ -63,6 +63,19 @@ Aligned full-chunk writes (the normal SFTP write shape) are coalesced in memory 
 
 The file is not visible in `sftp_files` until `Close`. Close publishes metadata, replaces the live chunk set from staging, and deletes the staging rows in one transaction. Thus readers see either the previous complete file or the newly committed file, never a partially uploaded version. Failed publication leaves the staged data available for a retry. The staging table is created by the existing filesystem schema migration for both SQLite and PostgreSQL.
 
+### Buffered write-path measurements
+
+GitHub Actions run [#145](https://github.com/zharia/v-sftp/actions/runs/49307969573) measured the bounded 1 MiB coalescing buffer and direct publication of remaining buffered chunks inside the final atomic transaction.
+
+| Workload | SQLite disk | SQLite memory |
+|---|---:|---:|
+| Write 4 KiB | 767 µs, 38.6 KiB/op | 240 µs, 38.6 KiB/op |
+| Write 1 MiB | 6.57 ms, 1.07 MiB/op | 4.26 ms, 1.07 MiB/op |
+
+The preceding per-`WriteAt` transaction implementation measured 2.01 ms / 38.7 KiB for a 4 KiB disk write and 301 ms / 35.9 KiB for a 1 MiB disk write. Coalescing therefore cuts the 1 MiB disk-write time by roughly 46×, while also reducing the transaction count from one per 32 KiB packet to one bounded staging flush plus the final publication transaction. Directly publishing the final in-memory remainder avoids an unnecessary staging commit for small files.
+
+The 1 MiB write buffer is a deliberate bounded-memory trade-off: peak application buffering is independent of total file size, while a normal 1 MiB transfer can be assembled and committed in a small number of database transactions. These short CI measurements are comparative evidence, not production throughput guarantees.
+
 ### Abandoned write staging reclamation
 
 The staging table now carries an `updated_at` lease timestamp. Every successful aligned or partial `WriteAt` refreshes the lease. Schema initialisation reclaims staging rows older than seven days, which covers abandoned uploads left by process termination while avoiding aggressive cleanup in multi-node deployments. The migration adds the timestamp to existing staging tables and backfills pre-existing rows before applying expiry. Active writers are not reclaimed merely because another gateway instance starts.
