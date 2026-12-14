@@ -298,10 +298,10 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 // the file. Publication remains an atomic operation performed by Close.
 // Snapshot returns the current staged size and mode for FUSE getattr while
 // a newly-created inode is not yet published in the namespace.
-func (w *dbWriter) Snapshot() (int64, os.FileMode) {
+func (w *dbWriter) Snapshot() (int64, os.FileMode, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.size, w.mode
+	return w.size, w.mode, !w.closed
 }
 
 func (w *dbWriter) Sync() error {
