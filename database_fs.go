@@ -630,7 +630,7 @@ func (fs *databaseFileSystem) setattr(name string, mode *os.FileMode, size *int6
 	if size != nil && *size < 0 { return os.ErrInvalid }
 
 	if mode != nil { storedMode = int64(mode.Perm()) }
-	if modTime != nil { storedModTime = *modTime }
+	if modTime != nil { storedModTime = *modTime } else if size != nil { storedModTime = time.Now() }
 	if accessTime != nil { storedAccessTime = *accessTime }
 	if size != nil {
 		storedSize = *size
