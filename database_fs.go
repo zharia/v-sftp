@@ -234,6 +234,8 @@ func (r *dbBlobReaderAt) ReadAt(p []byte, off int64) (int, error) {
 
 type dbWriter struct {
 	mu sync.Mutex
+	leaseMu sync.Mutex
+	leaseErr error
 	fs *databaseFileSystem
 	name string
 	stageID string
@@ -260,9 +262,27 @@ const (
 )
 
 func (w *dbWriter) renewLease() error {
-	_, err := w.fs.db.Exec(w.fs.q(`UPDATE sftp_file_writer_leases SET lease_until=? WHERE user_id=? AND stage_id=?`),
-		time.Now().UTC().Add(databaseWriterLeaseDuration), w.fs.userID, w.stageID)
-	return err
+	result, err := w.fs.db.Exec(w.fs.q(`UPDATE sftp_file_writer_leases SET lease_until=? WHERE user_id=? AND stage_id=? AND lease_until>?`),
+		time.Now().UTC().Add(databaseWriterLeaseDuration), w.fs.userID, w.stageID, time.Now().UTC())
+	if err != nil { return err }
+	changed, err := result.RowsAffected()
+	if err != nil { return err }
+	if changed != 1 { return errors.New("database writer lease was lost or expired") }
+	return nil
+}
+
+func (w *dbWriter) recordLeaseFailure(err error) {
+	if err == nil { return }
+	w.leaseMu.Lock()
+	if w.leaseErr == nil { w.leaseErr = err }
+	w.leaseMu.Unlock()
+}
+
+func (w *dbWriter) checkLease() error {
+	w.leaseMu.Lock()
+	defer w.leaseMu.Unlock()
+	if w.leaseErr != nil { return fmt.Errorf("database writer lease is no longer valid: %w", w.leaseErr) }
+	return nil
 }
 
 func (w *dbWriter) startLeaseHeartbeat() {
@@ -275,7 +295,7 @@ func (w *dbWriter) startLeaseHeartbeat() {
 		for {
 			select {
 			case <-ticker.C:
-				_ = w.renewLease() // transient failures are retried next interval
+				if err := w.renewLease(); err != nil { w.recordLeaseFailure(err); return }
 			case <-w.leaseStop:
 				return
 			}
@@ -292,6 +312,7 @@ func (w *dbWriter) stopLeaseHeartbeat() {
 }
 
 func (w *dbWriter) flushStagedLocked() error {
+	if err := w.checkLease(); err != nil { return err }
 	if len(w.chunks) == 0 { return nil }
 	tx, err := w.fs.db.Begin()
 	if err != nil { return err }
@@ -396,6 +417,7 @@ func (w *dbWriter) Append(p []byte) (int, error) {
 
 func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 	if w.closed { return 0, os.ErrClosed }
+	if err := w.checkLease(); err != nil { return 0, err }
 	if off < 0 || off > int64(^uint64(0)>>1)-int64(len(p)) { return 0, os.ErrInvalid }
 	if len(p) == 0 { return 0, nil }
 	if w.chunks == nil { w.chunks = make(map[int64][]byte) }
@@ -479,6 +501,7 @@ func (w *dbWriter) TruncateZero() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed { return os.ErrClosed }
+	if err := w.checkLease(); err != nil { return err }
 	tx, err := w.fs.db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
@@ -498,6 +521,7 @@ func (w *dbWriter) Sync() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed { return os.ErrClosed }
+	if err := w.checkLease(); err != nil { return err }
 	return w.flushStagedLocked()
 }
 
@@ -505,9 +529,17 @@ func (w *dbWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed { return nil }
+	w.stopLeaseHeartbeat()
+	if err := w.checkLease(); err != nil { return err }
 	tx, err := w.fs.db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
+	leaseQuery := `SELECT 1 FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=? AND lease_until>?`
+	if strings.EqualFold(w.fs.dbType, "postgres") { leaseQuery += " FOR UPDATE" }
+	var leaseOK int
+	if err := tx.QueryRow(w.fs.q(leaseQuery), w.fs.userID, w.stageID, time.Now().UTC()).Scan(&leaseOK); err != nil {
+		return fmt.Errorf("writer lease is absent or expired; refusing publication: %w", err)
+	}
 	parent := w.fs.parent(w.name)
 	var parentOK int
 	if err = tx.QueryRow(w.fs.q("SELECT 1 FROM sftp_files WHERE user_id=? AND path=? AND is_directory=TRUE"), w.fs.userID, parent).Scan(&parentOK); err != nil {
@@ -563,7 +595,6 @@ func (w *dbWriter) Close() error {
 	w.chunks = nil
 	w.bufferedBytes = 0
 	w.closed = true
-	w.stopLeaseHeartbeat()
 	w.fs.unregisterWriter(w)
 	return nil
 }
