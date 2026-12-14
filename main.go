@@ -272,29 +272,101 @@ func main() {
 	}
 }
 
-// Load or create host key
+// loadOrCreateHostKey loads an existing persistent SSH host key or creates one
+// without following symlinks or overwriting a key created by another process.
 func loadOrCreateHostKey(path string) (ssh.Signer, error) {
-	if _, err := os.Stat(path); err == nil {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		return ssh.ParsePrivateKey(b)
+	if signer, err := loadHostKey(path); err == nil {
+		return signer, nil
+	} else if !os.IsNotExist(err) {
+		return nil, err
 	}
-	// generate new RSA key (not great for production; replace with persistent key)
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+
+	key, err := rsa.GenerateKey(rand.Reader, 3072)
+	if err != nil {
+		return nil, fmt.Errorf("generate SSH host key: %w", err)
+	}
+	der := x509.MarshalPKCS1PrivateKey(key)
+	encoded := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: der})
+	if len(encoded) == 0 {
+		return nil, fmt.Errorf("encode SSH host key")
+	}
+
+	// O_EXCL makes first-run creation race-safe and refuses to follow a
+	// pre-existing symlink or replace another process's newly-created key.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		if os.IsExist(err) {
+			return loadHostKey(path)
+		}
+		return nil, fmt.Errorf("create SSH host key: %w", err)
+	}
+	created := true
+	defer func() {
+		if created {
+			_ = os.Remove(path)
+		}
+	}()
+	if err := f.Chmod(0600); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("secure SSH host key permissions: %w", err)
+	}
+	if _, err := f.Write(encoded); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("write SSH host key: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("sync SSH host key: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return nil, fmt.Errorf("close SSH host key: %w", err)
+	}
+	created = false
+
+	// Parse the exact PEM bytes written to disk, not the DER payload.
+	signer, err := ssh.ParsePrivateKey(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("parse generated SSH host key: %w", err)
+	}
+	return signer, nil
+}
+
+// loadHostKey rejects symlinks, non-regular files, and broadly-readable
+// private keys before parsing the persisted PEM encoding.
+func loadHostKey(path string) (ssh.Signer, error) {
+	before, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	privDER := x509.MarshalPKCS1PrivateKey(key)
-	privBlock := &pem.Block{Type: "RSA PRIVATE KEY", Bytes: privDER}
-	f, err := os.Create(path)
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("SSH host key %q is not a regular file", path)
+	}
+	if runtime.GOOS != "windows" && before.Mode().Perm()&0077 != 0 {
+		return nil, fmt.Errorf("SSH host key %q has insecure permissions %04o; require 0600 or stricter", path, before.Mode().Perm())
+	}
+
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	if err := pem.Encode(f, privBlock); err != nil {
+	after, err := f.Stat()
+	if err != nil {
 		return nil, err
 	}
-	return ssh.ParsePrivateKey(privDER)
+	if !after.Mode().IsRegular() || !os.SameFile(before, after) {
+		return nil, fmt.Errorf("SSH host key %q changed while opening; refusing unsafe path", path)
+	}
+	if after.Size() <= 0 || after.Size() > 1<<20 {
+		return nil, fmt.Errorf("SSH host key %q has an invalid size", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	if err != nil {
+		return nil, fmt.Errorf("read SSH host key: %w", err)
+	}
+	signer, err := ssh.ParsePrivateKey(data)
+	if err != nil {
+		return nil, fmt.Errorf("parse SSH host key %q: %w", path, err)
+	}
+	return signer, nil
 }
