@@ -403,10 +403,16 @@ func ensureFileChunkSchema(db *sql.DB, dbType string) error {
 	}
 	if _, err := db.Exec("UPDATE sftp_file_write_staging SET updated_at=CURRENT_TIMESTAMP WHERE updated_at IS NULL"); err != nil { return err }
 	leaseDDL := `CREATE TABLE IF NOT EXISTS sftp_file_writer_leases (
-		user_id INTEGER NOT NULL, stage_id TEXT NOT NULL, lease_until TIMESTAMP NOT NULL,
+		user_id INTEGER NOT NULL, stage_id TEXT NOT NULL, lease_until TIMESTAMP NOT NULL, target_path TEXT,
 		PRIMARY KEY(user_id,stage_id))`
 	if _, err := db.Exec(leaseDDL); err != nil { return err }
+	leaseColumns, err := filesystemTableColumns(db, dbType, "sftp_file_writer_leases")
+	if err != nil { return err }
+	if !leaseColumns["target_path"] {
+		if _, err := db.Exec("ALTER TABLE sftp_file_writer_leases ADD COLUMN target_path TEXT"); err != nil { return err }
+	}
 	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_sftp_file_writer_leases_expiry ON sftp_file_writer_leases(lease_until)"); err != nil { return err }
+	if _, err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_sftp_file_writer_leases_exclusive_path ON sftp_file_writer_leases(user_id,target_path) WHERE target_path IS NOT NULL"); err != nil { return err }
 	// Adopt legacy staging rows from their last write timestamp.
 	legacyLeaseQuery := `INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until)
 		SELECT user_id,stage_id,MAX(updated_at) + INTERVAL '7 days' FROM sftp_file_write_staging
