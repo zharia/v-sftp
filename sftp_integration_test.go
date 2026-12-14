@@ -118,7 +118,7 @@ func TestSFTPProtocolFilesystemUploadDownloadAndConfinement(t *testing.T) {
 	if err := appender.Close(); err != nil { t.Fatal(err) }
 	if _, err := client.OpenFile("protocol.bin", os.O_WRONLY|os.O_CREATE|os.O_EXCL); err == nil { t.Fatal("filesystem exclusive create opened existing file") }
 	if err := client.Truncate("protocol.bin", 0); err != nil { t.Fatalf("filesystem zero-length truncate: %v", err) }
-	info, err = client.Stat("protocol.bin")
+	info, err := client.Stat("protocol.bin")
 	if err != nil || info.Size() != 0 { t.Fatalf("filesystem stat after zero-length truncate: info=%v err=%v", info, err) }
 	if err := client.Rename("protocol.bin", "renamed.bin"); err != nil { t.Fatal(err) }
 	if err := client.Remove("renamed.bin"); err != nil { t.Fatal(err) }
