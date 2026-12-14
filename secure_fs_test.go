@@ -117,3 +117,20 @@ func TestOpenUserFilesystemRootRejectsEscapingRootSymlink(t *testing.T) {
 		t.Fatal("user root symlink escaping BASE_FS_ROOT unexpectedly opened")
 	}
 }
+
+func TestOpenUserFilesystemRootRejectsCrossAccountSymlink(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+	bobRoot := filepath.Join(base, "bob")
+	if err := os.MkdirAll(bobRoot, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(bobRoot, filepath.Join(base, "alice")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	user := &User{Username: "alice", RootPath: filepath.Join(base, "alice")}
+	if root, err := openUserFilesystemRoot(user); err == nil {
+		root.Close()
+		t.Fatal("alice root symlink to bob's directory unexpectedly opened")
+	}
+}
