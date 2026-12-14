@@ -74,17 +74,17 @@ Run [#84](https://github.com/zharia/v-sftp/actions/runs/49301557064) also measur
 The database backend includes these changes:
 
 - Opening a read handle combines the access-time update with retrieval of the row ID, file type, and size in one `UPDATE ... RETURNING` statement.
-- `dbBlobReaderAt` implements ranged reads using a reusable prepared `substr(content, offset, length)` statement. It fetches only the requested byte range from the database result rather than materialising the complete BLOB for every SFTP read. The reader is anchored to the stable row ID, so a directory rename does not invalidate an already-open reader.
-- Range reads reduce application-side allocation substantially, but `substr` is not SQLite's incremental BLOB API: the engine may still do work proportional to the BLOB size. The measured 32 KiB read from a 1 MiB file remains materially slower than a host-filesystem read; treat this as an allocation reduction and a first step, not as zero-copy streaming.
+- `dbBlobReaderAt` reads from a portable `sftp_file_chunks` table, selecting only the independently stored 32 KiB chunks intersecting the requested range. The reader is anchored to the stable row ID, so a directory rename does not invalidate an already-open reader.
+- Range reads now avoid SQL substring extraction and whole-BLOB materialisation. A request may fetch up to one chunk of alignment overhead (32 KiB chunks); multi-chunk requests fetch only the intersecting chunks. This is bounded database I/O, not zero-copy: each returned chunk is still materialised by `database/sql`.
 - Writes grow the staging buffer geometrically rather than repeatedly allocating zero-filled growth slices for each 32 KiB write chunk.
 - Writer creation checks only the existing target's directory flag; it no longer loads an existing file's BLOB just to decide whether the target is a directory.
 - Remove and rename existence/type checks use metadata-only queries rather than fetching payloads.
 - Renaming a file or directory subtree is a single set-based SQL `UPDATE` of `path` and `parent_path`. It neither reads nor rewrites descendant BLOBs and retains row IDs for open readers.
 - A persisted, indexed `parent_path` column scopes directory listings to direct children. Startup migration adds the column to existing databases, backfills only legacy nested paths, and creates `(user_id,parent_path)` index. Directory validation and listing share one metadata-only query; parent-directory checks during create/write also use metadata-only `stat`. SFTP `RMDIR` rejects non-empty directories using a single indexed direct-child lookup and deletes only an empty directory; it no longer recursively removes a subtree.
-- `setstat` reads metadata without loading the BLOB. It fetches and rewrites the payload only when the requested regular-file size actually changes.
+- `setstat` reads metadata without loading payloads. Chunked files are truncated by deleting surplus chunk rows and trimming the final chunk; extensions are represented as zero-filled sparse ranges.
 - `stat` queries metadata columns directly and never loads the BLOB.
 
-These changes are covered by the Go test suite and allocation benchmarks. The ranged reader is portable across the configured SQLite and PostgreSQL backends through their `substr(BLOB/bytea, start, length)` support. A lower-level incremental BLOB API or chunked on-disk representation remains a possible next step if range-read latency warrants the additional backend and schema complexity.
+These changes are covered by the Go test suite and allocation benchmarks. Chunk storage and range selection use ordinary SQL supported by both configured SQLite and PostgreSQL backends. Startup migration atomically moves legacy inline BLOBs into 32 KiB chunks and clears the old payload column. New writes and file removals update chunk rows transactionally.
 
 ## Interpretation and limitations
 
@@ -100,31 +100,7 @@ These changes are covered by the Go test suite and allocation benchmarks. The ra
 The Go storage benchmarks:
 
 ```sh
-go test -run '^
-
-The lwext4 benchmark requires Linux, a C compiler, CMake, and Make:
-
-```sh
-git clone https://github.com/gkostka/lwext4.git
-cd lwext4
-git checkout b2d8fe025940cf4091fc40334aedd64d56034cdc
-make generic
-cmake --build build_generic --target lwext4 --parallel 2
-cd ..
-cc -O2 -pthread \
-  -Ilwext4/include \
-  -Ilwext4/build_generic/include \
-  -Ilwext4/examples/blockdev-template \
-  bench/lwext4-ramfs/main.c \
-  lwext4/examples/blockdev-template/my_blockdev.c \
-  lwext4/examples/blockdev-template/ram_storage.c \
-  lwext4/build_generic/src/liblwext4.a \
-  -o lwext4-ramfs-bench
-./lwext4-ramfs-bench
-```
-
-Keep the lwext4 commit, filesystem geometry, journal setting, RAM-disk size, compiler, and optimisation flags fixed between runs.
- -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5
+go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5
 ```
 
 The ranged-read workload now sweeps 4, 16, 32, 64, 256, and 1,024 KiB requests against the same 1 MiB fixture. This identifies the latency/allocation crossover and prevents tuning the SQL read strategy around a single arbitrary 32 KiB request size.
