@@ -215,6 +215,7 @@ type dbWriter struct {
 	baseFileID int64
 	baseSize int64
 	preserveBase bool
+	appendOnly bool
 	closed bool
 }
 
@@ -309,6 +310,21 @@ func (w *dbWriter) ReadAt(p []byte, off int64) (int, error) {
 func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.writeAtLocked(p, off)
+}
+
+// Append serialises append writes on this open handle. Concurrent append
+// handles use optimistic publication and reject stale writers rather than
+// overwriting another append.
+func (w *dbWriter) Append(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed { return 0, os.ErrClosed }
+	w.appendOnly = true
+	return w.writeAtLocked(p, w.size)
+}
+
+func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 	if w.closed { return 0, os.ErrClosed }
 	if off < 0 || off > int64(^uint64(0)>>1)-int64(len(p)) { return 0, os.ErrInvalid }
 	if len(p) == 0 { return 0, nil }
@@ -421,6 +437,7 @@ func (w *dbWriter) Close() error {
 		if errors.Is(err, sql.ErrNoRows) { return os.ErrNotExist }
 		if err != nil { return err }
 		if fileID != w.baseFileID { return os.ErrExist }
+		if w.appendOnly && currentSize != w.baseSize { return errors.New("append conflict") }
 		if currentSize > w.size { w.size = currentSize }
 		if _, err = tx.Exec(w.fs.q("UPDATE sftp_files SET mode=?,size=?,mod_time=COALESCE(?,CURRENT_TIMESTAMP),access_time=COALESCE(?,access_time) WHERE user_id=? AND id=?"),
 			int64(w.mode.Perm()), w.size, w.modTime, w.accessTime, w.fs.userID, fileID); err != nil { return err }
