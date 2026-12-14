@@ -173,6 +173,17 @@ func ensureFilesystemSchema(db *sql.DB, dbType string) error {
 	if _, err := db.Exec(ddl); err != nil {
 		return err
 	}
+	stagingDDL := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS sftp_file_write_staging (
+		user_id INTEGER NOT NULL,
+		stage_id TEXT NOT NULL,
+		chunk_index BIGINT NOT NULL,
+		content %s NOT NULL,
+		PRIMARY KEY(user_id,stage_id,chunk_index)
+	)`, payloadType)
+	if !strings.EqualFold(dbType, "postgres") {
+		stagingDDL = strings.Replace(stagingDDL, "chunk_index BIGINT", "chunk_index INTEGER", 1)
+	}
+	if _, err := db.Exec(stagingDDL); err != nil { return err }
 	if err := ensureFilesystemParentPath(db, dbType); err != nil { return err }
 	return ensureFileChunkSchema(db, dbType)
 }
