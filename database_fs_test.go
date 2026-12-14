@@ -190,7 +190,7 @@ func TestDatabaseFilesystemReadAtFetchesRequestedRanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	chunk := make([]byte, 32*1024)
-	offset := int64(384 * 1024)
+	offset := int64(databaseFileChunkSize - 123) // deliberately cross a chunk boundary
 	n, err := reader.ReadAt(chunk, offset)
 	if err != nil {
 		t.Fatalf("range read: %v", err)
