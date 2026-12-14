@@ -154,7 +154,7 @@ go test ./...
 go build ./...
 ```
 
-The storage benchmark suite compares the host filesystem, an in-process memory filesystem (Afero MemMapFs), SQLite stored on disk, and SQLite in memory. It measures 4 KiB and 1 MiB reads/writes, metadata stat operations on small and 1 MiB files, and listing a directory containing 100 files. It also measures filesystem writes with an explicit `fsync` (`filesystem-sync`), since the server's normal filesystem path only closes the file whereas SQLite commits transactions using its configured durability guarantees. Setup and fixture creation are excluded from timed sections; allocation counts and throughput are reported by Go's benchmark runner.
+The storage benchmark suite compares the host filesystem, an in-process map-backed memory filesystem, SQLite stored on disk, and SQLite in memory. It measures 4 KiB and 1 MiB reads/writes, metadata stat operations on small and 1 MiB files, and listing a directory containing 100 files. It also measures filesystem writes with an explicit `fsync` (`filesystem-sync`), since the server's normal filesystem path only closes the file whereas SQLite commits transactions using its configured durability guarantees. Setup and fixture creation are excluded from timed sections; allocation counts and throughput are reported by Go's benchmark runner.
 
 See [BENCHMARKS.md](BENCHMARKS.md) for the initial CI baseline and interpretation. Run the full comparison locally:
 
@@ -230,7 +230,7 @@ MIT License — see LICENSE for details.
 - None currently. -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5 > storage-bench.txt
 ```
 
-The benchmark names identify the backend and operation. `filesystem-memory` uses Afero MemMapFs, a pure Go in-process RAM filesystem. `sqlite-memory` uses SQLite's `:memory:` mode and a single connection; it is not representative of a remote PostgreSQL server. Neither is equivalent to Linux tmpfs; see [BENCHMARKS.md](BENCHMARKS.md) for the distinction. Disk-backed results depend on the host filesystem, storage device, SQLite journaling/synchronous settings, and cache state. The ordinary filesystem write benchmark is a page-cache/Close baseline; compare SQLite commit durability against `filesystem-sync` as well. Benchmark output should therefore be compared on the same machine and under the same conditions. CI runs a shorter one-second sample of the suite on pushes to maintained branches.
+The benchmark names identify the backend and operation. `filesystem-memory` uses the benchmark's dependency-free, map-backed Go filesystem. It is distinct from a kernel VFS and Linux tmpfs. `sqlite-memory` uses SQLite's `:memory:` mode and a single connection; it is not representative of a remote PostgreSQL server. Neither is equivalent to Linux tmpfs; see [BENCHMARKS.md](BENCHMARKS.md) for the distinction. Disk-backed results depend on the host filesystem, storage device, SQLite journaling/synchronous settings, and cache state. The ordinary filesystem write benchmark is a page-cache/Close baseline; compare SQLite commit durability against `filesystem-sync` as well. Benchmark output should therefore be compared on the same machine and under the same conditions. CI runs a shorter one-second sample of the suite on pushes to maintained branches.
 
 These are storage-layer benchmarks, not end-to-end SFTP network benchmarks: SSH encryption, packet framing, client behaviour, and network latency are intentionally excluded.
 
