@@ -320,6 +320,25 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	if info.Size() != 0 { t.Fatalf("mounted file size after truncate = %d, want 0", info.Size()) }
 	if info.Mode().Perm() != 0600 { t.Fatalf("mounted file mode = %o, want 600", info.Mode().Perm()) }
 	if err := os.Remove(renamed); err != nil { t.Fatal(err) }
+
+	// A directory move must also rebind writers opened below that directory.
+	if err := os.Mkdir(filepath.Join(mountpoint, "before"), 0755); err != nil { t.Fatal(err) }
+	nested := filepath.Join(mountpoint, "before", "nested.txt")
+	if err := os.WriteFile(nested, []byte("initial"), 0640); err != nil { t.Fatal(err) }
+	nestedWriter, err := os.OpenFile(nested, os.O_WRONLY, 0)
+	if err != nil { t.Fatalf("open nested file before directory rename: %v", err) }
+	if err := os.Rename(filepath.Join(mountpoint, "before"), filepath.Join(mountpoint, "after")); err != nil {
+		nestedWriter.Close()
+		t.Fatalf("rename directory with open descendant: %v", err)
+	}
+	if n, err := nestedWriter.WriteAt([]byte("updated"), 0); err != nil || n != len("updated") {
+		nestedWriter.Close()
+		t.Fatalf("write through descendant handle after directory rename = %d, %v", n, err)
+	}
+	if err := nestedWriter.Close(); err != nil { t.Fatalf("release descendant writer after directory rename: %v", err) }
+	nestedData, err := os.ReadFile(filepath.Join(mountpoint, "after", "nested.txt"))
+	if err != nil { t.Fatalf("read descendant after directory rename: %v", err) }
+	if string(nestedData) != "updated" { t.Fatalf("renamed directory descendant content = %q, want updated", nestedData) }
 }
 
 
