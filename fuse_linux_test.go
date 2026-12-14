@@ -259,6 +259,9 @@ func TestDatabaseFuseSetattrRejectsActiveWriter(t *testing.T) {
 
 func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	if _, err := os.Stat("/dev/fuse"); err != nil {
+		if os.Getenv("REQUIRE_FUSE_MOUNT") == "1" {
+			t.Fatalf("kernel FUSE device is required for this acceptance run: %v", err)
+		}
 		t.Skipf("kernel FUSE device unavailable: %v", err)
 	}
 	store, db := testDatabaseFS(t)
@@ -274,7 +277,12 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	server, err := fusefs.Mount(mountpoint, root, &fusefs.Options{
 		MountOptions:fuse.MountOptions{FsName:"v-sftp-test", Name:"v-sftp integration test", Options:nil},
 	})
-	if err != nil { t.Skipf("FUSE mount unavailable in this environment: %v", err) }
+	if err != nil {
+		if os.Getenv("REQUIRE_FUSE_MOUNT") == "1" {
+			t.Fatalf("FUSE mount is required for this acceptance run: %v", err)
+		}
+		t.Skipf("FUSE mount unavailable in this environment: %v", err)
+	}
 	defer func() {
 		if err := server.Unmount(); err != nil { t.Errorf("unmount FUSE test mount: %v", err) }
 	}()
