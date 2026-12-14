@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -119,60 +119,57 @@ func main() {
 	if err != nil {
 		logger.Fatalf("Failed to load or create host key: %v", err)
 	}
+	authLimiter := newAuthAttemptLimiter(10, time.Minute, 4096)
 	sshConfig := &ssh.ServerConfig{
 		NoClientAuth: false,
 		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
-			logger.Infof("Password auth attempt for user: %s", c.User())
+			if !authLimiter.Allow(c.RemoteAddr().String(), time.Now()) { return nil, errors.New("authentication failed") }
 			cxt, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			user, err := store.FetchUserByUsername(cxt, c.User())
 			if err != nil {
-				logger.Warnf("User %s not found: %v", c.User(), err)
-				return nil, err
+				logger.Warnf("Password authentication lookup failed: %v", err)
+				return nil, errors.New("authentication failed")
 			}
 			if user.Disabled {
-				logger.Warnf("User %s is disabled", c.User())
-				return nil, fmt.Errorf("user disabled")
+				return nil, errors.New("authentication failed")
 			}
 			if !user.PasswordHash.Valid {
-				logger.Warnf("User %s has no password set", c.User())
-				return nil, fmt.Errorf("no password set")
+				return nil, errors.New("authentication failed")
 			}
 			//use bcrypt to compare password
 			if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash.String), pass); err != nil {
-				logger.Warnf("Invalid password for user %s: %v", c.User(), err)
-				return nil, fmt.Errorf("invalid password")
+				logger.Warnf("Password authentication rejected")
+				return nil, errors.New("authentication failed")
 			}
 			//attach user info to session
 			perms := &ssh.Permissions{Extensions: map[string]string{"username": user.Username}}
 			return perms, nil
 		},
 		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-			logger.Infof("Public key auth attempt for user: %s", c.User())
+			if !authLimiter.Allow(c.RemoteAddr().String(), time.Now()) { return nil, errors.New("authentication failed") }
 			cxt, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			user, err := store.FetchUserByUsername(cxt, c.User())
 			if err != nil {
-				logger.Warnf("User %s not found: %v", c.User(), err)
-				return nil, err
+				logger.Warnf("Public-key authentication lookup failed: %v", err)
+				return nil, errors.New("authentication failed")
 			}
 			if user.Disabled {
-				logger.Warnf("User %s is disabled", c.User())
-				return nil, fmt.Errorf("user disabled")
+				return nil, errors.New("authentication failed")
 			}
 			if !user.PublicKey.Valid {
-				logger.Warnf("User %s has no public key set", c.User())
-				return nil, fmt.Errorf("no public key set")
+				return nil, errors.New("authentication failed")
 			}
 			authorizedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(user.PublicKey.String))
 			if err != nil {
-				logger.Warnf("Invalid public key for user %s: %v", c.User(), err)
-				return nil, fmt.Errorf("invalid public key")
+				logger.Warnf("Stored public-key configuration is invalid: %v", err)
+				return nil, errors.New("authentication failed")
 			}
 			// compare marshaled keys to avoid depending on ssh.KeysEqual
 			if !bytes.Equal(key.Marshal(), authorizedKey.Marshal()) {
-				logger.Warnf("Public key mismatch for user %s", c.User())
-				return nil, fmt.Errorf("public key mismatch")
+				logger.Warnf("Public-key authentication rejected")
+				return nil, errors.New("authentication failed")
 			}
 			//attach user info to session
 			perms := &ssh.Permissions{Extensions: map[string]string{"username": user.Username}}
@@ -186,19 +183,30 @@ func main() {
 		logger.Fatalf("Failed to listen on %s: %v", listenAddr, err)
 	}
 	logger.Infof("Listening on %s", listenAddr)
+	connectionSlots := make(chan struct{}, 256)
 	for {
 		nConn, err := listener.Accept()
 		if err != nil {
 			logger.Errorf("Failed to accept incoming connection: %v", err)
 			continue
 		}
+		select {
+		case connectionSlots <- struct{}{}:
+		default:
+			logger.Warn("Connection limit reached; rejecting new connection")
+			_ = nConn.Close()
+			continue
+		}
 		go func(conn net.Conn) {
 			defer conn.Close()
+			defer func() { <-connectionSlots }()
+			_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 			sshConn, chans, reqs, err := ssh.NewServerConn(conn, sshConfig)
 			if err != nil {
 				logger.Errorf("Failed to handshake: %v", err)
 				return
 			}
+			_ = conn.SetDeadline(time.Time{})
 			logger.Infof("New SSH connection from %s (%s)", sshConn.RemoteAddr(), sshConn.ClientVersion())
 			// Discard global requests
 			go ssh.DiscardRequests(reqs)
