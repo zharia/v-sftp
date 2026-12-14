@@ -144,8 +144,8 @@ func (r *dbBlobReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	lastChunk := (off + want - 1) / databaseFileChunkSize
 	clear(p[:want])
 
-	// The common SFTP read is one aligned 32 KiB chunk. A prepared QueryRow
-	// avoids the Rows iterator and per-row bookkeeping for this hot path.
+	// The common SFTP read is contained in one 32 KiB chunk. A cached prepared
+	// query and RawBytes avoid reparsing SQL and avoid an extra payload copy.
 	if firstChunk == lastChunk {
 		r.fs.readChunkOnce.Do(func() {
 			r.fs.readChunkStmt, r.fs.readChunkErr = r.fs.db.Prepare(r.fs.q(`SELECT content
@@ -154,16 +154,27 @@ func (r *dbBlobReaderAt) ReadAt(p []byte, off int64) (int, error) {
 		if r.fs.readChunkErr != nil {
 			return 0, r.fs.readChunkErr
 		}
-		var data []byte
-		err := r.fs.readChunkStmt.QueryRow(r.fs.userID, r.rowID, firstChunk).Scan(&data)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		rows, err := r.fs.readChunkStmt.Query(r.fs.userID, r.rowID, firstChunk)
+		if err != nil {
 			return 0, err
 		}
-		if err == nil {
+		if rows.Next() {
+			var data sql.RawBytes
+			if err := rows.Scan(&data); err != nil {
+				rows.Close()
+				return 0, err
+			}
 			start := off - firstChunk*databaseFileChunkSize
 			if start < int64(len(data)) {
 				copy(p[:want], data[start:])
 			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if err := rows.Close(); err != nil {
+			return 0, err
 		}
 	} else {
 		rows, err := r.fs.db.Query(r.fs.q(`SELECT chunk_index,content FROM sftp_file_chunks
