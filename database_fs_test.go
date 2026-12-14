@@ -18,6 +18,7 @@ func testDatabaseFS(t *testing.T) (*databaseFileSystem, *sql.DB) {
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id INTEGER NOT NULL,
 		path TEXT NOT NULL,
+		parent_path TEXT NOT NULL DEFAULT '',
 		is_directory BOOLEAN NOT NULL,
 		content BLOB,
 		mode INTEGER NOT NULL,
