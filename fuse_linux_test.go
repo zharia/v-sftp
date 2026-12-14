@@ -386,3 +386,75 @@ func TestDatabaseFuseEnforcesOwnerModeBits(t *testing.T) {
 		t.Fatalf("readdir in non-readable directory = %v, want EACCES", errno)
 	}
 }
+
+
+func TestDatabaseFuseActiveHandleTruncateAndExtend(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	payload := []byte("original bytes beyond the new end must never reappear")
+	seed, err := store.write("truncate.txt")
+	if err != nil { t.Fatal(err) }
+	if _, err := seed.WriteAt(payload, 0); err != nil { t.Fatal(err) }
+	if err := seed.(io.Closer).Close(); err != nil { t.Fatal(err) }
+
+	node := &databaseFuseNode{store:store, name:"truncate.txt", perms:PermRead | PermWrite}
+	handle, _, errno := node.Open(context.Background(), uint32(syscall.O_WRONLY))
+	if errno != 0 { t.Fatalf("open writer: %v", errno) }
+	fh := handle.(*databaseFuseHandle)
+	shrink := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_SIZE, Size:5}}
+	if errno := node.Setattr(context.Background(), fh, shrink, &fuse.AttrOut{}); errno != 0 { t.Fatalf("shrink active writer: %v", errno) }
+	extend := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_SIZE, Size:9}}
+	if errno := node.Setattr(context.Background(), fh, extend, &fuse.AttrOut{}); errno != 0 { t.Fatalf("extend active writer: %v", errno) }
+	if errno := fh.Release(context.Background()); errno != 0 { t.Fatalf("release after truncate: %v", errno) }
+
+	reader, err := store.read("truncate.txt")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, 9)
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read truncated file = %d, %v", n, err) }
+	want := []byte{'o','r','i','g','i',0,0,0,0}
+	if string(got) != string(want) { t.Fatalf("truncate then extend = %v, want %v", got, want) }
+}
+
+func TestDatabaseFuseOpenHandlesKeepTheirOwnWriterForSetattr(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	seed, err := store.write("multi-handle.txt")
+	if err != nil { t.Fatal(err) }
+	if _, err := seed.WriteAt([]byte("abcdefghij"), 0); err != nil { t.Fatal(err) }
+	if err := seed.(io.Closer).Close(); err != nil { t.Fatal(err) }
+
+	node := &databaseFuseNode{store:store, name:"multi-handle.txt", perms:PermRead | PermWrite}
+	firstRaw, _, errno := node.Open(context.Background(), uint32(syscall.O_WRONLY))
+	if errno != 0 { t.Fatal(errno) }
+	secondRaw, _, errno := node.Open(context.Background(), uint32(syscall.O_WRONLY))
+	if errno != 0 { t.Fatal(errno) }
+	first, second := firstRaw.(*databaseFuseHandle), secondRaw.(*databaseFuseHandle)
+	truncate := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_SIZE, Size:3}}
+	if errno := node.Setattr(context.Background(), first, truncate, &fuse.AttrOut{}); errno != 0 { t.Fatalf("setattr first handle: %v", errno) }
+	if errno := first.Release(context.Background()); errno != 0 { t.Fatalf("release first handle: %v", errno) }
+	if errno := second.Release(context.Background()); errno != syscall.EAGAIN { t.Fatalf("stale second handle release = %v, want EAGAIN", errno) }
+}
+
+func TestDatabaseFuseRejectsInvalidPathComponents(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite | PermDelete}
+	for _, name := range []string{"", ".", "..", "../escape", "nested/name", `nested\\escape`} {
+		if _, errno := root.Lookup(context.Background(), name, &fuse.EntryOut{}); errno != syscall.EINVAL { t.Errorf("Lookup(%q) = %v, want EINVAL", name, errno) }
+		if _, errno := root.Mkdir(context.Background(), name, 0755, &fuse.EntryOut{}); errno != syscall.EINVAL { t.Errorf("Mkdir(%q) = %v, want EINVAL", name, errno) }
+		if errno := root.Unlink(context.Background(), name); errno != syscall.EINVAL { t.Errorf("Unlink(%q) = %v, want EINVAL", name, errno) }
+		if errno := root.Rmdir(context.Background(), name); errno != syscall.EINVAL { t.Errorf("Rmdir(%q) = %v, want EINVAL", name, errno) }
+	}
+}
+
+func TestDatabaseFuseCreateHonoursExclusiveOpen(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite | PermDelete}
+	_, handle, _, errno := root.Create(context.Background(), "exclusive.txt", uint32(syscall.O_WRONLY|syscall.O_EXCL), 0640, &fuse.EntryOut{})
+	if errno != 0 { t.Fatalf("first exclusive create = %v", errno) }
+	if errno := handle.(*databaseFuseHandle).Release(context.Background()); errno != 0 { t.Fatalf("release exclusive create: %v", errno) }
+	if _, _, _, errno := root.Create(context.Background(), "exclusive.txt", uint32(syscall.O_WRONLY|syscall.O_EXCL), 0640, &fuse.EntryOut{}); errno != syscall.EEXIST {
+		t.Fatalf("second exclusive create = %v, want EEXIST", errno)
+	}
+}
