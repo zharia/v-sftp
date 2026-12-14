@@ -252,7 +252,7 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
 	reader, err := n.store.read(n.currentPath())
 	if err != nil { return nil, 0, fuseErr(err) }
-	return &databaseFuseHandle{reader:reader}, fuse.FOPEN_KEEP_CACHE, 0
+	return &databaseFuseHandle{reader:reader}, fuse.FOPEN_DIRECT_IO, 0
 }
 
 func (n *databaseFuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
@@ -415,7 +415,10 @@ func runDatabaseFuse(store *UserStore, username, mountpoint string) error {
 	dbfs := &databaseFileSystem{db:store.db, dbType:store.dbType, userID:user.ID}
 	if err := dbfs.ensureRoot(); err != nil { return err }
 	root := &databaseFuseNode{store:dbfs, name:"", perms:user.Perms}
+	noCache := time.Duration(0)
 	server, err := fs.Mount(absoluteMountpoint, root, &fs.Options{
+		EntryTimeout: &noCache,
+		AttrTimeout: &noCache,
 		MountOptions: fuse.MountOptions{
 			FsName:"v-sftp",
 			Name:"v-sftp database view",
