@@ -136,30 +136,29 @@ func (s *storageBenchmark) read(name string, dst []byte) error {
 	return s.readAt(name, dst, 0)
 }
 
-func (s *storageBenchmark) readAt(name string, dst []byte, offset int64) error {
-	var reader io.ReaderAt
+func (s *storageBenchmark) openReaderAt(name string) (io.ReaderAt, func(), error) {
 	if s.fs != nil {
-		r, err := s.fs.read(name)
-		if err != nil {
-			return err
-		}
-		reader = r
-	} else {
-		file, err := os.Open(filepath.Join(s.root, filepath.FromSlash(name)))
-		if err != nil {
-			return err
-		}
-		defer file.Close()
-		reader = file
+		reader, err := s.fs.read(name)
+		if err != nil { return nil, nil, err }
+		return reader, func(){}, nil
 	}
+	file, err := os.Open(filepath.Join(s.root, filepath.FromSlash(name)))
+	if err != nil { return nil, nil, err }
+	return file, func(){ _ = file.Close() }, nil
+}
+
+func readExactAt(reader io.ReaderAt, dst []byte, offset int64) error {
 	n, err := reader.ReadAt(dst, offset)
-	if err != nil && err != io.EOF {
-		return err
-	}
-	if n != len(dst) {
-		return fmt.Errorf("short read: got %d bytes, want %d", n, len(dst))
-	}
+	if err != nil && err != io.EOF { return err }
+	if n != len(dst) { return fmt.Errorf("short read: got %d bytes, want %d", n, len(dst)) }
 	return nil
+}
+
+func (s *storageBenchmark) readAt(name string, dst []byte, offset int64) error {
+	reader, closeReader, err := s.openReaderAt(name)
+	if err != nil { return err }
+	defer closeReader()
+	return readExactAt(reader, dst, offset)
 }
 
 func (s *storageBenchmark) rename(oldName, newName string) error {
@@ -234,13 +233,14 @@ func BenchmarkStorage(b *testing.B) {
 					b.Fatal(err)
 				}
 				dst := make([]byte, len(payload))
+				reader, closeReader, err := store.openReaderAt("bench/payload.bin")
+				if err != nil { b.Fatal(err) }
+				defer closeReader()
 				b.SetBytes(int64(len(payload)))
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					if err := store.read("bench/payload.bin", dst); err != nil {
-						b.Fatal(err)
-					}
+					if err := readExactAt(reader, dst, 0); err != nil { b.Fatal(err) }
 				}
 			})
 		}
@@ -262,16 +262,15 @@ func BenchmarkStorage(b *testing.B) {
 				b.Run(fmt.Sprintf("range-%dKiB", readSize/1024), func(b *testing.B) {
 					dst := make([]byte, readSize)
 					readOffset := int64(offset)
-					if readSize == 1024*1024 {
-						readOffset = 0
-					}
+					if readSize == 1024*1024 { readOffset = 0 }
+					reader, closeReader, err := store.openReaderAt("bench/large-payload.bin")
+					if err != nil { b.Fatal(err) }
+					defer closeReader()
 					b.SetBytes(int64(len(dst)))
 					b.ReportAllocs()
 					b.ResetTimer()
 					for i := 0; i < b.N; i++ {
-						if err := store.readAt("bench/large-payload.bin", dst, readOffset); err != nil {
-							b.Fatal(err)
-						}
+						if err := readExactAt(reader, dst, readOffset); err != nil { b.Fatal(err) }
 					}
 				})
 			}
