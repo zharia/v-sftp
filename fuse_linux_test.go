@@ -453,7 +453,7 @@ func TestDatabaseFuseCreateHonoursExclusiveOpen(t *testing.T) {
 	store, db := testDatabaseFS(t)
 	defer db.Close()
 	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite | PermDelete}
-	_ = fs.NewNodeFS(root, &fs.Options{}) // Attach the inode bridge for direct Create calls.
+	_ = fusefs.NewNodeFS(root, &fusefs.Options{}) // Attach the inode bridge for direct Create calls.
 	_, handle, _, errno := root.Create(context.Background(), "exclusive.txt", uint32(syscall.O_WRONLY|syscall.O_EXCL), 0640, &fuse.EntryOut{})
 	if errno != 0 { t.Fatalf("first exclusive create = %v", errno) }
 	if _, _, _, errno := root.Create(context.Background(), "exclusive.txt", uint32(syscall.O_WRONLY|syscall.O_EXCL), 0640, &fuse.EntryOut{}); errno != syscall.EEXIST {
