@@ -80,19 +80,31 @@ func (m *memoryFilesystem) ReadDir(name string) error {
 		return os.ErrNotExist
 	}
 	prefix := strings.TrimSuffix(name, "/") + "/"
+	children := make(map[string]struct{})
 	for path := range m.files {
 		if strings.HasPrefix(path, prefix) {
-			return nil
+			remainder := strings.TrimPrefix(path, prefix)
+			if remainder != "" {
+				children[strings.SplitN(remainder, "/", 2)[0]] = struct{}{}
+			}
 		}
 	}
 	for path := range m.dirs {
 		if strings.HasPrefix(path, prefix) && path != name {
-			return nil
+			remainder := strings.TrimPrefix(path, prefix)
+			if remainder != "" {
+				children[strings.SplitN(remainder, "/", 2)[0]] = struct{}{}
+			}
 		}
 	}
+	// Materialise the complete directory result, as os.ReadDir does.
+	entries := make([]string, 0, len(children))
+	for child := range children {
+		entries = append(entries, child)
+	}
+	_ = entries
 	return nil
 }
-
 // These benchmarks compare the storage operations beneath the SFTP protocol.
 // Setup, schema creation, and fixture population are deliberately excluded
 // from timed regions. Run with:
