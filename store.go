@@ -319,10 +319,23 @@ func ensureFileChunkSchema(db *sql.DB, dbType string) error {
 		stage_id TEXT NOT NULL,
 		chunk_index BIGINT NOT NULL,
 		content %s NOT NULL,
+		updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		PRIMARY KEY(user_id,stage_id,chunk_index)
 	)`, payloadType)
 	if !isPostgres { stagingDDL = strings.Replace(stagingDDL, "chunk_index BIGINT", "chunk_index INTEGER", 1) }
 	if _, err := db.Exec(stagingDDL); err != nil { return err }
+
+	// Upgrade staging tables created before leases were tracked. Keep the
+	// column nullable during ALTER for SQLite compatibility, then backfill.
+	columns, err := filesystemTableColumns(db, dbType, "sftp_file_write_staging")
+	if err != nil { return err }
+	if !columns["updated_at"] {
+		if _, err := db.Exec("ALTER TABLE sftp_file_write_staging ADD COLUMN updated_at TIMESTAMP"); err != nil { return err }
+	}
+	if _, err := db.Exec("UPDATE sftp_file_write_staging SET updated_at=CURRENT_TIMESTAMP WHERE updated_at IS NULL"); err != nil { return err }
+	// No writer can survive a week without refreshing its lease. This is
+	// deliberately conservative for deployments with multiple gateway nodes.
+	if _, err := db.Exec("DELETE FROM sftp_file_write_staging WHERE updated_at < ?", time.Now().UTC().Add(-7*24*time.Hour)); err != nil { return err }
 
 	// Migrate one legacy file at a time and extract its payload in bounded
 	// chunks. Retaining every legacy BLOB in a slice made startup memory usage
