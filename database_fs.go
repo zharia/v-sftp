@@ -211,6 +211,7 @@ type dbWriter struct {
 	size int64
 	mode os.FileMode
 	baseFileID int64
+	baseSize int64
 	preserveBase bool
 	closed bool
 }
@@ -271,7 +272,7 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 				if err != nil && !errors.Is(err, sql.ErrNoRows) { return 0, err }
 				if err == nil {
 					copy(chunk, existing)
-				} else if w.preserveBase && chunkIndex*databaseFileChunkSize < w.size {
+				} else if w.preserveBase && chunkIndex*databaseFileChunkSize < w.baseSize {
 					var base []byte
 					baseErr := w.fs.db.QueryRow(w.fs.q(`SELECT content FROM sftp_file_chunks
 						WHERE user_id=? AND file_id=? AND chunk_index=?`), w.fs.userID, w.baseFileID, chunkIndex).Scan(&base)
@@ -380,7 +381,7 @@ func (fs *databaseFileSystem) newWriter(name string, mode os.FileMode, baseFileI
 	stageToken := make([]byte, 16)
 	if _, err := rand.Read(stageToken); err != nil { return nil, err }
 	return &dbWriter{fs:fs, name:name, stageID:hex.EncodeToString(stageToken), chunks:make(map[int64][]byte),
-		mode:mode.Perm(), size:baseSize, baseFileID:baseFileID, preserveBase:preserveBase}, nil
+		mode:mode.Perm(), size:baseSize, baseFileID:baseFileID, baseSize:baseSize, preserveBase:preserveBase}, nil
 }
 
 func (fs *databaseFileSystem) writeMode(name string, mode os.FileMode) (io.WriterAt, error) {
