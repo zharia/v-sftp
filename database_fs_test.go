@@ -81,6 +81,40 @@ func TestDatabaseFilesystemWriteStagesChunksBeforeAtomicPublish(t *testing.T) {
 }
 
 
+func TestDatabaseFilesystemWriterSyncPersistsWithoutPublishing(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("sync", 0755); err != nil { t.Fatal(err) }
+
+	writer, err := fs.writeMode("sync/file.bin", 0600)
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	if _, err := w.WriteAt([]byte("first"), 0); err != nil { t.Fatal(err) }
+	if err := w.Sync(); err != nil { t.Fatal(err) }
+
+	var staged int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
+	if staged != 1 { t.Fatalf("staged rows after Sync = %d, want 1", staged) }
+	if _, err := fs.stat("sync/file.bin"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file became visible after Sync but before Close: %v", err)
+	}
+
+	if _, err := w.WriteAt([]byte("-second"), 5); err != nil { t.Fatal(err) }
+	if err := w.Close(); err != nil { t.Fatal(err) }
+	info, err := fs.stat("sync/file.bin")
+	if err != nil { t.Fatal(err) }
+	if info.Size() != int64(len("first-second")) { t.Fatalf("published size = %d", info.Size()) }
+	if info.Mode().Perm() != 0600 { t.Fatalf("published mode = %o, want 600", info.Mode().Perm()) }
+	reader, err := fs.read("sync/file.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len("first-second"))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) {
+		t.Fatalf("published read = %d, %v", n, err)
+	}
+	if string(got) != "first-second" { t.Fatalf("published content = %q", got) }
+}
+
+
 func TestDatabaseFilesystemWriteStagingLeaseRefreshAndExpiry(t *testing.T) {
 	fs, db := testDatabaseFS(t)
 	defer db.Close()
