@@ -1,4 +1,4 @@
-name: Go CI
+name: Core CI
 
 on:
   push:
@@ -11,9 +11,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: core-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
+  verify:
+    name: Test, vet and build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       POSTGRES_TEST_DSN: postgres://postgres:postgres@localhost:5432/v_sftp_test?sslmode=disable
     services:
@@ -31,35 +37,24 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
-      - run: go mod download
-      - run: go test ./...
-      - run: go build ./...
-      - name: Benchmark Go storage backends
-        run: go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=250ms
-      - name: Build lwext4 with RAM block device
-        run: |
-          git clone https://github.com/gkostka/lwext4.git "$RUNNER_TEMP/lwext4"
-          git -C "$RUNNER_TEMP/lwext4" checkout b2d8fe025940cf4091fc40334aedd64d56034cdc
-          cmake -S "$RUNNER_TEMP/lwext4" -B "$RUNNER_TEMP/lwext4/build_generic" \
-            -DLIB_ONLY=TRUE \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DVERSION_MAJOR=1 -DVERSION_MINOR=0 -DVERSION_PATCH=0 \
-            -DVERSION=1.0.0-b2d8fe0
-          cmake --build "$RUNNER_TEMP/lwext4/build_generic" --target lwext4 --parallel 2
-          cc -O2 -pthread \
-            -I"$RUNNER_TEMP/lwext4/include" \
-            -I"$RUNNER_TEMP/lwext4/build_generic/include" \
-            -I"$RUNNER_TEMP/lwext4/examples/blockdev-template" \
-            bench/lwext4-ramfs/main.c \
-            "$RUNNER_TEMP/lwext4/examples/blockdev-template/my_blockdev.c" \
-            "$RUNNER_TEMP/lwext4/examples/blockdev-template/ram_storage.c" \
-            "$RUNNER_TEMP/lwext4/build_generic/src/liblwext4.a" \
-            -o "$RUNNER_TEMP/lwext4-ramfs-bench"
-      - name: Benchmark ext4 filesystem on RAM block device
-        run: "$RUNNER_TEMP/lwext4-ramfs-bench"
+          cache-dependency-path: go.sum
+
+      - name: Download modules
+        run: go mod download
+
+      - name: Run tests (SQLite and PostgreSQL)
+        run: go test ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build
+        run: go build ./...
