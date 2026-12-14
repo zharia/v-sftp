@@ -237,6 +237,11 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	}
 	store, db := testDatabaseFS(t)
 	defer db.Close()
+	payload := []byte("database-backed FUSE integration")
+	initial, err := store.write("mounted.txt")
+	if err != nil { t.Fatal(err) }
+	if n, err := initial.WriteAt(payload, 0); err != nil || n != len(payload) { t.Fatalf("seed write = %d, %v", n, err) }
+	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
 	mountpoint := t.TempDir()
 	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite | PermDelete}
 	server, err := fusefs.Mount(mountpoint, root, &fusefs.Options{
@@ -248,11 +253,12 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	}()
 
 	file := filepath.Join(mountpoint, "mounted.txt")
-	payload := []byte("database-backed FUSE integration")
-	if err := os.WriteFile(file, payload, 0640); err != nil { t.Fatal(err) }
 	got, err := os.ReadFile(file)
-	if err != nil { t.Fatal(err) }
+	if err != nil { t.Fatalf("mounted read: %v", err) }
 	if string(got) != string(payload) { t.Fatalf("mounted read = %q, want %q", got, payload) }
+	if err := os.WriteFile(file, []byte("replacement through FUSE"), 0640); err != nil {
+		t.Fatalf("truncate-on-open write through FUSE: %v", err)
+	}
 
 	renamed := filepath.Join(mountpoint, "renamed.txt")
 	if err := os.Rename(file, renamed); err != nil { t.Fatal(err) }
