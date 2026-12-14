@@ -505,3 +505,17 @@ func TestDatabaseFuseRenameNoReplaceAndNonEmptyDestination(t *testing.T) {
 	if err := store.mkdir("docs/dest-dir/child", 0755); err != nil { t.Fatal(err) }
 	if errno := docs.Rename(context.Background(), "source-dir", docs, "dest-dir", 0); errno != syscall.ENOTEMPTY { t.Fatalf("replace non-empty directory errno = %v, want ENOTEMPTY", errno) }
 }
+
+
+func TestPrepareDatabaseFuseMountpointRequiresEmptyDirectory(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "mount")
+	resolved, err := prepareDatabaseFuseMountpoint(root)
+	if err != nil { t.Fatal(err) }
+	if !filepath.IsAbs(resolved) { t.Fatalf("mountpoint is not absolute: %q", resolved) }
+	if _, err := os.Stat(resolved); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("do not hide"), 0600); err != nil { t.Fatal(err) }
+	if _, err := prepareDatabaseFuseMountpoint(root); err == nil { t.Fatal("non-empty mountpoint accepted") }
+	file := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(file, nil, 0600); err != nil { t.Fatal(err) }
+	if _, err := prepareDatabaseFuseMountpoint(file); err == nil { t.Fatal("regular file accepted as mountpoint") }
+}
