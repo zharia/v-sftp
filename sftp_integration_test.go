@@ -123,3 +123,62 @@ func TestSFTPProtocolFilesystemUploadDownloadAndConfinement(t *testing.T) {
 	if err := client.Rename("protocol.bin", "renamed.bin"); err != nil { t.Fatal(err) }
 	if err := client.Remove("renamed.bin"); err != nil { t.Fatal(err) }
 }
+
+func startAbruptSFTPProtocolPair(t *testing.T, handler *SftpHandler) (*sftp.Client, net.Conn, <-chan error) {
+	t.Helper()
+	clientConn, serverConn := net.Pipe()
+	server := sftp.NewRequestServer(serverConn, sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler})
+	serverDone := make(chan error, 1)
+	go func() { err := server.Serve(); _ = server.Close(); serverDone <- err }()
+	client, err := sftp.NewClientPipe(clientConn, clientConn)
+	if err != nil { _ = clientConn.Close(); _ = serverConn.Close(); t.Fatalf("start abrupt SFTP client: %v", err) }
+	return client, clientConn, serverDone
+}
+
+func TestSFTPDisconnectAbortsDatabaseReplacement(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("disconnect", 0755); err != nil { t.Fatal(err) }
+	previous := []byte("previous-complete-content")
+	initial, err := fs.write("disconnect/file.bin")
+	if err != nil { t.Fatal(err) }
+	if _, err := initial.WriteAt(previous, 0); err != nil { t.Fatal(err) }
+	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	handler := &SftpHandler{user: &User{Username: "disconnect-user", Perms: PermRead | PermList | PermWrite | PermDelete}, logger: zap.NewNop().Sugar(), storageBackend: "database", dbFS: fs}
+	client, conn, done := startAbruptSFTPProtocolPair(t, handler)
+	remote, err := client.OpenFile("disconnect/file.bin", os.O_WRONLY)
+	if err != nil { t.Fatal(err) }
+	if _, err := remote.WriteAt([]byte("partial replacement"), 0); err != nil { t.Fatal(err) }
+	_ = conn.Close() // Deliberately omit SFTP CLOSE.
+	select { case <-done: case <-time.After(5*time.Second): t.Fatal("SFTP server did not detect disconnect") }
+	_ = client.Close()
+	reader, err := fs.read("disconnect/file.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len(previous))
+	if n, err := reader.ReadAt(got, 0); err != nil && err != io.EOF { t.Fatal(err) } else if n != len(got) { t.Fatalf("read previous database file = %d, want %d", n, len(got)) }
+	if !bytes.Equal(got, previous) { t.Fatalf("disconnect published partial database upload: %q", got) }
+}
+
+func TestSFTPDisconnectAbortsFilesystemReplacement(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+	userRoot := base + string(os.PathSeparator) + "disconnect-user"
+	if err := os.MkdirAll(userRoot, 0750); err != nil { t.Fatal(err) }
+	previous := []byte("previous-complete-content")
+	if err := os.WriteFile(userRoot+string(os.PathSeparator)+"file.bin", previous, 0600); err != nil { t.Fatal(err) }
+	user := &User{Username: "disconnect-user", RootPath: userRoot, Perms: PermRead | PermList | PermWrite | PermDelete}
+	root, err := openUserFilesystemRoot(user)
+	if err != nil { t.Fatal(err) }
+	defer root.Close()
+	handler := &SftpHandler{user: user, logger: zap.NewNop().Sugar(), storageBackend: "filesystem", root: root}
+	client, conn, done := startAbruptSFTPProtocolPair(t, handler)
+	remote, err := client.OpenFile("file.bin", os.O_WRONLY)
+	if err != nil { t.Fatal(err) }
+	if _, err := remote.WriteAt([]byte("partial replacement"), 0); err != nil { t.Fatal(err) }
+	_ = conn.Close() // Deliberately omit SFTP CLOSE.
+	select { case <-done: case <-time.After(5*time.Second): t.Fatal("SFTP server did not detect disconnect") }
+	_ = client.Close()
+	got, err := os.ReadFile(userRoot+string(os.PathSeparator)+"file.bin")
+	if err != nil { t.Fatal(err) }
+	if !bytes.Equal(got, previous) { t.Fatalf("disconnect published partial filesystem upload: %q", got) }
+}
