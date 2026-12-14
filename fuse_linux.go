@@ -270,7 +270,7 @@ func (n *databaseFuseNode) Mkdir(ctx context.Context, name string, mode uint32, 
 // updates an entire directory subtree in one transaction without copying file
 // payload chunks. go-fuse updates its inode namespace after this returns success.
 func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
-	if flags != 0 {
+	if flags &^ uint32(1) != 0 {
 		return syscall.EOPNOTSUPP
 	}
 	if n.perms&PermDelete == 0 {
@@ -299,7 +299,9 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 		}
 		return 0
 	}
-	if errno := fuseErr(n.store.rename(oldPath, newPath)); errno != 0 { return errno }
+	renameErr := error(nil)
+	if flags == 1 { renameErr = n.store.rename(oldPath, newPath) } else { renameErr = n.store.renameReplace(oldPath, newPath) }
+	if errno := fuseErr(renameErr); errno != 0 { return errno }
 	n.store.rebindWriters(oldPath, newPath)
 	return 0
 }
