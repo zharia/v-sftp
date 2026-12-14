@@ -150,7 +150,7 @@ func (r *dbBlobReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	clear(p[:want])
 	for rows.Next() {
 		var index int64
-		var data []byte
+		var data sql.RawBytes
 		if err := rows.Scan(&index, &data); err != nil {
 			return 0, err
 		}
