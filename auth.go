@@ -35,7 +35,8 @@ func passwordAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *
 
 func publicKeyAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *authAttemptLimiter) ssh.PublicKeyCallback {
 	return func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-		if !limiter.Allow(conn.RemoteAddr().String(), time.Now()) { return nil, errors.New("authentication failed") }
+		now := time.Now()
+		if !limiter.Allow(conn.RemoteAddr().String(), now) || !limiter.AllowAccount(conn.User(), now) { return nil, errors.New("authentication failed") }
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		user, err := store.FetchUserByUsername(ctx, conn.User())
