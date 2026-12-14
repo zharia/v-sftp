@@ -7,4 +7,7 @@ install -d -o root -g v-sftp -m 0750 /etc/v-sftp
 if [ ! -e /etc/v-sftp/v-sftp.env ]; then
   install -o root -g v-sftp -m 0640 /etc/v-sftp/v-sftp.env.example /etc/v-sftp/v-sftp.env
 fi
-if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload || true; fi
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload || true
+  systemctl try-restart v-sftp.service >/dev/null 2>&1 || true
+fi
