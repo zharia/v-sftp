@@ -1,0 +1,44 @@
+.TH V-SFTP 1 "December 2026" "v-sftp" "User Commands"
+.SH NAME
+v-sftp \- self-hosted SSH File Transfer Protocol server
+.SH SYNOPSIS
+.B v-sftp
+.SH DESCRIPTION
+.B v-sftp
+starts an SSH server exposing the SFTP subsystem. It authenticates users with passwords or SSH public keys and confines each account to its configured virtual root. Storage may use the host filesystem or the SQLite/PostgreSQL-backed virtual filesystem.
+.PP
+A
+.B .env
+file in the current working directory is loaded when present. Process environment variables take precedence over file values.
+.SH CONFIGURATION
+.TP
+.B DB_TYPE
+Database driver: sqlite (default) or postgres.
+.TP
+.B DB_DSN
+Database path or PostgreSQL connection string. Default: ./data/sftp.db.
+.TP
+.B LISTEN_ADDR
+TCP listener. Default: 0.0.0.0:2022.
+.TP
+.B HOST_KEY_PATH
+SSH host private-key path. Generated on first start when absent; preserve it to retain server identity.
+.TP
+.B STORAGE_BACKEND
+filesystem (default) or database.
+.TP
+.B BASE_FS_ROOT
+Base directory for filesystem-backed user roots. Default: ./data/fs.
+.TP
+.B LOG_PATH
+Rotating log file. Default: ./logs/sftp.log.
+.TP
+.B LOG_LEVEL
+info (default) or debug.
+.SH FILES
+.I /etc/v-sftp/v-sftp.env
+is the optional environment file used by packaged Linux services.
+.SH SECURITY
+Use public-key authentication where practical. Restrict network exposure, protect the host key and database, and configure PostgreSQL TLS verification for remote connections. The default listener binds all interfaces.
+.SH SEE ALSO
+.BR v-sftp-mount-db-fuse (1)
