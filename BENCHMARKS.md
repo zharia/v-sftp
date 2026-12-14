@@ -47,11 +47,11 @@ The database variants allocated approximately 2.1 MiB per stat operation, while 
 
 ## In-memory filesystem comparison
 
-The suite now includes `filesystem-memory`, implemented with Afero `MemMapFs`. This is a pure Go in-process filesystem: file contents and directory entries reside in process memory, and operations use filesystem-style APIs rather than SQL. It provides the closest apples-to-apples comparison against the existing filesystem operation adapter without requiring privileged mounts.
+The suite now includes `filesystem-memory`, implemented as a small map-backed Go filesystem. This is a pure Go in-process filesystem: file contents and directory entries reside in process memory, and operations use filesystem-style APIs rather than SQL. It exercises in-process filesystem operations over Go maps and byte slices, without syscalls or privileged mounts.
 
 Do not conflate this with either SQLite `:memory:` or Linux `tmpfs`:
 
-- `filesystem-memory` measures a filesystem abstraction backed by Go memory structures.
+- `filesystem-memory` measures a map-backed in-process filesystem; it is not a kernel VFS or Linux tmpfs.
 - `sqlite-memory` measures SQLite SQL and BLOB operations without a database file.
 - `tmpfs` is a kernel filesystem mounted in RAM; it still incurs kernel VFS and syscall costs. It is not currently included because hosted CI generally cannot rely on mount privileges.
 
