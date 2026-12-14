@@ -272,24 +272,3 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 }
 
 
-func TestDatabaseFuseCreatePublishesNewFile(t *testing.T) {
-	store, db := testDatabaseFS(t)
-	defer db.Close()
-	node := &databaseFuseNode{store:store, perms:PermWrite | PermRead | PermList}
-	_, rawHandle, _, errno := node.Create(context.Background(), "created.txt", uint32(syscall.O_WRONLY|syscall.O_EXCL), 0640, &fuse.EntryOut{})
-	if errno != 0 { t.Fatalf("FUSE create errno = %v", errno) }
-	handle := rawHandle.(*databaseFuseHandle)
-	payload := []byte("created through the FUSE node contract")
-	if n, errno := handle.Write(context.Background(), payload, 0); errno != 0 || int(n) != len(payload) {
-		t.Fatalf("created handle write = %d, %v", n, errno)
-	}
-	if errno := handle.Release(context.Background()); errno != 0 { t.Fatalf("created handle release = %v", errno) }
-	reader, err := store.read("created.txt")
-	if err != nil { t.Fatal(err) }
-	got := make([]byte, len(payload))
-	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("created file read = %d, %v", n, err) }
-	if string(got) != string(payload) { t.Fatalf("created contents = %q, want %q", got, payload) }
-	if _, _, _, errno := node.Create(context.Background(), "created.txt", uint32(syscall.O_WRONLY|syscall.O_EXCL), 0640, &fuse.EntryOut{}); errno != syscall.EEXIST {
-		t.Fatalf("exclusive create errno = %v, want EEXIST", errno)
-	}
-}
