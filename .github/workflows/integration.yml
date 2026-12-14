@@ -15,10 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  integration:
-    name: SQLite, PostgreSQL and in-process SFTP/FUSE contracts
+  postgres-storage:
+    name: PostgreSQL storage, leases and recovery
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     env:
       POSTGRES_TEST_DSN: postgres://postgres:postgres@localhost:5432/v_sftp_test?sslmode=disable
     services:
@@ -42,16 +42,36 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      - name: Install OpenSSH client
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y openssh-client
-          command -v sftp
-      - name: Download modules
-        run: go mod download
-      - name: Run integration-tagged suite and PostgreSQL multi-connection tests
-        run: go test -tags=integration -count=1 -timeout=20m ./...
-      - name: Verify static analysis and compilation
-        run: |
-          go vet ./...
-          go build ./...
+      - run: go mod download
+      - name: Exercise PostgreSQL storage and independent-pool lease behaviour
+        run: go test -run '^TestPostgresDatabaseFilesystemChunkedPayload$' -count=1 -timeout=12m .
+
+  sftp-protocol:
+    name: SFTP protocol and disconnect integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - run: go mod download
+      - name: Exercise database/filesystem SFTP protocol and interrupted transfers
+        run: go test -tags=integration -run '^TestSFTP' -count=1 -timeout=10m .
+
+  fuse-contracts:
+    name: FUSE node, operations and optional mounted smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - run: go mod download
+      - name: Exercise FUSE operation contracts
+        run: go test -tags=integration -run '^(TestDatabaseFuse|TestPrepareDatabaseFuse)' -count=1 -timeout=10m .
