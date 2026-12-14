@@ -62,7 +62,9 @@ That is a modest ambition, but a consequential one: **more control over data, fe
 | Database storage | SQLite and PostgreSQL |
 | Database file layout | Chunked payloads, metadata-oriented operations, bounded range reads |
 | Database writes | Bounded staging and atomic publication when the write handle closes |
-| Operations | Environment-based configuration, rotating logs, liveness and readiness probes |\n| Linux FUSE | Database-backed mount with staged writes, permissions and lease fencing |
+| Operations | Environment-based configuration, rotating logs, liveness and readiness probes |
+| Container / Kubernetes | Non-root OCI image, Kustomize deployment, persistent state, probes and graceful shutdown |
+| Linux FUSE | Database-backed mount with staged writes, permissions and lease fencing |
 
 ### Storage at a glance
 
