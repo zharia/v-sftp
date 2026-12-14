@@ -362,7 +362,7 @@ func ensureFileChunkSchema(db *sql.DB, dbType string) error {
 	if _, err := db.Exec("UPDATE sftp_file_write_staging SET updated_at=CURRENT_TIMESTAMP WHERE updated_at IS NULL"); err != nil { return err }
 	// No writer can survive a week without refreshing its lease. This is
 	// deliberately conservative for deployments with multiple gateway nodes.
-	if _, err := db.Exec("DELETE FROM sftp_file_write_staging WHERE updated_at < ?", time.Now().UTC().Add(-7*24*time.Hour)); err != nil { return err }
+	if _, err := db.Exec(rebindMigrationQuery("DELETE FROM sftp_file_write_staging WHERE updated_at < ?", isPostgres), time.Now().UTC().Add(-7*24*time.Hour)); err != nil { return err }
 
 	// Migrate one legacy file at a time and extract its payload in bounded
 	// chunks. Retaining every legacy BLOB in a slice made startup memory usage
