@@ -62,7 +62,7 @@ func TestDatabaseFuseRenameRejectsUnsupportedAndUnsafeRequests(t *testing.T) {
 
 	root := &databaseFuseNode{store: store, perms: PermDelete | PermWrite}
 	target := &databaseFuseNode{store: store, name: "target", perms: PermDelete | PermWrite}
-	if got := root.Rename(context.Background(), "source", root, "renamed", 1); got != syscall.EOPNOTSUPP {
+	if got := root.Rename(context.Background(), "source", root, "renamed", 2); got != syscall.EOPNOTSUPP {
 		t.Fatalf("rename flags errno = %v, want EOPNOTSUPP", got)
 	}
 	if got := root.Rename(context.Background(), "source", root, "bad/name", 0); got != syscall.EINVAL {
@@ -457,4 +457,46 @@ func TestDatabaseFuseCreateHonoursExclusiveOpen(t *testing.T) {
 	if _, _, _, errno := root.Create(context.Background(), "exclusive.txt", uint32(syscall.O_WRONLY|syscall.O_EXCL), 0640, &fuse.EntryOut{}); errno != syscall.EEXIST {
 		t.Fatalf("second exclusive create = %v, want EEXIST", errno)
 	}
+}
+
+
+func TestDatabaseFuseRenameReplacesFilesAndEmptyDirectories(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := store.mkdir("docs", 0755); err != nil { t.Fatal(err) }
+	for name, payload := range map[string]string{"docs/source.txt":"source payload", "docs/destination.txt":"old destination"} {
+		w, err := store.write(name)
+		if err != nil { t.Fatal(err) }
+		if _, err := w.WriteAt([]byte(payload), 0); err != nil { t.Fatal(err) }
+		if err := w.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	}
+	docs := &databaseFuseNode{store:store, name:"docs", perms:PermRead | PermList | PermWrite | PermDelete}
+	if errno := docs.Rename(context.Background(), "source.txt", docs, "destination.txt", 0); errno != 0 { t.Fatalf("replace file rename = %v", errno) }
+	reader, err := store.read("docs/destination.txt")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len("source payload"))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read replacement = %d, %v", n, err) }
+	if string(got) != "source payload" { t.Fatalf("replacement content = %q", got) }
+
+	if err := store.mkdir("docs/source-dir", 0755); err != nil { t.Fatal(err) }
+	if err := store.mkdir("docs/empty-dest", 0755); err != nil { t.Fatal(err) }
+	if errno := docs.Rename(context.Background(), "source-dir", docs, "empty-dest", 0); errno != 0 { t.Fatalf("replace empty directory = %v", errno) }
+	if info, err := store.stat("docs/empty-dest"); err != nil || !info.IsDir() { t.Fatalf("replaced directory stat = %v, %v", info, err) }
+}
+
+func TestDatabaseFuseRenameNoReplaceAndNonEmptyDestination(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := store.mkdir("docs", 0755); err != nil { t.Fatal(err) }
+	for _, name := range []string{"source", "destination"} {
+		w, err := store.write("docs/"+name)
+		if err != nil { t.Fatal(err) }
+		if err := w.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	}
+	docs := &databaseFuseNode{store:store, name:"docs", perms:PermRead | PermList | PermWrite | PermDelete}
+	if errno := docs.Rename(context.Background(), "source", docs, "destination", 1); errno != syscall.EEXIST { t.Fatalf("RENAME_NOREPLACE errno = %v, want EEXIST", errno) }
+	if err := store.mkdir("docs/source-dir", 0755); err != nil { t.Fatal(err) }
+	if err := store.mkdir("docs/dest-dir", 0755); err != nil { t.Fatal(err) }
+	if err := store.mkdir("docs/dest-dir/child", 0755); err != nil { t.Fatal(err) }
+	if errno := docs.Rename(context.Background(), "source-dir", docs, "dest-dir", 0); errno != syscall.ENOTEMPTY { t.Fatalf("replace non-empty directory errno = %v, want ENOTEMPTY", errno) }
 }
