@@ -105,14 +105,19 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32, out *fuse.Ope
 	if writable {
 		if flags&uint32(syscall.O_RDWR) != 0 { return nil, 0, syscall.EOPNOTSUPP }
 		if n.perms&PermWrite == 0 { return nil, 0, syscall.EACCES }
-		// Existing-file writes are deliberately restricted to explicit truncation.
-		// Non-truncating random-offset updates need a read/modify staging contract.
-		if flags&uint32(syscall.O_TRUNC) == 0 { return nil, 0, syscall.EOPNOTSUPP }
-		info, statErr := n.store.stat(n.name)
-		if statErr != nil { return nil, 0, fuseErr(statErr) }
-		writer, err := n.store.writeMode(n.name, info.Mode().Perm())
+		var writer *dbWriter
+		var err error
+		if flags&uint32(syscall.O_TRUNC) != 0 {
+			info, statErr := n.store.stat(n.name)
+			if statErr != nil { return nil, 0, fuseErr(statErr) }
+			var raw io.WriterAt
+			raw, err = n.store.writeMode(n.name, info.Mode().Perm())
+			if err == nil { writer = raw.(*dbWriter) }
+		} else {
+			writer, err = n.store.writeExistingMode(n.name)
+		}
 		if err != nil { return nil, 0, fuseErr(err) }
-		n.pending = writer.(*dbWriter)
+		n.pending = writer
 		return &databaseFuseHandle{writer:n.pending}, fuse.FOPEN_DIRECT_IO, 0
 	}
 	if n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
