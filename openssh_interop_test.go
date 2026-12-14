@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -42,7 +43,7 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 
 	serverConfig := &ssh.ServerConfig{PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-		if conn.User() != user.Username || !strings.EqualFold(string(key.Marshal()), string(clientSigner.PublicKey().Marshal())) { return nil, os.ErrPermission }
+		if conn.User() != user.Username || string(key.Marshal()) != string(clientSigner.PublicKey().Marshal()) { return nil, os.ErrPermission }
 		return &ssh.Permissions{Extensions: map[string]string{"username": user.Username}}, nil
 	}}
 	serverConfig.AddHostKey(hostSigner)
