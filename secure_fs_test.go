@@ -2,6 +2,8 @@ package main
 
 import (
 	"io"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -199,4 +201,51 @@ func TestRootedFilesystemConfinementUnderSymlinkReplacement(t *testing.T) {
 	finished:
 	wg.Wait()
 	if swapErr != nil { t.Fatalf("replace symlink during confinement test: %v", swapErr) }
+}
+
+func TestAtomicFilesystemWriterPublishesOnlyOnSuccessfulClose(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+	userRoot := filepath.Join(base, "alice")
+	if err := os.MkdirAll(userRoot, 0750); err != nil { t.Fatal(err) }
+	root, err := os.OpenRoot(userRoot)
+	if err != nil { t.Fatal(err) }
+	defer root.Close()
+	flags := sftp.FileOpenFlags{Write: true, Creat: true, Trunc: true}
+	writer, err := newAtomicFSWriter(root, "upload.bin", flags)
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("incomplete"), 0); err != nil { t.Fatal(err) }
+	writer.TransferError(errors.New("simulated client disconnect"))
+	if err := writer.Close(); err == nil { t.Fatal("interrupted upload was published") }
+	if _, err := root.Stat("upload.bin"); !errors.Is(err, os.ErrNotExist) { t.Fatalf("incomplete target became visible: %v", err) }
+
+	writer, err = newAtomicFSWriter(root, "upload.bin", flags)
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("complete"), 0); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatalf("publish completed upload: %v", err) }
+	file, err := root.Open("upload.bin")
+	if err != nil { t.Fatal(err) }
+	defer file.Close()
+	got, err := io.ReadAll(file)
+	if err != nil { t.Fatal(err) }
+	if string(got) != "complete" { t.Fatalf("published content = %q", got) }
+}
+
+func TestAtomicFilesystemWriterPreservesPreviousFileOnInterruptedReplacement(t *testing.T) {
+	userRoot := t.TempDir()
+	root, err := os.OpenRoot(userRoot)
+	if err != nil { t.Fatal(err) }
+	defer root.Close()
+	if err := os.WriteFile(filepath.Join(userRoot, "existing.bin"), []byte("previous-complete"), 0600); err != nil { t.Fatal(err) }
+	writer, err := newAtomicFSWriter(root, "existing.bin", sftp.FileOpenFlags{Write: true})
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("replacement"), 0); err != nil { t.Fatal(err) }
+	writer.TransferError(io.ErrUnexpectedEOF)
+	if err := writer.Close(); err == nil { t.Fatal("interrupted replacement was published") }
+	file, err := root.Open("existing.bin")
+	if err != nil { t.Fatal(err) }
+	defer file.Close()
+	got, err := io.ReadAll(file)
+	if err != nil { t.Fatal(err) }
+	if string(got) != "previous-complete" { t.Fatalf("previous file was changed: %q", got) }
 }
