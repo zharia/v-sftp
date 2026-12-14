@@ -184,7 +184,7 @@ func ensureFilesystemSchema(db *sql.DB, dbType string) error {
 func filesystemTableColumns(db *sql.DB, dbType, table string) (map[string]bool, error) {
 	columns := make(map[string]bool)
 	if strings.EqualFold(dbType, "postgres") {
-		rows, err := db.Query("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=?", table)
+		rows, err := db.Query(rebindMigrationQuery("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=?", true), table)
 		if err != nil { return nil, err }
 		defer rows.Close()
 		for rows.Next() {
