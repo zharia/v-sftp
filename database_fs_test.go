@@ -926,7 +926,7 @@ func TestSQLiteCrashAfterStageSyncPreservesPreviousPublishedFile(t *testing.T) {
 	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
 	update, err := fs.writeExistingMode("crash/file.bin")
 	if err != nil { t.Fatal(err) }
-	w := update.(*dbWriter)
+	w := update
 	if _, err := w.WriteAt([]byte("unpublished replacement"), 0); err != nil { t.Fatal(err) }
 	if err := w.Sync(); err != nil { t.Fatal(err) }
 	var staged int
