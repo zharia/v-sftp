@@ -271,6 +271,19 @@ func (w *dbWriter) renewLease() error {
 	return nil
 }
 
+// fenceLeaseTx renews and locks the writer's existing lease in the same
+// transaction as a staging mutation or publication. It never recreates a
+// missing/expired lease, so a writer paused beyond expiry cannot resurrect
+// itself after a reaper has reclaimed its staging data.
+func (w *dbWriter) fenceLeaseTx(tx *sql.Tx) error {
+	result, err := tx.Exec(w.fs.q(`UPDATE sftp_file_writer_leases SET lease_until=? WHERE user_id=? AND stage_id=? AND lease_until>?`),
+		time.Now().UTC().Add(databaseWriterLeaseDuration), w.fs.userID, w.stageID, time.Now().UTC())
+	if err != nil { return fmt.Errorf("fence database writer lease: %w", err) }
+	changed, err := result.RowsAffected()
+	if err != nil { return fmt.Errorf("verify database writer lease: %w", err) }
+	if changed != 1 { return errors.New("database writer lease is absent or expired") }
+	return nil
+}
 func (w *dbWriter) recordLeaseFailure(err error) {
 	if err == nil { return }
 	w.leaseMu.Lock()
@@ -317,6 +330,7 @@ func (w *dbWriter) flushStagedLocked() error {
 	tx, err := w.fs.db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
+	if err := w.fenceLeaseTx(tx); err != nil { return err }
 	indexes := make([]int64, 0, len(w.chunks))
 	for index := range w.chunks { indexes = append(indexes, index) }
 	for first := 0; first < len(indexes); first += 128 {
@@ -505,6 +519,7 @@ func (w *dbWriter) TruncateZero() error {
 	tx, err := w.fs.db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
+	if err := w.fenceLeaseTx(tx); err != nil { return err }
 	if _, err := tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?"),
 		w.fs.userID, w.stageID); err != nil { return err }
 	if err := tx.Commit(); err != nil { return err }
@@ -534,12 +549,7 @@ func (w *dbWriter) Close() error {
 	tx, err := w.fs.db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
-	leaseResult, err := tx.Exec(w.fs.q(`UPDATE sftp_file_writer_leases SET lease_until=? WHERE user_id=? AND stage_id=? AND lease_until>?`),
-		time.Now().UTC().Add(databaseWriterLeaseDuration), w.fs.userID, w.stageID, time.Now().UTC())
-	if err != nil { return fmt.Errorf("fence writer lease before publication: %w", err) }
-	leaseRows, err := leaseResult.RowsAffected()
-	if err != nil { return fmt.Errorf("verify writer lease before publication: %w", err) }
-	if leaseRows != 1 { return errors.New("writer lease is absent or expired; refusing publication") }
+	if err := w.fenceLeaseTx(tx); err != nil { return fmt.Errorf("refusing publication without a valid writer lease: %w", err) }
 	parent := w.fs.parent(w.name)
 	var parentOK int
 	if err = tx.QueryRow(w.fs.q("SELECT 1 FROM sftp_files WHERE user_id=? AND path=? AND is_directory=TRUE"), w.fs.userID, parent).Scan(&parentOK); err != nil {
