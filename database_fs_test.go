@@ -33,6 +33,7 @@ func testDatabaseFS(t *testing.T) (*databaseFileSystem, *sql.DB) {
 		size INTEGER NOT NULL,
 		mod_time DATETIME NOT NULL,
 		access_time DATETIME NOT NULL,
+		revision BIGINT NOT NULL DEFAULT 1,
 		UNIQUE(user_id,path)
 	)`)
 	if err != nil { db.Close(); t.Fatal(err) }
