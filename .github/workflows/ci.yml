@@ -51,7 +51,7 @@ jobs:
         run: go mod download
 
       - name: Resolve Linux FUSE module checksums
-        run: go mod download github.com/hanwen/go-fuse/v2@v2.8.0
+        run: go mod download -json github.com/hanwen/go-fuse/v2@v2.8.0
 
       - name: Run tests (SQLite and PostgreSQL)
         run: go test ./...
