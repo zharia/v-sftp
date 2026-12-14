@@ -91,7 +91,7 @@ func TestDatabaseFuseLookupPopulatesKernelOwnerAttributes(t *testing.T) {
 	writer, err := store.writeMode("entry.txt", 0640)
 	if err != nil { t.Fatal(err) }
 	if _, err := writer.WriteAt([]byte("entry"), 0); err != nil { t.Fatal(err) }
-	if err := writer.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
 
 	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite}
 	out := &fuse.EntryOut{}
