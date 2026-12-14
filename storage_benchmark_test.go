@@ -73,6 +73,18 @@ func newStorageBenchmark(b *testing.B, backend string) *storageBenchmark {
 	}
 }
 
+func (s *storageBenchmark) prepareDir(name string) error {
+	if s.fs != nil {
+		if _, err := s.fs.get(name); err == nil {
+			return nil
+		} else if err != os.ErrNotExist {
+			return err
+		}
+		return s.fs.mkdir(name, 0o755)
+	}
+	return os.MkdirAll(filepath.Join(s.root, filepath.FromSlash(name)), 0o755)
+}
+
 func (s *storageBenchmark) write(name string, payload []byte) error {
 	if s.fs != nil {
 		w, err := s.fs.write(name)
@@ -168,6 +180,9 @@ func BenchmarkStorage(b *testing.B) {
 		for _, payloadSize := range payloadSizes {
 			b.Run(backend+"/write/"+payloadSize.name, func(b *testing.B) {
 				store := newStorageBenchmark(b, backend)
+				if err := store.prepareDir("bench"); err != nil {
+					b.Fatal(err)
+				}
 				payload := make([]byte, payloadSize.size)
 				for i := range payload {
 					payload[i] = byte(i)
@@ -184,7 +199,7 @@ func BenchmarkStorage(b *testing.B) {
 
 			b.Run(backend+"/read/"+payloadSize.name, func(b *testing.B) {
 				store := newStorageBenchmark(b, backend)
-				if err := os.MkdirAll(filepath.Join(store.root, "bench"), 0o755); err != nil {
+				if err := store.prepareDir("bench"); err != nil {
 					b.Fatal(err)
 				}
 				payload := make([]byte, payloadSize.size)
