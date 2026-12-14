@@ -24,9 +24,6 @@ type databaseFileSystem struct {
 	dbType string
 	userID int
 
-	readRangeOnce sync.Once
-	readRangeStmt *sql.Stmt
-	readRangeErr error
 }
 
 func (fs *databaseFileSystem) q(query string) string {
@@ -116,10 +113,9 @@ func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
 	return &dbBlobReaderAt{fs: fs, rowID: rowID, size: size}, nil
 }
 
-// dbBlobReaderAt reads file contents in bounded ranges. SQLite substr(BLOB)
-// and PostgreSQL substr(bytea) both use one-based byte offsets, hence off+1.
-// This avoids materialising a whole file when an SFTP client requests a small
-// block from a large file.
+// dbBlobReaderAt reads only the independently stored chunks intersecting
+// the requested range. Its memory and database I/O are bounded by the range
+// plus at most one chunk of alignment overhead.
 type dbBlobReaderAt struct {
 	fs   *databaseFileSystem
 	rowID int64
@@ -457,8 +453,6 @@ func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat) error {
 		if _, err := tx.Exec(fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index>=?"), fs.userID, fileID, lastChunk); err != nil { return err }
 	} else {
 		if _, err := tx.Exec(fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index>?"), fs.userID, fileID, lastChunk); err != nil { return err }
-		if _, err := tx.Exec(fs.q("UPDATE sftp_file_chunks SET content=? WHERE user_id=? AND file_id=? AND chunk_index=?"),
-			[]byte{}, fs.userID, fileID, -1); err != nil { return err }
 		var tail []byte
 		queryErr := tx.QueryRow(fs.q("SELECT content FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index=?"), fs.userID, fileID, lastChunk).Scan(&tail)
 		if queryErr != nil && !errors.Is(queryErr, sql.ErrNoRows) { return queryErr }
