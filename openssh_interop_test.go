@@ -23,6 +23,7 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	sftpBinary, err := exec.LookPath("sftp")
 	if err != nil { t.Skip("OpenSSH sftp client is not installed") }
 	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
 	userRoot := filepath.Join(base, "user-root")
 	if err := os.MkdirAll(userRoot, 0750); err != nil { t.Fatal(err) }
 	user := &User{Username: "interop", RootPath: userRoot, Perms: PermRead | PermList | PermWrite | PermDelete}
