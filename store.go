@@ -264,7 +264,11 @@ func ensureFilesystemParentPath(db *sql.DB, dbType string) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare("UPDATE sftp_files SET parent_path=? WHERE id=?")
+	updateQuery := "UPDATE sftp_files SET parent_path=? WHERE id=?"
+	if strings.EqualFold(dbType, "postgres") {
+		updateQuery = "UPDATE sftp_files SET parent_path=$1 WHERE id=$2"
+	}
+	stmt, err := tx.Prepare(updateQuery)
 	if err != nil {
 		return err
 	}
