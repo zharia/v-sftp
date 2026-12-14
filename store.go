@@ -91,7 +91,29 @@ func applyDDLIfNeeded(dbType string, db *sql.DB, logger *zap.SugaredLogger) erro
 }
 
 func splitSQLStatements(ddl string) []string {
-	return []string(filterEmpty(strings.Split(ddl, ";")))
+	statements := make([]string, 0)
+	start := 0
+	inSingle, inDouble, inLineComment, inBlockComment := false, false, false, false
+	for i := 0; i < len(ddl); i++ {
+		ch := ddl[i]
+		if inLineComment { if ch == '\\n' { inLineComment = false }; continue }
+		if inBlockComment { if ch == '*' && i+1 < len(ddl) && ddl[i+1] == '/' { inBlockComment = false; i++ }; continue }
+		if inSingle {
+			if ch == '\'' { if i+1 < len(ddl) && ddl[i+1] == '\'' { i++ } else { inSingle = false } }
+			continue
+		}
+		if inDouble {
+			if ch == '"' { if i+1 < len(ddl) && ddl[i+1] == '"' { i++ } else { inDouble = false } }
+			continue
+		}
+		if ch == '-' && i+1 < len(ddl) && ddl[i+1] == '-' { inLineComment = true; i++; continue }
+		if ch == '/' && i+1 < len(ddl) && ddl[i+1] == '*' { inBlockComment = true; i++; continue }
+		if ch == '\'' { inSingle = true; continue }
+		if ch == '"' { inDouble = true; continue }
+		if ch == ';' { statements = append(statements, ddl[start:i]); start = i+1 }
+	}
+	statements = append(statements, ddl[start:])
+	return []string(filterEmpty(statements))
 }
 
 func trimWhitespace(s string) string { return strings.TrimSpace(s) }
