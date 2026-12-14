@@ -261,7 +261,7 @@ func BenchmarkStorage(b *testing.B) {
 			for _, readSize := range []int{4 * 1024, 16 * 1024, 32 * 1024, 64 * 1024, 256 * 1024, 1024 * 1024} {
 				b.Run(fmt.Sprintf("range-%dKiB", readSize/1024), func(b *testing.B) {
 					dst := make([]byte, readSize)
-					readOffset := offset
+					readOffset := int64(offset)
 					if readSize == 1024*1024 {
 						readOffset = 0
 					}
