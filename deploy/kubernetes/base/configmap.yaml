@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: v-sftp-config
+data:
+  STORAGE_BACKEND: "database"
+  DB_TYPE: "sqlite"
+  DB_DSN: "/var/lib/v-sftp/sftp.db"
+  LISTEN_ADDR: "0.0.0.0:2022"
+  HEALTH_ADDR: "0.0.0.0:8081"
+  HOST_KEY_PATH: "/var/lib/v-sftp/host_key"
+  BASE_FS_ROOT: "/var/lib/v-sftp/files"
+  LOG_PATH: "/var/lib/v-sftp/logs/sftp.log"
+  LOG_LEVEL: "info"
