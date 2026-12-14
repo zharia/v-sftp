@@ -57,9 +57,9 @@ The separate host-filesystem durability comparison measured 617.5 µs for 4 KiB 
 
 ### Bounded database-backed write staging
 
-Database writes no longer accumulate the complete file in a Go byte slice before publishing it. Each writer receives a cryptographically random staging ID; `WriteAt` persists touched 32 KiB chunks into `sftp_file_write_staging`. The writer retains only its path, staging ID, mode, and logical file size in memory. The caller's current write buffer and at most one scratch chunk are the only payload-sized Go allocations in the partial-chunk path.
+Database writes no longer accumulate the complete file in a Go byte slice before publishing it. Each writer receives a cryptographically random staging ID; `WriteAt` persists touched 32 KiB chunks into `sftp_file_write_staging`. The writer retains only its path, staging ID, mode, logical file size, and a bounded 1 MiB coalescing buffer in memory. It flushes accumulated chunks transactionally at the buffer limit or on Close, so heap use is bounded independently of total file size.
 
-Aligned full-chunk writes (the normal SFTP write shape) are batched into multi-row upserts, capped at 128 chunks / 512 bind parameters per statement for PostgreSQL compatibility. Partial and unaligned writes perform read-modify-write on only the affected staged chunks, preserving random-access and sparse-write semantics.
+Aligned full-chunk writes (the normal SFTP write shape) are coalesced in memory up to 1 MiB and flushed as multi-row upserts, capped at 128 chunks / 512 bind parameters per statement for PostgreSQL compatibility. This avoids a database transaction for every 32 KiB SFTP packet. Partial and unaligned writes perform read-modify-write on only the affected staged chunks, preserving random-access and sparse-write semantics.
 
 The file is not visible in `sftp_files` until `Close`. Close publishes metadata, replaces the live chunk set from staging, and deletes the staging rows in one transaction. Thus readers see either the previous complete file or the newly committed file, never a partially uploaded version. Failed publication leaves the staged data available for a retry. The staging table is created by the existing filesystem schema migration for both SQLite and PostgreSQL.
 
