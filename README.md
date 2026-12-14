@@ -91,7 +91,7 @@ The selected storage backend applies to the server as a whole; users do not inde
 ### Requirements
 
 - Go **1.24.4** or later.
-- A .env configuration file.
+- An optional `.env` configuration file, or equivalent process environment variables.
 - SQLite (default) or a reachable PostgreSQL instance.
 - A host key path writable by the service.
 
