@@ -85,8 +85,16 @@ func fuseMode(info os.FileInfo) uint32 {
 	return mode | syscall.S_IFREG
 }
 
+func (n *databaseFuseNode) checkMode(required os.FileMode) syscall.Errno {
+	info, err := n.store.stat(n.currentPath())
+	if err != nil { return fuseErr(err) }
+	if info.Mode().Perm()&required != required { return syscall.EACCES }
+	return 0
+}
+
 func (n *databaseFuseNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	if n.perms&PermList == 0 { return nil, syscall.EACCES }
+	if errno := n.checkMode(0100); errno != 0 { return nil, errno }
 	childName := n.child(name)
 	info, err := n.store.stat(childName)
 	if err != nil { return nil, fuseErr(err) }
@@ -96,6 +104,7 @@ func (n *databaseFuseNode) Lookup(ctx context.Context, name string, out *fuse.En
 
 func (n *databaseFuseNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 	if n.perms&PermList == 0 { return nil, syscall.EACCES }
+	if errno := n.checkMode(0500); errno != 0 { return nil, errno }
 	entries, err := n.store.list(n.currentPath())
 	if err != nil { return nil, fuseErr(err) }
 	out := make([]fuse.DirEntry, 0, len(entries)+2)
@@ -184,6 +193,10 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 		return nil, 0, syscall.EOPNOTSUPP
 	}
 	writable := flags&(uint32(syscall.O_WRONLY)|uint32(syscall.O_RDWR)) != 0
+	requiredMode := os.FileMode(0400)
+	if writable { requiredMode = 0200 }
+	if flags&uint32(syscall.O_RDWR) != 0 { requiredMode = 0600 }
+	if errno := n.checkMode(requiredMode); errno != 0 { return nil, 0, errno }
 	if writable {
 		if n.perms&PermWrite == 0 { return nil, 0, syscall.EACCES }
 		if flags&uint32(syscall.O_RDWR) != 0 && n.perms&PermRead == 0 { return nil, 0, syscall.EACCES }
@@ -210,6 +223,7 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 
 func (n *databaseFuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	if n.perms&PermWrite == 0 { return nil, syscall.EACCES }
+	if errno := n.checkMode(0300); errno != 0 { return nil, errno }
 	if name == "" || name == "." || name == ".." || path.Base(name) != name { return nil, syscall.EINVAL }
 	childName := n.child(name)
 	if err := n.store.mkdir(childName, os.FileMode(mode)); err != nil { return nil, fuseErr(err) }
@@ -265,6 +279,7 @@ func (n *databaseFuseNode) Rmdir(ctx context.Context, name string) syscall.Errno
 
 func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32, mode uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
 	if n.perms&PermWrite == 0 { return nil, nil, 0, syscall.EACCES }
+	if errno := n.checkMode(0300); errno != 0 { return nil, nil, 0, errno }
 	if name == "" || name == "." || name == ".." || path.Base(name) != name {
 		return nil, nil, 0, syscall.EINVAL
 	}
@@ -329,7 +344,7 @@ func runDatabaseFuse(store *UserStore, username, mountpoint string) error {
 		MountOptions: fuse.MountOptions{
 			FsName:"v-sftp",
 			Name:"v-sftp database view",
-			Options:[]string{"default_permissions"},
+			Options:nil,
 		},
 	})
 	if err != nil { return err }
