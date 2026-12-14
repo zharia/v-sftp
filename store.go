@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"time"
 
 	"go.uber.org/zap"
 )
@@ -180,6 +181,32 @@ func ensureFilesystemSchema(db *sql.DB, dbType string) error {
 // ensureFilesystemParentPath adds and populates the indexed parent-path key.
 // It keeps directory listings proportional to the number of direct children
 // rather than scanning every file belonging to a user.
+func filesystemTableColumns(db *sql.DB, dbType, table string) (map[string]bool, error) {
+	columns := make(map[string]bool)
+	if strings.EqualFold(dbType, "postgres") {
+		rows, err := db.Query("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=?", table)
+		if err != nil { return nil, err }
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil { return nil, err }
+			columns[name] = true
+		}
+		return columns, rows.Err()
+	}
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil { return nil, err }
+	defer rows.Close()
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil { return nil, err }
+		columns[name] = true
+	}
+	return columns, rows.Err()
+}
+
 func ensureFilesystemParentPath(db *sql.DB, dbType string) error {
 	if strings.EqualFold(dbType, "postgres") {
 		if _, err := db.Exec("ALTER TABLE sftp_files ADD COLUMN IF NOT EXISTS parent_path TEXT NOT NULL DEFAULT ''"); err != nil {
