@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -853,4 +854,53 @@ func TestSQLiteLeaseRenewalRacesReaperAcrossIndependentPools(t *testing.T) {
 	} else if leases != 0 || chunks != 0 {
 		t.Fatalf("reaper won but left orphaned state: renewErr=%v leases=%d chunks=%d", renewErr, leases, chunks)
 	}
+}
+
+func TestSQLiteCrashAfterStageSyncPreservesPreviousPublishedFile(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "crash-recovery.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil { t.Fatal(err) }
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`CREATE TABLE sftp_files (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,path TEXT NOT NULL,parent_path TEXT NOT NULL DEFAULT '',is_directory BOOLEAN NOT NULL,content BLOB,mode INTEGER NOT NULL,size INTEGER NOT NULL,mod_time DATETIME NOT NULL,access_time DATETIME NOT NULL,revision BIGINT NOT NULL DEFAULT 1,UNIQUE(user_id,path))`)
+	if err != nil { t.Fatal(err) }
+	if err := ensureFileChunkSchema(db, "sqlite"); err != nil { t.Fatal(err) }
+	fs := &databaseFileSystem{db: db, dbType: "sqlite", userID: 404}
+	if err := fs.ensureRoot(); err != nil { t.Fatal(err) }
+	if err := fs.mkdir("crash", 0755); err != nil { t.Fatal(err) }
+	original := []byte("last-known-good-version")
+	initial, err := fs.write("crash/file.bin")
+	if err != nil { t.Fatal(err) }
+	if _, err := initial.WriteAt(original, 0); err != nil { t.Fatal(err) }
+	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	update, err := fs.writeExistingMode("crash/file.bin")
+	if err != nil { t.Fatal(err) }
+	w := update.(*dbWriter)
+	if _, err := w.WriteAt([]byte("unpublished replacement"), 0); err != nil { t.Fatal(err) }
+	if err := w.Sync(); err != nil { t.Fatal(err) }
+	var staged int
+	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
+	if staged == 0 { t.Fatal("Sync did not persist staged replacement data") }
+	w.stopLeaseHeartbeat()
+	if err := db.Close(); err != nil { t.Fatal(err) }
+
+	// Reopen through a distinct database handle, as a restarted process would.
+	recoveredDB, err := sql.Open("sqlite", dbPath)
+	if err != nil { t.Fatal(err) }
+	recoveredDB.SetMaxOpenConns(1)
+	defer recoveredDB.Close()
+	recoveredFS := &databaseFileSystem{db: recoveredDB, dbType: "sqlite", userID: fs.userID}
+	reader, err := recoveredFS.read("crash/file.bin")
+	if err != nil { t.Fatalf("previous published file missing after restart: %v", err) }
+	got := make([]byte, len(original))
+	if n, err := reader.ReadAt(got, 0); err != nil && err != io.EOF { t.Fatal(err) } else if n != len(got) { t.Fatalf("recovered read = %d, want %d", n, len(got)) }
+	if !bytes.Equal(got, original) { t.Fatalf("crash exposed incomplete replacement: %q", got) }
+	if _, err := recoveredDB.Exec("UPDATE sftp_file_writer_leases SET lease_until=datetime('now','-1 minute') WHERE user_id=? AND stage_id=?", fs.userID, w.stageID); err != nil { t.Fatal(err) }
+	if err := reapExpiredFileWriteLeases(recoveredDB, "sqlite", time.Now().UTC()); err != nil { t.Fatal(err) }
+	if err := recoveredDB.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
+	if staged != 0 { t.Fatalf("abandoned staging survived reclamation: %d rows", staged) }
+	reader, err = recoveredFS.read("crash/file.bin")
+	if err != nil { t.Fatal(err) }
+	got = make([]byte, len(original))
+	if n, err := reader.ReadAt(got, 0); err != nil && err != io.EOF { t.Fatal(err) } else if n != len(got) { t.Fatalf("post-recovery read = %d, want %d", n, len(got)) }
+	if !bytes.Equal(got, original) { t.Fatal("reclaiming abandoned staging altered the previous published file") }
 }
