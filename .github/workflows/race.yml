@@ -1,0 +1,86 @@
+name: Race and concurrency verification
+
+on:
+  schedule:
+    - cron: "29 2 * * 6"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: race-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unit-race:
+    name: Unit suite under the Go race detector
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - run: go mod download
+      - run: go test -race -count=1 -timeout=18m ./...
+
+  protocol-race:
+    name: SFTP protocol concurrency under the race detector
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - run: go mod download
+      - run: go test -race -tags=integration -run '^TestSFTP' -count=1 -timeout=12m .
+
+  fuse-race:
+    name: FUSE adapter concurrency under the race detector
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - run: go mod download
+      - run: go test -race -tags=integration -run '^(TestDatabaseFuse|TestPrepareDatabaseFuse)' -count=1 -timeout=12m .
+
+  postgres-race:
+    name: PostgreSQL multi-pool lease race
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTGRES_TEST_DSN: postgres://postgres:postgres@localhost:5432/v_sftp_test?sslmode=disable
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: v_sftp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d v_sftp_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - run: go mod download
+      - run: go test -race -run '^TestPostgresDatabaseFilesystemChunkedPayload$' -count=1 -timeout=18m .
