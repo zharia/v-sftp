@@ -97,7 +97,7 @@ func (h *SftpHandler) openDatabaseWriter(r *sftp.Request, flags sftp.FileOpenFla
 	name, err := h.dbFS.clean(r.Filepath)
 	if err != nil { return nil, err }
 	if name == "" { return nil, os.ErrInvalid }
-	info, statErr := h.dbFS.stat(name)
+	_, statErr := h.dbFS.stat(name)
 	exists := statErr == nil
 	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) { return nil, statErr }
 	if flags.Creat && flags.Excl && exists { return nil, os.ErrExist }
