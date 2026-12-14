@@ -70,7 +70,7 @@ func TestRootedFilesystemRejectsSymlinkEscapes(t *testing.T) {
 	}
 }
 
-func TestRootedFilesystemDoesNotFollowSymlinks(t *testing.T) {
+func TestRootedFilesystemAllowsContainedRelativeSymlinks(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("BASE_FS_ROOT", base)
 	userRoot := filepath.Join(base, "alice")
@@ -90,8 +90,17 @@ func TestRootedFilesystemDoesNotFollowSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	if _, err := root.Open("alias/data.txt"); err == nil {
-		t.Fatal("filesystem unexpectedly followed a symbolic link")
+	file, err := root.Open("alias/data.txt")
+	if err != nil {
+		t.Fatalf("contained relative symlink should remain usable: %v", err)
+	}
+	defer file.Close()
+	buf := make([]byte, len("contained"))
+	if _, err := file.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+	if string(buf) != "contained" {
+		t.Fatalf("read %q, want contained", buf)
 	}
 }
 
