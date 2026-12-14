@@ -597,3 +597,41 @@ func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
 	for i:=range rangeData { if rangeData[i]!=payload[int(rangeOffset)+i] { t.Fatalf("PostgreSQL range byte %d differs",i) } }
 	if err:=fs.remove("renamed/large.bin",false); err!=nil { t.Fatal(err) }
 }
+
+
+func TestDatabaseFilesystemNonTruncatingWritePreservesUntouchedChunks(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	if err := fs.mkdir("docs", 0755); err != nil { t.Fatal(err) }
+	original := make([]byte, databaseFileChunkSize*3+19)
+	for i := range original { original[i] = byte((i*31 + 7) % 251) }
+	initial, err := fs.write("docs/existing.bin")
+	if err != nil { t.Fatal(err) }
+	if n, err := initial.WriteAt(original, 0); err != nil || n != len(original) {
+		t.Fatalf("initial write = %d, %v", n, err)
+	}
+	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
+
+	writer, err := fs.writeExistingMode("docs/existing.bin")
+	if err != nil { t.Fatal(err) }
+	replacement := []byte("updated-middle-of-existing-file")
+	offset := int64(databaseFileChunkSize + 113)
+	if n, err := writer.WriteAt(replacement, offset); err != nil || n != len(replacement) {
+		t.Fatalf("non-truncating write = %d, %v", n, err)
+	}
+	if err := writer.Sync(); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+
+	reader, err := fs.read("docs/existing.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len(original))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) {
+		t.Fatalf("read updated file = %d, %v", n, err)
+	}
+	want := append([]byte(nil), original...)
+	copy(want[int(offset):], replacement)
+	if !bytes.Equal(got, want) {
+		t.Fatal("non-truncating update changed bytes outside the requested range")
+	}
+}
