@@ -128,6 +128,7 @@ func TestDatabaseFilesystemWriteStagingLeaseRefreshAndExpiry(t *testing.T) {
 	writer, err := fs.write("leases/active.bin")
 	if err != nil { t.Fatal(err) }
 	w := writer.(*dbWriter)
+	if err := w.renewLease(); err != nil { t.Fatalf("renew active writer lease: %v", err) }
 	chunk := make([]byte, databaseFileChunkSize)
 	if _, err := writer.WriteAt(chunk, 0); err != nil { t.Fatal(err) }
 	if err := w.flushStagedLocked(); err != nil { t.Fatal(err) }
