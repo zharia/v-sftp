@@ -184,13 +184,21 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 	if f == nil && n.pendingWriter() != nil {
 		if _, sizeRequested := in.GetSize(); sizeRequested { return syscall.EBUSY }
 	}
-	_, uidRequested := in.GetUID()
-	_, gidRequested := in.GetGID()
+	requestedUID, uidRequested := in.GetUID()
+	requestedGID, gidRequested := in.GetGID()
+	// Ownership is not represented by this filesystem. Linux may nevertheless
+	// include the caller's unchanged UID/GID in a chmod setattr request. Accept
+	// those identity-preserving fields as no-ops, but never permit ownership
+	// changes that the database cannot persist.
+	if uidRequested && requestedUID != uint32(os.Getuid()) { return syscall.EPERM }
+	if gidRequested && requestedGID != uint32(os.Getgid()) { return syscall.EPERM }
 	_, modeRequested := in.GetMode()
-	// Linux may bundle ownership fields with chmod. Ownership is not
-	// represented by this filesystem, so reject ownership-only requests;
-	// incidental owner fields must not block a mode update.
-	if (uidRequested || gidRequested) && !modeRequested { return syscall.EPERM }
+	_, sizeRequested := in.GetSize()
+	_, mtimeRequested := in.GetMTime()
+	_, atimeRequested := in.GetATime()
+	if !modeRequested && !sizeRequested && !mtimeRequested && !atimeRequested {
+		return n.Getattr(ctx, f, out)
+	}
 	if writer := n.writerFor(f); writer != nil {
 		currentSize, _, active := writer.Snapshot()
 		if active {
