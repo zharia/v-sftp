@@ -19,12 +19,16 @@ archives:
   - id: default
     builds: [v-sftp]
     formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
     name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     files:
       - README.md
       - LICENSE
       - BENCHMARKS.md
       - ROADMAP.md
+      - docs/PACKAGING.md
       - man/*.1
       - packaging/v-sftp.env.example
 checksum:
