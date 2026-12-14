@@ -362,6 +362,27 @@ func (w *dbWriter) Snapshot() (int64, os.FileMode, bool) {
 	return w.size, w.mode, !w.closed
 }
 
+// TruncateZero converts an active staged update into a replacement of an
+// empty file. It discards both inherited base chunks and staged writes.
+func (w *dbWriter) TruncateZero() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed { return os.ErrClosed }
+	tx, err := w.fs.db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	if _, err := tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?"),
+		w.fs.userID, w.stageID); err != nil { return err }
+	if err := tx.Commit(); err != nil { return err }
+	w.chunks = make(map[int64][]byte)
+	w.bufferedBytes = 0
+	w.size = 0
+	w.baseSize = 0
+	w.baseFileID = 0
+	w.preserveBase = false
+	return nil
+}
+
 func (w *dbWriter) Sync() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
