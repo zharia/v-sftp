@@ -11,7 +11,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func passwordAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *authAttemptLimiter, dummyHash []byte) ssh.PasswordCallback {
+func passwordAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *authAttemptLimiter, dummyHash []byte) func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
 	return func(conn ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
 		now := time.Now()
 		if !limiter.Allow(conn.RemoteAddr().String(), now) || !limiter.AllowAccount(conn.User(), now) { return nil, errors.New("authentication failed") }
@@ -33,7 +33,7 @@ func passwordAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *
 	}
 }
 
-func publicKeyAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *authAttemptLimiter) ssh.PublicKeyCallback {
+func publicKeyAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *authAttemptLimiter) func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
 	return func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 		now := time.Now()
 		if !limiter.Allow(conn.RemoteAddr().String(), now) || !limiter.AllowAccount(conn.User(), now) { return nil, errors.New("authentication failed") }
