@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log"
 	"os"
 	"path"
 	"strings"
@@ -145,7 +144,6 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 	uid, uidRequested := in.GetUID()
 	gid, gidRequested := in.GetGID()
 	modeValue, modeRequested := in.GetMode()
-	log.Printf("FUSE setattr flags=%#x uid=%d/%t gid=%d/%t mode=%#o/%t process=%d:%d", in.Valid, uid, uidRequested, gid, gidRequested, modeValue, modeRequested, os.Getuid(), os.Getgid())
 	// Linux may bundle ownership fields with chmod. Ownership is not
 	// represented by this filesystem, so reject ownership-only requests;
 	// incidental owner fields must not block a mode update.
