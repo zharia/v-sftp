@@ -360,9 +360,22 @@ func ensureFileChunkSchema(db *sql.DB, dbType string) error {
 		if _, err := db.Exec("ALTER TABLE sftp_file_write_staging ADD COLUMN updated_at TIMESTAMP"); err != nil { return err }
 	}
 	if _, err := db.Exec("UPDATE sftp_file_write_staging SET updated_at=CURRENT_TIMESTAMP WHERE updated_at IS NULL"); err != nil { return err }
-	// No writer can survive a week without refreshing its lease. This is
-	// deliberately conservative for deployments with multiple gateway nodes.
-	if _, err := db.Exec(rebindMigrationQuery("DELETE FROM sftp_file_write_staging WHERE updated_at < ?", isPostgres), time.Now().UTC().Add(-7*24*time.Hour)); err != nil { return err }
+	leaseDDL := `CREATE TABLE IF NOT EXISTS sftp_file_writer_leases (
+		user_id INTEGER NOT NULL, stage_id TEXT NOT NULL, lease_until TIMESTAMP NOT NULL,
+		PRIMARY KEY(user_id,stage_id))`
+	if _, err := db.Exec(leaseDDL); err != nil { return err }
+	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_sftp_file_writer_leases_expiry ON sftp_file_writer_leases(lease_until)"); err != nil { return err }
+	// Adopt legacy staging rows from their last write timestamp.
+	legacyLeaseQuery := `INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until)
+		SELECT user_id,stage_id,MAX(updated_at) + INTERVAL '7 days' FROM sftp_file_write_staging
+		GROUP BY user_id,stage_id ON CONFLICT(user_id,stage_id) DO NOTHING`
+	if !isPostgres {
+		legacyLeaseQuery = `INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until)
+			SELECT user_id,stage_id,datetime(MAX(updated_at), '+7 days') FROM sftp_file_write_staging
+			GROUP BY user_id,stage_id ON CONFLICT(user_id,stage_id) DO NOTHING`
+	}
+	if _, err := db.Exec(legacyLeaseQuery); err != nil { return err }
+	if err := reapExpiredFileWriteLeases(db, dbType, time.Now().UTC()); err != nil { return err }
 
 	// Migrate one legacy file at a time and extract its payload in bounded
 	// chunks. Retaining every legacy BLOB in a slice made startup memory usage
@@ -434,6 +447,22 @@ func ensureFileChunkSchema(db *sql.DB, dbType string) error {
 			return err
 		}
 	}
+}
+
+// reapExpiredFileWriteLeases atomically removes staging data only after its
+// database-coordinated writer lease has expired.
+func reapExpiredFileWriteLeases(db *sql.DB, dbType string, now time.Time) error {
+	isPostgres := strings.EqualFold(dbType, "postgres")
+	tx, err := db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	deleteChunks := `DELETE FROM sftp_file_write_staging WHERE EXISTS (
+		SELECT 1 FROM sftp_file_writer_leases l WHERE
+		l.user_id=sftp_file_write_staging.user_id AND
+		l.stage_id=sftp_file_write_staging.stage_id AND l.lease_until < ?)`
+	if _, err := tx.Exec(rebindMigrationQuery(deleteChunks, isPostgres), now); err != nil { return err }
+	if _, err := tx.Exec(rebindMigrationQuery("DELETE FROM sftp_file_writer_leases WHERE lease_until < ?", isPostgres), now); err != nil { return err }
+	return tx.Commit()
 }
 
 // rebindMigrationQuery converts positional question marks to PostgreSQL's
