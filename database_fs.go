@@ -531,26 +531,69 @@ func (w *dbWriter) Snapshot() (int64, os.FileMode, bool) {
 
 // TruncateZero converts an active staged update into a replacement of an
 // empty file. It discards both inherited base chunks and staged writes.
-func (w *dbWriter) TruncateZero() error {
+// Truncate adjusts the staged file length without exposing a partial publication.
+// Shrinking a base-backed update materialises and zeroes its final partial chunk
+// so a later extension cannot reveal bytes from the old tail.
+func (w *dbWriter) Truncate(size int64) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed { return os.ErrClosed }
+	if size < 0 { return os.ErrInvalid }
 	if err := w.checkLease(); err != nil { return err }
+	if size == w.size { return nil }
+
 	tx, err := w.fs.db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
 	if err := w.fenceLeaseTx(tx); err != nil { return err }
-	if _, err := tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?"),
-		w.fs.userID, w.stageID); err != nil { return err }
+
+	if size < w.size {
+		lastChunk := size / databaseFileChunkSize
+		remainder := size % databaseFileChunkSize
+		var tail []byte
+		if remainder != 0 {
+			tail = make([]byte, databaseFileChunkSize)
+			chunkStart := lastChunk * databaseFileChunkSize
+			if w.preserveBase && w.baseFileID != 0 && chunkStart < w.baseSize {
+				var base []byte
+				err := tx.QueryRow(w.fs.q("SELECT content FROM sftp_file_chunks WHERE user_id=? AND file_id=? AND chunk_index=?"), w.fs.userID, w.baseFileID, lastChunk).Scan(&base)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) { return err }
+				copy(tail, base)
+			}
+			var staged []byte
+			err := tx.QueryRow(w.fs.q("SELECT content FROM sftp_file_write_staging WHERE user_id=? AND stage_id=? AND chunk_index=?"), w.fs.userID, w.stageID, lastChunk).Scan(&staged)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) { return err }
+			if err == nil { copy(tail, staged) }
+			if current, ok := w.chunks[lastChunk]; ok { copy(tail, current) }
+			clear(tail[remainder:])
+		}
+		operator := ">="
+		boundary := lastChunk
+		if remainder != 0 { operator = ">"; boundary = lastChunk }
+		if _, err := tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=? AND chunk_index "+operator+" ?"), w.fs.userID, w.stageID, boundary); err != nil { return err }
+		if err := tx.Commit(); err != nil { return err }
+
+		for index, chunk := range w.chunks {
+			if index > lastChunk || (remainder == 0 && index == lastChunk) {
+				w.bufferedBytes -= len(chunk)
+				delete(w.chunks, index)
+			}
+		}
+		if remainder != 0 {
+			if previous, ok := w.chunks[lastChunk]; ok { w.bufferedBytes -= len(previous) }
+			w.chunks[lastChunk] = tail
+			w.bufferedBytes += len(tail)
+		}
+		if w.preserveBase && w.baseSize > size { w.baseSize = size }
+		w.size = size
+		return nil
+	}
 	if err := tx.Commit(); err != nil { return err }
-	w.chunks = make(map[int64][]byte)
-	w.bufferedBytes = 0
-	w.size = 0
-	w.baseSize = 0
-	w.baseFileID = 0
-	w.preserveBase = false
+	w.size = size
 	return nil
 }
+
+func (w *dbWriter) TruncateZero() error { return w.Truncate(0) }
 
 func (w *dbWriter) Sync() error {
 	w.mu.Lock()
