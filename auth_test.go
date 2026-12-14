@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pkg/sftp"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
@@ -94,4 +93,3 @@ func TestPublicKeyAuthCallbackAcceptsOnlyConfiguredEnabledKey(t *testing.T) {
 }
 
 var _ ssh.ConnMetadata = testConnMetadata{}
-var _ = sftp.FileOpenFlags{}
