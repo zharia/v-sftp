@@ -29,6 +29,37 @@ type databaseFileSystem struct {
 	readChunkOnce sync.Once
 	readChunkStmt *sql.Stmt
 	readChunkErr error
+	writersMu sync.Mutex
+	writers map[*dbWriter]struct{}
+}
+
+func (fs *databaseFileSystem) registerWriter(w *dbWriter) {
+	fs.writersMu.Lock()
+	defer fs.writersMu.Unlock()
+	if fs.writers == nil { fs.writers = make(map[*dbWriter]struct{}) }
+	fs.writers[w] = struct{}{}
+}
+
+func (fs *databaseFileSystem) unregisterWriter(w *dbWriter) {
+	fs.writersMu.Lock()
+	delete(fs.writers, w)
+	fs.writersMu.Unlock()
+}
+
+// rebindWriters follows namespace moves for every live writer, including
+// handles opened below a directory that is renamed while they remain open.
+func (fs *databaseFileSystem) rebindWriters(oldName, newName string) {
+	fs.writersMu.Lock()
+	writers := make([]*dbWriter, 0, len(fs.writers))
+	for w := range fs.writers { writers = append(writers, w) }
+	fs.writersMu.Unlock()
+	for _, w := range writers {
+		w.mu.Lock()
+		if !w.closed && (w.name == oldName || strings.HasPrefix(w.name, oldName+"/")) {
+			w.name = newName + strings.TrimPrefix(w.name, oldName)
+		}
+		w.mu.Unlock()
+	}
 }
 
 func (fs *databaseFileSystem) q(query string) string {
@@ -492,6 +523,7 @@ func (w *dbWriter) Close() error {
 	w.chunks = nil
 	w.bufferedBytes = 0
 	w.closed = true
+	w.fs.unregisterWriter(w)
 	return nil
 }
 func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
@@ -501,8 +533,10 @@ func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
 func (fs *databaseFileSystem) newWriter(name string, mode os.FileMode, baseFileID int64, baseSize int64, preserveBase bool) (*dbWriter, error) {
 	stageToken := make([]byte, 16)
 	if _, err := rand.Read(stageToken); err != nil { return nil, err }
-	return &dbWriter{fs:fs, name:name, stageID:hex.EncodeToString(stageToken), chunks:make(map[int64][]byte),
-		mode:mode.Perm(), size:baseSize, baseFileID:baseFileID, baseSize:baseSize, preserveBase:preserveBase}, nil
+	writer := &dbWriter{fs:fs, name:name, stageID:hex.EncodeToString(stageToken), chunks:make(map[int64][]byte),
+		mode:mode.Perm(), size:baseSize, baseFileID:baseFileID, baseSize:baseSize, preserveBase:preserveBase}
+	fs.registerWriter(writer)
+	return writer, nil
 }
 
 func (fs *databaseFileSystem) writeMode(name string, mode os.FileMode) (io.WriterAt, error) {
