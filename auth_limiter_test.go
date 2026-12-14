@@ -44,3 +44,13 @@ func TestAuthSourceKeyIgnoresPort(t *testing.T) {
 	if got := authSourceKey("203.0.113.7:2222"); got != "203.0.113.7" { t.Fatalf("IPv4 source key = %q", got) }
 	if got := authSourceKey(fmt.Sprint("opaque-source")); got != "opaque-source" { t.Fatalf("opaque source key = %q", got) }
 }
+
+func TestAuthAttemptLimiterEnforcesPerAccountAcrossSources(t *testing.T) {
+	limiter := newAuthAttemptLimiter(2, time.Minute, 8)
+	now := time.Now()
+	if !limiter.AllowAccount("alice", now) { t.Fatal("first account attempt rejected") }
+	if !limiter.AllowAccount("alice", now) { t.Fatal("second account attempt rejected") }
+	if limiter.AllowAccount("alice", now) { t.Fatal("account limit bypassed by another source") }
+	if !limiter.AllowAccount("bob", now) { t.Fatal("independent account was throttled") }
+	if !limiter.AllowAccount("alice", now.Add(time.Minute)) { t.Fatal("account limit did not reset") }
+}
