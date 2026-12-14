@@ -155,6 +155,7 @@ func ensureFilesystemSchema(db *sql.DB, dbType string) error {
 		id BIGSERIAL PRIMARY KEY,
 		user_id INTEGER NOT NULL REFERENCES sftp_users(id) ON DELETE CASCADE,
 		path TEXT NOT NULL,
+		parent_path TEXT NOT NULL DEFAULT '',
 		is_directory BOOLEAN NOT NULL DEFAULT FALSE,
 		content %s,
 		mode BIGINT NOT NULL DEFAULT 420,
@@ -167,6 +168,117 @@ func ensureFilesystemSchema(db *sql.DB, dbType string) error {
 		ddl = strings.Replace(ddl, "BIGSERIAL PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT", 1)
 		ddl = strings.ReplaceAll(ddl, "TIMESTAMP NOT NULL", "DATETIME NOT NULL")
 	}
-	_, err := db.Exec(ddl)
+	if _, err := db.Exec(ddl); err != nil {
+		return err
+	}
+	return ensureFilesystemParentPath(db, dbType)
+}
+
+// ensureFilesystemParentPath adds and populates the indexed parent-path key.
+// It keeps directory listings proportional to the number of direct children
+// rather than scanning every file belonging to a user.
+func ensureFilesystemParentPath(db *sql.DB, dbType string) error {
+	if strings.EqualFold(dbType, "postgres") {
+		if _, err := db.Exec("ALTER TABLE sftp_files ADD COLUMN IF NOT EXISTS parent_path TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	} else {
+		rows, err := db.Query("PRAGMA table_info(sftp_files)")
+		if err != nil {
+			return err
+		}
+		hasParentPath := false
+		for rows.Next() {
+			var cid, notNull, primaryKey int
+			var name, columnType string
+			var defaultValue any
+			if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+				rows.Close()
+				return err
+			}
+			if name == "parent_path" {
+				hasParentPath = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		if !hasParentPath {
+			if _, err := db.Exec("ALTER TABLE sftp_files ADD COLUMN parent_path TEXT NOT NULL DEFAULT ''"); err != nil {
+				// A concurrent process may have completed the same migration.
+				check, checkErr := db.Query("PRAGMA table_info(sftp_files)")
+				if checkErr != nil {
+					return err
+				}
+				found := false
+				for check.Next() {
+					var cid, notNull, primaryKey int
+					var name, columnType string
+					var defaultValue any
+					if scanErr := check.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); scanErr != nil {
+						check.Close()
+						return scanErr
+					}
+					if name == "parent_path" {
+						found = true
+					}
+				}
+				checkErr = check.Err()
+				check.Close()
+				if checkErr != nil || !found {
+					return err
+				}
+			}
+		}
+	}
+
+	rows, err := db.Query("SELECT id,path FROM sftp_files")
+	if err != nil {
+		return err
+	}
+	type pathRecord struct {
+		id int64
+		path string
+	}
+	var records []pathRecord
+	for rows.Next() {
+		var record pathRecord
+		if err := rows.Scan(&record.id, &record.path); err != nil {
+			rows.Close()
+			return err
+		}
+		records = append(records, record)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare("UPDATE sftp_files SET parent_path=? WHERE id=?")
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, record := range records {
+		parent := path.Dir(record.path)
+		if parent == "." {
+			parent = ""
+		}
+		if _, err := stmt.Exec(parent, record.id); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	_, err = db.Exec("CREATE INDEX IF NOT EXISTS idx_sftp_files_user_parent ON sftp_files(user_id,parent_path)")
 	return err
 }
