@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"path"
 	"strings"
 	"syscall"
@@ -50,6 +52,12 @@ var (
 	_ fs.FileReleaser = (*databaseFuseHandle)(nil)
 )
 
+
+func validFuseName(name string) bool {
+	return name != "" && name != "." && name != ".." &&
+		path.Base(name) == name && !strings.ContainsAny(name, `/\\\\`) &&
+		!strings.ContainsRune(name, 0)
+}
 
 func (n *databaseFuseNode) currentPath() string {
 	if current := n.Inode.Path(nil); current != "" {
@@ -96,6 +104,7 @@ func (n *databaseFuseNode) checkMode(required os.FileMode) syscall.Errno {
 
 func (n *databaseFuseNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	if n.perms&PermList == 0 { return nil, syscall.EACCES }
+	if !validFuseName(name) { return nil, syscall.EINVAL }
 	if errno := n.checkMode(0100); errno != 0 { return nil, errno }
 	childName := n.child(name)
 	info, err := n.store.stat(childName)
@@ -191,6 +200,7 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 
 func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
 	writable := flags&(uint32(syscall.O_WRONLY)|uint32(syscall.O_RDWR)) != 0
+	if flags&uint32(syscall.O_TRUNC) != 0 && !writable { return nil, 0, syscall.EACCES }
 	requiredMode := os.FileMode(0400)
 	if writable { requiredMode = 0200 }
 	if flags&uint32(syscall.O_RDWR) != 0 { requiredMode = 0600 }
@@ -222,7 +232,7 @@ func (n *databaseFuseNode) Open(ctx context.Context, flags uint32) (fs.FileHandl
 func (n *databaseFuseNode) Mkdir(ctx context.Context, name string, mode uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	if n.perms&PermWrite == 0 { return nil, syscall.EACCES }
 	if errno := n.checkMode(0300); errno != 0 { return nil, errno }
-	if name == "" || name == "." || name == ".." || path.Base(name) != name { return nil, syscall.EINVAL }
+	if !validFuseName(name) { return nil, syscall.EINVAL }
 	childName := n.child(name)
 	if err := n.store.mkdir(childName, os.FileMode(mode)); err != nil { return nil, fuseErr(err) }
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms}
@@ -240,7 +250,7 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 		return syscall.EACCES
 	}
 	if errno := n.checkMode(0300); errno != 0 { return errno }
-	if name == "" || name == "." || name == ".." || path.Base(name) != name || strings.ContainsAny(name, `/\\`) {
+	if !validFuseName(name) {
 		return syscall.EINVAL
 	}
 	destination, ok := newParent.(*databaseFuseNode)
@@ -251,7 +261,7 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 		return syscall.EACCES
 	}
 	if errno := destination.checkMode(0300); errno != 0 { return errno }
-	if newName == "" || newName == "." || newName == ".." || path.Base(newName) != newName || strings.ContainsAny(newName, `/\\`) {
+	if !validFuseName(newName) {
 		return syscall.EINVAL
 	}
 	oldPath := n.child(name)
@@ -270,7 +280,7 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 func (n *databaseFuseNode) Unlink(ctx context.Context, name string) syscall.Errno {
 	if n.perms&PermDelete == 0 { return syscall.EACCES }
 	if errno := n.checkMode(0300); errno != 0 { return errno }
-	if name == "" || name == "." || name == ".." || path.Base(name) != name { return syscall.EINVAL }
+	if !validFuseName(name) { return syscall.EINVAL }
 	return fuseErr(n.store.remove(n.child(name), false))
 }
 
@@ -293,6 +303,7 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 	}
 	writer, err := n.store.writeMode(childName, os.FileMode(mode))
 	if err != nil { return nil, nil, 0, fuseErr(err) }
+	writer.exclusive = flags&uint32(syscall.O_EXCL) != 0
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms, pending:writer.(*dbWriter)}
 	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG})
 	return inode, &databaseFuseHandle{writer:writer.(*dbWriter), node:child, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
@@ -339,25 +350,46 @@ func (h *databaseFuseHandle) Release(ctx context.Context) syscall.Errno {
 
 func runDatabaseFuse(store *UserStore, username, mountpoint string) error {
 	if mountpoint == "" || username == "" { return errors.New("usage: v-sftp mount-db-fuse <username> <mountpoint>") }
+	absoluteMountpoint, err := filepath.Abs(mountpoint)
+	if err != nil { return err }
+	if err := os.MkdirAll(absoluteMountpoint, 0755); err != nil { return err }
+	mountInfo, err := os.Stat(absoluteMountpoint)
+	if err != nil { return err }
+	if !mountInfo.IsDir() { return errors.New("FUSE mountpoint is not a directory") }
+	entries, err := os.ReadDir(absoluteMountpoint)
+	if err != nil { return err }
+	if len(entries) != 0 { return errors.New("FUSE mountpoint must be empty") }
+
 	user, err := store.FetchUserByUsername(context.Background(), username)
 	if err != nil { return err }
 	if user.Disabled { return errors.New("user is disabled") }
 	if user.Perms&PermRead == 0 || user.Perms&PermList == 0 {
 		return errors.New("FUSE browsing requires both read and list permissions")
 	}
-	if err := os.MkdirAll(mountpoint, 0755); err != nil { return err }
 	dbfs := &databaseFileSystem{db:store.db, dbType:store.dbType, userID:user.ID}
 	if err := dbfs.ensureRoot(); err != nil { return err }
 	root := &databaseFuseNode{store:dbfs, name:"", perms:user.Perms}
-	server, err := fs.Mount(mountpoint, root, &fs.Options{
+	server, err := fs.Mount(absoluteMountpoint, root, &fs.Options{
 		MountOptions: fuse.MountOptions{
 			FsName:"v-sftp",
 			Name:"v-sftp database view",
-			Options:nil,
+			Options:[]string{"default_permissions"},
 		},
 	})
 	if err != nil { return err }
+	stopSignals := make(chan os.Signal, 1)
+	signal.Notify(stopSignals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(stopSignals)
+	unmounted := make(chan struct{})
+	go func() {
+		select {
+		case <-stopSignals:
+			if err := server.Unmount(); err != nil { /* Wait below still observes the server state. */ }
+		case <-unmounted:
+		}
+	}()
 	server.Wait()
+	close(unmounted)
 	dbfs.close()
 	return nil
 }
