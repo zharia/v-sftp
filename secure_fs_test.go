@@ -134,3 +134,20 @@ func TestOpenUserFilesystemRootRejectsCrossAccountSymlink(t *testing.T) {
 		t.Fatal("alice root symlink to bob's directory unexpectedly opened")
 	}
 }
+
+func TestRootedFilesystemRmdirNeverRecursivelyDeletes(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+	userRoot := filepath.Join(base, "alice")
+	if err := os.MkdirAll(filepath.Join(userRoot, "nonempty"), 0750); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(userRoot, "nonempty", "keep.txt"), []byte("keep"), 0600); err != nil { t.Fatal(err) }
+	if err := os.Mkdir(filepath.Join(userRoot, "empty"), 0750); err != nil { t.Fatal(err) }
+	user := &User{Username: "alice", RootPath: userRoot, Perms: PermRead | PermList | PermWrite | PermDelete}
+	root, err := openUserFilesystemRoot(user)
+	if err != nil { t.Fatal(err) }
+	defer root.Close()
+	h := &SftpHandler{user: user, logger: zap.NewNop().Sugar(), storageBackend: "filesystem", root: root}
+	if err := h.Filecmd(&sftp.Request{Method: SSH_FXP_RMDIR, Filepath: "/nonempty"}); err == nil { t.Fatal("RMDIR recursively removed a non-empty directory") }
+	if got, err := os.ReadFile(filepath.Join(userRoot, "nonempty", "keep.txt")); err != nil || string(got) != "keep" { t.Fatalf("non-empty directory contents changed: %q %v", got, err) }
+	if err := h.Filecmd(&sftp.Request{Method: SSH_FXP_RMDIR, Filepath: "/empty"}); err != nil { t.Fatalf("RMDIR empty directory: %v", err) }
+}
