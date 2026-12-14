@@ -197,13 +197,13 @@ The server creates required data and log directories as needed. If the configure
 
 ## Linux FUSE database mount
 
-On Linux, v-sftp can expose one database-backed user's virtual root as a local filesystem mount. This is a **read-only** view in the initial release: local applications can browse directories, inspect metadata, and read file contents directly from SQLite or PostgreSQL without downloading the files through SFTP first.
+On Linux, v-sftp can expose one database-backed user's virtual root as a local filesystem mount backed directly by SQLite or PostgreSQL. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, truncating writes, and basic directory/file removal.
 
 Requirements:
 - Linux with kernel FUSE support.
 - `/dev/fuse` accessible to the mounting user.
 - The user running the mount must have permission to access the configured database.
-- The selected v-sftp account must have both read and list permissions.
+- The selected v-sftp account must have read and list permissions. Write, delete, and directory mutation operations additionally require their corresponding v-sftp permissions.
 
 Build and mount:
 
@@ -213,7 +213,14 @@ mkdir -p /mnt/v-sftp/alice
 ./v-sftp mount-db-fuse alice /mnt/v-sftp/alice
 ```
 
-The command loads the same `.env`, `DB_TYPE`, and `DB_DSN` configuration as the SFTP service. It mounts only the named account's virtual root, and enforces that account's read/list permission bits. The mount is read-only at both the FUSE mount and file-open layers; write attempts fail with `EROFS`.
+The command loads the same `.env`, `DB_TYPE`, and `DB_DSN` configuration as the SFTP service. It mounts only the named account's virtual root. Writes use the database's bounded staging writer: flush/fsync persists staging data, while successful file-handle release atomically publishes the completed file. A failed publication is returned as a FUSE release error and does not expose a partially written replacement.
+
+The current writable contract is deliberately explicit:
+- New files can be created and written at arbitrary offsets.
+- Existing files can be replaced through an explicit truncate-on-open.
+- `mkdir`, `rm`, and `rmdir` use the account's write/delete permissions.
+- Non-truncating existing-file writes, append mode, read/write (`O_RDWR`) opens, rename, and setattr are not yet supported. These operations fail rather than silently weakening atomicity or data preservation.
+- Files remain invisible as completed namespace entries until the writer is released successfully.
 
 Unmount from another terminal:
 
