@@ -351,7 +351,7 @@ func TestDatabaseFuseEnforcesOwnerModeBits(t *testing.T) {
 	writeOnly, err := store.writeMode("write-only.txt", 0200)
 	if err != nil { t.Fatal(err) }
 	if _, err := writeOnly.WriteAt([]byte("w"), 0); err != nil { t.Fatal(err) }
-	if err := writeOnly.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	if err := writeOnly.Close(); err != nil { t.Fatal(err) }
 	readNode := &databaseFuseNode{store:store, name:"write-only.txt", perms:PermRead | PermWrite}
 	if _, _, errno := readNode.Open(context.Background(), 0); errno != syscall.EACCES {
 		t.Fatalf("read-only open of owner-write-only file = %v, want EACCES", errno)
@@ -365,7 +365,7 @@ func TestDatabaseFuseEnforcesOwnerModeBits(t *testing.T) {
 	readOnly, err := store.writeMode("read-only.txt", 0400)
 	if err != nil { t.Fatal(err) }
 	if _, err := readOnly.WriteAt([]byte("r"), 0); err != nil { t.Fatal(err) }
-	if err := readOnly.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	if err := readOnly.Close(); err != nil { t.Fatal(err) }
 	writeNode := &databaseFuseNode{store:store, name:"read-only.txt", perms:PermRead | PermWrite}
 	if _, _, errno := writeNode.Open(context.Background(), uint32(syscall.O_WRONLY)); errno != syscall.EACCES {
 		t.Fatalf("write-only open of owner-read-only file = %v, want EACCES", errno)
