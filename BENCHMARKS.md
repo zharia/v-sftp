@@ -67,6 +67,8 @@ GitHub Actions run [#77](https://github.com/zharia/v-sftp/actions/runs/493012425
 
 A 32 KiB range read reduces application-side allocation by approximately 97% versus retrieving the complete 1 MiB BLOB, although the SQL `substr` operation still has significant latency. The set-based rename avoids payload-sized allocations and replaces per-descendant updates with one statement. These figures are runner-specific and should be remeasured with repeated, longer benchmark runs before being treated as stable performance claims.
 
+Run [#84](https://github.com/zharia/v-sftp/actions/runs/49301557064) also measured the one-query, indexed directory-list path: listing 100 entries took 220 µs on SQLite disk and 208 µs on SQLite `:memory:`, with 67.3 KiB/op and 2,351 allocations/op. The earlier baseline run #55 measured 426 µs / 114.4 KiB / 3,747 allocations for SQLite disk and 418 µs / 114.4 KiB / 3,747 allocations for SQLite memory. This is roughly half the elapsed time and 41% fewer allocations in these CI samples; the benchmark fixture is intentionally small, so a larger multi-directory fixture is still needed to quantify the parent index's scaling benefit.
+
 ## SQLite optimisations
 
 The database backend includes these changes:
