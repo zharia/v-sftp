@@ -114,3 +114,54 @@ func TestDatabaseFuseOpenSupportsNonTruncatingWrites(t *testing.T) {
 	copy(want[17:], replacement)
 	if string(got) != string(want) { t.Fatalf("updated contents = %q, want %q", got, want) }
 }
+
+
+func TestDatabaseFuseOpenReadWriteSeesStagedChanges(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := store.mkdir("docs", 0755); err != nil { t.Fatal(err) }
+	original := []byte("read-write handles must see their own staged updates")
+	initial, err := store.write("docs/shared.txt")
+	if err != nil { t.Fatal(err) }
+	if n, err := initial.WriteAt(original, 0); err != nil || n != len(original) {
+		t.Fatalf("initial write = %d, %v", n, err)
+	}
+	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
+
+	node := &databaseFuseNode{store: store, name: "docs/shared.txt", perms: PermRead | PermWrite}
+	handle, _, errno := node.Open(context.Background(), uint32(syscall.O_RDWR), &fuse.OpenOut{})
+	if errno != 0 { t.Fatalf("O_RDWR open errno = %v", errno) }
+	fh := handle.(*databaseFuseHandle)
+	first := make([]byte, len(original))
+	result, errno := fh.Read(context.Background(), first, 0)
+	if errno != 0 { t.Fatalf("initial handle read errno = %v", errno) }
+	read, status := result.Bytes(nil)
+	if status != fuse.OK || string(read) != string(original) {
+		t.Fatalf("initial handle read = %q, %v", read, status)
+	}
+
+	replacement := []byte("staged")
+	if n, errno := fh.Write(context.Background(), replacement, 12); errno != 0 || int(n) != len(replacement) {
+		t.Fatalf("handle write = %d, %v", n, errno)
+	}
+	second := make([]byte, len(original))
+	result, errno = fh.Read(context.Background(), second, 0)
+	if errno != 0 { t.Fatalf("read-your-writes errno = %v", errno) }
+	read, status = result.Bytes(nil)
+	want := append([]byte(nil), original...)
+	copy(want[12:], replacement)
+	if status != fuse.OK || string(read) != string(want) {
+		t.Fatalf("read-your-writes = %q, %v; want %q", read, status, want)
+	}
+	if errno := fh.Release(context.Background()); errno != 0 {
+		t.Fatalf("O_RDWR release errno = %v", errno)
+	}
+
+	published, err := store.read("docs/shared.txt")
+	if err != nil { t.Fatal(err) }
+	final := make([]byte, len(original))
+	if n, err := published.ReadAt(final, 0); err != nil || n != len(final) {
+		t.Fatalf("published read = %d, %v", n, err)
+	}
+	if string(final) != string(want) { t.Fatalf("published contents = %q, want %q", final, want) }
+}
