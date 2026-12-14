@@ -1,0 +1,56 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/crypto/ssh"
+	"go.uber.org/zap"
+)
+
+func passwordAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *authAttemptLimiter, dummyHash []byte) ssh.PasswordCallback {
+	return func(conn ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+		if !limiter.Allow(conn.RemoteAddr().String(), time.Now()) { return nil, errors.New("authentication failed") }
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		user, lookupErr := store.FetchUserByUsername(ctx, conn.User())
+		candidateHash := dummyHash
+		eligible := lookupErr == nil && user != nil && !user.Disabled && user.PasswordHash.Valid
+		if eligible { candidateHash = []byte(user.PasswordHash.String) }
+		// Always perform a bcrypt verification, including unknown, disabled,
+		// and key-only accounts, to reduce username-enumeration timing leaks.
+		passwordErr := bcrypt.CompareHashAndPassword(candidateHash, password)
+		if !eligible || passwordErr != nil {
+			if lookupErr != nil { logger.Warnf("Password authentication lookup failed: %v", lookupErr) }
+			logger.Warn("Password authentication rejected")
+			return nil, errors.New("authentication failed")
+		}
+		return &ssh.Permissions{Extensions: map[string]string{"username": user.Username}}, nil
+	}
+}
+
+func publicKeyAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *authAttemptLimiter) ssh.PublicKeyCallback {
+	return func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		if !limiter.Allow(conn.RemoteAddr().String(), time.Now()) { return nil, errors.New("authentication failed") }
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		user, err := store.FetchUserByUsername(ctx, conn.User())
+		if err != nil || user == nil || user.Disabled || !user.PublicKey.Valid {
+			if err != nil { logger.Warnf("Public-key authentication lookup failed: %v", err) }
+			return nil, errors.New("authentication failed")
+		}
+		authorizedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(user.PublicKey.String))
+		if err != nil {
+			logger.Warnf("Stored public-key configuration is invalid: %v", err)
+			return nil, errors.New("authentication failed")
+		}
+		if !bytes.Equal(key.Marshal(), authorizedKey.Marshal()) {
+			logger.Warn("Public-key authentication rejected")
+			return nil, errors.New("authentication failed")
+		}
+		return &ssh.Permissions{Extensions: map[string]string{"username": user.Username}}, nil
+	}
+}
