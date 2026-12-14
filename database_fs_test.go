@@ -688,10 +688,11 @@ func TestPostgresDatabaseFilesystemChunkedPayload(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	exclusiveB, err := fsB.write("renamed/exclusive.bin")
 	if err != nil { t.Fatal(err) }
-	if err := exclusiveA.reserveExclusive(); err != nil { t.Fatalf("first PostgreSQL exclusive reservation: %v", err) }
-	if err := exclusiveB.reserveExclusive(); !errors.Is(err, os.ErrExist) { t.Fatalf("second PostgreSQL exclusive reservation = %v, want os.ErrExist", err) }
-	if err := exclusiveB.abort(); err != nil { t.Fatal(err) }
-	if err := exclusiveA.Close(); err != nil { t.Fatalf("publish PostgreSQL exclusive create: %v", err) }
+	writerA, writerB := exclusiveA.(*dbWriter), exclusiveB.(*dbWriter)
+	if err := writerA.reserveExclusive(); err != nil { t.Fatalf("first PostgreSQL exclusive reservation: %v", err) }
+	if err := writerB.reserveExclusive(); !errors.Is(err, os.ErrExist) { t.Fatalf("second PostgreSQL exclusive reservation = %v, want os.ErrExist", err) }
+	if err := writerB.abort(); err != nil { t.Fatal(err) }
+	if err := writerA.Close(); err != nil { t.Fatalf("publish PostgreSQL exclusive create: %v", err) }
 
 	for name, value := range map[string]string{"renamed/replace-source.txt":"source","renamed/replace-destination.txt":"destination"} {
 		w, err := fs.write(name)
