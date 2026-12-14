@@ -807,5 +807,5 @@ func TestDatabaseFilesystemRejectsStaleConcurrentUpdateWriter(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	got := make([]byte, len("original-content"))
 	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read committed version = %d, %v", n, err) }
-	if string(got) != "FIRSTal-content" { t.Fatalf("visible content = %q, want first writer's complete patch", got) }
+	if string(got) != "FIRSTnal-content" { t.Fatalf("visible content = %q, want first writer's complete patch", got) }
 }
