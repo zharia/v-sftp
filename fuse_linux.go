@@ -332,7 +332,12 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 	}
 	writer, err := n.store.writeMode(childName, os.FileMode(mode))
 	if err != nil { return nil, nil, 0, fuseErr(err) }
-	writer.exclusive = flags&uint32(syscall.O_EXCL) != 0
+	if flags&uint32(syscall.O_EXCL) != 0 {
+		if err := writer.reserveExclusive(); err != nil {
+			_ = writer.abort()
+			return nil, nil, 0, fuseErr(err)
+		}
+	}
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms, pending:writer}
 	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG})
 	return inode, &databaseFuseHandle{writer:writer, node:child, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
