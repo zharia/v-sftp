@@ -87,10 +87,27 @@ func (fs *databaseFileSystem) mkdir(name string, mode os.FileMode) error {
 }
 
 func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
-	e, err := fs.get(name); if err != nil { return nil, err }
-	if e.dir { return nil, errors.New("is a directory") }
-	_, _ = fs.db.Exec(fs.q("UPDATE sftp_files SET access_time=CURRENT_TIMESTAMP WHERE user_id=? AND path=?"), fs.userID, e.path)
-	return bytes.NewReader(e.data), nil
+	name, err := fs.clean(name)
+	if err != nil {
+		return nil, err
+	}
+	var isDirectory bool
+	var data []byte
+	err = fs.db.QueryRow(fs.q("SELECT is_directory,content FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).
+		Scan(&isDirectory, &data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, os.ErrNotExist
+	}
+	if err != nil {
+		return nil, err
+	}
+	if isDirectory {
+		return nil, errors.New("is a directory")
+	}
+	// The driver materialises the BLOB once; bytes.Reader then references that
+	// slice without another payload-sized copy.
+	_, _ = fs.db.Exec(fs.q("UPDATE sftp_files SET access_time=CURRENT_TIMESTAMP WHERE user_id=? AND path=?"), fs.userID, name)
+	return bytes.NewReader(data), nil
 }
 
 type dbWriter struct {
@@ -106,7 +123,21 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 	if w.closed { return 0, os.ErrClosed }
 	if off < 0 { return 0, os.ErrInvalid }
 	end := off + int64(len(p)); if end < off { return 0, os.ErrInvalid }
-	if end > int64(len(w.data)) { w.data = append(w.data, make([]byte, int(end)-len(w.data))...) }
+	if end > int64(cap(w.data)) {
+		newCap := cap(w.data) * 2
+		if newCap < int(end) {
+			newCap = int(end)
+		}
+		if newCap < 4096 {
+			newCap = 4096
+		}
+		grown := make([]byte, len(w.data), newCap)
+		copy(grown, w.data)
+		w.data = grown
+	}
+	if end > int64(len(w.data)) {
+		w.data = w.data[:int(end)]
+	}
 	copy(w.data[int(off):int(end)], p)
 	return len(p), nil
 }
@@ -129,9 +160,13 @@ func (w *dbWriter) Close() error {
 func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
 	name, err := fs.clean(name); if err != nil { return nil, err }
 	if name == "" { return nil, errors.New("cannot write root directory") }
-	if _, err := fs.get(name); err == nil {
-		e, _ := fs.get(name); if e.dir { return nil, errors.New("is a directory") }
-	} else if !errors.Is(err, os.ErrNotExist) { return nil, err }
+	if existing, err := fs.get(name); err == nil {
+		if existing.dir {
+			return nil, errors.New("is a directory")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	parent := fs.parent(name)
 	parentEntry, parentErr := fs.get(parent); if parentErr != nil || !parentEntry.dir { return nil, os.ErrNotExist }
 	return &dbWriter{fs:fs, name:name, mode:0644, data:[]byte{}}, nil
@@ -217,16 +252,53 @@ func (fs *databaseFileSystem) stat(name string) (os.FileInfo, error) {
 	return dbFileInfo{name: path.Base(filePath), size: size, mode: fileMode, mod: modTime}, nil
 }
 func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat) error {
-	if attrs == nil { return nil }
-	name, err := fs.clean(name); if err != nil { return err }
-	e, err := fs.get(name); if err != nil { return err }
-	mode, mod, atime := int64(e.mode.Perm()), e.mod, e.atime
-	if attrs.Mode != 0 { mode = int64(attrs.Mode & 0777) }
-	if attrs.Mtime != 0 { mod = time.Unix(int64(attrs.Mtime),0) }
-	if attrs.Atime != 0 { atime = time.Unix(int64(attrs.Atime),0) }
+	if attrs == nil {
+		return nil
+	}
+	name, err := fs.clean(name)
+	if err != nil {
+		return err
+	}
+	var isDirectory bool
+	var mode, size int64
+	var modTime, accessTime time.Time
+	err = fs.db.QueryRow(fs.q("SELECT is_directory,mode,size,mod_time,access_time FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).
+		Scan(&isDirectory, &mode, &size, &modTime, &accessTime)
+	if errors.Is(err, sql.ErrNoRows) {
+		return os.ErrNotExist
+	}
+	if err != nil {
+		return err
+	}
+	if attrs.Mode != 0 {
+		mode = int64(attrs.Mode & 0777)
+	}
+	if attrs.Mtime != 0 {
+		modTime = time.Unix(int64(attrs.Mtime), 0)
+	}
+	if attrs.Atime != 0 {
+		accessTime = time.Unix(int64(attrs.Atime), 0)
+	}
+
+	if isDirectory || attrs.Size <= 0 || int64(attrs.Size) == size {
+		_, err = fs.db.Exec(fs.q("UPDATE sftp_files SET mode=?,mod_time=?,access_time=? WHERE user_id=? AND path=?"),
+			mode, modTime, accessTime, fs.userID, name)
+		return err
+	}
+
+	// Only fetch and rewrite the BLOB when the requested size actually changes.
+	var data []byte
+	if err = fs.db.QueryRow(fs.q("SELECT content FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).Scan(&data); err != nil {
+		return err
+	}
 	targetSize := int64(attrs.Size)
-	if targetSize > 0 && !e.dir { if int64(len(e.data)) > targetSize { e.data=e.data[:int(targetSize)] } else { e.data=append(e.data,make([]byte,int(targetSize)-len(e.data))...) } }
-	_, err = fs.db.Exec(fs.q("UPDATE sftp_files SET mode=?,content=?,size=?,mod_time=?,access_time=? WHERE user_id=? AND path=?"), mode, nullableContent(e.dir,e.data),len(e.data),mod,atime,fs.userID,name)
+	if int64(len(data)) > targetSize {
+		data = data[:int(targetSize)]
+	} else {
+		data = append(data, make([]byte, int(targetSize)-len(data))...)
+	}
+	_, err = fs.db.Exec(fs.q("UPDATE sftp_files SET mode=?,content=?,size=?,mod_time=?,access_time=? WHERE user_id=? AND path=?"),
+		mode, data, len(data), modTime, accessTime, fs.userID, name)
 	return err
 }
 func nullableContent(dir bool, b []byte) any { if dir { return nil }; return b }
