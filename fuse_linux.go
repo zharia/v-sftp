@@ -110,7 +110,7 @@ func fuseErr(err error) syscall.Errno {
 	case err.Error() == "directory not empty": return syscall.ENOTEMPTY
 	case err.Error() == "is a directory": return syscall.EISDIR
 	case err.Error() == "not a directory": return syscall.ENOTDIR
-	case err.Error() == "append conflict": return syscall.EAGAIN
+	case err.Error() == "append conflict" || strings.Contains(strings.ToLower(err.Error()), "concurrent write conflict"): return syscall.EAGAIN
 	case strings.Contains(strings.ToLower(err.Error()), "unique constraint") ||
 		strings.Contains(strings.ToLower(err.Error()), "duplicate key"): return syscall.EEXIST
 	default: return syscall.EIO
@@ -181,6 +181,9 @@ func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fu
 
 func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	if n.perms&PermWrite == 0 { return syscall.EACCES }
+	if f == nil && n.pendingWriter() != nil {
+		if _, sizeRequested := in.GetSize(); sizeRequested { return syscall.EBUSY }
+	}
 	_, uidRequested := in.GetUID()
 	_, gidRequested := in.GetGID()
 	_, modeRequested := in.GetMode()
@@ -316,7 +319,7 @@ func (n *databaseFuseNode) Unlink(ctx context.Context, name string) syscall.Errn
 func (n *databaseFuseNode) Rmdir(ctx context.Context, name string) syscall.Errno {
 	if n.perms&PermDelete == 0 { return syscall.EACCES }
 	if errno := n.checkMode(0300); errno != 0 { return errno }
-	if name == "" || name == "." || name == ".." || path.Base(name) != name { return syscall.EINVAL }
+	if !validFuseName(name) { return syscall.EINVAL }
 	return fuseErr(n.store.remove(n.child(name), true))
 }
 
