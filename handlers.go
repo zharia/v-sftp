@@ -261,7 +261,7 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			h.logger.Debugf("[Setstat] Applied chmod %04o to %s", uint32(perm), r.Filepath)
 		}
 		// 2) Times (Atime/Mtime)
-		if attrFlags.Acmdtime {
+		if attrFlags.Acmodtime {
 			atime := time.Unix(int64(attrs.Atime), 0)
 			mtime := time.Unix(int64(attrs.Mtime), 0)
 			if err := h.root.Chtimes(path, atime, mtime); err != nil {
