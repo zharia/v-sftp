@@ -65,3 +65,14 @@
  .nav-cta{margin-left:0;padding:9px 11px;font-size:10px}
 }
 @media(max-width:420px){.nav-cta{display:none}.nav-menu{margin-left:5px}}
+
+/* Keep dropdown link typography independent from the global app-bar link rules. */
+.header nav .nav-menu a{color:#1b2928;font-size:12px;font-weight:500;padding:12px 14px;border-bottom:1px solid rgba(16,26,29,.08)}
+.header nav .nav-menu a:last-child{border-bottom:0}
+.header nav .nav-menu a:hover,.header nav .nav-menu a:focus-visible{color:#263b1b;background:#e7ecd9}
+.header nav .nav-menu .menu-link b{color:inherit;font-size:12px}
+.header nav .nav-menu .menu-link small{color:#75817a;font-size:10px}
+@media(max-width:760px){
+ .header nav .nav-menu a{padding:11px 12px;border-bottom:1px solid rgba(16,26,29,.08);font-size:12px}
+ .header nav .nav-menu a:last-child{border-bottom:0}
+}
