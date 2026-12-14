@@ -781,3 +781,26 @@ func TestDatabaseWriterPublicationFailurePreservesPreviousCompleteFile(t *testin
 	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read replacement = %d, %v", n, err) }
 	if !bytes.Equal(got, replacement) { t.Fatal("successful retry did not publish complete replacement") }
 }
+
+func TestDatabaseFilesystemRejectsStaleConcurrentUpdateWriter(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("conflicts", 0755); err != nil { t.Fatal(err) }
+	initial, err := fs.write("conflicts/file")
+	if err != nil { t.Fatal(err) }
+	if _, err := initial.WriteAt([]byte("original-content"), 0); err != nil { t.Fatal(err) }
+	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	first, err := fs.writeExistingMode("conflicts/file")
+	if err != nil { t.Fatal(err) }
+	second, err := fs.writeExistingMode("conflicts/file")
+	if err != nil { t.Fatal(err) }
+	if _, err := first.WriteAt([]byte("FIRST"), 0); err != nil { t.Fatal(err) }
+	if _, err := second.WriteAt([]byte("SECOND"), 0); err != nil { t.Fatal(err) }
+	if err := first.(io.Closer).Close(); err != nil { t.Fatalf("first writer publication: %v", err) }
+	if err := second.(io.Closer).Close(); err == nil { t.Fatal("stale second writer published a mixed-version file") }
+	reader, err := fs.read("conflicts/file")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len("original-content"))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read committed version = %d, %v", n, err) }
+	if string(got) != "FIRSTal-content" { t.Fatalf("visible content = %q, want first writer's complete patch", got) }
+}
