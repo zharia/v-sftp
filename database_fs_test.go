@@ -746,3 +746,36 @@ func TestDatabaseWriterCannotFlushOrPublishAfterReclamation(t *testing.T) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&leaseRows); err != nil { t.Fatal(err) }
 	if stagingRows != 0 || leaseRows != 0 { t.Fatalf("reclaimed writer rows remain: staging=%d leases=%d", stagingRows, leaseRows) }
 }
+
+func TestDatabaseWriterPublicationFailurePreservesPreviousCompleteFile(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("atomic", 0755); err != nil { t.Fatal(err) }
+	original := []byte("previous-complete-version")
+	initial, err := fs.write("atomic/file.bin")
+	if err != nil { t.Fatal(err) }
+	if _, err := initial.WriteAt(original, 0); err != nil { t.Fatal(err) }
+	if err := initial.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	var fileID int64
+	if err := db.QueryRow("SELECT id FROM sftp_files WHERE user_id=? AND path=?", fs.userID, "atomic/file.bin").Scan(&fileID); err != nil { t.Fatal(err) }
+	update, err := fs.writeExistingMode("atomic/file.bin")
+	if err != nil { t.Fatal(err) }
+	replacement := []byte("new-version-must-not-partially-publish")
+	if _, err := update.WriteAt(replacement, 0); err != nil { t.Fatal(err) }
+	if err := update.(*dbWriter).Sync(); err != nil { t.Fatal(err) }
+	trigger := fmt.Sprintf(`CREATE TRIGGER fail_publication BEFORE INSERT ON sftp_file_chunks WHEN NEW.file_id=%d BEGIN SELECT RAISE(ABORT,'injected publication failure'); END`, fileID)
+	if _, err := db.Exec(trigger); err != nil { t.Fatal(err) }
+	if err := update.(io.Closer).Close(); err == nil { t.Fatal("publication unexpectedly succeeded despite injected chunk failure") }
+	reader, err := fs.read("atomic/file.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len(original))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read previous version = %d, %v", n, err) }
+	if !bytes.Equal(got, original) { t.Fatalf("failed publication changed visible file: %q", got) }
+	if _, err := db.Exec("DROP TRIGGER fail_publication"); err != nil { t.Fatal(err) }
+	if err := update.(io.Closer).Close(); err != nil { t.Fatalf("retry publication after removing injected failure: %v", err) }
+	reader, err = fs.read("atomic/file.bin")
+	if err != nil { t.Fatal(err) }
+	got = make([]byte, len(replacement))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read replacement = %d, %v", n, err) }
+	if !bytes.Equal(got, replacement) { t.Fatal("successful retry did not publish complete replacement") }
+}
