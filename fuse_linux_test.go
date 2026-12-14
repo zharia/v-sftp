@@ -286,3 +286,47 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 }
 
 
+
+
+func TestDatabaseFuseEnforcesOwnerModeBits(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+
+	writeOnly, err := store.writeMode("write-only.txt", 0200)
+	if err != nil { t.Fatal(err) }
+	if _, err := writeOnly.WriteAt([]byte("w"), 0); err != nil { t.Fatal(err) }
+	if err := writeOnly.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	readNode := &databaseFuseNode{store:store, name:"write-only.txt", perms:PermRead | PermWrite}
+	if _, _, errno := readNode.Open(context.Background(), 0); errno != syscall.EACCES {
+		t.Fatalf("read-only open of owner-write-only file = %v, want EACCES", errno)
+	}
+	handle, _, errno := readNode.Open(context.Background(), uint32(syscall.O_WRONLY))
+	if errno != 0 { t.Fatalf("write-only open = %v", errno) }
+	if errno := handle.(*databaseFuseHandle).Release(context.Background()); errno != 0 {
+		t.Fatalf("release write-only handle = %v", errno)
+	}
+
+	readOnly, err := store.writeMode("read-only.txt", 0400)
+	if err != nil { t.Fatal(err) }
+	if _, err := readOnly.WriteAt([]byte("r"), 0); err != nil { t.Fatal(err) }
+	if err := readOnly.(io.Closer).Close(); err != nil { t.Fatal(err) }
+	writeNode := &databaseFuseNode{store:store, name:"read-only.txt", perms:PermRead | PermWrite}
+	if _, _, errno := writeNode.Open(context.Background(), uint32(syscall.O_WRONLY)); errno != syscall.EACCES {
+		t.Fatalf("write-only open of owner-read-only file = %v, want EACCES", errno)
+	}
+
+	root := &databaseFuseNode{store:store, perms:PermRead | PermList | PermWrite | PermDelete}
+	mode := os.FileMode(0500)
+	if err := store.setattr("", &mode, nil, nil, nil); err != nil { t.Fatal(err) }
+	if _, errno := root.Mkdir(context.Background(), "blocked", 0755, &fuse.EntryOut{}); errno != syscall.EACCES {
+		t.Fatalf("mkdir in non-writable directory = %v, want EACCES", errno)
+	}
+	mode = 0400
+	if err := store.setattr("", &mode, nil, nil, nil); err != nil { t.Fatal(err) }
+	if _, errno := root.Lookup(context.Background(), "read-only.txt", &fuse.EntryOut{}); errno != syscall.EACCES {
+		t.Fatalf("lookup in non-searchable directory = %v, want EACCES", errno)
+	}
+	if _, errno := root.Readdir(context.Background()); errno != syscall.EACCES {
+		t.Fatalf("readdir in non-readable directory = %v, want EACCES", errno)
+	}
+}
