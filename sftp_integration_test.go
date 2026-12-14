@@ -105,6 +105,15 @@ func TestSFTPProtocolFilesystemUploadDownloadAndConfinement(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if err := remote.Close(); err != nil { t.Fatal(err) }
 	if string(got) != "filesystem-sftp" { t.Fatalf("download = %q", got) }
+	rw, err := client.OpenFile("protocol.bin", os.O_RDWR)
+	if err != nil { t.Fatalf("filesystem read/write open: %v", err) }
+	if _, err := rw.WriteAt([]byte("PATCH"), 2); err != nil { t.Fatalf("filesystem random write: %v", err) }
+	if err := rw.Close(); err != nil { t.Fatal(err) }
+	appender, err := client.OpenFile("protocol.bin", os.O_WRONLY|os.O_APPEND)
+	if err != nil { t.Fatalf("filesystem append open: %v", err) }
+	if _, err := appender.WriteAt([]byte("!"), 0); err != nil { t.Fatalf("filesystem append: %v", err) }
+	if err := appender.Close(); err != nil { t.Fatal(err) }
+	if _, err := client.OpenFile("protocol.bin", os.O_WRONLY|os.O_CREATE|os.O_EXCL); err == nil { t.Fatal("filesystem exclusive create opened existing file") }
 	if err := client.Rename("protocol.bin", "renamed.bin"); err != nil { t.Fatal(err) }
 	if err := client.Remove("renamed.bin"); err != nil { t.Fatal(err) }
 }
