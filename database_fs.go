@@ -344,6 +344,44 @@ func (w *dbWriter) stopLeaseHeartbeat() {
 	w.leaseDone = nil
 }
 
+// reserveExclusive atomically reserves a path for an O_EXCL create across
+// independent processes. The reservation is attached to the lease, so expiry
+// reclamation removes it together with abandoned staging.
+func (w *dbWriter) reserveExclusive() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed { return os.ErrClosed }
+	result, err := w.fs.db.Exec(w.fs.q("UPDATE sftp_file_writer_leases SET target_path=? WHERE user_id=? AND stage_id=? AND target_path IS NULL"), w.name, w.fs.userID, w.stageID)
+	if err != nil {
+		message := strings.ToLower(err.Error())
+		if strings.Contains(message, "unique") || strings.Contains(message, "duplicate") { return os.ErrExist }
+		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil { return err }
+	if changed != 1 { return os.ErrExist }
+	w.exclusive = true
+	return nil
+}
+
+// abort discards a writer that has not been handed to a caller. It is used
+// when FUSE cannot acquire an O_EXCL reservation.
+func (w *dbWriter) abort() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed { return nil }
+	w.stopLeaseHeartbeat()
+	tx, err := w.fs.db.Begin()
+	if err != nil { return err }
+	defer tx.Rollback()
+	if _, err := tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
+	if _, err := tx.Exec(w.fs.q("DELETE FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
+	if err := tx.Commit(); err != nil { return err }
+	w.closed = true
+	w.fs.unregisterWriter(w)
+	return nil
+}
+
 func (w *dbWriter) flushStagedLocked() error {
 	if err := w.checkLease(); err != nil { return err }
 	if len(w.chunks) == 0 { return nil }
