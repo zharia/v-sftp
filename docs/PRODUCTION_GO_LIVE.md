@@ -91,7 +91,7 @@
 
 ### Health, logs, and observability
 
-- [ ] Liveness and readiness distinguish process health from database/storage readiness.
+- [x] Liveness and readiness distinguish process health from database/storage readiness; endpoints are covered by unit tests and exercised in CI.
 - [ ] Structured logs provide useful correlation context without credentials or private data.
 - [ ] Metrics cover active sessions, authentication failures, transfer bytes/errors, active writers, staging age/volume, lease renewal failures, database pool health, and publication latency.
 - [ ] Alerts cover service unavailability, database errors, staging growth, lease loss, and disk exhaustion.
@@ -120,6 +120,8 @@
 ## P1 — FUSE readiness (separate approval)
 
 SFTP production readiness does not automatically approve writable FUSE.
+
+The adapter now implements staged reads/writes, append, truncate/extend, metadata updates, atomic rename/replacement, exclusive-create reservations, account/mode checks, and orderly unmount. Automated tests cover the database contract and node operations on SQLite and PostgreSQL. The remaining checks below are deployment-level acceptance; writable FUSE is not yet approved for production.
 
 - [ ] Append serialization and stale-writer conflicts are defined across processes.
 - [ ] Crash, forced unmount, unmount with open writers, and failed release/publication are tested.
