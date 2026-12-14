@@ -156,6 +156,9 @@ func (n *databaseFuseNode) Rename(ctx context.Context, name string, newParent fs
 	oldPath := n.child(name)
 	newPath := destination.child(newName)
 	if oldPath == newPath {
+		if _, err := n.store.stat(oldPath); err != nil {
+			return fuseErr(err)
+		}
 		return 0
 	}
 	return fuseErr(n.store.rename(oldPath, newPath))
