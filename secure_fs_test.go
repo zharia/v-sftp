@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -191,9 +192,9 @@ func TestRootedFilesystemConfinementUnderSymlinkReplacement(t *testing.T) {
 		reader, err := h.Fileread(&sftp.Request{Filepath: "/alias/secret.txt"})
 		if err != nil { continue }
 		buf := make([]byte, len("outside"))
-		n, readErr := reader.ReadAt(buf, 0)
+		n, _ := reader.ReadAt(buf, 0)
+		if closer, ok := reader.(io.Closer); ok { _ = closer.Close() }
 		if n > 0 && string(buf[:n]) == "outside" { t.Fatal("symlink replacement race exposed data outside the user's root") }
-		if readErr != nil && readErr.Error() != "EOF" { /* replacement races may legitimately invalidate the open */ }
 	}
 	finished:
 	wg.Wait()
