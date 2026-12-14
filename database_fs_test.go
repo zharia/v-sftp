@@ -772,7 +772,7 @@ func TestDatabaseWriterPublicationFailurePreservesPreviousCompleteFile(t *testin
 	if err := update.(*dbWriter).Sync(); err != nil { t.Fatal(err) }
 	trigger := fmt.Sprintf(`CREATE TRIGGER fail_publication BEFORE INSERT ON sftp_file_chunks WHEN NEW.file_id=%d BEGIN SELECT RAISE(ABORT,'injected publication failure'); END`, fileID)
 	if _, err := db.Exec(trigger); err != nil { t.Fatal(err) }
-	if err := update.(io.Closer).Close(); err == nil { t.Fatal("publication unexpectedly succeeded despite injected chunk failure") }
+	if err := update.Close(); err == nil { t.Fatal("publication unexpectedly succeeded despite injected chunk failure") }
 	reader, err := fs.read("atomic/file.bin")
 	if err != nil { t.Fatal(err) }
 	got := make([]byte, len(original))
@@ -801,8 +801,8 @@ func TestDatabaseFilesystemRejectsStaleConcurrentUpdateWriter(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if _, err := first.WriteAt([]byte("FIRST"), 0); err != nil { t.Fatal(err) }
 	if _, err := second.WriteAt([]byte("SECOND"), 0); err != nil { t.Fatal(err) }
-	if err := first.(io.Closer).Close(); err != nil { t.Fatalf("first writer publication: %v", err) }
-	if err := second.(io.Closer).Close(); err == nil { t.Fatal("stale second writer published a mixed-version file") }
+	if err := first.Close(); err != nil { t.Fatalf("first writer publication: %v", err) }
+	if err := second.Close(); err == nil { t.Fatal("stale second writer published a mixed-version file") }
 	reader, err := fs.read("conflicts/file")
 	if err != nil { t.Fatal(err) }
 	got := make([]byte, len("original-content"))
