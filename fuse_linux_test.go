@@ -165,3 +165,65 @@ func TestDatabaseFuseOpenReadWriteSeesStagedChanges(t *testing.T) {
 	}
 	if string(final) != string(want) { t.Fatalf("published contents = %q, want %q", final, want) }
 }
+
+
+func TestDatabaseFuseSetattrSupportsZeroTruncateAndMetadata(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := store.mkdir("docs", 0755); err != nil { t.Fatal(err) }
+	payload := []byte("truncate me")
+	writer, err := store.write("docs/file.txt")
+	if err != nil { t.Fatal(err) }
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) {
+		t.Fatalf("initial write = %d, %v", n, err)
+	}
+	if err := writer.(io.Closer).Close(); err != nil { t.Fatal(err) }
+
+	node := &databaseFuseNode{store: store, name: "docs/file.txt", perms: PermRead | PermWrite}
+	out := &fuse.AttrOut{}
+	zero := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_SIZE, Size:0}}
+	if errno := node.Setattr(context.Background(), nil, zero, out); errno != 0 {
+		t.Fatalf("zero-size setattr errno = %v", errno)
+	}
+	info, err := store.stat("docs/file.txt")
+	if err != nil { t.Fatal(err) }
+	if info.Size() != 0 { t.Fatalf("size after zero truncate = %d, want 0", info.Size()) }
+
+	mode := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_MODE, Mode:0600}}
+	if errno := node.Setattr(context.Background(), nil, mode, out); errno != 0 {
+		t.Fatalf("mode setattr errno = %v", errno)
+	}
+	if info, err = store.stat("docs/file.txt"); err != nil { t.Fatal(err) }
+	if info.Mode().Perm() != 0600 { t.Fatalf("mode = %o, want 600", info.Mode().Perm()) }
+
+	extend := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_SIZE, Size:8}}
+	if errno := node.Setattr(context.Background(), nil, extend, out); errno != 0 {
+		t.Fatalf("size extension errno = %v", errno)
+	}
+	reader, err := store.read("docs/file.txt")
+	if err != nil { t.Fatal(err) }
+	zeros := make([]byte, 8)
+	if n, err := reader.ReadAt(zeros, 0); err != nil || n != len(zeros) {
+		t.Fatalf("read extended file = %d, %v", n, err)
+	}
+	for i, value := range zeros { if value != 0 { t.Fatalf("extended byte %d = %d, want zero", i, value) } }
+
+	owner := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_UID, Owner:fuse.Owner{Uid:1234}}}
+	if errno := node.Setattr(context.Background(), nil, owner, out); errno != syscall.EPERM {
+		t.Fatalf("ownership setattr errno = %v, want EPERM", errno)
+	}
+}
+
+func TestDatabaseFuseSetattrRejectsActiveWriter(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := store.mkdir("docs", 0755); err != nil { t.Fatal(err) }
+	writer, err := store.write("docs/file.txt")
+	if err != nil { t.Fatal(err) }
+	node := &databaseFuseNode{store: store, name: "docs/file.txt", perms: PermWrite, pending: writer.(*dbWriter)}
+	in := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_SIZE, Size:1}}
+	if errno := node.Setattr(context.Background(), nil, in, &fuse.AttrOut{}); errno != syscall.EBUSY {
+		t.Fatalf("setattr with active writer errno = %v, want EBUSY", errno)
+	}
+	_ = writer.(io.Closer).Close()
+}
