@@ -391,7 +391,8 @@ func TestDatabaseFuseEnforcesOwnerModeBits(t *testing.T) {
 func TestDatabaseFuseActiveHandleTruncateAndExtend(t *testing.T) {
 	store, db := testDatabaseFS(t)
 	defer db.Close()
-	payload := []byte("original bytes beyond the new end must never reappear")
+	payload := make([]byte, databaseFileChunkSize+100)
+	for i := range payload { payload[i] = byte('a' + (i % 26)) }
 	seed, err := store.write("truncate.txt")
 	if err != nil { t.Fatal(err) }
 	if _, err := seed.WriteAt(payload, 0); err != nil { t.Fatal(err) }
@@ -401,18 +402,19 @@ func TestDatabaseFuseActiveHandleTruncateAndExtend(t *testing.T) {
 	handle, _, errno := node.Open(context.Background(), uint32(syscall.O_WRONLY))
 	if errno != 0 { t.Fatalf("open writer: %v", errno) }
 	fh := handle.(*databaseFuseHandle)
-	shrink := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_SIZE, Size:5}}
+	shrink := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_SIZE, Size:uint64(databaseFileChunkSize+5)}}
 	if errno := node.Setattr(context.Background(), fh, shrink, &fuse.AttrOut{}); errno != 0 { t.Fatalf("shrink active writer: %v", errno) }
-	extend := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_SIZE, Size:9}}
+	extend := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_SIZE, Size:uint64(databaseFileChunkSize+9)}}
 	if errno := node.Setattr(context.Background(), fh, extend, &fuse.AttrOut{}); errno != 0 { t.Fatalf("extend active writer: %v", errno) }
 	if errno := fh.Release(context.Background()); errno != 0 { t.Fatalf("release after truncate: %v", errno) }
 
 	reader, err := store.read("truncate.txt")
 	if err != nil { t.Fatal(err) }
-	got := make([]byte, 9)
+	got := make([]byte, databaseFileChunkSize+9)
 	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read truncated file = %d, %v", n, err) }
-	want := []byte{'o','r','i','g','i',0,0,0,0}
-	if string(got) != string(want) { t.Fatalf("truncate then extend = %v, want %v", got, want) }
+	want := append([]byte(nil), payload[:databaseFileChunkSize+5]...)
+	want = append(want, 0, 0, 0, 0)
+	if string(got) != string(want) { t.Fatalf("truncate then extend tail = %v, want %v", got[len(got)-9:], want[len(want)-9:]) }
 }
 
 func TestDatabaseFuseOpenHandlesKeepTheirOwnWriterForSetattr(t *testing.T) {
