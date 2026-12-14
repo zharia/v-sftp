@@ -93,7 +93,9 @@ func (h *SftpHandler) openDatabaseWriter(r *sftp.Request, flags sftp.FileOpenFla
 		if err != nil { return nil, err }
 		writer, ok := created.(*dbWriter)
 		if !ok { return nil, errors.New("database backend returned an unsupported writer") }
-		if flags.Excl { writer.exclusive = true }
+		if flags.Excl {
+			if err := writer.reserveExclusive(); err != nil { _ = writer.abort(); return nil, err }
+		}
 		return writer, nil
 	}
 	if exists {
@@ -104,7 +106,9 @@ func (h *SftpHandler) openDatabaseWriter(r *sftp.Request, flags sftp.FileOpenFla
 	if err != nil { return nil, err }
 	writer, ok := created.(*dbWriter)
 	if !ok { return nil, errors.New("database backend returned an unsupported writer") }
-	if flags.Excl { writer.exclusive = true }
+	if flags.Excl {
+		if err := writer.reserveExclusive(); err != nil { _ = writer.abort(); return nil, err }
+	}
 	return writer, nil
 }
 
