@@ -162,6 +162,16 @@ func (s *storageBenchmark) readAt(name string, dst []byte, offset int64) error {
 	return nil
 }
 
+func (s *storageBenchmark) rename(oldName, newName string) error {
+	if s.fs != nil {
+		return s.fs.rename(oldName, newName)
+	}
+	return os.Rename(
+		filepath.Join(s.root, filepath.FromSlash(oldName)),
+		filepath.Join(s.root, filepath.FromSlash(newName)),
+	)
+}
+
 func (s *storageBenchmark) stat(name string) error {
 	if s.fs != nil {
 		_, err := s.fs.stat(name)
@@ -254,6 +264,31 @@ func BenchmarkStorage(b *testing.B) {
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				if err := store.readAt("bench/large-payload.bin", dst, offset); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+
+		b.Run(backend+"/rename-100x64KiB", func(b *testing.B) {
+			store := newStorageBenchmark(b, backend)
+			if err := store.prepareDir("bench/source"); err != nil {
+				b.Fatal(err)
+			}
+			payload := make([]byte, 64*1024)
+			for i := 0; i < 100; i++ {
+				name := fmt.Sprintf("bench/source/file-%03d", i)
+				if err := store.write(name, payload); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if i%2 == 0 {
+					if err := store.rename("bench/source", "bench/destination"); err != nil {
+						b.Fatal(err)
+					}
+				} else if err := store.rename("bench/destination", "bench/source"); err != nil {
 					b.Fatal(err)
 				}
 			}
