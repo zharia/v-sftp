@@ -684,3 +684,44 @@ func TestDatabaseFilesystemLiveLeaseProtectsIdleStaging(t *testing.T) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
 	if staged != 0 { t.Fatalf("expired writer staging rows = %d, want 0", staged) }
 }
+
+
+func TestDatabaseWriterRenewLeaseDetectsMissingLease(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("lease-loss", 0755); err != nil { t.Fatal(err) }
+	writer, err := fs.write("lease-loss/file")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	if _, err := db.Exec("DELETE FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?", fs.userID, w.stageID); err != nil { t.Fatal(err) }
+	if err := w.renewLease(); err == nil {
+		t.Fatal("renewLease succeeded after the lease row was deleted")
+	}
+	w.recordLeaseFailure(errors.New("simulated lease renewal failure"))
+	if _, err := w.WriteAt([]byte("must not stage"), 0); err == nil {
+		t.Fatal("write succeeded after lease loss was recorded")
+	}
+	if err := w.Close(); err == nil {
+		t.Fatal("Close published a file after lease loss")
+	}
+	if _, err := fs.stat("lease-loss/file"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file became visible after lease loss: %v", err)
+	}
+}
+
+func TestDatabaseWriterCloseRefusesExpiredLease(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("lease-expiry", 0755); err != nil { t.Fatal(err) }
+	writer, err := fs.write("lease-expiry/file")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+	if _, err := w.WriteAt([]byte("staged"), 0); err != nil { t.Fatal(err) }
+	if _, err := db.Exec("UPDATE sftp_file_writer_leases SET lease_until=datetime('now','-1 minute') WHERE user_id=? AND stage_id=?", fs.userID, w.stageID); err != nil { t.Fatal(err) }
+	if err := w.Close(); err == nil {
+		t.Fatal("Close published with an expired lease")
+	}
+	if _, err := fs.stat("lease-expiry/file"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file became visible with expired lease: %v", err)
+	}
+}
