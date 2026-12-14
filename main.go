@@ -24,6 +24,8 @@ import (
 
 	"github.com/joho/godotenv"
 
+	"codelabs.co.zm/v-sftp/adminui"
+
 	_ "github.com/lib/pq"
 	_ "modernc.org/sqlite"
 )
@@ -81,6 +83,12 @@ func initLogger() (*zap.SugaredLogger, error) {
 func main() {
 	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
 		log.Fatalf("Error loading .env file: %v", err)
+	}
+	if len(os.Args) == 2 && os.Args[1] == "tui" {
+		if err := adminui.Run(); err != nil {
+			log.Fatalf("Administrative TUI failed: %v", err)
+		}
+		return
 	}
 	if len(os.Args) == 4 && os.Args[1] == "mount-db-fuse" {
 		store := NewUserStore(getEnvOrDefault("DB_DSN", "./data/sftp.db"))
