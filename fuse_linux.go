@@ -141,9 +141,9 @@ func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fu
 
 func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	if n.perms&PermWrite == 0 { return syscall.EACCES }
-	uid, uidRequested := in.GetUID()
-	gid, gidRequested := in.GetGID()
-	modeValue, modeRequested := in.GetMode()
+	_, uidRequested := in.GetUID()
+	_, gidRequested := in.GetGID()
+	_, modeRequested := in.GetMode()
 	// Linux may bundle ownership fields with chmod. Ownership is not
 	// represented by this filesystem, so reject ownership-only requests;
 	// incidental owner fields must not block a mode update.
