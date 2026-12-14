@@ -206,3 +206,55 @@ func TestDatabaseFilesystemReadAtFetchesRequestedRanges(t *testing.T) {
 		t.Fatalf("negative-offset read = %d, %v; want invalid argument", n, err)
 	}
 }
+
+
+func TestDatabaseFilesystemRenameMovesPathsWithoutInvalidatingOpenReader(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+
+	if err := fs.mkdir("before", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.mkdir("before/nested", 0755); err != nil {
+		t.Fatal(err)
+	}
+	payload := make([]byte, 1024*1024)
+	for i := range payload {
+		payload[i] = byte(i * 17)
+	}
+	writer, err := fs.write("before/nested/large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) {
+		t.Fatalf("write = %d, %v; want %d, nil", n, err, len(payload))
+	}
+	if err := writer.(io.Closer).Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := fs.read("before/nested/large.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.rename("before", "after"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.stat("after/nested/large.bin"); err != nil {
+		t.Fatalf("renamed file missing: %v", err)
+	}
+	if _, err := fs.stat("before/nested/large.bin"); !os.IsNotExist(err) {
+		t.Fatalf("old path still exists: %v", err)
+	}
+
+	got := make([]byte, 32*1024)
+	const offset = 512 * 1024
+	if n, err := reader.ReadAt(got, offset); err != nil || n != len(got) {
+		t.Fatalf("open reader after rename = %d, %v; want %d, nil", n, err, len(got))
+	}
+	for i, value := range got {
+		if want := payload[offset+i]; value != want {
+			t.Fatalf("renamed reader byte %d = %d, want %d", i, value, want)
+		}
+	}
+}
