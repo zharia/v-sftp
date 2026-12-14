@@ -80,7 +80,7 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	}()
 
 	localFile := filepath.Join(base, "upload.txt")
-	payload := []byte("OpenSSH SFTP interoperability acceptance\\nsecond line\\n")
+	payload := []byte("OpenSSH SFTP interoperability acceptance\nsecond line\n")
 	if err := os.WriteFile(localFile, payload, 0600); err != nil { t.Fatal(err) }
 	downloaded := filepath.Join(base, "downloaded.txt")
 	batch := strings.Join([]string{
@@ -90,7 +90,7 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 		"rename remote-dir/upload.txt remote-dir/renamed.txt",
 		"rm remote-dir/renamed.txt",
 		"rmdir remote-dir",
-	}, "\\n") + "\\n"
+	}, "\n") + "\n"
 	batchPath := filepath.Join(base, "batch.txt")
 	if err := os.WriteFile(batchPath, []byte(batch), 0600); err != nil { t.Fatal(err) }
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -98,7 +98,7 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	port := listener.Addr().(*net.TCPAddr).Port
 	cmd := exec.CommandContext(ctx, sftpBinary, "-b", batchPath, "-P", fmt.Sprint(port), "-i", clientKeyPath, "-oBatchMode=yes", "-oIdentitiesOnly=yes", "-oStrictHostKeyChecking=no", "-oUserKnownHostsFile=/dev/null", "-oLogLevel=ERROR", "interop@127.0.0.1")
 	output, err := cmd.CombinedOutput()
-	if err != nil { t.Fatalf("OpenSSH sftp failed: %v\\n%s", err, output) }
+	if err != nil { t.Fatalf("OpenSSH sftp failed: %v\n%s", err, output) }
 	if ctx.Err() != nil { t.Fatalf("OpenSSH sftp timed out: %v", ctx.Err()) }
 	got, err := os.ReadFile(downloaded)
 	if err != nil { t.Fatalf("read downloaded file: %v", err) }
