@@ -220,7 +220,7 @@ The current writable contract is deliberately explicit:
 - Existing files support non-truncating random-offset updates. Untouched chunks remain in place; modified chunks are staged and atomically overlaid on successful release.
 - Existing files can also be replaced through an explicit truncate-on-open.
 - `mkdir`, `rm`, `rmdir`, and same-filesystem file/directory rename use the account's write/delete permissions. Directory subtree moves update path metadata transactionally without copying payload chunks.
-- Append mode and setattr are not yet supported. Read/write (`O_RDWR`) handles are supported when the account has both read and write permissions; reads observe that handle's staged writes before publication. Unsupported operations fail rather than silently weakening atomicity or data preservation.
+- Append mode is not yet supported. Read/write (`O_RDWR`) handles are supported when the account has both read and write permissions; reads observe that handle's staged writes before publication. `chmod` and file-size/time changes are supported through `setattr`; ownership changes are rejected because per-file UID/GID ownership is not represented in the database. Unsupported operations fail rather than silently weakening atomicity or data preservation.
 - Files remain invisible as completed namespace entries until the writer is released successfully.
 
 Unmount from another terminal:
