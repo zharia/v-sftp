@@ -64,7 +64,7 @@ That is a modest ambition, but a consequential one: **more control over data, fe
 | Database writes | Bounded staging and atomic publication when the write handle closes |
 | Operations | Environment-based configuration, rotating logs, liveness and readiness probes |
 | Container / Kubernetes | Non-root OCI image, Kustomize deployment, persistent state, probes and graceful shutdown |
-| Linux FUSE | Database-backed mount with staged writes, permissions and lease fencing |
+| Linux FUSE | Implemented database-backed mount with staged writes, permissions and lease fencing; host-level mounted acceptance is a separate gate |
 
 ### Storage at a glance
 
@@ -210,7 +210,7 @@ The server creates required data and log directories as needed. If the configure
 
 ## Linux FUSE database mount
 
-On Linux, v-sftp can expose one database-backed user's virtual root as a local filesystem mount backed directly by SQLite or PostgreSQL. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, staged writes, basic directory/file removal, and transactional file/directory rename.
+On Linux, v-sftp includes an implemented FUSE adapter that exposes one database-backed user's virtual root as a local filesystem mount backed directly by SQLite or PostgreSQL. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, staged writes, directory/file removal, and transactional file/directory rename. Host-level mounted acceptance is a separate production gate, not an indication that the adapter implementation is incomplete.
 
 Requirements:
 - Linux with kernel FUSE support.
