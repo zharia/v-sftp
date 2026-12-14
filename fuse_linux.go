@@ -133,14 +133,13 @@ func (n *databaseFuseNode) Getattr(ctx context.Context, f fs.FileHandle, out *fu
 
 func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
 	if n.perms&PermWrite == 0 { return syscall.EACCES }
-	if value, ok := in.GetUID(); ok && value != uint32(os.Getuid()) {
-		log.Printf("FUSE setattr rejected uid change: requested=%d mount=%d", value, os.Getuid())
-		return syscall.EPERM
-	}
-	if value, ok := in.GetGID(); ok && value != uint32(os.Getgid()) {
-		log.Printf("FUSE setattr rejected gid change: requested=%d mount=%d", value, os.Getgid())
-		return syscall.EPERM
-	}
+	_, uidRequested := in.GetUID()
+	_, gidRequested := in.GetGID()
+	_, modeRequested := in.GetMode()
+	// Linux may bundle ownership fields with chmod. Ownership is not
+	// represented by this filesystem, so reject ownership-only requests;
+	// incidental owner fields must not block a mode update.
+	if (uidRequested || gidRequested) && !modeRequested { return syscall.EPERM }
 	if n.pending != nil {
 		currentSize, _, active := n.pending.Snapshot()
 		if active {
