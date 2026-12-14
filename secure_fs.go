@@ -121,5 +121,8 @@ func virtualPath(requested string) (string, error) {
 	if req == ".." || strings.HasPrefix(req, ".."+string(filepath.Separator)) || filepath.IsAbs(req) {
 		return "", os.ErrPermission
 	}
+	for _, component := range strings.Split(filepath.ToSlash(req), "/") {
+		if strings.HasPrefix(component, atomicUploadTempPrefix) { return "", os.ErrPermission }
+	}
 	return req, nil
 }
