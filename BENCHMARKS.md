@@ -69,6 +69,23 @@ A 32 KiB range read reduces application-side allocation by approximately 97% ver
 
 Run [#84](https://github.com/zharia/v-sftp/actions/runs/49301557064) also measured the one-query, indexed directory-list path: listing 100 entries took 220 µs on SQLite disk and 208 µs on SQLite `:memory:`, with 67.3 KiB/op and 2,351 allocations/op. The earlier baseline run #55 measured 426 µs / 114.4 KiB / 3,747 allocations for SQLite disk and 418 µs / 114.4 KiB / 3,747 allocations for SQLite memory. This is roughly half the elapsed time and 41% fewer allocations in these CI samples; the benchmark fixture is intentionally small, so a larger multi-directory fixture is still needed to quantify the parent index's scaling benefit.
 
+### Chunked ranged-read measurements
+
+GitHub Actions run [#116](https://github.com/zharia/v-sftp/actions/runs/49303714724) measured persistent open readers against a 1 MiB file. The reader is opened before the timer; each iteration measures only `ReadAt`. The range sweep uses the same fixture and offsets for each backend.
+
+| Requested range | SQLite disk | SQLite memory |
+|---|---:|---:|
+| 4 KiB | 70.7 µs, 33.3 KiB/op | 47.3 µs, 33.3 KiB/op |
+| 16 KiB | 73.4 µs, 33.3 KiB/op | 47.8 µs, 33.3 KiB/op |
+| 32 KiB | 67.8 µs, 33.3 KiB/op | 49.5 µs, 33.3 KiB/op |
+| 64 KiB | 125.0 µs, 66.2 KiB/op | 99.2 µs, 66.2 KiB/op |
+| 256 KiB | 402.4 µs, 263.2 KiB/op | 337.0 µs, 263.2 KiB/op |
+| 1 MiB | 1.498 ms, 1.05 MiB/op | 1.318 ms, 1.05 MiB/op |
+
+The 32 KiB SFTP-style read improved from the earlier SQL-substring result of 2.36 ms / 66.9 KiB per operation to 67.8 µs / 33.3 KiB on SQLite disk (approximately 35× faster and 50% fewer allocated bytes). The in-memory SQLite result improved from 2.23 ms to 49.5 µs. This is the first measurement showing that the chunk representation has removed the former whole-BLOB SQL substring bottleneck.
+
+The 4 KiB and 16 KiB requests still fetch one 32 KiB storage chunk, so their allocation footprint is similar to a 32 KiB request. Larger requests fetch each intersecting chunk once. These figures are short CI benchmark samples, not production SLAs; use repeated longer runs on representative hardware before tuning the chunk size.
+
 ## SQLite optimisations
 
 The database backend includes these changes:
