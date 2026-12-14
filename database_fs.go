@@ -222,8 +222,28 @@ func (w *dbWriter) WriteAt(p []byte, off int64) (int, error) {
 	if err != nil { return 0, err }
 	defer tx.Rollback()
 
-	// Stage each touched chunk in the database. The writer's Go heap usage is
-	// bounded by one chunk plus the caller's WriteAt buffer, not file size.
+	// SFTP commonly writes complete, aligned 32 KiB blocks. Persist those
+	// blocks in one multi-row statement, avoiding a read-before-write query
+	// and one round trip per chunk. The caller owns p until Exec returns.
+	if off%databaseFileChunkSize == 0 && int64(len(p))%databaseFileChunkSize == 0 {
+		count := len(p) / databaseFileChunkSize
+		values := make([]string, count)
+		args := make([]any, 0, count*4)
+		for i := 0; i < count; i++ {
+			start := i * databaseFileChunkSize
+			values[i] = "(?,?,?,?)"
+			args = append(args, w.fs.userID, w.stageID, off/databaseFileChunkSize+int64(i), p[start:start+databaseFileChunkSize])
+		}
+		query := "INSERT INTO sftp_file_write_staging(user_id,stage_id,chunk_index,content) VALUES " + strings.Join(values, ",") +
+			" ON CONFLICT(user_id,stage_id,chunk_index) DO UPDATE SET content=excluded.content"
+		if _, err := tx.Exec(w.fs.q(query), args...); err != nil { return 0, err }
+		if err := tx.Commit(); err != nil { return 0, err }
+		if end > w.size { w.size = end }
+		return len(p), nil
+	}
+
+	// Stage each touched partial chunk in the database. The writer's Go heap
+	// usage is bounded by one chunk plus the caller's WriteAt buffer, not file size.
 	chunk := make([]byte, databaseFileChunkSize)
 	for consumed := 0; consumed < len(p); {
 		position := off + int64(consumed)
