@@ -223,7 +223,7 @@ func BenchmarkStorage(b *testing.B) {
 
 		b.Run(backend+"/stat", func(b *testing.B) {
 			store := newStorageBenchmark(b, backend)
-			if err := os.MkdirAll(filepath.Join(store.root, "bench"), 0o755); err != nil {
+			if err := store.prepareDir("bench"); err != nil {
 				b.Fatal(err)
 			}
 			if err := store.write("bench/item", []byte("payload")); err != nil {
@@ -240,7 +240,7 @@ func BenchmarkStorage(b *testing.B) {
 
 		b.Run(backend+"/list-100", func(b *testing.B) {
 			store := newStorageBenchmark(b, backend)
-			if err := os.MkdirAll(filepath.Join(store.root, "bench"), 0o755); err != nil {
+			if err := store.prepareDir("bench"); err != nil {
 				b.Fatal(err)
 			}
 			for i := 0; i < 100; i++ {
