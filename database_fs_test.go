@@ -145,6 +145,7 @@ func TestDatabaseFilesystemWriteStagingLeaseRefreshAndExpiry(t *testing.T) {
 	// during schema initialisation, without affecting the active writer.
 	if _, err := db.Exec(`INSERT INTO sftp_file_write_staging(user_id,stage_id,chunk_index,content,updated_at)
 		VALUES(?,?,?,?,datetime('now','-8 days'))`, fs.userID, "abandoned-test-stage", 0, chunk); err != nil { t.Fatal(err) }
+	if _, err := db.Exec(`INSERT INTO sftp_file_writer_leases(user_id,stage_id,lease_until) VALUES(?,?,datetime('now','-1 day'))`, fs.userID, "abandoned-test-stage"); err != nil { t.Fatal(err) }
 	if err := ensureFileChunkSchema(db, "sqlite"); err != nil { t.Fatal(err) }
 	var abandoned, active int
 	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE stage_id='abandoned-test-stage'").Scan(&abandoned); err != nil { t.Fatal(err) }
