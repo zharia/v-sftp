@@ -646,7 +646,11 @@ func (w *dbWriter) Close() error {
 	defer w.mu.Unlock()
 	if w.closed { return nil }
 	w.stopLeaseHeartbeat()
-	if err := w.checkLease(); err != nil { return err }
+	if err := w.checkLease(); err != nil {
+		cleanupErr := w.abort()
+		if cleanupErr != nil { return fmt.Errorf("%w (staging cleanup failed: %v)", err, cleanupErr) }
+		return err
+	}
 	tx, err := w.fs.db.Begin()
 	if err != nil { return err }
 	defer tx.Rollback()
