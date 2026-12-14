@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,6 +132,29 @@ func main() {
 		logger.Fatalf("Failed to listen on %s: %v", listenAddr, err)
 	}
 	logger.Infof("Listening on %s", listenAddr)
+
+	healthAddr := getEnvOrDefault("HEALTH_ADDR", "127.0.0.1:8081")
+	healthState, healthHandler := newHealthHandler(store.db)
+	healthListener, err := net.Listen("tcp", healthAddr)
+	if err != nil {
+		_ = listener.Close()
+		logger.Fatalf("Failed to listen for health checks on %s: %v", healthAddr, err)
+	}
+	healthServer := &http.Server{
+		Handler: healthHandler,
+		ReadHeaderTimeout: 2 * time.Second,
+		ReadTimeout: 3 * time.Second,
+		WriteTimeout: 3 * time.Second,
+		IdleTimeout: 30 * time.Second,
+	}
+	go func() {
+		if err := healthServer.Serve(healthListener); err != nil && err != http.ErrServerClosed {
+			logger.Errorf("Health endpoint server failed: %v", err)
+		}
+	}()
+	healthState.ready.Store(true)
+	logger.Infof("Health endpoints listening on %s (/livez, /readyz)", healthAddr)
+
 	connectionSlots := make(chan struct{}, 256)
 	for {
 		nConn, err := listener.Accept()
