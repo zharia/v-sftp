@@ -288,9 +288,14 @@ func (fs *databaseFileSystem) remove(name string, recursive bool) error {
 	if recursive && !isDirectory { return errors.New("not a directory") }
 	if !recursive && isDirectory { return errors.New("is a directory") }
 	if isDirectory && !recursive {
-		var count int
-		err = fs.db.QueryRow(fs.q("SELECT COUNT(*) FROM sftp_files WHERE user_id=? AND substr(path,1,?)=?"), fs.userID, len(name)+1, name+"/").Scan(&count)
-		if err != nil { return err }; if count > 0 { return errors.New("directory not empty") }
+		var child int
+		err = fs.db.QueryRow(fs.q("SELECT 1 FROM sftp_files WHERE user_id=? AND parent_path=? LIMIT 1"), fs.userID, name).Scan(&child)
+		if err == nil {
+			return errors.New("directory not empty")
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 	}
 	_, err = fs.db.Exec(fs.q("DELETE FROM sftp_files WHERE user_id=? AND (path=? OR substr(path,1,?)=?)"), fs.userID, name, len(name)+1, name+"/")
 	return err
