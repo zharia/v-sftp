@@ -67,28 +67,6 @@ func (fs *databaseFileSystem) close() {
 	}
 }
 
-type dbEntry struct {
-	path string
-	dir bool
-	data []byte
-	mode os.FileMode
-	mod time.Time
-	atime time.Time
-}
-
-func (fs *databaseFileSystem) get(name string) (*dbEntry, error) {
-	name, err := fs.clean(name); if err != nil { return nil, err }
-	var e dbEntry
-	var mode int64
-	var mod, atime time.Time
-	err = fs.db.QueryRow(fs.q("SELECT path,is_directory,content,mode,mod_time,access_time FROM sftp_files WHERE user_id=? AND path=?"), fs.userID, name).
-		Scan(&e.path, &e.dir, &e.data, &mode, &mod, &atime)
-	if errors.Is(err, sql.ErrNoRows) { return nil, os.ErrNotExist }; if err != nil { return nil, err }
-	e.mode, e.mod, e.atime = os.FileMode(mode), mod, atime
-	if e.dir { e.mode |= os.ModeDir }
-	return &e, nil
-}
-
 func (fs *databaseFileSystem) parent(name string) string { p := path.Dir(name); if p == "." { return "" }; return p }
 func (fs *databaseFileSystem) mkdir(name string, mode os.FileMode) error {
 	name, err := fs.clean(name); if err != nil { return err }
@@ -504,8 +482,6 @@ func (fs *databaseFileSystem) setstat(name string, attrs *sftp.FileStat) error {
 	if err != nil { return err }
 	return tx.Commit()
 }
-func nullableContent(dir bool, b []byte) any { if dir { return nil }; return b }
-
 type dbFileInfo struct { name string; size int64; mode os.FileMode; mod time.Time }
 func (i dbFileInfo) Name() string { return i.name }
 func (i dbFileInfo) Size() int64 { return i.size }
