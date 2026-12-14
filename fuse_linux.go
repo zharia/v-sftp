@@ -127,8 +127,17 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 	if _, ok := in.GetUID(); ok { return syscall.EPERM }
 	if _, ok := in.GetGID(); ok { return syscall.EPERM }
 	if n.pending != nil {
-		_, _, active := n.pending.Snapshot()
-		if active { return syscall.EBUSY }
+		currentSize, currentMode, active := n.pending.Snapshot()
+		if active {
+			// O_TRUNC may be followed by a kernel SETATTR(size=0) for the
+			// same open handle. The truncation is already represented by the
+			// staged writer; accept an identical size/mode without publishing.
+			if value, ok := in.GetSize(); ok && value != uint64(currentSize) { return syscall.EBUSY }
+			if value, ok := in.GetMode(); ok && os.FileMode(value).Perm() != currentMode.Perm() { return syscall.EBUSY }
+			if _, ok := in.GetMTime(); ok { return syscall.EBUSY }
+			if _, ok := in.GetATime(); ok { return syscall.EBUSY }
+			return n.Getattr(ctx, f, out)
+		}
 	}
 
 	var mode *os.FileMode
