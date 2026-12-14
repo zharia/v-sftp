@@ -235,19 +235,18 @@ func ensureFilesystemParentPath(db *sql.DB, dbType string) error {
 		}
 	}
 
-	rows, err := db.Query("SELECT id,path,parent_path FROM sftp_files")
+	rows, err := db.Query("SELECT id,path FROM sftp_files WHERE parent_path='' AND path LIKE '%/%'")
 	if err != nil {
 		return err
 	}
 	type pathRecord struct {
 		id int64
 		path string
-		parent string
 	}
 	var records []pathRecord
 	for rows.Next() {
 		var record pathRecord
-		if err := rows.Scan(&record.id, &record.path, &record.parent); err != nil {
+		if err := rows.Scan(&record.id, &record.path); err != nil {
 			rows.Close()
 			return err
 		}
@@ -277,9 +276,6 @@ func ensureFilesystemParentPath(db *sql.DB, dbType string) error {
 		parent := path.Dir(record.path)
 		if parent == "." {
 			parent = ""
-		}
-		if parent == record.parent {
-			continue
 		}
 		if _, err := stmt.Exec(parent, record.id); err != nil {
 			return err
