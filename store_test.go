@@ -21,6 +21,7 @@ func TestSplitSQLStatementsPreservesSemicolonsInCommentsAndStrings(t *testing.T)
 func TestListUsersReturnsCredentialFreeSortedInventory(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil { t.Fatal(err) }
+	db.SetMaxOpenConns(1)
 	defer db.Close()
 	_, err = db.Exec(`CREATE TABLE sftp_users (
 		id INTEGER PRIMARY KEY,
