@@ -6,7 +6,8 @@ import (
 	"os"
 	"runtime"
 	"strings"
-		"time"
+	"sync"
+	"time"
 
 	"github.com/pkg/sftp"
 	"go.uber.org/zap"
