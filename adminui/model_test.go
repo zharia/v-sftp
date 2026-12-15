@@ -154,6 +154,7 @@ func TestUserDetailsScreenShowsCredentialFreeAccountAndSessionDetails(t *testing
 		users: []admin.UserSummary{{
 			ID: 42, Username: "alice", DisplayName: "Alice Example",
 			GroupName: "operators", Perms: 11, Disabled: false,
+			AuthMethod: "public key", CreatedAt: "2026-12-15 12:00:00",
 		}},
 		connections: []admincontrol.ConnectionSummary{{
 			Username: "alice", RemoteAddr: "192.0.2.10:48222", ConnectedAt: connectedAt,
@@ -164,7 +165,7 @@ func TestUserDetailsScreenShowsCredentialFreeAccountAndSessionDetails(t *testing
 	view := b.String()
 	for _, want := range []string{
 		"USER ACCOUNT DETAILS", "Account ID       42", "Username         alice",
-		"Display name     Alice Example", "Group            operators", "Account state    ENABLED",
+		"Display name     Alice Example", "Group            operators", "Account state    ENABLED", "Authentication   public key", "Created at       2026-12-15 12:00:00",
 		"Read      GRANTED", "List      GRANTED", "Write     DENIED", "Delete    GRANTED",
 		"Permission mask  RLD", "LIVE SESSIONS", "192.0.2.10:48222", "Active sessions  1",
 		"Password hashes, public keys and host filesystem paths are intentionally excluded",
