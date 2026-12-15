@@ -40,10 +40,10 @@ type portalMetadata struct {
 
 var pdfVersionPattern = regexp.MustCompile(`%PDF-([0-9.]+)`)
 var pdfFieldPatterns = map[string]*regexp.Regexp{
-	"title": regexp.MustCompile(`/Title\s*\\(([^)]{0,512})\\)`),
-	"author": regexp.MustCompile(`/Author\s*\\(([^)]{0,512})\\)`),
-	"creator": regexp.MustCompile(`/Creator\s*\\(([^)]{0,512})\\)`),
-	"producer": regexp.MustCompile(`/Producer\s*\\(([^)]{0,512})\\)`),
+	"title": regexp.MustCompile(`/Title\s*\(([^)]{0,512})\)`),
+	"author": regexp.MustCompile(`/Author\s*\(([^)]{0,512})\)`),
+	"creator": regexp.MustCompile(`/Creator\s*\(([^)]{0,512})\)`),
+	"producer": regexp.MustCompile(`/Producer\s*\(([^)]{0,512})\)`),
 }
 var pdfPagePattern = regexp.MustCompile(`/Type\s*/Page(?:\s|/|>)`)
 
