@@ -33,3 +33,4 @@ USER 10001:10001
 EXPOSE 2022/tcp 8081/tcp 8082/tcp
 VOLUME ["/var/lib/v-sftp"]
 ENTRYPOINT ["/usr/local/bin/v-sftp"]
+CMD ["serve"]
