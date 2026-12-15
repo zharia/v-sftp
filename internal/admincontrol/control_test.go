@@ -12,7 +12,7 @@ func TestListenFetchAndSocketPermissions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "admin.sock")
 	server, err := Listen(path, func() Snapshot {
 		return Snapshot{ActiveConnections: 3, Connections: []ConnectionSummary{{Username: "later", RemoteAddr: "192.0.2.2", ConnectedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}, {Username: "earlier", RemoteAddr: "192.0.2.1", ConnectedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}}}
-	})
+	}, filepath.Join(t.TempDir(), "missing.log"))
 	if err != nil { t.Fatal(err) }
 	defer server.Close()
 
