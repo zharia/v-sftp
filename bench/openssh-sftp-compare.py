@@ -66,7 +66,7 @@ def sftp(host, port, user, commands):
 def persistent_sftp(host, port, user, commands):
     """Run a batch of transfers over one SSH/SFTP session."""
     with tempfile.NamedTemporaryFile("w", delete=False) as stream:
-        stream.write("\\n".join(commands) + "\\n")
+        stream.write("\n".join(commands) + "\n")
         batch = stream.name
     command = [
         "sftp", "-q", "-b", batch, "-P", str(port),
