@@ -10,4 +10,6 @@ type UserSummary struct {
 	GroupName   string `json:"group_name"`
 	Perms       uint8  `json:"permissions"`
 	Disabled    bool   `json:"disabled"`
+	AuthMethod  string `json:"auth_method"`
+	CreatedAt   string `json:"created_at"`
 }
