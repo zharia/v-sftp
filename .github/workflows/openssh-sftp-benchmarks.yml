@@ -73,7 +73,7 @@ jobs:
           HOST_KEY_PATH: ${{ runner.temp }}/v-sftp-host-key
           LOG_PATH: ${{ runner.temp }}/v-sftp-benchmark.log
           LOG_LEVEL: debug
-          AUTH_ATTEMPT_LIMIT: "100"
+          AUTH_ATTEMPT_LIMIT: "250"
           ADMIN_SOCKET_PATH: ${{ runner.temp }}/v-sftp-admin.sock
         run: |
           set -euo pipefail
@@ -100,7 +100,7 @@ jobs:
         env:
           BENCH_SSH_KEY: ${{ runner.temp }}/bench_key
           BENCH_RESULTS: ${{ runner.temp }}/sftp-storage-comparison
-          BENCH_REPEATS: "3"
+          BENCH_REPEATS: "10"
           SFTP_BUFFER: "32768"
           SFTP_REQUESTS: "64"
         run: |
