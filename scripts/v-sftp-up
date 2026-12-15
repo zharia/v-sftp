@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the latest stable v-sftp release, install it in the user's data directory,
+# Fetch the latest published v-sftp release (including pre-releases), install it in the user's data directory,
 # and run it. No root privileges or system-wide installation required.
 set -Eeuo pipefail
 
@@ -55,10 +55,10 @@ TAG="$(jq -er '.[0].tag_name | select(type == "string" and length > 0)' <<<"$REL
 VERSION="${TAG#v}"
 ASSET_NAME="v-sftp_${VERSION}_${GOOS}_${GOARCH}"
 ASSET_URL="$(jq -er --arg name "$ASSET_NAME" \
-  '.assets[] | select(.name == $name) | .browser_download_url' <<<"$RELEASE_JSON" | head -n 1)" \
+  '.[0].assets[] | select(.name == $name) | .browser_download_url' <<<"$RELEASE_JSON" | head -n 1)" \
   || die "release $TAG has no executable for $GOOS/$GOARCH ($ASSET_NAME)"
 
-CHECKSUM_URL="$(jq -er '.assets[] | select(.name == "checksums.txt") | .browser_download_url' \
+CHECKSUM_URL="$(jq -er '.[0].assets[] | select(.name == "checksums.txt") | .browser_download_url' \
   <<<"$RELEASE_JSON" | head -n 1)" \
   || die "release $TAG has no checksums.txt asset"
 
