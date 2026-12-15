@@ -158,12 +158,12 @@ func ReadLogTail(path string, limit int) ([]string, error) {
 	if err != nil { return nil, err }
 	lines := strings.Split(string(data), "\n")
 	if start > 0 && len(lines) > 0 { lines = lines[1:] }
-	if len(lines) > limit { lines = lines[len(lines)-limit:] }
 	result := make([]string, 0, len(lines))
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if line != "" { result = append(result, line) }
 	}
+	if len(result) > limit { result = result[len(result)-limit:] }
 	return result, nil
 }
 
