@@ -52,6 +52,7 @@
           goPkgs = import nixpkgsGo127 { inherit system; };
         in {
           default = pkgs.mkShell {
+            CGO_ENABLED = "0";
             packages = with pkgs; [ goPkgs.go_1_27 gopls nixfmt ];
             shellHook = ''
               echo "v-sftp development shell"
