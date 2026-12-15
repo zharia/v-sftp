@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/pkg/sftp"
 )
@@ -102,7 +103,9 @@ func (w *atomicFSWriter) applySetstat(attrs *sftp.FileStat, flags sftp.FileAttrF
 		if err := w.file.Truncate(int64(attrs.Size)); err != nil { return err }
 	}
 	if flags.Permissions {
-		if err := w.file.Chmod(os.FileMode(attrs.Mode & 0o777)); err != nil { return err }
+		perm := os.FileMode(attrs.Mode & 0o777)
+		if err := w.file.Chmod(perm); err != nil { return err }
+		w.mode = perm
 	}
 	if flags.UidGid && (attrs.UID != 0 || attrs.GID != 0) {
 		if err := w.file.Chown(int(attrs.UID), int(attrs.GID)); err != nil { return err }
