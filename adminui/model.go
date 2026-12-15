@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -98,7 +99,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.users = msg.users
 		m.usersErr = ""
 		if msg.err != nil {
-			m.usersErr = msg.err.Error()
+			m.usersErr = "check database connectivity and application logs"
 		}
 	case tickMsg:
 		return m, tea.Batch(probe(m.healthAddr), tick())
@@ -169,6 +170,20 @@ func loadUsers(service UserService) tea.Cmd {
 		users, err := service.ListUsers(ctx)
 		return usersMsg{users: users, err: err}
 	}
+}
+
+func safeCell(value string, limit int) string {
+	value = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, value)
+	runes := []rune(strings.TrimSpace(value))
+	if len(runes) > limit {
+		runes = runes[:limit]
+	}
+	return string(runes)
 }
 
 func permissionLabel(perms uint8) string {
