@@ -51,7 +51,7 @@ type logsMsg struct { lines []string; err error }
 
 type userActionMsg struct { username string; disabled bool; err error }
 type userPermissionsMsg struct { username string; perms uint8; err error }
-type createUserMsg struct { username string; id int; err error }
+type createUserMsg struct { username string; id int; method string; err error }
 
 type model struct {
 	listenAddr string
@@ -108,6 +108,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch key {
 			case "esc", "ctrl+c":
 				m.creatingUser = false
+				m.newUserFields[3] = ""
+			case "m":
+				m.passwordAuth = !m.passwordAuth
+				m.newUserFields[3] = ""
+				m.newUserField = 0
+				m.userActionStatus = "Authentication method changed; credential field cleared"
 				m.newUserFields = [5]string{}
 			case "m":
 				m.newUserPasswordMode = !m.newUserPasswordMode
@@ -218,7 +224,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.creatingUser = false
 		m.newUserFields = [5]string{}
 		if msg.err != nil { m.userActionStatus = "Account creation failed; verify fields and inspect daemon logs" } else {
-			m.userActionStatus = fmt.Sprintf("Created public-key account %s (ID %d)", safeCell(msg.username, 48), msg.id)
+			m.userActionStatus = fmt.Sprintf("Created %s account %s (ID %d)", msg.method, safeCell(msg.username, 48), msg.id)
 			return m, loadUsers(m.userService)
 		}
 	case userPermissionsMsg:
@@ -523,7 +529,7 @@ func createPublicKeyUser(service UserService, fields [4]string) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		id, err := service.CreatePublicKeyUser(ctx, fields[0], fields[1], fields[2], string(keyBytes), 3)
-		return createUserMsg{username: fields[0], id: id, err: err}
+		return createUserMsg{username: fields[0], id: id, method: "public-key", err: err}
 	}
 }
 
@@ -553,5 +559,21 @@ func createPasswordUser(service UserService, fields [5]string) tea.Cmd {
 		defer cancel()
 		id, err := service.CreatePasswordUser(ctx, fields[0], fields[1], fields[2], fields[3], 3)
 		return createUserMsg{username: username, id: id, err: err}
+	}
+}
+
+
+// createPasswordUser passes the credential directly to the store for bcrypt
+// hashing. The TUI clears its own field before this asynchronous command runs.
+func createPasswordUser(service UserService, fields [4]string) tea.Cmd {
+	return func() tea.Msg {
+		if service == nil { return createUserMsg{username: fields[0], method: "password", err: fmt.Errorf("user service unavailable")} }
+		if len(fields[3]) < 12 || len(fields[3]) > 72 {
+			return createUserMsg{username: fields[0], method: "password", err: fmt.Errorf("password must contain 12-72 bytes")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		id, err := service.CreatePasswordUser(ctx, fields[0], fields[1], fields[2], fields[3], 3)
+		return createUserMsg{username: fields[0], id: id, method: "password", err: err}
 	}
 }
