@@ -36,3 +36,23 @@ func TestListenRefusesExistingPath(t *testing.T) {
 		t.Fatal("expected existing path to be refused")
 	}
 }
+
+func TestReadLogTailIsBoundedAndKeepsNewestLines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sftp.log")
+	content := "one\ntwo\nthree\nfour\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil { t.Fatal(err) }
+	lines, err := ReadLogTail(path, 2)
+	if err != nil { t.Fatal(err) }
+	if len(lines) != 2 || lines[0] != "three" || lines[1] != "four" {
+		t.Fatalf("unexpected tail: %#v", lines)
+	}
+	lines, err = ReadLogTail(path, maxLogLines+100)
+	if err != nil { t.Fatal(err) }
+	if len(lines) != 4 { t.Fatalf("line limit should retain available lines, got %d", len(lines)) }
+}
+
+func TestReadLogTailRejectsMissingFile(t *testing.T) {
+	if _, err := ReadLogTail(filepath.Join(t.TempDir(), "missing.log"), 10); err == nil {
+		t.Fatal("expected missing log file error")
+	}
+}
