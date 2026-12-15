@@ -56,11 +56,6 @@ type Server struct {
 	requestOrder []string
 }
 
-	listener net.Listener
-	path     string
-	closeOnce sync.Once
-	wg       sync.WaitGroup
-}
 
 func Listen(path string, snapshot func() Snapshot, logPath string) (*Server, error) {
 	return listen(path, snapshot, logPath, nil, nil)
