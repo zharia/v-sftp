@@ -70,6 +70,7 @@ func TestDatabaseFilesystemWriteStagesChunksBeforeAtomicPublish(t *testing.T) {
 	var stagedChunks int
 	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&stagedChunks); err != nil { t.Fatal(err) }
 	if stagedChunks != 0 { t.Fatalf("staged chunks before buffer flush = %d, want 0", stagedChunks) }
+	if w.hasStagedChunks { t.Fatal("writer marked chunks staged before a staging flush") }
 	if len(w.chunks) != 4 { t.Fatalf("buffered chunks = %d, want 4", len(w.chunks)) }
 	if _, err := fs.stat("staged/large.bin"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("file became visible before Close: %v", err)
@@ -103,6 +104,7 @@ func TestDatabaseFilesystemWriterSyncPersistsWithoutPublishing(t *testing.T) {
 	var staged int
 	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
 	if staged != 1 { t.Fatalf("staged rows after Sync = %d, want 1", staged) }
+	if !w.hasStagedChunks { t.Fatal("writer did not record that chunks were flushed to staging") }
 	if _, err := fs.stat("sync/file.bin"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("file became visible after Sync but before Close: %v", err)
 	}
