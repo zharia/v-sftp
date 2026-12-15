@@ -3,7 +3,7 @@ import csv,hashlib,json,os,pathlib,shlex,statistics,subprocess,tempfile,time
 key=os.environ["BENCH_SSH_KEY"]; out=pathlib.Path(os.environ.get("BENCH_RESULTS","sftp-storage-comparison")); out.mkdir(parents=True,exist_ok=True)
 repeats=int(os.environ.get("BENCH_REPEATS","3")); buf=int(os.environ.get("SFTP_BUFFER",str(256*1024))); req=int(os.environ.get("SFTP_REQUESTS","64"))
 sizes=[4096,1048576,8388608,33554432]
-targets=[("v-sftp-sqlite","127.0.0.1",2022,"bench"),("openssh-filesystem","127.0.0.1",2222,"root")]
+targets=[("v-sftp-sqlite","127.0.0.1",2022,"bench"),("openssh-filesystem","127.0.0.1",2222,"sftpbench")]
 opts=["-i",key,"-oBatchMode=yes","-oIdentitiesOnly=yes","-oStrictHostKeyChecking=no","-oUserKnownHostsFile=/dev/null","-oLogLevel=ERROR","-oCompression=no"]
 def sha(p):
  h=hashlib.sha256()
