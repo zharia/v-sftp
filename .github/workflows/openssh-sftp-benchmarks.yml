@@ -87,7 +87,7 @@ jobs:
           BENCH_SSH_KEY: \${{ runner.temp }}/bench_key
           BENCH_RESULTS: \${{ runner.temp }}/sftp-storage-comparison
           BENCH_REPEATS: "3"
-          SFTP_BUFFER: "262144"
+          SFTP_BUFFER: "32768"
           SFTP_REQUESTS: "64"
         run: python3 bench/openssh-sftp-compare.py
       - name: Capture storage footprint
