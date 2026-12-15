@@ -881,7 +881,9 @@ func (s *UserStore) AddUserPublicKey(ctx context.Context, userID int, raw string
 	key, err := validateUserPublicKey(raw); if err != nil { return err }
 	tx, err := s.db.BeginTx(ctx, nil); if err != nil { return fmt.Errorf("begin public-key update: %w", err) }; defer tx.Rollback()
 	var current sql.NullString
-	if err = tx.QueryRowContext(ctx, "SELECT public_key FROM sftp_users WHERE id = "+s.placeholder(1), userID).Scan(&current); err != nil { if errors.Is(err, sql.ErrNoRows) { return sql.ErrNoRows }; return fmt.Errorf("load account public keys: %w", err) }
+	selectQuery := "SELECT public_key FROM sftp_users WHERE id = "+s.placeholder(1)
+	if strings.EqualFold(s.dbType, "postgres") { selectQuery += " FOR UPDATE" }
+	if err = tx.QueryRowContext(ctx, selectQuery, userID).Scan(&current); err != nil { if errors.Is(err, sql.ErrNoRows) { return sql.ErrNoRows }; return fmt.Errorf("load account public keys: %w", err) }
 	existing, err := parseStoredPublicKeys(current.String); if err != nil { return err }
 	if len(existing) >= 20 { return fmt.Errorf("an account may have at most 20 SSH keys") }
 	lines := make([]string, 0, len(existing)+1)
@@ -895,7 +897,9 @@ func (s *UserStore) RemoveUserPublicKey(ctx context.Context, userID int, fingerp
 	if userID <= 0 || strings.TrimSpace(fingerprint) == "" { return fmt.Errorf("user ID and key fingerprint are required") }
 	tx, err := s.db.BeginTx(ctx, nil); if err != nil { return fmt.Errorf("begin public-key update: %w", err) }; defer tx.Rollback()
 	var current sql.NullString
-	if err = tx.QueryRowContext(ctx, "SELECT public_key FROM sftp_users WHERE id = "+s.placeholder(1), userID).Scan(&current); err != nil { if errors.Is(err, sql.ErrNoRows) { return sql.ErrNoRows }; return fmt.Errorf("load account public keys: %w", err) }
+	selectQuery := "SELECT public_key FROM sftp_users WHERE id = "+s.placeholder(1)
+	if strings.EqualFold(s.dbType, "postgres") { selectQuery += " FOR UPDATE" }
+	if err = tx.QueryRowContext(ctx, selectQuery, userID).Scan(&current); err != nil { if errors.Is(err, sql.ErrNoRows) { return sql.ErrNoRows }; return fmt.Errorf("load account public keys: %w", err) }
 	existing, err := parseStoredPublicKeys(current.String); if err != nil { return err }
 	lines := make([]string, 0, len(existing)); removed := false
 	for _, item := range existing { if item.Fingerprint == fingerprint { removed = true } else { lines = append(lines, item.AuthorizedKey) } }
