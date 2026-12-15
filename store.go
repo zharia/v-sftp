@@ -2,15 +2,15 @@ package main
 
 import (
 	"context"
-	"embed"
 	"database/sql"
+	"embed"
 	"errors"
 	"fmt"
 	"log"
 	"os"
-	"regexp"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
