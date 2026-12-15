@@ -156,13 +156,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
-		case "esc", "b":
+		case "esc":
 			if m.page == 4 {
 				m.page = 1
 				m.confirmUserAction = false
 				m.editingPermissions = false
 			} else {
 				return m, tea.Quit
+			}
+		case "b":
+			if m.page == 4 {
+				m.page = 1
+				m.confirmUserAction = false
+				m.editingPermissions = false
 			}
 		case "enter":
 			if m.page == 1 && !m.creatingUser && !m.confirmUserAction && !m.editingPermissions && m.selectedUser >= 0 && m.selectedUser < len(m.users) {
