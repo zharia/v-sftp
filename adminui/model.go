@@ -53,7 +53,6 @@ type model struct {
 	userService UserService
 	page       int
 	width      int
-	height     int
 }
 
 func Run(users UserService) error {
@@ -88,7 +87,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(probe(m.healthAddr), loadUsers(m.userService))
 		}
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
+		m.width = msg.Width
 	case probeMsg:
 		m.status = probeResult(msg)
 	case usersMsg:
