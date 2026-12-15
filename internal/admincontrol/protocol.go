@@ -130,15 +130,15 @@ func (s *Server) dispatch(req protocolRequest, actor Actor) protocolResponse {
 	case "users.list":
 		users,err:=s.management.ListUsers(ctx);if err!=nil{return fail("INTERNAL_ERROR","could not list users",true)};result.Data=users
 	case "users.set_disabled":
-		var p struct{ID int `json:"id"`;Disabled bool `json:"disabled"`}
-		if err:=json.Unmarshal(req.Payload,&p);err!=nil||p.ID<=0{return fail("INVALID_ARGUMENT","valid user id and disabled value are required",false)}
-		if err:=s.management.SetUserDisabled(ctx,p.ID,p.Disabled);err!=nil{return mapServiceError(req,err)}
-		if s.audit!=nil{s.audit(actor,"users.set_disabled",fmt.Sprintf("user_id=%d disabled=%t",p.ID,p.Disabled))}
+		var p struct{ID int `json:"id"`;Disabled *bool `json:"disabled"`}
+		if err:=json.Unmarshal(req.Payload,&p);err!=nil||p.ID<=0||p.Disabled==nil{return fail("INVALID_ARGUMENT","user id and disabled value are required",false)}
+		if err:=s.management.SetUserDisabled(ctx,p.ID,*p.Disabled);err!=nil{return mapServiceError(req,err)}
+		if s.audit!=nil{s.audit(actor,"users.set_disabled",fmt.Sprintf("user_id=%d disabled=%t",p.ID,*p.Disabled))}
 	case "users.set_permissions":
-		var p struct{ID int `json:"id"`;Permissions uint8 `json:"permissions"`}
-		if err:=json.Unmarshal(req.Payload,&p);err!=nil||p.ID<=0||p.Permissions &^ uint8(15)!=0{return fail("INVALID_ARGUMENT","valid user id and supported permission bits are required",false)}
-		if err:=s.management.SetUserPermissions(ctx,p.ID,p.Permissions);err!=nil{return mapServiceError(req,err)}
-		if s.audit!=nil{s.audit(actor,"users.set_permissions",fmt.Sprintf("user_id=%d permissions=%d",p.ID,p.Permissions))}
+		var p struct{ID int `json:"id"`;Permissions *uint8 `json:"permissions"`}
+		if err:=json.Unmarshal(req.Payload,&p);err!=nil||p.ID<=0||p.Permissions==nil||*p.Permissions &^ uint8(15)!=0{return fail("INVALID_ARGUMENT","user id and supported permission bits are required",false)}
+		if err:=s.management.SetUserPermissions(ctx,p.ID,*p.Permissions);err!=nil{return mapServiceError(req,err)}
+		if s.audit!=nil{s.audit(actor,"users.set_permissions",fmt.Sprintf("user_id=%d permissions=%d",p.ID,*p.Permissions))}
 	case "users.create_public_key":
 		var p struct{Username string `json:"username"`;DisplayName string `json:"display_name"`;GroupName string `json:"group_name"`;PublicKey string `json:"public_key"`;Permissions uint8 `json:"permissions"`}
 		if err:=json.Unmarshal(req.Payload,&p);err!=nil{return fail("INVALID_ARGUMENT","invalid account payload",false)}
