@@ -209,7 +209,7 @@ func main() {
 		connections := make([]admincontrol.ConnectionSummary, 0, len(activeConnections))
 		for _, connection := range activeConnections { connections = append(connections, connection) }
 		return admincontrol.Snapshot{ActiveConnections: len(activeConnections), Connections: connections}
-	})
+	}, getEnvOrDefault("LOG_PATH", "./logs/sftp.log"))
 	if err != nil {
 		logger.Fatalf("Failed to start local administrative control socket: %v", err)
 	}
