@@ -38,8 +38,7 @@ func (s *Server) Serve(ctx context.Context, input io.Reader, output io.Writer) e
 	if s==nil || s.client==nil { return errors.New("MCP management client is required") }
 	reader:=bufio.NewReaderSize(input,4096)
 	for {
-		line,err:=reader.ReadBytes('
-')
+		line,err:=reader.ReadBytes(10)
 		if len(line)>maxMessageBytes { return errors.New("MCP message exceeds 128 KiB") }
 		if len(line)>0 {
 			var req rpcRequest
