@@ -3,8 +3,8 @@ package adminui
 import (
 	"net/http"
 	"net/http/httptest"
-	"testing"
 	"strings"
+	"testing"
 )
 
 func TestGetHealth(t *testing.T) {
