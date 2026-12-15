@@ -153,6 +153,19 @@ func TestPortalFilesystemListingReturnsUploadedFiles(t *testing.T) {
 	payload := []byte("uploaded through SFTP")
 	if err := os.WriteFile(filepath.Join(userRoot, "atmospheric-stratus-42819.png"), payload, 0640); err != nil { t.Fatal(err) }
 
+	// Verify the confined root itself sees the file before exercising HTTP.
+	root, err := openExistingUserFilesystemRoot(&User{Username: "zharia", RootPath: userRoot})
+	if err != nil { t.Fatal(err) }
+	dir, err := root.Open(".")
+	if err != nil { root.Close(); t.Fatal(err) }
+	rootEntries, readErr := dir.Readdir(-1)
+	_ = dir.Close()
+	_ = root.Close()
+	if readErr != nil { t.Fatal(readErr) }
+	if len(rootEntries) != 1 || rootEntries[0].Name() != "atmospheric-stratus-42819.png" {
+		t.Fatalf("confined filesystem root sees %d entries (%v), expected uploaded file; root=%q", len(rootEntries), rootEntries, userRoot)
+	}
+
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil { t.Fatal(err) }
 	defer db.Close()
