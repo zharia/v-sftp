@@ -39,6 +39,7 @@ type UserService interface {
 	SetUserPermissions(context.Context, int, uint8) error
 	CreatePublicKeyUser(context.Context, string, string, string, string, uint8) (int, error)
 	CreatePasswordUser(context.Context, string, string, string, string, uint8) (int, error)
+	CreatePasswordUser(context.Context, string, string, string, string, uint8) (int, error)
 }
 
 type usersMsg struct {
@@ -71,7 +72,8 @@ type model struct {
 	confirmUserAction bool
 	editingPermissions bool
 	creatingUser bool
-	newUserFields [4]string
+	newUserFields [5]string
+	newUserPasswordMode bool
 	newUserField int
 	stagedPermissions uint8
 	userActionStatus string
@@ -106,10 +108,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch key {
 			case "esc", "ctrl+c":
 				m.creatingUser = false
+				m.newUserFields = [5]string{}
+			case "m":
+				m.newUserPasswordMode = !m.newUserPasswordMode
+				m.newUserFields = [5]string{}
+				m.newUserField = 3
 			case "tab", "enter":
-				if m.newUserField < len(m.newUserFields)-1 { m.newUserField++ } else { m.userActionStatus = "Use Ctrl+S to create the account" }
+				fieldCount := 4
+				if m.newUserPasswordMode { fieldCount = 5 }
+				if m.newUserField < fieldCount-1 { m.newUserField++ } else { m.userActionStatus = "Use Ctrl+S to create the account" }
 			case "ctrl+s":
-				return m, createPublicKeyUser(m.userService, m.newUserFields)
+				if m.newUserPasswordMode { return m, createPasswordUser(m.userService, m.newUserFields) }
+				return m, createPublicKeyUser(m.userService, [4]string{m.newUserFields[0],m.newUserFields[1],m.newUserFields[2],m.newUserFields[3]})
 			case "backspace":
 				value := []rune(m.newUserFields[m.newUserField])
 				if len(value) > 0 { m.newUserFields[m.newUserField] = string(value[:len(value)-1]) }
@@ -206,6 +216,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case createUserMsg:
 		m.creatingUser = false
+		m.newUserFields = [5]string{}
 		if msg.err != nil { m.userActionStatus = "Account creation failed; verify fields and inspect daemon logs" } else {
 			m.userActionStatus = fmt.Sprintf("Created public-key account %s (ID %d)", safeCell(msg.username, 48), msg.id)
 			return m, loadUsers(m.userService)
@@ -513,5 +524,34 @@ func createPublicKeyUser(service UserService, fields [4]string) tea.Cmd {
 		defer cancel()
 		id, err := service.CreatePublicKeyUser(ctx, fields[0], fields[1], fields[2], string(keyBytes), 3)
 		return createUserMsg{username: fields[0], id: id, err: err}
+	}
+}
+
+
+// maskedSecret returns a fixed-width-independent visual mask. It never returns
+// any portion of the supplied credential.
+func maskedSecret(secret string) string {
+	if secret == "" {
+		return ""
+	}
+	return strings.Repeat("•", min(len([]rune(secret)), 24))
+}
+
+func createPasswordUser(service UserService, fields [5]string) tea.Cmd {
+	return func() tea.Msg {
+		username := strings.TrimSpace(fields[0])
+		if fields[3] == "" || fields[3] != fields[4] {
+			return createUserMsg{username: username, err: fmt.Errorf("passwords are required and must match")}
+		}
+		if len(fields[3]) < 12 || len(fields[3]) > 72 {
+			return createUserMsg{username: username, err: fmt.Errorf("password must contain between 12 and 72 bytes")}
+		}
+		if service == nil {
+			return createUserMsg{username: username, err: fmt.Errorf("user service unavailable")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		id, err := service.CreatePasswordUser(ctx, fields[0], fields[1], fields[2], fields[3], 3)
+		return createUserMsg{username: username, id: id, err: err}
 	}
 }
