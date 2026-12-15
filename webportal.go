@@ -132,7 +132,7 @@ func (p *webPortal) me(w http.ResponseWriter,r *http.Request){s:=portalCurrent(r
 func (p *webPortal) logout(w http.ResponseWriter,r *http.Request){cookie,_:=r.Cookie(portalSessionCookie);if cookie!=nil{p.deleteSession(cookie.Value)};p.clearCookie(w);portalJSON(w,200,map[string]bool{"ok":true})}
 func portalPath(raw string)(string,error){
 	if strings.ContainsRune(raw,0){return "",os.ErrInvalid};raw=strings.ReplaceAll(raw,"\","/")
-	for _,part:=range strings.Split(raw,"/"){if part==".."{return "",os.ErrPermission}}
+	for _,part:=range strings.Split(raw,"/"){if part==".."||strings.HasPrefix(part,atomicUploadTempPrefix){return "",os.ErrPermission}}
 	clean:=path.Clean("/"+strings.TrimLeft(raw,"/"));if clean=="/"{return "",nil};return strings.TrimPrefix(clean,"/"),nil
 }
 func (p *webPortal) filesystem(s portalSession)(*databaseFileSystem,*os.Root,error){
