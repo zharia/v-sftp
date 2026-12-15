@@ -64,6 +64,8 @@ jobs:
               echo "::error::Tag ${RELEASE_TAG} already exists. Choose another version or use the tag push workflow."
               exit 1
             fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -a "${RELEASE_TAG}" -m "Release ${RELEASE_TAG}"
           fi
           echo "tag=${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
