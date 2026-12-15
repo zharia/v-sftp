@@ -31,3 +31,13 @@ func TestDoctorValidatesAddressSyntax(t *testing.T){
  t.Setenv("LISTEN_ADDR","not-an-address");t.Setenv("HEALTH_ADDR","127.0.0.1:8081");t.Setenv("ADMIN_SOCKET_PATH","/tmp/v-sftp.sock")
  checks:=runDoctor(t.Context());if checks[0]["status"]!="fail"{t.Fatalf("invalid address passed: %#v",checks[0])}
 }
+
+func TestCLIHelpDocumentsServeCommand(t *testing.T) {
+ var out bytes.Buffer
+ if code := runCLI([]string{"help"}, &out, &bytes.Buffer{}); code != 0 {
+  t.Fatalf("exit=%d", code)
+ }
+ if !strings.Contains(out.String(), "serve") {
+  t.Fatalf("help does not document daemon startup: %s", out.String())
+ }
+}
