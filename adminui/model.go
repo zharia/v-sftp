@@ -3,6 +3,7 @@ package adminui
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -498,8 +499,15 @@ func createPublicKeyUser(service UserService, fields [4]string) tea.Cmd {
 		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 16*1024 {
 			return createUserMsg{username: fields[0], err: fmt.Errorf("public-key file must be a regular file no larger than 16 KiB")}
 		}
-		keyBytes, err := os.ReadFile(keyPath)
+		file, err := os.Open(keyPath)
 		if err != nil { return createUserMsg{username: fields[0], err: err} }
+		keyBytes, readErr := io.ReadAll(io.LimitReader(file, 16*1024+1))
+		closeErr := file.Close()
+		if readErr != nil { return createUserMsg{username: fields[0], err: readErr} }
+		if closeErr != nil { return createUserMsg{username: fields[0], err: closeErr} }
+		if len(keyBytes) == 0 || len(keyBytes) > 16*1024 {
+			return createUserMsg{username: fields[0], err: fmt.Errorf("public-key file must contain 1-16 KiB")}
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		id, err := service.CreatePublicKeyUser(ctx, fields[0], fields[1], fields[2], string(keyBytes), 3)
