@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"regexp"
 	"path"
 	"strings"
 	"time"
 
 	"go.uber.org/zap"
+	"golang.org/x/crypto/ssh"
 
 	"codelabs.co.zm/v-sftp/internal/admin"
 )
@@ -39,6 +41,7 @@ type User struct {
 
 type UserStore struct {
 	dbType string
+	storageBackend string
 	db     *sql.DB
 	logger *zap.SugaredLogger
 }
@@ -60,7 +63,7 @@ func NewUserStore(dsn string) *UserStore {
 	}
 
 	if err := ensureFilesystemSchema(db, dbType); err != nil { logger.Fatalf("Failed to initialise filesystem schema: %v", err) }
-	return &UserStore{db: db, logger: logger, dbType: dbType }
+	return &UserStore{db: db, logger: logger, dbType: dbType, storageBackend: strings.ToLower(getEnvOrDefault("STORAGE_BACKEND", "filesystem")) }
 }
 
 func applyDDLIfNeeded(dbType string, db *sql.DB, logger *zap.SugaredLogger) error {
@@ -664,4 +667,75 @@ func (s *UserStore) SetUserPermissions(ctx context.Context, userID int, perms ui
 		s.logger.Infof("Administrative account permissions changed: user_id=%d perms=%d", userID, perms)
 	}
 	return nil
+}
+
+
+var adminUsernamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// CreatePublicKeyUser creates an account with a validated OpenSSH public key.
+// Password credentials are deliberately not accepted by this operation.
+func (s *UserStore) CreatePublicKeyUser(ctx context.Context, username, displayName, groupName, publicKey string, perms uint8) (int, error) {
+	username = strings.TrimSpace(username)
+	displayName = strings.TrimSpace(displayName)
+	groupName = strings.TrimSpace(groupName)
+	publicKey = strings.TrimSpace(publicKey)
+	if !adminUsernamePattern.MatchString(username) || username == "." || username == ".." {
+		return 0, fmt.Errorf("username must be 1-64 safe filename characters")
+	}
+	if displayName == "" || groupName == "" {
+		return 0, fmt.Errorf("display name and group are required")
+	}
+	if perms == 0 || perms &^ uint8(PermRead|PermList|PermWrite|PermDelete) != 0 {
+		return 0, fmt.Errorf("permission bitmask must contain one or more supported permissions")
+	}
+	key, comment, options, rest, err := ssh.ParseAuthorizedKey([]byte(publicKey))
+	if err != nil || key == nil || len(options) != 0 || strings.TrimSpace(string(rest)) != "" {
+		return 0, fmt.Errorf("provide exactly one valid OpenSSH public key without authorized_keys options")
+	}
+	_ = comment
+	storedKey := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+
+	rootPath := "database://" + username
+	createdFilesystemRoot := false
+	if strings.EqualFold(s.storageBackend, "filesystem") || s.storageBackend == "" {
+		rootPath, err = createUserFilesystemRoot(username)
+		if err != nil { return 0, err }
+		createdFilesystemRoot = true
+	}
+	cleanupRoot := func() {
+		if !createdFilesystemRoot { return }
+		baseAbs, absErr := filepath.Abs(getEnvOrDefault("BASE_FS_ROOT", "./data/fs"))
+		if absErr != nil { return }
+		base, openErr := os.OpenRoot(baseAbs)
+		if openErr != nil { return }
+		defer base.Close()
+		_ = base.Remove(username) // removes only an empty directory
+	}
+
+	var id int
+	query := `INSERT INTO sftp_users
+		(display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
+		VALUES (?, ?, ?, NULL, ?, ?, ?, FALSE)`
+	if strings.EqualFold(s.dbType, "postgres") {
+		query = `INSERT INTO sftp_users
+			(display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
+			VALUES ($1, $2, $3, NULL, $4, $5, $6, FALSE) RETURNING id`
+		err = s.db.QueryRowContext(ctx, query, displayName, groupName, username, storedKey, rootPath, perms).Scan(&id)
+	} else {
+		var result sql.Result
+		result, err = s.db.ExecContext(ctx, query, displayName, groupName, username, storedKey, rootPath, perms)
+		if err == nil {
+			var lastID int64
+			lastID, err = result.LastInsertId()
+			id = int(lastID)
+		}
+	}
+	if err != nil {
+		cleanupRoot()
+		return 0, fmt.Errorf("create public-key account: %w", err)
+	}
+	if s.logger != nil {
+		s.logger.Infof("Administrative public-key account created: user_id=%d username=%s perms=%d", id, username, perms)
+	}
+	return id, nil
 }
