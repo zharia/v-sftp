@@ -46,12 +46,32 @@ type response struct {
 
 type Server struct {
 	listener net.Listener
+	path string
+	closeOnce sync.Once
+	wg sync.WaitGroup
+	management ManagementService
+	audit AuditFunc
+	requestMu sync.Mutex
+	requestCache map[string]cachedResponse
+	requestOrder []string
+}
+
+	listener net.Listener
 	path     string
 	closeOnce sync.Once
 	wg       sync.WaitGroup
 }
 
 func Listen(path string, snapshot func() Snapshot, logPath string) (*Server, error) {
+	return listen(path, snapshot, logPath, nil, nil)
+}
+
+func ListenWithManagement(path string, snapshot func() Snapshot, logPath string, service ManagementService, audit AuditFunc) (*Server, error) {
+	if service == nil { return nil, errors.New("management service is required") }
+	return listen(path, snapshot, logPath, service, audit)
+}
+
+func listen(path string, snapshot func() Snapshot, logPath string, service ManagementService, audit AuditFunc) (*Server, error) {
 	if path == "" || snapshot == nil {
 		return nil, errors.New("admin control socket path and snapshot provider are required")
 	}
@@ -72,7 +92,7 @@ func Listen(path string, snapshot func() Snapshot, logPath string) (*Server, err
 		_ = os.Remove(path)
 		return nil, err
 	}
-	s := &Server{listener: listener, path: path}
+	s := &Server{listener: listener, path: path, management: service, audit: audit, requestCache: make(map[string]cachedResponse)}
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -86,31 +106,9 @@ func Listen(path string, snapshot func() Snapshot, logPath string) (*Server, err
 				defer s.wg.Done()
 				defer conn.Close()
 				_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
-				decoder := json.NewDecoder(io.LimitReader(conn, maxRequestBytes))
-				var req request
-				if err := decoder.Decode(&req); err != nil {
-					_ = json.NewEncoder(conn).Encode(response{Error: "invalid request"})
-					return
+				if err := s.serveConnection(conn, logPath, snapshot); err != nil {
+					_ = json.NewEncoder(conn).Encode(response{Error: "request failed"})
 				}
-				if req.Operation == "logs" {
-					lines, err := ReadLogTail(logPath, req.Limit)
-					if err != nil { _ = json.NewEncoder(conn).Encode(response{Error: "log file unavailable"}); return }
-					_ = json.NewEncoder(conn).Encode(response{Logs: lines})
-					return
-				}
-				if req.Operation != "snapshot" {
-					_ = json.NewEncoder(conn).Encode(response{Error: "unsupported operation"})
-					return
-				}
-				value := snapshot()
-				sort.Slice(value.Connections, func(i, j int) bool {
-					if value.Connections[i].ConnectedAt.Equal(value.Connections[j].ConnectedAt) { return value.Connections[i].RemoteAddr < value.Connections[j].RemoteAddr }
-					return value.Connections[i].ConnectedAt.Before(value.Connections[j].ConnectedAt)
-				})
-				if value.ObservedAt.IsZero() {
-					value.ObservedAt = time.Now().UTC()
-				}
-				_ = json.NewEncoder(conn).Encode(response{Snapshot: &value})
 			}()
 		}
 	}()

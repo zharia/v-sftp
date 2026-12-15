@@ -89,12 +89,8 @@ func main() {
 		os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if len(os.Args) == 2 && os.Args[1] == "tui" {
-		store := NewUserStore(getEnvOrDefault("DB_DSN", "./data/sftp.db"))
-		if store == nil || store.db == nil {
-			log.Fatal("Failed to connect to the user store.")
-		}
-		defer store.db.Close()
-		if err := adminui.Run(store); err != nil {
+		client := admincontrol.NewClient(getEnvOrDefault("ADMIN_SOCKET_PATH", "./data/admin.sock"))
+		if err := adminui.Run(client); err != nil {
 			log.Fatalf("Administrative TUI failed: %v", err)
 		}
 		return
@@ -206,13 +202,15 @@ func main() {
 	var activeMu sync.Mutex
 	activeConnections := make(map[net.Conn]admincontrol.ConnectionSummary)
 	adminSocketPath := getEnvOrDefault("ADMIN_SOCKET_PATH", "./data/admin.sock")
-	adminServer, err := admincontrol.Listen(adminSocketPath, func() admincontrol.Snapshot {
+	adminServer, err := admincontrol.ListenWithManagement(adminSocketPath, func() admincontrol.Snapshot {
 		activeMu.Lock()
 		defer activeMu.Unlock()
 		connections := make([]admincontrol.ConnectionSummary, 0, len(activeConnections))
 		for _, connection := range activeConnections { connections = append(connections, connection) }
 		return admincontrol.Snapshot{ActiveConnections: len(activeConnections), Connections: connections}
-	}, getEnvOrDefault("LOG_PATH", "./logs/sftp.log"))
+	}, getEnvOrDefault("LOG_PATH", "./logs/sftp.log"), store, func(actor admincontrol.Actor, operation, target string) {
+		logger.Infof("AUDIT actor_uid=%d operation=%s target=%s", actor.UID, operation, target)
+	})
 	if err != nil {
 		logger.Fatalf("Failed to start local administrative control socket: %v", err)
 	}

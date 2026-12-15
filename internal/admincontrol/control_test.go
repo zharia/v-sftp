@@ -9,67 +9,28 @@ import (
 )
 
 func TestListenFetchAndSocketPermissions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "admin.sock")
-	server, err := Listen(path, func() Snapshot {
-		return Snapshot{ActiveConnections: 3, Connections: []ConnectionSummary{{Username: "later", RemoteAddr: "192.0.2.2", ConnectedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}, {Username: "earlier", RemoteAddr: "192.0.2.1", ConnectedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}}}
-	}, filepath.Join(t.TempDir(), "missing.log"))
-	if err != nil { t.Fatal(err) }
-	defer server.Close()
-
-	info, err := os.Stat(path)
-	if err != nil { t.Fatal(err) }
-	if info.Mode().Perm() != 0600 { t.Fatalf("socket permissions = %o, want 600", info.Mode().Perm()) }
-
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	got, err := Fetch(ctx, path)
-	if err != nil { t.Fatal(err) }
-	if got.ActiveConnections != 3 { t.Fatalf("active connections = %d, want 3", got.ActiveConnections) }
-	if got.ObservedAt.IsZero() { t.Fatal("expected server observation timestamp") }
-	if len(got.Connections) != 2 || got.Connections[0].Username != "earlier" { t.Fatalf("connections were not ordered deterministically: %#v", got.Connections) }
+	path:=filepath.Join(t.TempDir(),"admin.sock")
+	server,err:=Listen(path,func()Snapshot{return Snapshot{ActiveConnections:3,Connections:[]ConnectionSummary{{Username:"later",RemoteAddr:"192.0.2.2",ConnectedAt:time.Date(2026,1,2,0,0,0,0,time.UTC)},{Username:"earlier",RemoteAddr:"192.0.2.1",ConnectedAt:time.Date(2026,1,1,0,0,0,0,time.UTC)}}}},filepath.Join(t.TempDir(),"missing.log"))
+	if err!=nil{t.Fatal(err)};defer server.Close()
+	info,err:=os.Stat(path);if err!=nil{t.Fatal(err)};if info.Mode().Perm()!=0600{t.Fatalf("socket permissions=%o",info.Mode().Perm())}
+	ctx,cancel:=context.WithTimeout(context.Background(),time.Second);defer cancel()
+	got,err:=Fetch(ctx,path);if err!=nil{t.Fatal(err)}
+	if got.ActiveConnections!=3||got.ObservedAt.IsZero()||len(got.Connections)!=2||got.Connections[0].Username!="earlier"{t.Fatalf("unexpected snapshot: %#v",got)}
 }
-
-func TestListenRefusesExistingPath(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "existing.sock")
-	if err := os.WriteFile(path, []byte("not a socket"), 0600); err != nil { t.Fatal(err) }
-	if _, err := Listen(path, func() Snapshot { return Snapshot{} }, filepath.Join(t.TempDir(), "missing.log")); err == nil {
-		t.Fatal("expected existing path to be refused")
-	}
+func TestListenRefusesExistingPath(t *testing.T){
+	path:=filepath.Join(t.TempDir(),"existing.sock");if err:=os.WriteFile(path,[]byte("not a socket"),0600);err!=nil{t.Fatal(err)}
+	if _,err:=Listen(path,func()Snapshot{return Snapshot{}},filepath.Join(t.TempDir(),"missing.log"));err==nil{t.Fatal("expected existing path to be refused")}
 }
-
-func TestReadLogTailIsBoundedAndKeepsNewestLines(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sftp.log")
-	content := "one\ntwo\nthree\nfour\n"
-	if err := os.WriteFile(path, []byte(content), 0600); err != nil { t.Fatal(err) }
-	lines, err := ReadLogTail(path, 2)
-	if err != nil { t.Fatal(err) }
-	if len(lines) != 2 || lines[0] != "three" || lines[1] != "four" {
-		t.Fatalf("unexpected tail: %#v", lines)
-	}
-	lines, err = ReadLogTail(path, maxLogLines+100)
-	if err != nil { t.Fatal(err) }
-	if len(lines) != 4 { t.Fatalf("line limit should retain available lines, got %d", len(lines)) }
+func TestReadLogTailIsBoundedAndKeepsNewestLines(t *testing.T){
+	path:=filepath.Join(t.TempDir(),"sftp.log");if err:=os.WriteFile(path,[]byte("one\ntwo\nthree\nfour\n"),0600);err!=nil{t.Fatal(err)}
+	lines,err:=ReadLogTail(path,2);if err!=nil{t.Fatal(err)};if len(lines)!=2||lines[0]!="three"||lines[1]!="four"{t.Fatalf("unexpected tail: %#v",lines)}
+	lines,err=ReadLogTail(path,maxLogLines+100);if err!=nil{t.Fatal(err)};if len(lines)!=4{t.Fatalf("unexpected line count: %d",len(lines))}
 }
-
-func TestReadLogTailRejectsMissingFile(t *testing.T) {
-	if _, err := ReadLogTail(filepath.Join(t.TempDir(), "missing.log"), 10); err == nil {
-		t.Fatal("expected missing log file error")
-	}
-}
-
-func TestFetchLogsUsesLocalControlChannel(t *testing.T) {
-	dir := t.TempDir()
-	socket := filepath.Join(dir, "admin.sock")
-	logPath := filepath.Join(dir, "sftp.log")
-	if err := os.WriteFile(logPath, []byte("first\nsecond\nthird\n"), 0600); err != nil { t.Fatal(err) }
-	server, err := Listen(socket, func() Snapshot { return Snapshot{} }, logPath)
-	if err != nil { t.Fatal(err) }
-	defer server.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	lines, err := FetchLogs(ctx, socket, 2)
-	if err != nil { t.Fatal(err) }
-	if len(lines) != 2 || lines[0] != "second" || lines[1] != "third" {
-		t.Fatalf("unexpected log response: %#v", lines)
-	}
+func TestReadLogTailRejectsMissingFile(t *testing.T){if _,err:=ReadLogTail(filepath.Join(t.TempDir(),"missing.log"),10);err==nil{t.Fatal("expected missing file error")}}
+func TestFetchLogsUsesLocalControlChannel(t *testing.T){
+	dir:=t.TempDir();socket:=filepath.Join(dir,"admin.sock");logPath:=filepath.Join(dir,"sftp.log")
+	if err:=os.WriteFile(logPath,[]byte("first\nsecond\nthird\n"),0600);err!=nil{t.Fatal(err)}
+	server,err:=Listen(socket,func()Snapshot{return Snapshot{}},logPath);if err!=nil{t.Fatal(err)};defer server.Close()
+	ctx,cancel:=context.WithTimeout(context.Background(),time.Second);defer cancel();lines,err:=FetchLogs(ctx,socket,2);if err!=nil{t.Fatal(err)}
+	if len(lines)!=2||lines[0]!="second"||lines[1]!="third"{t.Fatalf("unexpected logs: %#v",lines)}
 }
