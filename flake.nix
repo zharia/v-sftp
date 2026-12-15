@@ -1,8 +1,9 @@
 {
   description = "v-sftp — self-hosted SFTP with filesystem and SQL-backed storage";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
+  inputs.nixpkgsGo127.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, nixpkgsGo127 }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
@@ -10,13 +11,15 @@
       packages = forAllSystems (system:
         let
           pkgs = import nixpkgs { inherit system; };
+          goPkgs = import nixpkgsGo127 { inherit system; };
           package = pkgs.buildGoModule {
             pname = "v-sftp";
             version = "0.1.0";
             src = self;
+            go = goPkgs.go_1_27;
             subPackages = [ "." ];
             # Fixed-output hash for the module dependency closure recorded by go.sum.
-            vendorHash = "sha256-iAZhu6Hi9KDKomB8mzUTi/TFx3EISe455s6ppQWpkrg=";
+            vendorHash = pkgs.lib.fakeHash;
             ldflags = [ "-s" "-w" ];
             doCheck = true;
             postInstall = ''
