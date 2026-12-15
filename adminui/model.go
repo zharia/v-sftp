@@ -41,6 +41,8 @@ type usersMsg struct {
 	err   error
 }
 
+type logsMsg struct { lines []string; err error }
+
 type model struct {
 	listenAddr string
 	healthAddr string
@@ -53,6 +55,8 @@ type model struct {
 	status     probeResult
 	users      []admin.UserSummary
 	usersErr   string
+	logs       []string
+	logsErr    string
 	userService UserService
 	page       int
 	width      int
@@ -89,8 +93,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, loadUsers(m.userService)
 		case "3":
 			m.page = 2
+		case "4":
+			m.page = 3
+			return m, loadLogs(m.controlAddr)
 		case "r":
-			return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadUsers(m.userService))
+			return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadUsers(m.userService), loadLogs(m.controlAddr))
 		}
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -102,6 +109,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.connections = msg.snapshot.Connections
 			m.controlStatus = "connected"
 		}
+	case logsMsg:
+		m.logs = msg.lines
+		m.logsErr = ""
+		if msg.err != nil { m.logsErr = "log file unavailable; inspect daemon configuration" }
 	case usersMsg:
 		m.users = msg.users
 		m.usersErr = ""
@@ -109,7 +120,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.usersErr = "check database connectivity and application logs"
 		}
 	case tickMsg:
-		return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), tick())
+		return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadLogs(m.controlAddr), tick())
 	}
 	return m, nil
 }
@@ -118,7 +129,12 @@ func (m model) View() tea.View {
 	var b strings.Builder
 	b.WriteString("v-sftp  /  ADMINISTRATION\n")
 	b.WriteString(strings.Repeat("━", max(1, min(m.width, 72))) + "\n\n")
-	if m.page == 2 {
+	if m.page == 3 {
+		b.WriteString("RECENT LOGS  (last 100 lines)\\n")
+		if m.logsErr != "" { b.WriteString("  " + m.logsErr + "\\n") } else if m.logs == nil { b.WriteString("  Loading logs…\\n") } else if len(m.logs) == 0 { b.WriteString("  No log entries found.\\n") } else {
+			for _, line := range m.logs { b.WriteString("  " + safeCell(line, 240) + "\\n") }
+		}
+	} else if m.page == 2 {
 		b.WriteString("ACTIVE CONNECTIONS\n")
 		b.WriteString("  USERNAME             REMOTE ADDRESS                  CONNECTED SINCE\n")
 		b.WriteString("  ───────────────────  ──────────────────────────────  ────────────────────\n")
@@ -174,7 +190,7 @@ func (m model) View() tea.View {
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("1 overview  •  2 users  •  3 connections  •  r refresh  •  q quit\n")
+	b.WriteString("1 overview  •  2 users  •  3 connections  •  4 logs  •  r refresh  •  q quit\n")
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
@@ -272,5 +288,14 @@ func controlProbe(path string) tea.Cmd {
 		defer cancel()
 		snapshot, err := admincontrol.Fetch(ctx, path)
 		return telemetryMsg{snapshot: snapshot, err: err}
+	}
+}
+
+func loadLogs(path string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		lines, err := admincontrol.FetchLogs(ctx, path, 100)
+		return logsMsg{lines: lines, err: err}
 	}
 }
