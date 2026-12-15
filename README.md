@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/zharia/v-sftp/actions/workflows/ci.yml"><img alt="Core CI" src="https://github.com/zharia/v-sftp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml"><img alt="Storage benchmarks" src="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml/badge.svg?branch=main"></a>
-  <img alt="Go 1.27.2+" src="https://img.shields.io/badge/Go-1.25.0%2B-00ADD8?logo=go&logoColor=white">
+  <img alt="Go 1.27.2+" src="https://img.shields.io/badge/Go-1.27.2%2B-00ADD8?logo=go&logoColor=white">
   <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg">
 </p>
 
@@ -314,7 +314,7 @@ Requirements:
 Build and mount:
 
 ```sh
-go build -o v-sftp .
+CGO_ENABLED=0 go build -o v-sftp .
 mkdir -p /mnt/v-sftp/alice
 ./v-sftp mount-db-fuse alice /mnt/v-sftp/alice
 ```
@@ -357,7 +357,7 @@ Benchmarks run in a separate workflow so a performance experiment does not delay
 Run the Go storage benchmark suite locally:
 
 ```sh
-go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5
+CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5
 ```
 
 The benchmark workflow also builds and runs lwext4: a real ext4 filesystem implementation operating on a RAM-backed block device through sector callbacks. It is not tmpfs, an in-process map, or SQLite :memory:.
