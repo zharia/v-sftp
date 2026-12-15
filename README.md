@@ -405,6 +405,13 @@ MIT — see [LICENSE](LICENSE).
 
 ## Download a compiled release
 
-Ready-to-run binaries and Linux packages are published on the [GitHub Releases page](https://github.com/zharia/v-sftp/releases/latest). To build a release from `main`, open [Actions → Release packages](https://github.com/zharia/v-sftp/actions/workflows/release.yml), choose **Run workflow**, leave the source ref as `main`, and run it. Leave the version blank for an automatically numbered prerelease, or supply a version such as `1.0.0` for a versioned release.
+Ready-to-run, **standalone executables** are published on the [GitHub Releases page](https://github.com/zharia/v-sftp/releases/latest). Each platform asset is the application binary itself—not an archive or installer. The Go runtime, SQLite driver, administrative TUI, MCP adapter, and web portal assets are compiled or embedded into that executable. No Go installation or separate application files are required.
 
-For Linux x86-64, download the `linux_amd64` archive, extract it, and run `./v-sftp`. No Go toolchain is required. The archive contains the executable, documentation, manual pages, and example configuration. See [the release and installation guide](docs/PACKAGING.md) for platform selection, checksums, and setup.
+For Linux x86-64, download `v-sftp_<version>_linux_amd64`, then run:
+
+```sh
+chmod +x v-sftp_*_linux_amd64
+./v-sftp_*_linux_amd64
+```
+
+The executable creates its data directories and SSH host key on first start. Configure it through environment variables or an optional `.env` file. Linux database FUSE mounting still requires the host's kernel FUSE support and access to `/dev/fuse`; PostgreSQL mode requires a reachable PostgreSQL server. See [the release and installation guide](docs/PACKAGING.md) for platform selection and checksums.
