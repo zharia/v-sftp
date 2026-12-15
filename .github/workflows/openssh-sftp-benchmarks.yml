@@ -35,7 +35,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/sshd" /tmp/v-sftp-openssh-root
-          sudo useradd --create-home --shell /usr/sbin/nologin sftpbench
+          sudo useradd --create-home --shell /bin/sh sftpbench
+          # OpenSSH rejects locked shadow accounts even when public-key auth is used.
+          sudo usermod --password "$(openssl passwd -6 "$(openssl rand -hex 32)")" sftpbench
           sudo install -d -m 0700 -o sftpbench -g sftpbench /home/sftpbench/.ssh
           sudo chown sftpbench:sftpbench /tmp/v-sftp-openssh-root
           ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/bench_key"
@@ -56,7 +58,8 @@ jobs:
           AllowUsers sftpbench
           Subsystem sftp internal-sftp
           ForceCommand internal-sftp -d /tmp/v-sftp-openssh-root
-          LogLevel ERROR
+          LogLevel VERBOSE
+          ErrorLog $RUNNER_TEMP/sshd/sshd.log
           EOF
           sudo mkdir -p /run/sshd
           sudo /usr/sbin/sshd -t -f "$RUNNER_TEMP/sshd/sshd_config"
@@ -117,6 +120,7 @@ jobs:
             ${{ runner.temp }}/sftp-storage-comparison/
             ${{ runner.temp }}/v-sftp-benchmark.log
             ${{ runner.temp }}/v-sftp.stdout.log
+            ${{ runner.temp }}/sshd/sshd.log
           if-no-files-found: warn
           retention-days: 30
       - name: Stop benchmark services
