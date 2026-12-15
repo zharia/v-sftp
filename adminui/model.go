@@ -23,23 +23,46 @@ type probeMsg probeResult
 
 type tickMsg time.Time
 
+type UserSummary struct {
+	ID          int
+	Username    string
+	DisplayName string
+	GroupName   string
+	Perms       uint8
+	Disabled    bool
+}
+
+type UserService interface {
+	ListUsers(context.Context) ([]UserSummary, error)
+}
+
+type usersMsg struct {
+	users []UserSummary
+	err   error
+}
+
 type model struct {
 	listenAddr string
 	healthAddr string
 	backend    string
 	dbType     string
 	status     probeResult
+	users      []UserSummary
+	usersErr   string
+	userService UserService
+	page       int
 	width      int
 	height     int
 	err        string
 }
 
-func Run() error {
+func Run(users UserService) error {
 	m := model{
-		listenAddr: envOr("LISTEN_ADDR", "0.0.0.0:2022"),
-		healthAddr: envOr("HEALTH_ADDR", "127.0.0.1:8081"),
-		backend:    strings.ToLower(envOr("STORAGE_BACKEND", "filesystem")),
-		dbType:     envOr("DB_TYPE", "sqlite"),
+		listenAddr:  envOr("LISTEN_ADDR", "0.0.0.0:2022"),
+		healthAddr:  envOr("HEALTH_ADDR", "127.0.0.1:8081"),
+		backend:     strings.ToLower(envOr("STORAGE_BACKEND", "filesystem")),
+		dbType:      envOr("DB_TYPE", "sqlite"),
+		userService: users,
 	}
 	p := tea.NewProgram(m)
 	_, err := p.Run()
@@ -47,7 +70,7 @@ func Run() error {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(probe(m.healthAddr), tick())
+	return tea.Batch(probe(m.healthAddr), loadUsers(m.userService), tick())
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -56,8 +79,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c", "esc":
 			return m, tea.Quit
+		case "1":
+			m.page = 0
+		case "2":
+			m.page = 1
+			return m, loadUsers(m.userService)
 		case "r":
-			return m, probe(m.healthAddr)
+			return m, tea.Batch(probe(m.healthAddr), loadUsers(m.userService))
 		}
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -66,6 +94,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = ""
 	case errorMsg:
 		m.err = string(msg)
+	case usersMsg:
+		m.users = msg.users
+		m.usersErr = ""
+		if msg.err != nil {
+			m.usersErr = msg.err.Error()
+		}
 	case tickMsg:
 		return m, tea.Batch(probe(m.healthAddr), tick())
 	}
@@ -78,33 +112,73 @@ func (m model) View() tea.View {
 	var b strings.Builder
 	b.WriteString("v-sftp  /  ADMINISTRATION\n")
 	b.WriteString(strings.Repeat("━", max(1, min(m.width, 72))) + "\n\n")
-	b.WriteString("OVERVIEW\n")
-	b.WriteString(fmt.Sprintf("  SFTP listener     %s  (configured)\n", m.listenAddr))
-	b.WriteString(fmt.Sprintf("  Storage backend   %s\n", m.backend))
-	b.WriteString(fmt.Sprintf("  Database driver   %s\n", m.dbType))
-	b.WriteString(fmt.Sprintf("  Health endpoint   http://%s\n\n", m.healthAddr))
-	b.WriteString("SERVICE HEALTH\n")
-	b.WriteString(fmt.Sprintf("  Liveness          %s\n", statusLabel(m.status.liveness)))
-	b.WriteString(fmt.Sprintf("  Readiness         %s\n", statusLabel(m.status.readiness)))
-	if !m.status.checkedAt.IsZero() {
-		b.WriteString(fmt.Sprintf("  Last checked      %s\n", m.status.checkedAt.Local().Format("15:04:05")))
+	if m.page == 1 {
+		b.WriteString("USER ACCOUNTS\n")
+		b.WriteString("  ID    USERNAME             DISPLAY NAME             GROUP          PERMISSIONS  STATE\n")
+		b.WriteString("  ────  ───────────────────  ────────────────────────  ─────────────  ───────────  ────────\n")
+		if m.usersErr != "" {
+			b.WriteString("  Unable to load users: " + m.usersErr + "\n")
+		} else if m.users == nil {
+			b.WriteString("  Loading user inventory…\n")
+		} else if len(m.users) == 0 {
+			b.WriteString("  No user accounts found.\n")
+		} else {
+			for _, user := range m.users {
+				state := "enabled"
+				if user.Disabled {
+					state = "disabled"
+				}
+				b.WriteString(fmt.Sprintf("  %-4d  %-19.19s  %-24.24s  %-13.13s  %-11s  %s\n",
+					user.ID, user.Username, user.DisplayName, user.GroupName, permissionLabel(user.Perms), state))
+			}
+		}
 	} else {
-		b.WriteString("  Last checked      awaiting first probe\n")
-	}
-	if m.err != "" {
-		b.WriteString("\n  Probe error       " + m.err + "\n")
+		b.WriteString("OVERVIEW\n")
+		b.WriteString(fmt.Sprintf("  SFTP listener     %s  (configured)\n", m.listenAddr))
+		b.WriteString(fmt.Sprintf("  Storage backend   %s\n", m.backend))
+		b.WriteString(fmt.Sprintf("  Database driver   %s\n", m.dbType))
+		b.WriteString(fmt.Sprintf("  Health endpoint   http://%s\n\n", m.healthAddr))
+		b.WriteString("SERVICE HEALTH\n")
+		b.WriteString(fmt.Sprintf("  Liveness          %s\n", statusLabel(m.status.liveness)))
+		b.WriteString(fmt.Sprintf("  Readiness         %s\n", statusLabel(m.status.readiness)))
+		if !m.status.checkedAt.IsZero() {
+			b.WriteString(fmt.Sprintf("  Last checked      %s\n", m.status.checkedAt.Local().Format("15:04:05")))
+		} else {
+			b.WriteString("  Last checked      awaiting first probe\n")
+		}
+		if m.err != "" {
+			b.WriteString("\n  Probe error       " + m.err + "\n")
+		}
+		b.WriteString("\n")
+		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("SECTIONS\n")
-	b.WriteString("  [1] Overview     [2] Users (coming next)\n")
-	b.WriteString("  [3] Connections (telemetry pending)\n")
-	b.WriteString("  [4] Logs (coming next)  [5] Configuration\n")
-	b.WriteString("\n")
-	b.WriteString("r refresh  •  q quit\n")
-	b.WriteString("Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
+	b.WriteString("1 overview  •  2 users  •  r refresh  •  q quit\n")
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
+}
+
+func loadUsers(service UserService) tea.Cmd {
+	return func() tea.Msg {
+		if service == nil {
+			return usersMsg{err: fmt.Errorf("user service is unavailable")}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		users, err := service.ListUsers(ctx)
+		return usersMsg{users: users, err: err}
+	}
+}
+
+func permissionLabel(perms uint8) string {
+	var labels []string
+	if perms&1 != 0 { labels = append(labels, "R") }
+	if perms&2 != 0 { labels = append(labels, "L") }
+	if perms&4 != 0 { labels = append(labels, "W") }
+	if perms&8 != 0 { labels = append(labels, "D") }
+	if len(labels) == 0 { return "none" }
+	return strings.Join(labels, "")
 }
 
 func probe(addr string) tea.Cmd {
