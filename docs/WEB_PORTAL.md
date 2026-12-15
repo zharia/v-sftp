@@ -10,7 +10,14 @@ The portal is deliberately read-only. It supports:
 - Browsing directories and viewing file names, types, sizes and modification times.
 - Inspecting extracted file metadata in a file-details panel, grouped by the metadata library's namespaces.
 - Searching and sorting the current directory.
-- Browsing a responsive photo gallery with image thumbnails and an immersive, keyboard-navigable viewer.\n- Previewing raster images, PDF documents, and plain-text formats inline.\n- Downloading individual files.
+- Browsing a responsive photo gallery for images in the currently open directory, with lazy-loaded thumbnails.
+- Opening an immersive preview with directional slide/fade transitions between images, previous/next controls, and a gallery position indicator.
+- Navigating the viewer with left/right arrow keys and closing it with Escape; keyboard focus remains within the modal and returns to the invoking control when it closes.
+- Using touch-swipe navigation on touch-enabled devices.
+- Viewing image dimensions alongside file size, format, modification time, and selected extracted metadata in a contextual information panel.
+- Inspecting complete extracted metadata in the dedicated metadata explorer.
+- Previewing allowlisted raster images, PDF documents, and plain-text formats inline, with loading and preview-failure states.
+- Downloading individual files.
 - Managing multiple SSH public keys on the signed-in account, including fingerprint display and individual revocation.
 - Signing out and expiring server-side sessions.
 
@@ -70,5 +77,5 @@ Filesystem storage is opened through the existing confined os.Root mechanism. Da
 - Sessions are in-memory and do not survive a daemon restart.
 - Browser login requires a password credential; SSH-key-only accounts need a password set by an administrator before portal access. Self-registration creates password-based accounts when enabled.
 - Metadata extraction uses [go-metadata](https://github.com/mutablelogic/go-metadata) and is performed on demand from the original file. It supports metadata handlers for images, PDF and Office/OpenDocument files, ebooks, archives, text and source formats, email, audio and video. The standalone builds use CGO_ENABLED=0 to preserve portable binaries and avoid bundling native-library licensing obligations; consequently audio/video stream metadata, full EXIF, HEIF/AVIF and camera RAW extraction require a future native-enabled build. Extraction is limited to 512 MiB per file, 30 seconds, 256 returned fields, and 4 KiB per field. Metadata is never written back to or embedded in the source file.
-- Preview support is limited to raster images (JPEG, PNG, GIF, WebP, AVIF), PDF, and plain-text formats (TXT, Markdown, CSV, logs, JSON, XML). SVG, HTML, scripts, archives, and unknown formats are not rendered inline. The gallery covers the currently open folder, not a recursive index. Image transitions respect the browser's reduced-motion preference. Preview loading and metadata extraction are independent: a file can be previewed even when metadata extraction returns no fields or a note.
+- Preview support is limited to raster images (JPEG, PNG, GIF, WebP, AVIF), PDF, and plain-text formats (TXT, Markdown, CSV, logs, JSON, XML). SVG, HTML, scripts, archives, and unknown formats are not rendered inline. The gallery covers the currently open folder, not a recursive index. Image transitions respect the browser's reduced-motion preference. Preview loading and metadata extraction are independent: a file can be previewed even when metadata extraction returns no fields or a note. Image transitions respect the browser's reduced-motion preference. Preview loading and metadata extraction are independent: a file can be previewed even when metadata extraction returns no fields or a note.
 - Storage quotas and aggregate usage reporting are not currently exposed.
