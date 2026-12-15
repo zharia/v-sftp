@@ -182,6 +182,17 @@ func main() {
 			logger.Errorf("Health endpoint server failed: %v", err)
 		}
 	}()
+	webPortalHandler, portalErr := newWebPortal(store, storageBackend, logger)
+	if portalErr != nil { logger.Fatalf("Failed to initialise web portal: %v", portalErr) }
+	webAddr := getEnvOrDefault("WEB_ADDR", "127.0.0.1:8082")
+	webListener, portalErr := net.Listen("tcp", webAddr)
+	if portalErr != nil { logger.Fatalf("Failed to listen for web portal on %s: %v", webAddr, portalErr) }
+	webServer := &http.Server{Handler: webPortalHandler.handler(), ReadHeaderTimeout: 5*time.Second, ReadTimeout: 15*time.Second, IdleTimeout: 60*time.Second, MaxHeaderBytes: 1<<20}
+	go func() {
+		if err := webServer.Serve(webListener); err != nil && err != http.ErrServerClosed { logger.Errorf("Web portal server failed: %v", err) }
+	}()
+	logger.Infof("Read-only web portal listening on %s at /portal/", webAddr)
+
 	healthState.ready.Store(true)
 	logger.Infof("Health endpoints listening on %s (/livez, /readyz)", healthAddr)
 
@@ -197,6 +208,7 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = healthServer.Shutdown(ctx)
+		_ = webServer.Shutdown(ctx)
 	}()
 
 	var activeMu sync.Mutex
@@ -356,6 +368,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = healthServer.Shutdown(ctx)
+	_ = webServer.Shutdown(ctx)
 	logger.Info("v-sftp shutdown complete")
 }
 
