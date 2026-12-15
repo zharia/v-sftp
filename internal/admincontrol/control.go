@@ -109,29 +109,6 @@ func (s *Server) Close() error {
 func Fetch(ctx context.Context, path string) (Snapshot, error) {
 	var result Snapshot
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
-	if err != nil {
-		return result, err
-	}
-	defer conn.Close()
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
-	}
-	if err := json.NewEncoder(conn).Encode(request{Operation: "snapshot"}); err != nil {
-		return result, err
-	}
-	if err := json.NewDecoder(io.LimitReader(conn, maxRequestBytes)).Decode(&struct {
-		Snapshot *Snapshot `json:"snapshot"`
-		Error string `json:"error"`
-	}{ }); err != nil {
-		return result, err
-	}
-	// Decode again through a concrete envelope to retain a useful server error.
-	return fetchResponse(ctx, path)
-}
-
-func fetchResponse(ctx context.Context, path string) (Snapshot, error) {
-	var result Snapshot
-	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
 	if err != nil { return result, err }
 	defer conn.Close()
 	if deadline, ok := ctx.Deadline(); ok { _ = conn.SetDeadline(deadline) }
