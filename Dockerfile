@@ -26,8 +26,10 @@ ENV LISTEN_ADDR=0.0.0.0:2022 \
     STORAGE_BACKEND=database \
     BASE_FS_ROOT=/var/lib/v-sftp/files \
     LOG_PATH=/var/lib/v-sftp/logs/sftp.log \
-    LOG_LEVEL=info
+    LOG_LEVEL=info \
+    WEB_ADDR=127.0.0.1:8082 \
+    WEB_COOKIE_SECURE=true
 USER 10001:10001
-EXPOSE 2022/tcp 8081/tcp
+EXPOSE 2022/tcp 8081/tcp 8082/tcp
 VOLUME ["/var/lib/v-sftp"]
 ENTRYPOINT ["/usr/local/bin/v-sftp"]
