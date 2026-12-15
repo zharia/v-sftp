@@ -27,6 +27,24 @@ func TestSplitSQLStatementsPreservesSemicolonsInCommentsAndStrings(t *testing.T)
 	if !reflect.DeepEqual(got, want) { t.Fatalf("splitSQLStatements = %#v, want %#v", got, want) }
 }
 
+func TestSQLiteDSNWithBusyTimeout(t *testing.T) {
+	tests := []struct {
+		name string
+		dsn  string
+		want string
+	}{
+		{name: "plain path", dsn: "/tmp/sftp.db", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)"},
+		{name: "existing query", dsn: "file:/tmp/sftp.db?mode=rwc", want: "file:/tmp/sftp.db?mode=rwc&_pragma=busy_timeout(10000)"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := sqliteDSNWithBusyTimeout(test.dsn); got != test.want {
+				t.Fatalf("sqliteDSNWithBusyTimeout(%q) = %q, want %q", test.dsn, got, test.want)
+			}
+		})
+	}
+}
+
 func TestListUsersReturnsCredentialFreeSortedInventory(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil { t.Fatal(err) }
