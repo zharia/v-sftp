@@ -852,3 +852,55 @@ func (s *UserStore) CreatePasswordUser(ctx context.Context, username, displayNam
 	return id, nil
 }
 
+
+
+func (s *UserStore) placeholder(n int) string { if strings.EqualFold(s.dbType, "postgres") { return fmt.Sprintf("$%d", n) }; return "?" }
+
+type storedPublicKey struct { Key ssh.PublicKey; Fingerprint string; AuthorizedKey string }
+
+func parseStoredPublicKeys(raw string) ([]storedPublicKey, error) {
+	var keys []storedPublicKey
+	for _, line := range strings.Split(raw, "\\n") {
+		line = strings.TrimSpace(line); if line == "" { continue }
+		key, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+		if err != nil || key == nil || len(options) != 0 || strings.TrimSpace(string(rest)) != "" { return nil, fmt.Errorf("stored public-key configuration is invalid") }
+		keys = append(keys, storedPublicKey{Key:key, Fingerprint:ssh.FingerprintSHA256(key), AuthorizedKey:strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))})
+	}
+	return keys, nil
+}
+
+func validateUserPublicKey(raw string) (storedPublicKey, error) {
+	if len(raw) == 0 || len(raw) > 16*1024 || strings.ContainsAny(raw, "\\r\\n") { return storedPublicKey{}, fmt.Errorf("provide one valid OpenSSH public key") }
+	keys, err := parseStoredPublicKeys(strings.TrimSpace(raw))
+	if err != nil || len(keys) != 1 { return storedPublicKey{}, fmt.Errorf("provide one valid OpenSSH public key without authorized_keys options") }
+	return keys[0], nil
+}
+
+func (s *UserStore) AddUserPublicKey(ctx context.Context, userID int, raw string) error {
+	if userID <= 0 { return fmt.Errorf("user ID must be positive") }
+	key, err := validateUserPublicKey(raw); if err != nil { return err }
+	tx, err := s.db.BeginTx(ctx, nil); if err != nil { return fmt.Errorf("begin public-key update: %w", err) }; defer tx.Rollback()
+	var current sql.NullString
+	if err = tx.QueryRowContext(ctx, "SELECT public_key FROM sftp_users WHERE id = "+s.placeholder(1), userID).Scan(&current); err != nil { if errors.Is(err, sql.ErrNoRows) { return sql.ErrNoRows }; return fmt.Errorf("load account public keys: %w", err) }
+	existing, err := parseStoredPublicKeys(current.String); if err != nil { return err }
+	if len(existing) >= 20 { return fmt.Errorf("an account may have at most 20 SSH keys") }
+	lines := make([]string, 0, len(existing)+1)
+	for _, item := range existing { if item.Fingerprint == key.Fingerprint { return fmt.Errorf("this SSH key is already registered") }; lines = append(lines, item.AuthorizedKey) }
+	lines = append(lines, key.AuthorizedKey)
+	if _, err = tx.ExecContext(ctx, "UPDATE sftp_users SET public_key = "+s.placeholder(1)+" WHERE id = "+s.placeholder(2), strings.Join(lines, "\\n"), userID); err != nil { return fmt.Errorf("save account public key: %w", err) }
+	if err = tx.Commit(); err != nil { return fmt.Errorf("commit public-key update: %w", err) }; return nil
+}
+
+func (s *UserStore) RemoveUserPublicKey(ctx context.Context, userID int, fingerprint string) error {
+	if userID <= 0 || strings.TrimSpace(fingerprint) == "" { return fmt.Errorf("user ID and key fingerprint are required") }
+	tx, err := s.db.BeginTx(ctx, nil); if err != nil { return fmt.Errorf("begin public-key update: %w", err) }; defer tx.Rollback()
+	var current sql.NullString
+	if err = tx.QueryRowContext(ctx, "SELECT public_key FROM sftp_users WHERE id = "+s.placeholder(1), userID).Scan(&current); err != nil { if errors.Is(err, sql.ErrNoRows) { return sql.ErrNoRows }; return fmt.Errorf("load account public keys: %w", err) }
+	existing, err := parseStoredPublicKeys(current.String); if err != nil { return err }
+	lines := make([]string, 0, len(existing)); removed := false
+	for _, item := range existing { if item.Fingerprint == fingerprint { removed = true } else { lines = append(lines, item.AuthorizedKey) } }
+	if !removed { return sql.ErrNoRows }
+	var value any; if len(lines) > 0 { value = strings.Join(lines, "\\n") }
+	if _, err = tx.ExecContext(ctx, "UPDATE sftp_users SET public_key = "+s.placeholder(1)+" WHERE id = "+s.placeholder(2), value, userID); err != nil { return fmt.Errorf("save account public keys: %w", err) }
+	if err = tx.Commit(); err != nil { return fmt.Errorf("commit public-key update: %w", err) }; return nil
+}
