@@ -146,7 +146,7 @@ func (p *webPortal) signup(w http.ResponseWriter,r *http.Request){
 	if input.Username==""||input.DisplayName==""||len(input.DisplayName)>120||len(input.Password)<12||len(input.Password)>72{portalError(w,http.StatusBadRequest,"invalid_signup_details");return}
 	if !p.signupLimiter.AllowAccount(input.Username,time.Now()){portalError(w,http.StatusTooManyRequests,"signup_rate_limited");return}
 	ctx,cancel:=context.WithTimeout(r.Context(),10*time.Second);defer cancel()
-	_,err:=p.store.CreatePasswordUser(ctx,input.Username,input.DisplayName,"self-service",input.Password,uint8(PermRead|PermList))
+	_,err:=p.store.CreatePasswordUser(ctx,input.Username,input.DisplayName,"self-service",input.Password,uint8(PermRead|PermList|PermWrite))
 	if err!=nil{p.logger.Warnf("Self-service account creation rejected for username=%q: %v",input.Username,err);portalError(w,http.StatusConflict,"account_unavailable");return}
 	user,err:=p.store.FetchUserByUsername(ctx,input.Username)
 	if err!=nil||user==nil{p.logger.Errorf("Self-service account created but could not be loaded: username=%q",input.Username);portalError(w,http.StatusInternalServerError,"account_created_session_failed");return}
