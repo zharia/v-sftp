@@ -47,10 +47,12 @@
       });
 
       devShells = forAllSystems (system:
-        let pkgs = import nixpkgs { inherit system; };
+        let
+          pkgs = import nixpkgs { inherit system; };
+          goPkgs = import nixpkgsGo127 { inherit system; };
         in {
           default = pkgs.mkShell {
-            packages = with pkgs; [ go gopls nixfmt ];
+            packages = with pkgs; [ goPkgs.go_1_27 gopls nixfmt ];
             shellHook = ''
               echo "v-sftp development shell"
               echo "Run: go test ./... && go vet ./... && go build ./..."
