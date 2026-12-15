@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	filemetadata "github.com/mutablelogic/go-metadata"
 
@@ -86,7 +87,18 @@ func metadataCategory(contentType string) string {
 	}
 }
 
-func extractPortalMetadata(reader io.ReaderAt, info os.FileInfo, filePath string) portalMetadata {
+func truncateMetadataValue(value string, maxBytes int) string {
+	if len(value) <= maxBytes {
+		return value
+	}
+	value = value[:maxBytes]
+	for !utf8.ValidString(value) {
+		value = value[:len(value)-1]
+	}
+	return value + "…"
+}
+
+func extractPortalMetadata(ctx context.Context, reader io.ReaderAt, info os.FileInfo, filePath string) portalMetadata {
 	name := path.Base(filePath)
 	result := portalMetadata{
 		Name: name, Path: filePath, Size: info.Size(), Modified: info.ModTime(),
@@ -106,7 +118,7 @@ func extractPortalMetadata(reader io.ReaderAt, info os.FileInfo, filePath string
 		ReadSeeker: io.NewSectionReader(reader, 0, info.Size()),
 		name:       name,
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), metadataTimeout)
+	ctx, cancel := context.WithTimeout(ctx, metadataTimeout)
 	defer cancel()
 
 	contentType, extracted, err := filemetadata.Extract(
@@ -123,7 +135,7 @@ func extractPortalMetadata(reader io.ReaderAt, info os.FileInfo, filePath string
 			continue
 		}
 		if len(value) > metadataMaxValueSize {
-			value = value[:metadataMaxValueSize] + "…"
+			value = truncateMetadataValue(value, metadataMaxValueSize)
 		}
 		result.Entries = append(result.Entries, portalMetadataEntry{
 			Namespace: item.NS(),
@@ -146,7 +158,7 @@ func extractPortalMetadata(reader io.ReaderAt, info os.FileInfo, filePath string
 	if err != nil && !errors.Is(err, filemetadata.ErrNotImplemented) {
 		note := "Some metadata could not be extracted: " + err.Error()
 		if len(note) > metadataMaxValueSize {
-			note = note[:metadataMaxValueSize] + "…"
+			note = truncateMetadataValue(note, metadataMaxValueSize)
 		}
 		if result.Note != "" {
 			result.Note += " "
@@ -226,6 +238,6 @@ func (p *webPortal) metadata(w http.ResponseWriter, r *http.Request) {
 		portalError(w, http.StatusInternalServerError, "metadata_unavailable")
 		return
 	}
-	result := extractPortalMetadata(reader, info, name)
+	result := extractPortalMetadata(r.Context(), reader, info, name)
 	portalJSON(w, http.StatusOK, result)
 }
