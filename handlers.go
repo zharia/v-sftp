@@ -29,6 +29,50 @@ type SftpHandler struct {
 	storageBackend string
 	dbFS *databaseFileSystem
 	root *os.Root
+	activeWritesMu sync.Mutex
+	activeWrites map[string]*atomicWriterHandle
+}
+
+
+// atomicWriterHandle associates SFTP handle-based FSETSTAT requests (which
+// pkg/sftp routes through Filecmd by pathname) with the corresponding staged
+// upload writer.
+type atomicWriterHandle struct {
+	writer *atomicFSWriter
+	handler *SftpHandler
+	path string
+}
+
+func (w *atomicWriterHandle) WriteAt(p []byte, off int64) (int, error) { return w.writer.WriteAt(p, off) }
+func (w *atomicWriterHandle) ReadAt(p []byte, off int64) (int, error) { return w.writer.ReadAt(p, off) }
+func (w *atomicWriterHandle) TransferError(err error) { w.writer.TransferError(err) }
+func (w *atomicWriterHandle) Sync() error { return w.writer.Sync() }
+func (w *atomicWriterHandle) Close() error {
+	err := w.writer.Close()
+	w.handler.activeWritesMu.Lock()
+	if w.handler.activeWrites[w.path] == w { delete(w.handler.activeWrites, w.path) }
+	w.handler.activeWritesMu.Unlock()
+	return err
+}
+
+func (h *SftpHandler) newFilesystemWriter(path string, flags sftp.FileOpenFlags) (*atomicWriterHandle, error) {
+	h.activeWritesMu.Lock()
+	defer h.activeWritesMu.Unlock()
+	if h.activeWrites == nil { h.activeWrites = make(map[string]*atomicWriterHandle) }
+	if _, exists := h.activeWrites[path]; exists { return nil, os.ErrExist }
+	writer, err := newAtomicFSWriter(h.root, path, flags)
+	if err != nil { return nil, err }
+	handle := &atomicWriterHandle{writer: writer, handler: h, path: path}
+	h.activeWrites[path] = handle
+	return handle, nil
+}
+
+func (h *SftpHandler) applyActiveSetstat(path string, r *sftp.Request) (bool, error) {
+	h.activeWritesMu.Lock()
+	handle := h.activeWrites[path]
+	h.activeWritesMu.Unlock()
+	if handle == nil { return false, nil }
+	return true, handle.writer.applySetstat(r.Attributes(), r.AttrFlags())
 }
 
 // hasPermission checks if the user has the specified permission.
@@ -127,7 +171,7 @@ func (h *SftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 	if err != nil { return nil, err }
 	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
 	if path == "." { return nil, os.ErrInvalid }
-	return newAtomicFSWriter(h.root, path, flags)
+	return h.newFilesystemWriter(path, flags)
 }
 
 // OpenFile provides read/write handles for SFTP clients that open a file with
@@ -147,7 +191,7 @@ func (h *SftpHandler) OpenFile(r *sftp.Request) (sftp.WriterAtReaderAt, error) {
 	if err != nil { return nil, err }
 	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
 	if path == "." { return nil, os.ErrInvalid }
-	return newAtomicFSWriter(h.root, path, flags)
+	return h.newFilesystemWriter(path, flags)
 }
 
 // Filecmd handles other file commands like Delete, Rename, Mkdir, Rmdir
@@ -225,7 +269,10 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			return err
 		}
 	case SSH_FXP_SET_STAT:
-		// Apply Setstat attributes best-effort with virtual-root safety and permission checks.
+		// pkg/sftp routes handle-based FSETSTAT through Filecmd by pathname.
+		// Apply attributes to the staged writer while the upload is in flight.
+		if applied, setstatErr := h.applyActiveSetstat(path, r); applied { return setstatErr }
+		// Apply path-based Setstat attributes after a file has been published.
 		if !h.hasPermission(PermWrite) {
 			h.logger.Warnf("Setstat denied (write permission required) for user: %s", h.user.Username)
 			return os.ErrPermission
