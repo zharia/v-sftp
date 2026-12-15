@@ -426,6 +426,12 @@ func (m model) renderUserDetails(b *strings.Builder) {
 	if groupName == "" { groupName = "(not set)" }
 	b.WriteString(fmt.Sprintf("  Group            %s\n", groupName))
 	b.WriteString(fmt.Sprintf("  Account state    %s\n", state))
+	authMethod := safeCell(user.AuthMethod, 48)
+	if authMethod == "" { authMethod = "unknown" }
+	b.WriteString(fmt.Sprintf("  Authentication   %s\n", authMethod))
+	createdAt := safeCell(user.CreatedAt, 64)
+	if createdAt == "" { createdAt = "(not recorded)" }
+	b.WriteString(fmt.Sprintf("  Created at       %s\n", createdAt))
 	b.WriteString("\n  FILESYSTEM PERMISSIONS\n")
 	b.WriteString("  ──────────────────────────────────────────────────────────\n")
 	permissions := []struct { bit uint8; name string; description string }{
