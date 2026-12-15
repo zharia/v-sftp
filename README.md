@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/zharia/v-sftp/actions/workflows/ci.yml"><img alt="Core CI" src="https://github.com/zharia/v-sftp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml"><img alt="Storage benchmarks" src="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml/badge.svg?branch=main"></a>
-  <img alt="Go 1.25.0+" src="https://img.shields.io/badge/Go-1.25.0%2B-00ADD8?logo=go&logoColor=white">
+  <img alt="Go 1.27.2+" src="https://img.shields.io/badge/Go-1.25.0%2B-00ADD8?logo=go&logoColor=white">
   <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg">
 </p>
 
@@ -94,7 +94,7 @@ The selected storage backend applies to the server as a whole; users do not inde
 
 ### Requirements
 
-- Go **1.25.0** or later.
+- Go **1.27.2** or later.
 - An optional `.env` configuration file, or equivalent process environment variables.
 - SQLite (default) or a reachable PostgreSQL instance.
 - A host key path writable by the service.
@@ -123,7 +123,7 @@ The application loads .env when present; process environment variables can be us
 ### 2. Build and run
 
 ```sh
-go build -o v-sftp .
+CGO_ENABLED=0 go build -o v-sftp .
 ./v-sftp serve
 ```
 
@@ -343,9 +343,9 @@ The mount process remains in the foreground until the mount is unmounted or the 
 
 ```sh
 go mod download
-go test -short ./...
+CGO_ENABLED=0 go test -short ./...
 go vet ./...
-go build ./...
+CGO_ENABLED=0 go build ./...
 ```
 
 The core GitHub Actions workflow is intentionally lean: isolated unit tests, vet and compilation only. PostgreSQL-backed tests, SFTP protocol/FUSE adapter integration, real OpenSSH interoperability, and mounted-kernel FUSE acceptance live in separate workflows. See [the test strategy](docs/TESTING.md) for exact tiers and local commands.
