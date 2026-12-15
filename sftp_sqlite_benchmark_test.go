@@ -163,6 +163,79 @@ func BenchmarkSFTPDatabaseUpload(b *testing.B) {
 	}
 }
 
+// newDatabaseWriterBenchmarkFS isolates the production dbWriter from
+// pkg/sftp packet framing. It uses the same schema, SQLite modes and chunk
+// size as the protocol benchmark, but calls WriteAt with 32 KiB SFTP-sized
+// payloads directly.
+func newDatabaseWriterBenchmarkFS(b *testing.B, backend string) (*databaseFileSystem, *sql.DB) {
+	b.Helper()
+	var dsn string
+	switch backend {
+	case "disk":
+		dsn = filepath.Join(b.TempDir(), "sftp-writer-benchmark.sqlite")
+	case "memory":
+		dsn = ":memory:"
+	default:
+		b.Fatalf("unknown SQLite benchmark backend %q", backend)
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil { b.Fatal(err) }
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	if _, err := db.Exec(`CREATE TABLE sftp_users (id INTEGER PRIMARY KEY)`); err != nil {
+		_ = db.Close()
+		b.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO sftp_users(id) VALUES(7)`); err != nil {
+		_ = db.Close()
+		b.Fatal(err)
+	}
+	if err := ensureFilesystemSchema(db, "sqlite"); err != nil {
+		_ = db.Close()
+		b.Fatal(err)
+	}
+	fs := &databaseFileSystem{db: db, dbType: "sqlite", userID: 7}
+	if err := fs.ensureRoot(); err != nil {
+		_ = db.Close()
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		fs.close()
+		if err := db.Close(); err != nil { b.Error(err) }
+	})
+	return fs, db
+}
+
+// BenchmarkSFTPDatabaseWriterUpload measures the database writer directly.
+// Comparing it with BenchmarkSFTPDatabaseUpload quantifies the allocation and
+// latency contribution of pkg/sftp request framing and dispatch.
+func BenchmarkSFTPDatabaseWriterUpload(b *testing.B) {
+	for _, backend := range []string{"disk", "memory"} {
+		for _, size := range []int{4 * 1024, 32 * 1024, 256 * 1024, 1024 * 1024, 2 * 1024 * 1024, 4 * 1024 * 1024} {
+			b.Run(fmt.Sprintf("%s/%dKiB", backend, size/1024), func(b *testing.B) {
+				fs, _ := newDatabaseWriterBenchmarkFS(b, backend)
+				payload := make([]byte, size)
+				for i := range payload { payload[i] = byte(i*31 + 7) }
+				b.SetBytes(int64(size))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					writer, err := fs.newWriter("upload.bin", 0644, 0, 0, 0, false)
+					if err != nil { b.Fatal(err) }
+					for offset := 0; offset < len(payload); offset += databaseFileChunkSize {
+						end := offset + databaseFileChunkSize
+						if end > len(payload) { end = len(payload) }
+						if n, err := writer.WriteAt(payload[offset:end], int64(offset)); err != nil || n != end-offset {
+							b.Fatalf("database writer wrote %d/%d bytes at %d: %v", n, end-offset, offset, err)
+						}
+					}
+					if err := writer.Close(); err != nil { b.Fatal(err) }
+				}
+			})
+		}
+	}
+}
+
 func BenchmarkSFTPDatabaseDownload(b *testing.B) {
 	for _, backend := range []string{"disk", "memory"} {
 		for _, size := range []int{4 * 1024, 32 * 1024, 256 * 1024, 1024 * 1024, 2 * 1024 * 1024, 4 * 1024 * 1024} {
