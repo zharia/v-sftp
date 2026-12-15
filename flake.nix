@@ -20,6 +20,7 @@
             subPackages = [ "." ];
             # Fixed-output hash for the module dependency closure recorded by go.sum.
             vendorHash = pkgs.lib.fakeHash;
+            env.CGO_ENABLED = "0";
             ldflags = [ "-s" "-w" ];
             doCheck = true;
             postInstall = ''
