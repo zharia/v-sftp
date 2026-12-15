@@ -27,7 +27,10 @@ type probeMsg probeResult
 
 type tickMsg time.Time
 
-type telemetryMsg struct {\n\tsnapshot admincontrol.Snapshot\n\terr error\n}
+type telemetryMsg struct {
+	snapshot admincontrol.Snapshot
+	err      error
+}
 
 type UserService interface {
 	ListUsers(context.Context) ([]admin.UserSummary, error)
@@ -41,9 +44,9 @@ type usersMsg struct {
 type model struct {
 	listenAddr string
 	healthAddr string
-	controlAddr string
+	controlAddr       string
 	activeConnections int
-	controlStatus string
+	controlStatus     string
 	backend    string
 	dbType     string
 	status     probeResult
