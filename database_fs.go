@@ -501,6 +501,15 @@ func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 	if w.chunks == nil { w.chunks = make(map[int64][]byte) }
 
 	for consumed := 0; consumed < len(p); {
+		// Keep a full coalescing buffer in memory until another chunk actually
+		// arrives. This lets uploads that end exactly on the buffer boundary
+		// publish their chunks directly in Close's atomic transaction instead
+		// of writing them to staging only to copy them into the live table.
+		// If more data follows, flush before accepting it so memory remains
+		// bounded by databaseWriteBufferLimit.
+		if w.bufferedBytes >= databaseWriteBufferLimit {
+			if err := w.flushStagedLocked(); err != nil { return 0, err }
+		}
 		position := off + int64(consumed)
 		chunkIndex := position / databaseFileChunkSize
 		chunkOffset := int(position % databaseFileChunkSize)
@@ -537,9 +546,6 @@ func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 		}
 		copy(chunk[chunkOffset:chunkOffset+count], p[consumed:consumed+count])
 		consumed += count
-		if w.bufferedBytes >= databaseWriteBufferLimit {
-			if err := w.flushStagedLocked(); err != nil { return 0, err }
-		}
 	}
 	end := off + int64(len(p))
 	if end > w.size { w.size = end }
