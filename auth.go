@@ -44,15 +44,12 @@ func publicKeyAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter 
 			if err != nil { logger.Warnf("Public-key authentication lookup failed: %v", err) }
 			return nil, errors.New("authentication failed")
 		}
-		authorizedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(user.PublicKey.String))
-		if err != nil {
-			logger.Warnf("Stored public-key configuration is invalid: %v", err)
-			return nil, errors.New("authentication failed")
+		authorizedKeys, err := parseStoredPublicKeys(user.PublicKey.String)
+		if err != nil { logger.Warnf("Stored public-key configuration is invalid: %v", err); return nil, errors.New("authentication failed") }
+		for _, authorizedKey := range authorizedKeys {
+			if bytes.Equal(key.Marshal(), authorizedKey.Key.Marshal()) { return &ssh.Permissions{Extensions: map[string]string{"username": user.Username}}, nil }
 		}
-		if !bytes.Equal(key.Marshal(), authorizedKey.Marshal()) {
-			logger.Warn("Public-key authentication rejected")
-			return nil, errors.New("authentication failed")
-		}
-		return &ssh.Permissions{Extensions: map[string]string{"username": user.Username}}, nil
+		logger.Warn("Public-key authentication rejected")
+		return nil, errors.New("authentication failed")
 	}
 }
