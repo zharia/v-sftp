@@ -136,7 +136,7 @@ Launch the optional administrative terminal interface with:
 go run . tui
 ```
 
-The TUI reads the configured health endpoint and database, displaying liveness/readiness, listener and storage configuration, and a credential-free user inventory. It does not start or stop the SFTP daemon; run it alongside an already-running server. Press `1` for the overview, `2` for users, `r` to refresh, or `q` to exit.
+The TUI reads the configured health endpoint and database, displaying liveness/readiness, live active transport count (through a permission-restricted local control socket), listener and storage configuration, and a credential-free user inventory. It does not start or stop the SFTP daemon; run it alongside an already-running server. The daemon creates `./data/admin.sock` by default with mode `0600`; set `ADMIN_SOCKET_PATH` on both processes to use another path. An existing socket path is never removed or replaced automatically. Press `1` for the overview, `2` for users, `r` to refresh, or `q` to exit.
 
 The default listener is 0.0.0.0:2022. Choose an address appropriate to your network and firewall configuration.
 
@@ -212,7 +212,7 @@ Use a real bcrypt hash and an appropriately provisioned account. Public keys sho
 | STORAGE_BACKEND | filesystem | filesystem or database |
 | BASE_FS_ROOT | ./data/fs | Filesystem backend's user-root directory |
 | LOG_PATH | ./logs/sftp.log | Rotating log file |
-| LOG_LEVEL | info | info or debug |
+| LOG_LEVEL | info | info or debug |\n| ADMIN_SOCKET_PATH | ./data/admin.sock | Local administrative control socket (Unix domain socket) |
 
 The server creates required data and log directories as needed. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
 
