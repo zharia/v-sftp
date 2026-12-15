@@ -255,7 +255,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.selectedUser >= len(m.users) { m.selectedUser = max(0, len(m.users)-1) }
 		m.usersErr = ""
 		if msg.err != nil {
-			m.usersErr = "check database connectivity and application logs"
+			// Preserve the bounded, credential-free client error. In particular,
+			// socket path/permission failures are not database failures and must
+			// be distinguishable from daemon-side query errors.
+			m.usersErr = safeCell(msg.err.Error(), 180)
 		}
 	case tickMsg:
 		return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadLogs(m.controlAddr), tick())
