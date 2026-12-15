@@ -8,6 +8,7 @@ The portal is deliberately read-only. It supports:
 
 - Password-based sign-in for enabled accounts.
 - Browsing directories and viewing file names, types, sizes and modification times.
+- Inspecting extracted file metadata, including detected media type and image dimensions, in a file-details panel.
 - Searching and sorting the current directory.
 - Browsing a responsive photo gallery with image thumbnails and an immersive, keyboard-navigable viewer.\n- Previewing raster images, PDF documents, and plain-text formats inline.\n- Downloading individual files.
 - Managing multiple SSH public keys on the signed-in account, including fingerprint display and individual revocation.
@@ -55,6 +56,7 @@ The reverse proxy should preserve the original Host header, forward requests to 
 | POST | /portal/api/logout | Invalidate the current session; requires X-CSRF-Token |
 | GET | /portal/api/me | Return the current account identity and CSRF token |
 | GET | /portal/api/files?path=... | List one directory |
+| GET | /portal/api/metadata?path=... | Extract metadata for one file (requires List permission) |
 | GET | /portal/api/download?path=... | Download one file |\n| GET | /portal/api/preview?path=... | Inline preview of allowlisted formats |
 
 The API returns JSON errors with an error code. Directory paths are virtual-root-relative and traversal components are rejected. Temporary upload paths are not exposed.
@@ -67,5 +69,6 @@ Filesystem storage is opened through the existing confined os.Root mechanism. Da
 
 - Sessions are in-memory and do not survive a daemon restart.
 - Browser login requires a password credential; SSH-key-only accounts need a password set by an administrator before portal access. Self-registration creates password-based accounts when enabled.
+- Metadata extraction currently identifies MIME type and media category for arbitrary files, and extracts pixel dimensions for JPEG, PNG and GIF images plus basic document information for PDFs. Metadata is derived on demand from the original file; it is not written back to or embedded in the file. EXIF, audio/video stream tags, and archive contents are not yet decoded.
 - Preview support is limited to raster images (JPEG, PNG, GIF, WebP, AVIF), PDF, and plain-text formats (TXT, Markdown, CSV, logs, JSON, XML). SVG, HTML, scripts, archives, and unknown formats are not rendered inline. The gallery covers the currently open folder, not a recursive index.
 - Storage quotas and aggregate usage reporting are not currently exposed.

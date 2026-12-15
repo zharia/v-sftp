@@ -5,6 +5,10 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"database/sql"
 	"golang.org/x/crypto/ssh"
 	"encoding/hex"
@@ -77,6 +81,7 @@ func (p *webPortal) handler() http.Handler {
 	mux.HandleFunc("POST /portal/api/ssh-keys",p.authenticated(p.addSSHKey))
 	mux.HandleFunc("DELETE /portal/api/ssh-keys",p.authenticated(p.removeSSHKey))
 	mux.HandleFunc("GET /portal/api/files",p.authenticated(p.list))
+	mux.HandleFunc("GET /portal/api/metadata",p.authenticated(p.metadata))
 	mux.HandleFunc("GET /portal/api/download",p.authenticated(p.download))
 	mux.HandleFunc("GET /portal/api/preview",p.authenticated(p.preview))
 	mux.HandleFunc("GET /portal/assets.css",p.asset("portal/assets.css","text/css; charset=utf-8"))
