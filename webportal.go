@@ -111,7 +111,7 @@ func (p *webPortal) login(w http.ResponseWriter,r *http.Request){
 	if _,err:=rand.Read(tokenBytes);err!=nil{portalError(w,500,"session_creation_failed");return}
 	if _,err:=rand.Read(csrfBytes);err!=nil{portalError(w,500,"session_creation_failed");return}
 	token:=hex.EncodeToString(tokenBytes);csrf:=hex.EncodeToString(csrfBytes);expires:=time.Now().Add(portalSessionTTL)
-	p.mu.Lock();p.sessions[token]=portalSession{User:user,CSRF:csrf,Expires:expires};p.mu.Unlock();p.setCookie(w,token,expires)
+	p.mu.Lock();for key,session:=range p.sessions{if time.Now().After(session.Expires){delete(p.sessions,key)}};if len(p.sessions)>=8192{p.mu.Unlock();portalError(w,503,"session_capacity_reached");return};p.sessions[token]=portalSession{User:user,CSRF:csrf,Expires:expires};p.mu.Unlock();p.setCookie(w,token,expires)
 	portalJSON(w,200,map[string]any{"csrf":csrf,"user":map[string]string{"username":user.Username,"display_name":user.DisplayName}})
 }
 func (p *webPortal) session(r *http.Request)(string,portalSession,bool){
@@ -142,7 +142,7 @@ func portalPath(raw string)(string,error){
 }
 func (p *webPortal) filesystem(s portalSession)(*databaseFileSystem,*os.Root,error){
 	if p.backend=="database"{fs:=&databaseFileSystem{db:p.store.db,dbType:p.store.dbType,userID:s.User.ID};return fs,nil,nil}
-	root,err:=openUserFilesystemRoot(s.User);return nil,root,err
+	root,err:=openExistingUserFilesystemRoot(s.User);return nil,root,err
 }
 func (p *webPortal) list(w http.ResponseWriter,r *http.Request){
 	s:=portalCurrent(r);if s.User.Perms&PermList==0{portalError(w,403,"permission_denied");return}
