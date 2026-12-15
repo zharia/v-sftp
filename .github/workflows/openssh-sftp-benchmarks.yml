@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: openssh-sftp-benchmarks-\${{ github.ref }}
+  group: openssh-sftp-benchmarks-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   compare:
@@ -64,14 +64,14 @@ jobs:
       - name: Start v-sftp with SQLite storage
         env:
           DB_TYPE: sqlite
-          DB_DSN: \${{ runner.temp }}/v-sftp-benchmark.db
+          DB_DSN: ${{ runner.temp }}/v-sftp-benchmark.db
           STORAGE_BACKEND: database
           LISTEN_ADDR: 127.0.0.1:2022
           HEALTH_ADDR: 127.0.0.1:8081
-          HOST_KEY_PATH: \${{ runner.temp }}/v-sftp-host-key
-          LOG_PATH: \${{ runner.temp }}/v-sftp-benchmark.log
+          HOST_KEY_PATH: ${{ runner.temp }}/v-sftp-host-key
+          LOG_PATH: ${{ runner.temp }}/v-sftp-benchmark.log
           LOG_LEVEL: error
-          ADMIN_SOCKET_PATH: \${{ runner.temp }}/v-sftp-admin.sock
+          ADMIN_SOCKET_PATH: ${{ runner.temp }}/v-sftp-admin.sock
         run: |
           set -euo pipefail
           nohup "$RUNNER_TEMP/v-sftp" > "$RUNNER_TEMP/v-sftp.stdout.log" 2>&1 &
@@ -95,8 +95,8 @@ jobs:
           sqlite3 "$DB_DSN" "INSERT INTO sftp_users(display_name,group_name,username,password_hash,public_key,root_path,perms,disabled) VALUES('Benchmark','benchmark','bench',NULL,'$(cat "$RUNNER_TEMP/bench_key.pub")','',15,0);"
       - name: Run identical SFTP client workloads against both servers
         env:
-          BENCH_SSH_KEY: \${{ runner.temp }}/bench_key
-          BENCH_RESULTS: \${{ runner.temp }}/sftp-storage-comparison
+          BENCH_SSH_KEY: ${{ runner.temp }}/bench_key
+          BENCH_RESULTS: ${{ runner.temp }}/sftp-storage-comparison
           BENCH_REPEATS: "3"
           SFTP_BUFFER: "32768"
           SFTP_REQUESTS: "64"
@@ -112,11 +112,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: openssh-sftp-storage-comparison-\${{ github.run_number }}
+          name: openssh-sftp-storage-comparison-${{ github.run_number }}
           path: |
-            \${{ runner.temp }}/sftp-storage-comparison/
-            \${{ runner.temp }}/v-sftp-benchmark.log
-            \${{ runner.temp }}/v-sftp.stdout.log
+            ${{ runner.temp }}/sftp-storage-comparison/
+            ${{ runner.temp }}/v-sftp-benchmark.log
+            ${{ runner.temp }}/v-sftp.stdout.log
           if-no-files-found: warn
           retention-days: 30
       - name: Stop benchmark services
