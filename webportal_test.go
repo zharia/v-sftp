@@ -1,17 +1,17 @@
 package main
 
 import (
-	"net/http"
 	"database/sql"
 	"encoding/json"
-	"time"
-
-	"go.uber.org/zap"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"go.uber.org/zap"
 )
 
 func TestPortalPathRejectsTraversalAndPrivateTemporaryPaths(t *testing.T) {
