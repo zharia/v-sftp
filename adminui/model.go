@@ -36,6 +36,7 @@ type UserService interface {
 	ListUsers(context.Context) ([]admin.UserSummary, error)
 	SetUserDisabled(context.Context, int, bool) error
 	SetUserPermissions(context.Context, int, uint8) error
+	CreatePublicKeyUser(context.Context, string, string, string, string, uint8) (int, error)
 }
 
 type usersMsg struct {
@@ -47,6 +48,7 @@ type logsMsg struct { lines []string; err error }
 
 type userActionMsg struct { username string; disabled bool; err error }
 type userPermissionsMsg struct { username string; perms uint8; err error }
+type createUserMsg struct { username string; id int; err error }
 
 type model struct {
 	listenAddr string
@@ -66,6 +68,9 @@ type model struct {
 	selectedUser int
 	confirmUserAction bool
 	editingPermissions bool
+	creatingUser bool
+	newUserFields [4]string
+	newUserField int
 	stagedPermissions uint8
 	userActionStatus string
 	userService UserService
@@ -94,6 +99,25 @@ func (m model) Init() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
+		if m.page == 1 && m.creatingUser {
+			key := msg.String()
+			switch key {
+			case "esc", "ctrl+c":
+				m.creatingUser = false
+			case "tab", "enter":
+				if m.newUserField < len(m.newUserFields)-1 { m.newUserField++ } else { m.userActionStatus = "Use Ctrl+S to create the account" }
+			case "ctrl+s":
+				return m, createPublicKeyUser(m.userService, m.newUserFields)
+			case "backspace":
+				value := []rune(m.newUserFields[m.newUserField])
+				if len(value) > 0 { m.newUserFields[m.newUserField] = string(value[:len(value)-1]) }
+			default:
+				if runes := []rune(key); len(runes) == 1 && !unicode.IsControl(runes[0]) {
+					m.newUserFields[m.newUserField] += key
+				}
+			}
+			return m, nil
+		}
 		if m.page == 1 && m.editingPermissions {
 			switch msg.String() {
 			case "r": m.stagedPermissions ^= 1
@@ -173,6 +197,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.connections = msg.snapshot.Connections
 			m.controlStatus = "connected"
 		}
+	case createUserMsg:
+		m.creatingUser = false
+		if msg.err != nil { m.userActionStatus = "Account creation failed; verify fields and inspect daemon logs" } else {
+			m.userActionStatus = fmt.Sprintf("Created public-key account %s (ID %d)", safeCell(msg.username, 48), msg.id)
+			return m, loadUsers(m.userService)
+		}
 	case userPermissionsMsg:
 		if msg.err != nil { m.userActionStatus = "Permission update failed; inspect daemon logs" } else {
 			m.userActionStatus = fmt.Sprintf("Updated permissions for %s to %s", safeCell(msg.username, 48), permissionLabel(msg.perms))
@@ -237,33 +267,45 @@ func (m model) View() tea.View {
 			}
 		}
 	} else if m.page == 1 {
-		b.WriteString("USER ACCOUNTS\n")
-		b.WriteString("  ID    USERNAME             DISPLAY NAME             GROUP          PERMISSIONS  STATE\n")
-		b.WriteString("  ────  ───────────────────  ────────────────────────  ─────────────  ───────────  ────────\n")
-		if m.usersErr != "" {
-			b.WriteString("  Unable to load users: " + m.usersErr + "\n")
-		} else if m.users == nil {
-			b.WriteString("  Loading user inventory…\n")
-		} else if len(m.users) == 0 {
-			b.WriteString("  No user accounts found.\n")
-		} else {
-			for index, user := range m.users {
-				state := "enabled"
-				if user.Disabled { state = "disabled" }
+		if m.creatingUser {
+			labels := []string{"Username", "Display name", "Group name", "Public-key file"}
+			b.WriteString("CREATE PUBLIC-KEY ACCOUNT\n")
+			b.WriteString("  Authentication: OpenSSH public key only; initial permissions: read + list\n")
+			for index, label := range labels {
 				marker := " "
-				if index == m.selectedUser { marker = ">" }
-				b.WriteString(fmt.Sprintf("%s %-4d  %-19s  %-24s  %-13s  %-11s  %s\n",
-					marker, user.ID, safeCell(user.Username, 19), safeCell(user.DisplayName, 24), safeCell(user.GroupName, 13), permissionLabel(user.Perms), state))
+				if index == m.newUserField { marker = ">" }
+				b.WriteString(fmt.Sprintf("  %s %-18s %s\n", marker, label+":", safeCell(m.newUserFields[index], 80)))
 			}
-			if m.editingPermissions && m.selectedUser < len(m.users) {
-				b.WriteString(fmt.Sprintf("\n  Edit permissions for %q: %s\n", safeCell(m.users[m.selectedUser].Username, 48), permissionLabel(m.stagedPermissions)))
-				b.WriteString("  r=read  l=list  w=write  x=delete; y=save, n=cancel\n")
-			}
-			if m.confirmUserAction && m.selectedUser < len(m.users) {
-				user := m.users[m.selectedUser]
-				action := "disable"
-				if user.Disabled { action = "enable" }
-				b.WriteString(fmt.Sprintf("\n  Confirm %s account %q?  y = confirm, n = cancel\n", action, safeCell(user.Username, 48)))
+			b.WriteString("\n  Tab/Enter: next field  •  Ctrl+S: create  •  Esc: cancel\n")
+		} else {
+			b.WriteString("USER ACCOUNTS\n")
+			b.WriteString("  ID    USERNAME             DISPLAY NAME             GROUP          PERMISSIONS  STATE\n")
+			b.WriteString("  ────  ───────────────────  ────────────────────────  ─────────────  ───────────  ────────\n")
+			if m.usersErr != "" {
+				b.WriteString("  Unable to load users: " + m.usersErr + "\n")
+			} else if m.users == nil {
+				b.WriteString("  Loading user inventory…\n")
+			} else if len(m.users) == 0 {
+				b.WriteString("  No user accounts found.\n")
+			} else {
+				for index, user := range m.users {
+					state := "enabled"
+					if user.Disabled { state = "disabled" }
+					marker := " "
+					if index == m.selectedUser { marker = ">" }
+					b.WriteString(fmt.Sprintf("%s %-4d  %-19s  %-24s  %-13s  %-11s  %s\n",
+						marker, user.ID, safeCell(user.Username, 19), safeCell(user.DisplayName, 24), safeCell(user.GroupName, 13), permissionLabel(user.Perms), state))
+				}
+				if m.editingPermissions && m.selectedUser < len(m.users) {
+					b.WriteString(fmt.Sprintf("\n  Edit permissions for %q: %s\n", safeCell(m.users[m.selectedUser].Username, 48), permissionLabel(m.stagedPermissions)))
+					b.WriteString("  r=read  l=list  w=write  x=delete; y=save, n=cancel\n")
+				}
+				if m.confirmUserAction && m.selectedUser < len(m.users) {
+					user := m.users[m.selectedUser]
+					action := "disable"
+					if user.Disabled { action = "enable" }
+					b.WriteString(fmt.Sprintf("\n  Confirm %s account %q?  y = confirm, n = cancel\n", action, safeCell(user.Username, 48)))
+				}
 			}
 			if m.userActionStatus != "" { b.WriteString("  " + m.userActionStatus + "\n") }
 		}
@@ -286,7 +328,7 @@ func (m model) View() tea.View {
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("1 overview  •  2 users  •  ↑/↓ select  •  d disable/enable  •  p edit permissions  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
+	b.WriteString("1 overview  •  2 users  •  a add account  •  ↑/↓ select  •  d disable/enable  •  p edit permissions  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
@@ -439,5 +481,22 @@ func setUserPermissions(service UserService, id int, perms uint8, username strin
 		defer cancel()
 		err := service.SetUserPermissions(ctx, id, perms)
 		return userPermissionsMsg{username: username, perms: perms, err: err}
+	}
+}
+
+func createPublicKeyUser(service UserService, fields [4]string) tea.Cmd {
+	return func() tea.Msg {
+		if service == nil { return createUserMsg{username: fields[0], err: fmt.Errorf("user service unavailable")} }
+		keyPath := strings.TrimSpace(fields[3])
+		info, err := os.Stat(keyPath)
+		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 16*1024 {
+			return createUserMsg{username: fields[0], err: fmt.Errorf("public-key file must be a regular file no larger than 16 KiB")}
+		}
+		keyBytes, err := os.ReadFile(keyPath)
+		if err != nil { return createUserMsg{username: fields[0], err: err} }
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		id, err := service.CreatePublicKeyUser(ctx, fields[0], fields[1], fields[2], string(keyBytes), 3)
+		return createUserMsg{username: fields[0], id: id, err: err}
 	}
 }
