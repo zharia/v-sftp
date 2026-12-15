@@ -57,6 +57,7 @@ type model struct {
 	usersErr   string
 	logs       []string
 	logsErr    string
+	logFilter int
 	userService UserService
 	page       int
 	width      int
@@ -96,6 +97,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "4":
 			m.page = 3
 			return m, loadLogs(m.controlAddr)
+		case "f":
+			m.logFilter = (m.logFilter + 1) % 4
 		case "r":
 			return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadUsers(m.userService), loadLogs(m.controlAddr))
 		}
@@ -131,8 +134,18 @@ func (m model) View() tea.View {
 	b.WriteString(strings.Repeat("━", max(1, min(m.width, 72))) + "\n\n")
 	if m.page == 3 {
 		b.WriteString("RECENT LOGS  (last 100 lines)\n")
-		if m.logsErr != "" { b.WriteString("  " + m.logsErr + "\n") } else if m.logs == nil { b.WriteString("  Loading logs…\n") } else if len(m.logs) == 0 { b.WriteString("  No log entries found.\n") } else {
-			for _, line := range m.logs { b.WriteString("  " + safeCell(line, 240) + "\n") }
+		b.WriteString("  Filter: " + logFilterLabel(m.logFilter) + "  [f cycles all / error / warn / info]\n")
+		if m.logsErr != "" {
+			b.WriteString("  " + m.logsErr + "\n")
+		} else if m.logs == nil {
+			b.WriteString("  Loading logs…\n")
+		} else {
+			filtered := filterLogLines(m.logs, m.logFilter)
+			if len(filtered) == 0 {
+				b.WriteString("  No entries match this filter.\n")
+			} else {
+				for _, line := range filtered { b.WriteString("  " + safeCell(line, 240) + "\n") }
+			}
 		}
 	} else if m.page == 2 {
 		b.WriteString("ACTIVE CONNECTIONS\n")
@@ -190,7 +203,7 @@ func (m model) View() tea.View {
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("1 overview  •  2 users  •  3 connections  •  4 logs  •  r refresh  •  q quit\n")
+	b.WriteString("1 overview  •  2 users  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
@@ -298,4 +311,30 @@ func loadLogs(path string) tea.Cmd {
 		lines, err := admincontrol.FetchLogs(ctx, path, 100)
 		return logsMsg{lines: lines, err: err}
 	}
+}
+
+func logFilterLabel(filter int) string {
+	switch filter {
+	case 1: return "ERROR"
+	case 2: return "WARN"
+	case 3: return "INFO"
+	default: return "ALL"
+	}
+}
+
+func filterLogLines(lines []string, filter int) []string {
+	if filter == 0 { return lines }
+	result := make([]string, 0, len(lines))
+	for _, line := range lines {
+		upper := strings.ToUpper(line)
+		switch filter {
+		case 1:
+			if strings.Contains(upper, "ERROR") || strings.Contains(upper, "FATAL") || strings.Contains(upper, "DPANIC") { result = append(result, line) }
+		case 2:
+			if strings.Contains(upper, "WARN") { result = append(result, line) }
+		case 3:
+			if strings.Contains(upper, "INFO") { result = append(result, line) }
+		}
+	}
+	return result
 }
