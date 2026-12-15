@@ -14,7 +14,7 @@ import time
 key = os.environ["BENCH_SSH_KEY"]
 out = pathlib.Path(os.environ.get("BENCH_RESULTS", "sftp-storage-comparison"))
 out.mkdir(parents=True, exist_ok=True)
-repeats = int(os.environ.get("BENCH_REPEATS", "3"))
+repeats = int(os.environ.get("BENCH_REPEATS", "10"))
 buf = int(os.environ.get("SFTP_BUFFER", str(256 * 1024)))
 req = int(os.environ.get("SFTP_REQUESTS", "64"))
 if repeats < 1 or buf < 1 or req < 1:
