@@ -39,7 +39,6 @@ type UserService interface {
 	SetUserPermissions(context.Context, int, uint8) error
 	CreatePublicKeyUser(context.Context, string, string, string, string, uint8) (int, error)
 	CreatePasswordUser(context.Context, string, string, string, string, uint8) (int, error)
-	CreatePasswordUser(context.Context, string, string, string, string, uint8) (int, error)
 }
 
 type usersMsg struct {
@@ -108,12 +107,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch key {
 			case "esc", "ctrl+c":
 				m.creatingUser = false
-				m.newUserFields[3] = ""
-			case "m":
-				m.passwordAuth = !m.passwordAuth
-				m.newUserFields[3] = ""
-				m.newUserField = 0
-				m.userActionStatus = "Authentication method changed; credential field cleared"
 				m.newUserFields = [5]string{}
 			case "m":
 				m.newUserPasswordMode = !m.newUserPasswordMode
@@ -124,8 +117,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.newUserPasswordMode { fieldCount = 5 }
 				if m.newUserField < fieldCount-1 { m.newUserField++ } else { m.userActionStatus = "Use Ctrl+S to create the account" }
 			case "ctrl+s":
-				if m.newUserPasswordMode { return m, createPasswordUser(m.userService, m.newUserFields) }
-				return m, createPublicKeyUser(m.userService, [4]string{m.newUserFields[0],m.newUserFields[1],m.newUserFields[2],m.newUserFields[3]})
+				if m.newUserPasswordMode {
+					cmd := createPasswordUser(m.userService, m.newUserFields)
+					m.newUserFields = [5]string{}
+					return m, cmd
+				}
+				cmd := createPublicKeyUser(m.userService, [4]string{m.newUserFields[0],m.newUserFields[1],m.newUserFields[2],m.newUserFields[3]})
+				m.newUserFields = [5]string{}
+				return m, cmd
 			case "backspace":
 				value := []rune(m.newUserFields[m.newUserField])
 				if len(value) > 0 { m.newUserFields[m.newUserField] = string(value[:len(value)-1]) }
@@ -293,14 +292,21 @@ func (m model) View() tea.View {
 	} else if m.page == 1 {
 		if m.creatingUser {
 			labels := []string{"Username", "Display name", "Group name", "Public-key file"}
-			b.WriteString("CREATE PUBLIC-KEY ACCOUNT\n")
-			b.WriteString("  Authentication: OpenSSH public key only; initial permissions: read + list\n")
+			b.WriteString("CREATE ACCOUNT\n")
+			if m.newUserPasswordMode {
+				labels = []string{"Username", "Display name", "Group name", "Password", "Confirm password"}
+				b.WriteString("  Authentication: bcrypt password; minimum 12 characters; initial permissions: read + list\n")
+			} else {
+				b.WriteString("  Authentication: OpenSSH public key; initial permissions: read + list\n")
+			}
 			for index, label := range labels {
 				marker := " "
 				if index == m.newUserField { marker = ">" }
-				b.WriteString(fmt.Sprintf("  %s %-18s %s\n", marker, label+":", safeCell(m.newUserFields[index], 80)))
+				value := safeCell(m.newUserFields[index], 80)
+				if m.newUserPasswordMode && index >= 3 { value = maskedSecret(m.newUserFields[index]) }
+				b.WriteString(fmt.Sprintf("  %s %-18s %s\n", marker, label+":", value))
 			}
-			b.WriteString("\n  Tab/Enter: next field  •  Ctrl+S: create  •  Esc: cancel\n")
+			b.WriteString("\n  m: switch authentication  •  Tab/Enter: next field  •  Ctrl+S: create  •  Esc: cancel\n")
 			if m.userActionStatus != "" { b.WriteString("  " + m.userActionStatus + "\n") }
 		} else {
 			b.WriteString("USER ACCOUNTS\n")
@@ -563,17 +569,3 @@ func createPasswordUser(service UserService, fields [5]string) tea.Cmd {
 }
 
 
-// createPasswordUser passes the credential directly to the store for bcrypt
-// hashing. The TUI clears its own field before this asynchronous command runs.
-func createPasswordUser(service UserService, fields [4]string) tea.Cmd {
-	return func() tea.Msg {
-		if service == nil { return createUserMsg{username: fields[0], method: "password", err: fmt.Errorf("user service unavailable")} }
-		if len(fields[3]) < 12 || len(fields[3]) > 72 {
-			return createUserMsg{username: fields[0], method: "password", err: fmt.Errorf("password must contain 12-72 bytes")}
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		id, err := service.CreatePasswordUser(ctx, fields[0], fields[1], fields[2], fields[3], 3)
-		return createUserMsg{username: fields[0], id: id, method: "password", err: err}
-	}
-}
