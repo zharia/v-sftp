@@ -1,0 +1,62 @@
+# Read-only web file portal
+
+The v-sftp daemon includes an authenticated browser portal at /portal/. It provides users with a responsive file browser and file downloads while preserving the same per-user storage boundary as SFTP.
+
+## Scope
+
+The portal is deliberately read-only. It supports:
+
+- Password-based sign-in for enabled accounts.
+- Browsing directories and viewing file names, types, sizes and modification times.
+- Searching and sorting the current directory.
+- Downloading individual files.
+- Signing out and expiring server-side sessions.
+
+It does not support uploads, file or directory creation, renaming, moving, deletion, metadata changes, sharing, or account administration. The interface does not expose mutation controls, and the HTTP API has no mutation endpoints.
+
+## Authentication and permissions
+
+Portal sign-in uses the existing bcrypt password hash associated with the SFTP account. Disabled accounts and accounts without a password cannot sign in. SSH public-key authentication is not a browser-login mechanism.
+
+The account must have the List permission to enter the portal and browse directories. The Read permission is checked independently for every download. A user with List but without Read can browse metadata but cannot download file contents. All paths are resolved within the authenticated user's filesystem root or database user ID; a request cannot select another account's storage.
+
+Sessions use random 256-bit bearer tokens in HttpOnly, SameSite=Strict cookies, with a 12-hour expiry. A separate random CSRF token is required for the logout POST. Sessions are held in daemon memory and are invalidated by logout, expiry, account disablement, or daemon restart. Authentication attempts are rate-limited.
+
+The daemon sends restrictive browser security headers, including a same-origin Content Security Policy, frame denial, and nosniff. Portal HTML and assets are embedded in the daemon binary.
+
+## Listener and deployment
+
+The portal listener is configured independently from SFTP and health checks:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| WEB_ADDR | 127.0.0.1:8082 | HTTP listener address |
+| WEB_COOKIE_SECURE | true | Mark the session cookie Secure |
+
+The default listener is loopback-only. To make the portal remotely available, place it behind a TLS-terminating reverse proxy and configure WEB_ADDR to bind to an appropriate private interface. Do not expose the portal over untrusted plaintext HTTP. Keep WEB_COOKIE_SECURE=true when HTTPS is used. Set it to false only for local, non-production HTTP development.
+
+The reverse proxy should preserve the original Host header, forward requests to the configured listener, enforce its own request and connection limits, and avoid caching authenticated responses. The application sets Cache-Control: no-store on API responses and the portal document.
+
+## HTTP endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | /portal/ | Portal application |
+| POST | /portal/api/login | Authenticate with username and password |
+| POST | /portal/api/logout | Invalidate the current session; requires X-CSRF-Token |
+| GET | /portal/api/me | Return the current account identity and CSRF token |
+| GET | /portal/api/files?path=... | List one directory |
+| GET | /portal/api/download?path=... | Download one file |
+
+The API returns JSON errors with an error code. Directory paths are virtual-root-relative and traversal components are rejected. Temporary upload paths are not exposed.
+
+## Storage behaviour
+
+Filesystem storage is opened through the existing confined os.Root mechanism. Database storage queries rows and content chunks using the authenticated user's database ID. Portal directory listing and downloads do not create directories, update file access timestamps, or write file content. Download responses stream through bounded range readers for the database backend rather than loading an entire file into memory.
+
+## Limitations
+
+- Sessions are in-memory and do not survive a daemon restart.
+- Browser login requires an existing password credential; SSH-key-only accounts need a password set by an administrator before portal access.
+- The first release is a file browser and downloader, not a document collaboration or preview suite.
+- Storage quotas and aggregate usage reporting are not currently exposed.
