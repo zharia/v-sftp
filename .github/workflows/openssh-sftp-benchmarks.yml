@@ -176,6 +176,8 @@ jobs:
                       }
                   except sqlite3.DatabaseError as error:
                       sqlite_stats["table_pages_unavailable"] = str(error)
+          except sqlite3.DatabaseError as error:
+              sqlite_stats["inspection_error"] = str(error)
 
           report = {
               "measurement": "post-workload; allocated bytes use filesystem st_blocks",
