@@ -204,6 +204,7 @@ func (p *webPortal) metadata(w http.ResponseWriter, r *http.Request) {
 				}
 				if err == nil {
 					reader = file
+					defer file.Close()
 				} else {
 					_ = file.Close()
 				}
