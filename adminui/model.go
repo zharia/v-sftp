@@ -110,17 +110,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "1":
 			m.page = 0
+			m.confirmUserAction = false
 		case "2":
 			m.page = 1
+			m.confirmUserAction = false
 			return m, loadUsers(m.userService)
 		case "3":
 			m.page = 2
+			m.confirmUserAction = false
 		case "4":
 			m.page = 3
+			m.confirmUserAction = false
 			return m, loadLogs(m.controlAddr)
 		case "f":
 			m.logFilter = (m.logFilter + 1) % 4
 		case "r":
+			m.confirmUserAction = false
 			return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadUsers(m.userService), loadLogs(m.controlAddr))
 		}
 	case tea.WindowSizeMsg:
