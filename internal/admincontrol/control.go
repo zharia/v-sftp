@@ -1,5 +1,5 @@
-// Package admincontrol exposes a deliberately small, read-only local control
-// plane for the v-sftp administrative TUI.
+// Package admincontrol exposes the versioned local management protocol and
+// backward-compatible telemetry operations over a permission-restricted Unix socket.
 package admincontrol
 
 import (

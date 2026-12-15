@@ -4,10 +4,10 @@ package admin
 // interfaces. It intentionally omits password hashes, public keys, and
 // host filesystem paths.
 type UserSummary struct {
-	ID          int
-	Username    string
-	DisplayName string
-	GroupName   string
-	Perms       uint8
-	Disabled    bool
+	ID          int    `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	GroupName   string `json:"group_name"`
+	Perms       uint8  `json:"permissions"`
+	Disabled    bool   `json:"disabled"`
 }

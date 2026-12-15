@@ -88,8 +88,11 @@ func (s *Server) handleVersioned(conn net.Conn, raw []byte) error {
 	if !requestIDPattern.MatchString(req.RequestID) {
 		return writeProtocol(conn,protocolResponse{SchemaVersion:ProtocolVersion,RequestID:req.RequestID,Error:&protocolError{Code:"INVALID_REQUEST_ID",Message:"request_id must contain 1-128 safe characters"}})
 	}
-	actorUID, err := peerUID(conn)
-	if err != nil { return writeProtocol(conn,protocolResponse{SchemaVersion:ProtocolVersion,RequestID:req.RequestID,Error:&protocolError{Code:"IDENTITY_UNAVAILABLE",Message:"cannot establish local peer identity"}}) }
+	actorUID, identityErr := peerUID(conn)
+	if identityErr != nil && isMutation(req.Operation) {
+		return writeProtocol(conn,protocolResponse{SchemaVersion:ProtocolVersion,RequestID:req.RequestID,Error:&protocolError{Code:"IDENTITY_UNAVAILABLE",Message:"cannot establish local peer identity"}})
+	}
+	if identityErr != nil { actorUID = -1 }
 	fingerprint := sha256.Sum256(raw)
 	key := fmt.Sprintf("%d:%s",actorUID,req.RequestID)
 	s.requestMu.Lock()
