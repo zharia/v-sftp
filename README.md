@@ -142,6 +142,24 @@ The TUI reads the configured health endpoint and database, displaying liveness/r
 
 The daemon owns account administration. The CLI and TUI communicate with it through the versioned, permission-restricted Unix socket; neither client independently updates SQL records. The protocol exposes credential-free user inventory and account mutations, uses Linux kernel peer credentials for mutation attribution, and emits daemon-side audit events. See [the protocol specification](docs/ADMIN_CONTROL_PROTOCOL.md) for envelopes, operations, bounds, idempotency and compatibility.
 
+### Account administration CLI
+
+Account operations are sent to the daemon-owned management service over the local Unix socket. The CLI does not open the service database.
+
+```sh
+v-sftp users list
+v-sftp users get 42
+v-sftp users disable 42 --yes
+v-sftp users enable 42 --yes
+v-sftp users permissions 42 --permissions r,l --yes
+v-sftp users create --username alice --display-name "Alice Example" --group staff --public-key-file ./alice.pub --yes
+printf '%s' "$SFTP_INITIAL_PASSWORD" | v-sftp users create --username bob --display-name "Bob Example" --group staff --password-stdin --yes
+```
+
+Permission letters are `r`ead, `l`ist, `w`rite and delete (`x`); `none` revokes all four. Creation defaults to read+list. Passwords are accepted only through standard input, never as command-line arguments or environment-derived CLI flags. Public keys are read from a bounded file. Account changes prompt on a terminal; automation must explicitly pass `--yes`.
+
+Pass `--request-id ID` to bind a mutation to a caller-generated idempotency key. Reuse the same ID and identical command when retrying after an interrupted response; use a new ID for a different operation. Combine this with `--json` for machine-readable success and error envelopes. Request IDs are echoed in the CLI response.
+
 ### Command-line administration
 
 The non-interactive CLI is intended for operators and automation. It shares the daemon's local administrative socket for connection telemetry and log retrieval; it does not access the database directly.

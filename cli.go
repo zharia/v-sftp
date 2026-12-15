@@ -65,7 +65,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
   h:=probeHealth(ctx,healthURL()+path);data=h;output=fmt.Sprintf("%s (HTTP %d)",h["status"],h["http_status"]);if h["status"]!=expected{code=2}
  default:return cliUsageError(stdout,stderr,opts,"unknown command: "+args[0]+" (run 'v-sftp help')")
  }
- if opts["json"].(bool){writeCLIEnvelope(stdout,map[string]interface{}{"schema_version":cliSchemaVersion,"request_id":newRequestID(),"ok":true,"data":data,"error":nil})}else{fmt.Fprintln(stdout,output)}
+ if opts["json"].(bool){writeCLIEnvelope(stdout,map[string]interface{}{"schema_version":cliSchemaVersion,"request_id":cliResponseID(opts),"ok":true,"data":data,"error":nil})}else{fmt.Fprintln(stdout,output)}
  return code
 }
 func parseCLIOptions(args []string)(map[string]interface{},[]string,error){
@@ -73,6 +73,7 @@ func parseCLIOptions(args []string)(map[string]interface{},[]string,error){
  for i:=0;i<len(args);i++{switch args[i]{case "--json":o["json"]=true;case "--request-id":if i+1>=len(args){return o,nil,errors.New("--request-id requires a value")};i++;if !validCLIRequestID(args[i]){return o,nil,errors.New("--request-id must be 1-128 letters, digits, dot, underscore, colon or hyphen")};o["request_id"]=args[i];case "--output":if i+1>=len(args)||(args[i+1]!="json"&&args[i+1]!="text"){return o,nil,errors.New("--output must be json or text")};i++;o["json"]=args[i]=="json";default:rest=append(rest,args[i])}}
  return o,rest,nil
 }
+func cliResponseID(opts map[string]interface{})string{if value,ok:=opts["request_id"].(string);ok&&value!=""{return value};return newRequestID()}
 func writeCLIEnvelope(w io.Writer,e map[string]interface{}){_=json.NewEncoder(w).Encode(e)}
 func writeCLIError(w,stderr io.Writer,o map[string]interface{},code,msg string,retry bool){if o["json"].(bool){writeCLIEnvelope(w,map[string]interface{}{"schema_version":cliSchemaVersion,"request_id":newRequestID(),"ok":false,"data":nil,"error":map[string]interface{}{"code":code,"message":msg,"retryable":retry}})}else{fmt.Fprintln(stderr,"error:",msg)}}
 func cliUsageError(w,stderr io.Writer,o map[string]interface{},msg string)int{writeCLIError(w,stderr,o,"INVALID_ARGUMENT",msg,false);return 2}
@@ -142,12 +143,12 @@ func runUsersCLI(ctx context.Context,args []string,opts map[string]interface{})(
   yes:=len(args)==5&&args[4]=="--yes";if !confirmCLIAction(fmt.Sprintf("Replace user %d permissions with %s",id,permissionNames(perms)),yes,false){return nil,"",1,cliErr("CONFIRMATION_REQUIRED","permission replacement cancelled; non-interactive use requires --yes",false)}
   if err:=client.SetUserPermissions(ctx,id,perms);err!=nil{return nil,"",2,managementCLIError(err)}
   return map[string]interface{}{"id":id,"permissions":perms},fmt.Sprintf("User %d permissions set to %s.",id,permissionNames(perms)),0,nil
- case "create":return runCreateUserCLI(ctx,args[1:])
+ case "create":return runCreateUserCLI(ctx,args[1:],opts["request_id"].(string))
  default:return nil,"",2,cliErr("INVALID_ARGUMENT","unknown users command; use list, get, create, enable, disable or permissions",false)
  }
 }
 
-func runCreateUserCLI(ctx context.Context,args []string)(interface{},string,int,*cliCommandError){
+func runCreateUserCLI(ctx context.Context,args []string,requestID string)(interface{},string,int,*cliCommandError){
  values:=map[string]string{};yes:=false;passwordStdin:=false
  for i:=0;i<len(args);i++{
   switch args[i]{
@@ -165,7 +166,7 @@ func runCreateUserCLI(ctx context.Context,args []string)(interface{},string,int,
  if passwordStdin&&values["--public-key-file"]!=""{return nil,"",2,cliErr("INVALID_ARGUMENT","choose either --password-stdin or --public-key-file",false)}
  if !passwordStdin&&values["--public-key-file"]==""{return nil,"",2,cliErr("INVALID_ARGUMENT","one of --public-key-file or --password-stdin is required",false)}
  if !confirmCLIAction("Create account "+values["--username"],yes,passwordStdin){return nil,"",1,cliErr("CONFIRMATION_REQUIRED","account creation cancelled; non-interactive use requires --yes",false)}
- client:=admincontrol.NewClient(adminSocketPath())
+ client:=admincontrol.NewClient(adminSocketPath());client.RequestID=requestID
  if passwordStdin{
   raw,readErr:=io.ReadAll(io.LimitReader(os.Stdin,4097));if readErr!=nil{return nil,"",2,cliErr("INPUT_ERROR","could not read password from stdin",false)}
   if len(raw)>4096{return nil,"",2,cliErr("INPUT_TOO_LARGE","password input exceeds 4096 bytes",false)}
@@ -192,7 +193,7 @@ func confirmCLIAction(description string,yes,passwordInput bool)bool{
  return err==nil&&(strings.EqualFold(strings.TrimSpace(answer),"y")||strings.EqualFold(strings.TrimSpace(answer),"yes"))
 }
 func parsePermissionFlags(value string)(uint8,error){
- if strings.TrimSpace(value)==""{return 0,fmt.Errorf("permissions must be a comma-separated combination of r,l,w,x")}
+ if strings.EqualFold(strings.TrimSpace(value),"none"){return 0,nil};if strings.TrimSpace(value)==""{return 0,fmt.Errorf("permissions must be a comma-separated combination of r,l,w,x")}
  var bits uint8
  for _,part:=range strings.Split(strings.ToLower(value),","){switch strings.TrimSpace(part){case "r":bits|=1;case "l":bits|=2;case "w":bits|=4;case "x":bits|=8;default:return 0,fmt.Errorf("unsupported permission %q; use r,l,w,x",part)}}
  return bits,nil
