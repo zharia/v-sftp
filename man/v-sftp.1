@@ -1,45 +1,225 @@
 .TH V-SFTP 1 "December 2026" "v-sftp" "User Commands"
 .SH NAME
-v-sftp \- self-hosted SSH File Transfer Protocol server
+v-sftp \- self-hosted SSH File Transfer Protocol server and administration client
 .SH SYNOPSIS
 .B v-sftp
+.RI [ options ]
+.RI [ command ]
+.br
+.B v-sftp tui
+.br
+.B v-sftp mount-db-fuse
+.I USERNAME MOUNTPOINT
 .SH DESCRIPTION
 .B v-sftp
-starts an SSH server exposing the SFTP subsystem. It authenticates users with passwords or SSH public keys and confines each account to its configured virtual root. Storage may use the host filesystem or the SQLite/PostgreSQL-backed virtual filesystem.
+runs the SSH/SFTP service when invoked without a command. It authenticates users with passwords or SSH public keys and confines each account to its configured virtual root. Storage is selected for the service deployment: a host filesystem or the SQLite/PostgreSQL-backed virtual filesystem.
+.PP
+The same executable provides an operator CLI, an interactive terminal UI (TUI), and a stdio Model Context Protocol (MCP) adapter. The CLI, TUI and MCP adapter are clients of the daemon-owned local management service; they do not independently modify the service database. The daemon must already be running for management operations.
 .PP
 A
 .B .env
-file in the current working directory is loaded when present. Process environment variables take precedence over file values.
+file in the current working directory is loaded when present. Process environment variables take precedence over values loaded from the file.
+.SH OPTIONS
+.TP
+.B --json
+Emit a versioned JSON response envelope on standard output.
+.TP
+.B --output json
+Select JSON output; equivalent to
+.BR --json .
+.TP
+.BI --request-id " ID"
+Attach a caller-generated idempotency key to a management mutation. IDs are 1 to 128 characters using letters, digits, dot, underscore, colon or hyphen. Reuse the same ID only when retrying the identical operation. The cache is in-memory and lasts only for the daemon's lifetime.
+.PP
+Global options may appear before or after the command. JSON mode keeps diagnostics off standard output. It is not applicable to
+.BR tui ,
+.BR mount-db-fuse ,
+or
+.BR mcp " serve" .
+.SH COMMANDS
+.TP
+.B version
+Print the executable version.
+.TP
+.B capabilities
+Print the machine-readable command and management capability contract, including schema versions, output formats and confirmation requirements.
+.TP
+.B status
+Report liveness, readiness, management-socket connectivity and active SSH connection count.
+.TP
+.B doctor
+Run read-only configuration, health, control-channel and storage checks. It does not repair or mutate service state.
+.TP
+.B config show
+Display an allowlisted subset of effective configuration. Database DSNs, credentials and key material are omitted.
+.TP
+.B storage status
+Report storage backend and health.
+.TP
+.B storage inspect
+Report supported storage usage and integrity metrics. Unsupported metrics are marked unavailable; this command does not reclaim leases, remove staging data, delete files or repair storage.
+.TP
+.B connections list
+List active SSH transports.
+.TP
+.B connections count
+Print the number of active SSH transports.
+.TP
+.BI "logs tail " [--lines N]
+Print recent log lines. The requested count must be between 1 and 200; the default is 100.
+.TP
+.B service health
+Probe the HTTP liveness endpoint.
+.TP
+.B service readiness
+Probe the HTTP readiness endpoint.
+.TP
+.B users list
+List credential-free account summaries.
+.TP
+.BI "users get " ID
+Show one account by its positive numeric ID.
+.TP
+.BI "users enable " ID " [" --yes ]
+Enable an account. Interactive use prompts for confirmation; non-interactive use requires
+.BR --yes .
+.TP
+.BI "users disable " ID " [" --yes ]
+Disable an account. This prevents future authentication; it does not disconnect already-established SSH transports.
+.TP
+.B users permissions ID --permissions PERMS [--yes]
+Replace the complete permission set for an account. PERMS is a comma-separated combination of
+.BR r ,
+.BR l ,
+.BR w ,
+and
+.BR x ;
+.B none
+revokes all permissions. This is replacement, not an additive update.
+.TP
+.B users create
+Create an account. Required options are
+.BR --username ,
+.BR --display-name ,
+and
+.BR --group .
+Choose exactly one authentication input:
+.B --public-key-file FILE
+or
+.BR --password-stdin .
+Optional
+.B --permissions PERMS
+sets the initial permission set (default:
+.BR r,l ).
+Non-interactive use requires
+.BR --yes .
+.TP
+.B mcp serve
+Run the MCP server over newline-delimited JSON-RPC on standard input and output. Intended to be launched as a child process by a local MCP host. The daemon must be running and the MCP process must be able to access its management socket.
+.TP
+.B tui
+Launch the interactive administration interface. It connects to the running daemon and provides overview, user administration, active-connection and recent-log views. It does not start or stop the SFTP daemon.
+.TP
+.BI "mount-db-fuse " USERNAME " " MOUNTPOINT
+Mount the named database-backed account root using Linux FUSE. See
+.BR v-sftp-mount-db-fuse (1).
+.SH PERMISSIONS
+The permission letters used by account administration map to the following bits:
+.RS
+.TP
+.B r
+Read (bit 1).
+.TP
+.B l
+List (bit 2).
+.TP
+.B w
+Write (bit 4).
+.TP
+.B x
+Delete (bit 8).
+.RE
 .SH CONFIGURATION
 .TP
 .B DB_TYPE
-Database driver: sqlite (default) or postgres.
+Database driver:
+.B sqlite
+(default) or
+.BR postgres .
 .TP
 .B DB_DSN
-Database path or PostgreSQL connection string. Default: ./data/sftp.db.
+Database path or PostgreSQL connection string. Default:
+.BR ./data/sftp.db .
 .TP
 .B LISTEN_ADDR
-TCP listener. Default: 0.0.0.0:2022.
+SSH/SFTP TCP listener. Default:
+.BR 0.0.0.0:2022 .
+The default binds all interfaces.
+.TP
+.B HEALTH_ADDR
+HTTP health listener address. Default:
+.BR 127.0.0.1:8081 .
+The service exposes
+.B /livez
+and
+.BR /readyz .
 .TP
 .B HOST_KEY_PATH
-SSH host private-key path. Generated on first start when absent; preserve it to retain server identity.
+SSH host private-key path. Default:
+.BR ./data/host_key .
+Generated on first start when absent; preserve it to retain server identity.
 .TP
 .B STORAGE_BACKEND
-filesystem (default) or database.
+.B filesystem
+(default) or
+.BR database .
 .TP
 .B BASE_FS_ROOT
-Base directory for filesystem-backed user roots. Default: ./data/fs.
+Base directory for filesystem-backed user roots. Default:
+.BR ./data/fs .
+Unused by the database backend.
 .TP
 .B LOG_PATH
-Rotating log file. Default: ./logs/sftp.log.
+Rotating log file. Default:
+.BR ./logs/sftp.log .
 .TP
 .B LOG_LEVEL
-info (default) or debug.
+.B info
+(default) or
+.BR debug .
+.TP
+.B ADMIN_SOCKET_PATH
+Path to the local Unix-domain management socket. Default:
+.BR ./data/admin.sock .
+The daemon creates the socket with mode 0600; a newly created parent directory has mode 0700. Set the same value for the daemon and its CLI/TUI/MCP clients when using a non-default path.
+.SH MANAGEMENT AND SECURITY
+The management protocol is local-only. On Linux, mutation attribution uses kernel-supplied
+.BR SO_PEERCRED ;
+platforms without supported peer credentials fail closed for mutations. Do not expose the socket over TCP or forward it through an untrusted network.
+.PP
+Mutating CLI commands require confirmation. Automation must pass
+.BR --yes .
+Use
+.B --request-id
+to make an identical retry safe within one daemon lifetime; this is not durable exactly-once processing. Credentials are excluded from management responses and audit records.
+.PP
+MCP password creation carries the password in tool arguments. MCP hosts may retain arguments in logs, traces or transcripts. Use only a trusted local MCP host and prefer public-key account creation where practical. The MCP adapter does not provide remote authentication or privilege elevation.
+.PP
+Use public-key authentication where practical. Restrict network exposure, protect the host key and database, and configure PostgreSQL TLS certificate verification for remote connections. Back up the database and any filesystem-backed user data consistently.
+.SH EXIT STATUS
+The operator CLI returns 0 when the command completes successfully, 2 for invalid arguments, unavailable control endpoints or an unhealthy result, and 1 when a confirmation-gated operation is cancelled or not confirmed. The server and TUI report startup/runtime failures through their process exit status.
 .SH FILES
+.TP
+.I .env
+Optional environment file loaded from the current working directory.
+.TP
 .I /etc/v-sftp/v-sftp.env
-is the optional environment file used by packaged Linux services.
-.SH SECURITY
-Use public-key authentication where practical. Restrict network exposure, protect the host key and database, and configure PostgreSQL TLS verification for remote connections. The default listener binds all interfaces.
+Optional environment file used by the packaged Linux service.
+.TP
+.I ./data/admin.sock
+Default local management socket.
 .SH SEE ALSO
-.BR v-sftp-mount-db-fuse (1)
-\n.\\\" Distribution artifacts are produced by the release workflow.\n
+.BR v-sftp-mount-db-fuse (1),
+.BR ssh (1),
+.BR sftp (1),
+.BR fusermount3 (1)
