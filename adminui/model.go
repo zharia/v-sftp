@@ -164,25 +164,30 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "1":
 			m.page = 0
+			m.creatingUser = false
 			m.confirmUserAction = false
 			m.editingPermissions = false
 		case "2":
 			m.page = 1
+			m.creatingUser = false
 			m.confirmUserAction = false
 			m.editingPermissions = false
 			return m, loadUsers(m.userService)
 		case "3":
 			m.page = 2
+			m.creatingUser = false
 			m.confirmUserAction = false
 			m.editingPermissions = false
 		case "4":
 			m.page = 3
+			m.creatingUser = false
 			m.confirmUserAction = false
 			m.editingPermissions = false
 			return m, loadLogs(m.controlAddr)
 		case "f":
 			m.logFilter = (m.logFilter + 1) % 4
 		case "r":
+			m.creatingUser = false
 			m.confirmUserAction = false
 			m.editingPermissions = false
 			return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadUsers(m.userService), loadLogs(m.controlAddr))
@@ -277,6 +282,7 @@ func (m model) View() tea.View {
 				b.WriteString(fmt.Sprintf("  %s %-18s %s\n", marker, label+":", safeCell(m.newUserFields[index], 80)))
 			}
 			b.WriteString("\n  Tab/Enter: next field  •  Ctrl+S: create  •  Esc: cancel\n")
+			if m.userActionStatus != "" { b.WriteString("  " + m.userActionStatus + "\n") }
 		} else {
 			b.WriteString("USER ACCOUNTS\n")
 			b.WriteString("  ID    USERNAME             DISPLAY NAME             GROUP          PERMISSIONS  STATE\n")
