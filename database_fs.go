@@ -240,6 +240,10 @@ type dbWriter struct {
 	name string
 	stageID string
 	chunks map[int64][]byte
+	// spareChunks reuses the bounded chunk buffers after their contents have
+	// been committed to staging. Total active plus spare buffers stays bounded
+	// by the writer's existing coalescing limit and one-chunk headroom.
+	spareChunks [][]byte
 	bufferedBytes int
 	hasStagedChunks bool
 	size int64
@@ -382,6 +386,9 @@ func (w *dbWriter) abortLocked() error {
 	if _, err := tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
 	if _, err := tx.Exec(w.fs.q("DELETE FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
 	if err := tx.Commit(); err != nil { return err }
+	w.chunks = nil
+	w.spareChunks = nil
+	w.bufferedBytes = 0
 	w.closed = true
 	w.fs.unregisterWriter(w)
 	return nil
@@ -413,7 +420,14 @@ func (w *dbWriter) flushStagedLocked() error {
 	}
 	if err := tx.Commit(); err != nil { return err }
 	w.hasStagedChunks = true
-	w.chunks = make(map[int64][]byte)
+	// The transaction has finished consuming these byte slices, so they may
+	// safely be recycled for later chunks in this same upload. Keep the map
+	// allocation and the bounded backing arrays rather than allocating a fresh
+	// 32 KiB buffer for every chunk after each staging flush.
+	for index, chunk := range w.chunks {
+		w.spareChunks = append(w.spareChunks, chunk)
+		delete(w.chunks, index)
+	}
 	w.bufferedBytes = 0
 	return nil
 }
@@ -514,7 +528,15 @@ func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 		if count > len(p)-consumed { count = len(p)-consumed }
 		chunk, exists := w.chunks[chunkIndex]
 		if !exists {
-			chunk = make([]byte, databaseFileChunkSize)
+			if spare := len(w.spareChunks); spare > 0 {
+				chunk = w.spareChunks[spare-1]
+				w.spareChunks = w.spareChunks[:spare-1]
+				// Recycled chunks may contain bytes from an earlier staging
+				// batch. Clear them before applying a partial or sparse write.
+				clear(chunk)
+			} else {
+				chunk = make([]byte, databaseFileChunkSize)
+			}
 			// A complete chunk overwrite needs no read. Partial writes must
 			// preserve bytes staged by earlier random-offset writes.
 			if chunkOffset != 0 || count != databaseFileChunkSize {
@@ -747,6 +769,7 @@ func (w *dbWriter) Close() error {
 	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
 	if err = tx.Commit(); err != nil { return err }
 	w.chunks = nil
+	w.spareChunks = nil
 	w.bufferedBytes = 0
 	w.closed = true
 	w.fs.unregisterWriter(w)
