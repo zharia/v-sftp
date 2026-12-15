@@ -184,3 +184,24 @@ cc -O2 -pthread \
 ```
 
 Keep the lwext4 commit, filesystem geometry, journal setting, RAM-disk size, compiler, and optimisation flags fixed between runs.
+
+
+## End-to-end SFTP protocol benchmarks over SQLite
+
+The separately dispatchable **SQLite-backed SFTP benchmarks** workflow measures the SFTP interface against the production SQLite database filesystem implementation. Unlike `BenchmarkStorage`, these cases send real SFTP client requests through `github.com/pkg/sftp`'s request server and the v-sftp `SftpHandler`; database operations, chunk staging, atomic publication on CLOSE, and SFTP request framing are included.
+
+The suite currently measures:
+
+- Uploads at 4 KiB, 32 KiB, 256 KiB, and 1 MiB (including CREATE, WRITE, and CLOSE/publication).
+- Downloads at the same sizes (including OPEN, READ, and CLOSE).
+- Metadata operations: STAT and directory listing.
+
+The benchmark server and client communicate over an in-process pipe. This intentionally isolates the SFTP protocol and storage path from SSH handshake/encryption and external network variability. The database is SQLite `:memory:` with one connection, so these results measure the database-backed SFTP path without disk-device latency; they must not be interpreted as SQLite-on-disk or network throughput. The existing storage benchmark suite remains responsible for comparing SQLite disk and memory storage primitives.
+
+Run locally with:
+
+```sh
+CGO_ENABLED=0 go test -tags=integration -run '^$' -bench '^BenchmarkSFTPDatabase' -benchmem -benchtime=2s -count=3 .
+```
+
+The dedicated workflow is manual-only and accepts `benchtime` and `count` inputs. It uploads the raw Go benchmark output as a 30-day artifact. New benchmark cases can be added under the `BenchmarkSFTPDatabase` name prefix without coupling this workload to the regular unit, integration, or end-to-end correctness workflows.
