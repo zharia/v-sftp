@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 )
@@ -90,6 +91,10 @@ func Listen(path string, snapshot func() Snapshot) (*Server, error) {
 					return
 				}
 				value := snapshot()
+				sort.Slice(value.Connections, func(i, j int) bool {
+					if value.Connections[i].ConnectedAt.Equal(value.Connections[j].ConnectedAt) { return value.Connections[i].RemoteAddr < value.Connections[j].RemoteAddr }
+					return value.Connections[i].ConnectedAt.Before(value.Connections[j].ConnectedAt)
+				})
 				if value.ObservedAt.IsZero() {
 					value.ObservedAt = time.Now().UTC()
 				}
