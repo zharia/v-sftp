@@ -92,14 +92,16 @@ func schema(properties map[string]any,required ...string)map[string]any{
 func stringProp(description string)map[string]any{return map[string]any{"type":"string","description":description}}
 func integerProp(description string)map[string]any{return map[string]any{"type":"integer","minimum":1,"description":description}}
 func confirmationProp()map[string]any{return map[string]any{"type":"boolean","const":true,"description":"Must be true to authorize this mutation."}}
+func requestIDProp()map[string]any{return map[string]any{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]+$","description":"Optional caller-generated idempotency key. Reuse it only for an identical retry."}}
+func (s *Server) clientFor(args map[string]json.RawMessage)*admincontrol.Client{client:=*s.client;if raw,ok:=args["request_id"];ok{var id string;if json.Unmarshal(raw,&id)==nil{client.RequestID=id}};return &client}
 func toolDefinitions()[]map[string]any{
 	return []map[string]any{
 		{"name":"users_list","description":"List accounts. Credential material and filesystem paths are never returned.","inputSchema":schema(map[string]any{})},
 		{"name":"users_get","description":"Retrieve one account by numeric ID.","inputSchema":schema(map[string]any{"id":integerProp("Account ID")}, "id")},
-		{"name":"users_set_enabled","description":"Enable or disable an account. Does not terminate existing SSH transports. Requires explicit confirmation.","inputSchema":schema(map[string]any{"id":integerProp("Account ID"),"enabled":map[string]any{"type":"boolean"},"confirm":confirmationProp()},"id","enabled","confirm")},
-		{"name":"users_set_permissions","description":"Replace the complete permission bitset: read=1, list=2, write=4, delete=8. Requires explicit confirmation.","inputSchema":schema(map[string]any{"id":integerProp("Account ID"),"permissions":map[string]any{"type":"integer","minimum":0,"maximum":15},"confirm":confirmationProp()},"id","permissions","confirm")},
-		{"name":"users_create_public_key","description":"Create an account authenticated by one OpenSSH public key. Requires explicit confirmation.","inputSchema":schema(map[string]any{"username":stringProp("Unique account username"),"display_name":stringProp("Display name"),"group_name":stringProp("Group name"),"public_key":stringProp("Single OpenSSH public key"),"permissions":map[string]any{"type":"integer","minimum":0,"maximum":15,"default":3},"confirm":confirmationProp()},"username","display_name","group_name","public_key","confirm")},
-		{"name":"users_create_password","description":"Create a password-authenticated account. The password is transmitted in MCP tool arguments; only use a trusted local MCP client that protects arguments and transcripts. Requires explicit confirmation.","inputSchema":schema(map[string]any{"username":stringProp("Unique account username"),"display_name":stringProp("Display name"),"group_name":stringProp("Group name"),"password":stringProp("Initial password, 12-72 bytes"),"permissions":map[string]any{"type":"integer","minimum":0,"maximum":15,"default":3},"confirm":confirmationProp()},"username","display_name","group_name","password","confirm")},
+		{"name":"users_set_enabled","description":"Enable or disable an account. Does not terminate existing SSH transports. Requires explicit confirmation.","inputSchema":schema(map[string]any{"id":integerProp("Account ID"),"enabled":map[string]any{"type":"boolean"},"confirm":confirmationProp(),"request_id":requestIDProp()},"id","enabled","confirm")},
+		{"name":"users_set_permissions","description":"Replace the complete permission bitset: read=1, list=2, write=4, delete=8. Requires explicit confirmation.","inputSchema":schema(map[string]any{"id":integerProp("Account ID"),"permissions":map[string]any{"type":"integer","minimum":0,"maximum":15},"confirm":confirmationProp(),"request_id":requestIDProp()},"id","permissions","confirm")},
+		{"name":"users_create_public_key","description":"Create an account authenticated by one OpenSSH public key. Requires explicit confirmation.","inputSchema":schema(map[string]any{"username":stringProp("Unique account username"),"display_name":stringProp("Display name"),"group_name":stringProp("Group name"),"public_key":stringProp("Single OpenSSH public key"),"permissions":map[string]any{"type":"integer","minimum":0,"maximum":15,"default":3},"confirm":confirmationProp(),"request_id":requestIDProp()},"username","display_name","group_name","public_key","confirm")},
+		{"name":"users_create_password","description":"Create a password-authenticated account. The password is transmitted in MCP tool arguments; only use a trusted local MCP client that protects arguments and transcripts. Requires explicit confirmation.","inputSchema":schema(map[string]any{"username":stringProp("Unique account username"),"display_name":stringProp("Display name"),"group_name":stringProp("Group name"),"password":stringProp("Initial password, 12-72 bytes"),"permissions":map[string]any{"type":"integer","minimum":0,"maximum":15,"default":3},"confirm":confirmationProp(),"request_id":requestIDProp()},"username","display_name","group_name","password","confirm")},
 	}
 }
 func stringArg(args map[string]json.RawMessage,key string)(string,error){
@@ -132,13 +134,13 @@ func (s *Server) callTool(ctx context.Context,name string,args map[string]json.R
 		id,err:=intArg(args,"id",1,2147483647);if err!=nil{return nil,err}
 		raw,ok:=args["enabled"];if !ok{return nil,errors.New("missing enabled")}
 		var enabled bool;if err:=json.Unmarshal(raw,&enabled);err!=nil{return nil,errors.New("enabled must be boolean")}
-		if err:=s.client.SetUserDisabled(ctx,id,!enabled);err!=nil{return nil,err}
+		if err:=s.clientFor(args).SetUserDisabled(ctx,id,!enabled);err!=nil{return nil,err}
 		return map[string]any{"id":id,"enabled":enabled},nil
 	case "users_set_permissions":
 		if err:=confirm(args);err!=nil{return nil,err}
 		id,err:=intArg(args,"id",1,2147483647);if err!=nil{return nil,err}
 		permissions,err:=intArg(args,"permissions",0,15);if err!=nil{return nil,err}
-		if err:=s.client.SetUserPermissions(ctx,id,uint8(permissions));err!=nil{return nil,err}
+		if err:=s.clientFor(args).SetUserPermissions(ctx,id,uint8(permissions));err!=nil{return nil,err}
 		return map[string]any{"id":id,"permissions":permissions},nil
 	case "users_create_public_key":
 		if err:=confirm(args);err!=nil{return nil,err}
@@ -147,7 +149,7 @@ func (s *Server) callTool(ctx context.Context,name string,args map[string]json.R
 		group,err:=stringArg(args,"group_name");if err!=nil{return nil,err}
 		key,err:=stringArg(args,"public_key");if err!=nil{return nil,err}
 		permissions:=3;if _,ok:=args["permissions"];ok{permissions,err=intArg(args,"permissions",0,15);if err!=nil{return nil,err}}
-		id,err:=s.client.CreatePublicKeyUser(ctx,username,display,group,key,uint8(permissions))
+		id,err:=s.clientFor(args).CreatePublicKeyUser(ctx,username,display,group,key,uint8(permissions))
 		return map[string]any{"id":id,"username":username,"authentication":"public_key"},err
 	case "users_create_password":
 		if err:=confirm(args);err!=nil{return nil,err}
@@ -157,7 +159,7 @@ func (s *Server) callTool(ctx context.Context,name string,args map[string]json.R
 		password,err:=stringArg(args,"password");if err!=nil{return nil,err}
 		if len(password)<12||len(password)>72{return nil,errors.New("password must contain 12-72 bytes")}
 		permissions:=3;if _,ok:=args["permissions"];ok{permissions,err=intArg(args,"permissions",0,15);if err!=nil{return nil,err}}
-		id,err:=s.client.CreatePasswordUser(ctx,username,display,group,password,uint8(permissions))
+		id,err:=s.clientFor(args).CreatePasswordUser(ctx,username,display,group,password,uint8(permissions))
 		password=""
 		return map[string]any{"id":id,"username":username,"authentication":"password"},err
 	default:return nil,fmt.Errorf("unknown tool %q",name)

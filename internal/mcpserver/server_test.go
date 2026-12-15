@@ -48,8 +48,10 @@ func TestMCPToolCallsRequireConfirmationAndDelegate(t *testing.T){
 	}
 	rejected:=call("{\"id\":5,\"enabled\":false}")
 	if rejected["result"].(map[string]any)["isError"]!=true||f.disabled!=0{t.Fatal("unconfirmed mutation was not rejected")}
-	accepted:=call("{\"id\":5,\"enabled\":false,\"confirm\":true}")
+	accepted:=call("{\"id\":5,\"enabled\":false,\"confirm\":true,\"request_id\":\"mcp-disable-alice-1\"}")
 	if accepted["result"].(map[string]any)["isError"]!=false||f.disabled!=1||!f.users[0].Disabled{t.Fatal("confirmed mutation did not reach daemon service")}
+	retry:=call("{\"id\":5,\"enabled\":false,\"confirm\":true,\"request_id\":\"mcp-disable-alice-1\"}")
+	if retry["result"].(map[string]any)["isError"]!=false||f.disabled!=1{t.Fatal("identical MCP retry executed mutation more than once")}
 }
 func TestMCPMalformedAndOversizedInput(t *testing.T){
 	s,_:=setup(t)
