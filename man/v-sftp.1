@@ -164,6 +164,21 @@ The service exposes
 and
 .BR /readyz .
 .TP
+.B WEB_ADDR
+HTTP listener for the read-only browser file portal. Default:
+.BR 127.0.0.1:8082 .
+The portal is served at
+.BR /portal/ .
+The default listener binds loopback only; use a TLS-terminating reverse proxy for remote access. See
+.BR WEB_COOKIE_SECURE .
+.TP
+.B WEB_COOKIE_SECURE
+Set to
+.B true
+(default) to mark the portal session cookie Secure. Set to
+.B false
+only for local, non-production HTTP development.
+.TP
 .B HOST_KEY_PATH
 SSH host private-key path. Default:
 .BR ./data/host_key .
