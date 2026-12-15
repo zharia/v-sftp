@@ -270,14 +270,14 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 			return err
 		}
 	case SSH_FXP_SET_STAT:
-		// pkg/sftp routes handle-based FSETSTAT through Filecmd by pathname.
-		// Apply attributes to the staged writer while the upload is in flight.
-		if applied, setstatErr := h.applyActiveSetstat(path, r); applied { return setstatErr }
-		// Apply path-based Setstat attributes after a file has been published.
 		if !h.hasPermission(PermWrite) {
 			h.logger.Warnf("Setstat denied (write permission required) for user: %s", h.user.Username)
 			return os.ErrPermission
 		}
+		// pkg/sftp routes handle-based FSETSTAT through Filecmd by pathname.
+		// Apply attributes to the staged writer while the upload is in flight.
+		if applied, setstatErr := h.applyActiveSetstat(path, r); applied { return setstatErr }
+		// Apply path-based Setstat attributes after a file has been published.
 		attrs := r.Attributes()
 		attrFlags := r.AttrFlags()
 		if attrs == nil {
