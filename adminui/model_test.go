@@ -70,3 +70,15 @@ func TestFilterLogLinesBySeverity(t *testing.T) {
 		}
 	}
 }
+
+
+func TestMaskedSecretNeverExposesCredential(t *testing.T) {
+	secret := "correct horse battery staple"
+	got := maskedSecret(secret)
+	if got == "" || strings.Contains(got, "correct") || strings.Contains(got, secret) {
+		t.Fatalf("masked secret exposes credential: %q", got)
+	}
+	if got != strings.Repeat("•", 24) {
+		t.Fatalf("masked secret = %q, want 24 bullets", got)
+	}
+}
