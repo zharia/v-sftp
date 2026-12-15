@@ -187,7 +187,7 @@ func TestOpenSSHScpInterop(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	port := listener.Addr().(*net.TCPAddr).Port
-	cmd := exec.CommandContext(ctx, scpBinary, "-r", "-P", fmt.Sprint(port), "-i", clientKeyPath,
+	cmd := exec.CommandContext(ctx, scpBinary, "-p", "-r", "-P", fmt.Sprint(port), "-i", clientKeyPath,
 		"-oBatchMode=yes", "-oIdentitiesOnly=yes", "-oStrictHostKeyChecking=no",
 		"-oUserKnownHostsFile=/dev/null", "-oLogLevel=ERROR",
 		filepath.Join(base, "first.txt"), filepath.Join(base, "second.txt"),
