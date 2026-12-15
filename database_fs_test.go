@@ -1047,29 +1047,36 @@ func TestDatabaseWriterDefersExactBufferBoundaryFlush(t *testing.T) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
 	if staged != 0 { t.Fatalf("staging rows at exact buffer boundary = %d, want 0", staged) }
 
-	if n, err := w.WriteAt([]byte{0x5a}, databaseWriteBufferLimit); err != nil || n != 1 {
-		t.Fatalf("post-boundary WriteAt = %d/1, %v", n, err)
+	secondChunk := bytes.Repeat([]byte{0x3c}, databaseFileChunkSize)
+	if n, err := w.WriteAt(secondChunk, databaseWriteBufferLimit); err != nil || n != len(secondChunk) {
+		t.Fatalf("buffer-overflow WriteAt = %d/%d, %v", n, len(secondChunk), err)
+	}
+	if w.hasStagedChunks {
+		t.Fatal("writer flushed before the bounded one-chunk headroom was consumed")
+	}
+	if n, err := w.WriteAt([]byte{0x5a}, databaseWriteBufferLimit+databaseFileChunkSize); err != nil || n != 1 {
+		t.Fatalf("post-overflow WriteAt = %d/1, %v", n, err)
 	}
 	if !w.hasStagedChunks {
-		t.Fatal("writer did not flush the full buffer when additional data arrived")
+		t.Fatal("writer did not flush once the bounded buffer was exceeded")
 	}
 	if err := db.QueryRow("SELECT COUNT(*) FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?", fs.userID, w.stageID).Scan(&staged); err != nil { t.Fatal(err) }
-	if staged != databaseWriteBufferLimit/databaseFileChunkSize {
-		t.Fatalf("staged chunks after overflow = %d, want %d", staged, databaseWriteBufferLimit/databaseFileChunkSize)
+	if staged != databaseWriteBufferLimit/databaseFileChunkSize+1 {
+		t.Fatalf("staged chunks after overflow = %d, want %d", staged, databaseWriteBufferLimit/databaseFileChunkSize+1)
 	}
 
 	if err := w.Close(); err != nil { t.Fatal(err) }
 	info, err := fs.stat("buffer-boundary.bin")
 	if err != nil { t.Fatal(err) }
-	if info.Size() != int64(databaseWriteBufferLimit+1) {
-		t.Fatalf("published size = %d, want %d", info.Size(), databaseWriteBufferLimit+1)
+	if info.Size() != int64(databaseWriteBufferLimit+databaseFileChunkSize+1) {
+		t.Fatalf("published size = %d, want %d", info.Size(), databaseWriteBufferLimit+databaseFileChunkSize+1)
 	}
 	reader, err := fs.read("buffer-boundary.bin")
 	if err != nil { t.Fatal(err) }
 	first := make([]byte, 1)
 	last := make([]byte, 1)
 	if _, err := reader.ReadAt(first, 0); err != nil { t.Fatal(err) }
-	if _, err := reader.ReadAt(last, databaseWriteBufferLimit); err != nil { t.Fatal(err) }
+	if _, err := reader.ReadAt(last, databaseWriteBufferLimit+databaseFileChunkSize); err != nil { t.Fatal(err) }
 	if first[0] != 0xa5 || last[0] != 0x5a {
 		t.Fatalf("published boundary bytes = %#x/%#x, want %#x/%#x", first[0], last[0], 0xa5, 0x5a)
 	}
