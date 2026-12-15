@@ -254,11 +254,9 @@ func main() {
 			}
 			_ = conn.SetDeadline(time.Time{})
 			activeMu.Lock()
-			activeConnections[conn] = admincontrol.ConnectionSummary{
-				Username: sshConn.Permissions.Extensions["username"],
-				RemoteAddr: conn.RemoteAddr().String(),
-				ConnectedAt: time.Now().UTC(),
-			}
+			connection := activeConnections[conn]
+			connection.Username = sshConn.Permissions.Extensions["username"]
+			activeConnections[conn] = connection
 			activeMu.Unlock()
 			logger.Infof("New SSH connection from %s (%s)", sshConn.RemoteAddr(), sshConn.ClientVersion())
 			// Discard global requests
