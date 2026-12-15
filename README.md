@@ -405,6 +405,26 @@ Issues and improvements are welcome. Please include reproducible steps, relevant
 
 MIT — see [LICENSE](LICENSE).
 
+## Run the latest release automatically
+
+The `scripts/v-sftp-up` launcher checks GitHub Releases each time it is run. It downloads a newer standalone executable only when needed, verifies its SHA-256 checksum, caches versioned binaries beneath `~/.local/share/v-sftp`, and starts the daemon. It supports Linux and macOS on amd64 and arm64.
+
+Install the launcher once:
+
+```sh
+mkdir -p ~/.local/bin
+cp scripts/v-sftp-up ~/.local/bin/v-sftp-up
+chmod 0755 ~/.local/bin/v-sftp-up
+```
+
+Then start (or update and start) the service with:
+
+```sh
+v-sftp-up
+```
+
+The launcher invokes `v-sftp serve`. Additional arguments are passed to the service command. Ensure `~/.local/bin` is on your `PATH`. It requires Bash, curl, jq, and a SHA-256 utility (`sha256sum` or `shasum`). Existing configuration and persistent data remain outside the release cache.
+
 ## Download a compiled release
 
 Ready-to-run, **standalone executables** are published on the [GitHub Releases page](https://github.com/zharia/v-sftp/releases/latest). Each platform asset is the application binary itself—not an archive or installer. The Go runtime, SQLite driver, administrative TUI, MCP adapter, and web portal assets are compiled or embedded into that executable. No Go installation or separate application files are required.
