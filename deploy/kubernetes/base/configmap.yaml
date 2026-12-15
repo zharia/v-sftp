@@ -10,6 +10,7 @@ data:
   HEALTH_ADDR: "0.0.0.0:8081"
   WEB_ADDR: "0.0.0.0:8082"
   WEB_COOKIE_SECURE: "true"
+  WEB_SIGNUP_ENABLED: "false"
   HOST_KEY_PATH: "/var/lib/v-sftp/host_key"
   BASE_FS_ROOT: "/var/lib/v-sftp/files"
   LOG_PATH: "/var/lib/v-sftp/logs/sftp.log"
