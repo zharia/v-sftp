@@ -162,8 +162,15 @@ func TestPortalFilesystemListingReturnsUploadedFiles(t *testing.T) {
 	_ = dir.Close()
 	_ = root.Close()
 	if readErr != nil { t.Fatal(readErr) }
+	osEntries, osErr := os.ReadDir(userRoot)
+	if osErr != nil { t.Fatal(osErr) }
+	file, fileErr := openExistingUserFilesystemRoot(&User{Username: "zharia", RootPath: userRoot})
+	if fileErr != nil { t.Fatal(fileErr) }
+	openedFile, openErr := file.Open("atmospheric-stratus-42819.png")
+	if openErr == nil { _ = openedFile.Close() }
+	_ = file.Close()
 	if len(rootEntries) != 1 || rootEntries[0].Name() != "atmospheric-stratus-42819.png" {
-		t.Fatalf("confined filesystem root sees %d entries (%v), expected uploaded file; root=%q", len(rootEntries), rootEntries, userRoot)
+		t.Fatalf("confined filesystem root sees %d entries (%v), os.ReadDir sees %d, root file open error=%v; root=%q", len(rootEntries), rootEntries, len(osEntries), openErr, userRoot)
 	}
 
 	db, err := sql.Open("sqlite", ":memory:")
