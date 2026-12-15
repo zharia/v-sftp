@@ -38,6 +38,7 @@ func (f *cliManagementFixture) CreatePublicKeyUser(_ context.Context,username,di
 func (f *cliManagementFixture) CreatePasswordUser(_ context.Context,username,displayName,groupName,password string,perms uint8)(int,error){
 	f.createCalls++;f.users=append(f.users,admin.UserSummary{ID:43,Username:username,DisplayName:displayName,GroupName:groupName,Perms:perms});return 43,nil
 }
+func (f *cliManagementFixture) InspectStorage(context.Context)(admincontrol.StorageReport,error){return admincontrol.StorageReport{Backend:"filesystem",DatabaseStatus:"connected",FilesystemRootStatus:"available"},nil}
 
 func withCLIManagement(t *testing.T,fixture *cliManagementFixture)string{
 	t.Helper()

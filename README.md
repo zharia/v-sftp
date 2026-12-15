@@ -168,6 +168,7 @@ Available tools:
 - `users_set_permissions`
 - `users_create_public_key`
 - `users_create_password`
+- `storage_status`, `storage_inspect` (read-only diagnostics)
 
 Every mutation requires `confirm: true`. Permission replacement uses the complete bitset (read=1, list=2, write=4, delete=8). The adapter never accesses the database directly and returns no password hashes, public keys, or filesystem paths.
 
