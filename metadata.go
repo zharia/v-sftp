@@ -2,17 +2,17 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"mime"
 	"net/http"
 	"os"
 	"path"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -149,6 +149,3 @@ func (p *webPortal) metadata(w http.ResponseWriter, r *http.Request) {
 	portalJSON(w, http.StatusOK, result)
 }
 
-var _ = fmt.Sprintf
-var _ = strconv.Itoa
-var _ = json.Valid
