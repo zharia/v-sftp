@@ -34,6 +34,7 @@ type telemetryMsg struct {
 
 type UserService interface {
 	ListUsers(context.Context) ([]admin.UserSummary, error)
+	SetUserDisabled(context.Context, int, bool) error
 }
 
 type usersMsg struct {
@@ -42,6 +43,8 @@ type usersMsg struct {
 }
 
 type logsMsg struct { lines []string; err error }
+
+type userActionMsg struct { username string; disabled bool; err error }
 
 type model struct {
 	listenAddr string
@@ -58,6 +61,9 @@ type model struct {
 	logs       []string
 	logsErr    string
 	logFilter int
+	selectedUser int
+	confirmUserAction bool
+	userActionStatus string
 	userService UserService
 	page       int
 	width      int
@@ -87,6 +93,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c", "esc":
 			return m, tea.Quit
+		case "up", "k":
+			if m.page == 1 && m.selectedUser > 0 { m.selectedUser-- }
+		case "down", "j":
+			if m.page == 1 && m.selectedUser+1 < len(m.users) { m.selectedUser++ }
+		case "d":
+			if m.page == 1 && len(m.users) > 0 { m.confirmUserAction = true; m.userActionStatus = "" }
+		case "n":
+			m.confirmUserAction = false
+		case "y":
+			if m.page == 1 && m.confirmUserAction && m.selectedUser >= 0 && m.selectedUser < len(m.users) {
+				user := m.users[m.selectedUser]
+				m.confirmUserAction = false
+				m.userActionStatus = "Updating account status…"
+				return m, setUserDisabled(m.userService, user.ID, !user.Disabled, user.Username)
+			}
 		case "1":
 			m.page = 0
 		case "2":
@@ -112,12 +133,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.connections = msg.snapshot.Connections
 			m.controlStatus = "connected"
 		}
+	case userActionMsg:
+		if msg.err != nil { m.userActionStatus = "Account update failed; inspect daemon logs" } else {
+			if msg.disabled { m.userActionStatus = "Disabled account " + safeCell(msg.username, 48) } else { m.userActionStatus = "Enabled account " + safeCell(msg.username, 48) }
+			return m, loadUsers(m.userService)
+		}
 	case logsMsg:
 		m.logs = msg.lines
 		m.logsErr = ""
 		if msg.err != nil { m.logsErr = "log file unavailable; inspect daemon configuration" }
 	case usersMsg:
 		m.users = msg.users
+		if m.selectedUser >= len(m.users) { m.selectedUser = max(0, len(m.users)-1) }
 		m.usersErr = ""
 		if msg.err != nil {
 			m.usersErr = "check database connectivity and application logs"
@@ -175,14 +202,21 @@ func (m model) View() tea.View {
 		} else if len(m.users) == 0 {
 			b.WriteString("  No user accounts found.\n")
 		} else {
-			for _, user := range m.users {
+			for index, user := range m.users {
 				state := "enabled"
-				if user.Disabled {
-					state = "disabled"
-				}
-				b.WriteString(fmt.Sprintf("  %-4d  %-19s  %-24s  %-13s  %-11s  %s\n",
-					user.ID, safeCell(user.Username, 19), safeCell(user.DisplayName, 24), safeCell(user.GroupName, 13), permissionLabel(user.Perms), state))
+				if user.Disabled { state = "disabled" }
+				marker := " "
+				if index == m.selectedUser { marker = ">" }
+				b.WriteString(fmt.Sprintf("%s %-4d  %-19s  %-24s  %-13s  %-11s  %s\n",
+					marker, user.ID, safeCell(user.Username, 19), safeCell(user.DisplayName, 24), safeCell(user.GroupName, 13), permissionLabel(user.Perms), state))
 			}
+			if m.confirmUserAction && m.selectedUser < len(m.users) {
+				user := m.users[m.selectedUser]
+				action := "disable"
+				if user.Disabled { action = "enable" }
+				b.WriteString(fmt.Sprintf("\n  Confirm %s account %q?  y = confirm, n = cancel\n", action, safeCell(user.Username, 48)))
+			}
+			if m.userActionStatus != "" { b.WriteString("  " + m.userActionStatus + "\n") }
 		}
 	} else {
 		b.WriteString("OVERVIEW\n")
@@ -203,7 +237,7 @@ func (m model) View() tea.View {
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("1 overview  •  2 users  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
+	b.WriteString("1 overview  •  2 users  •  ↑/↓ select  •  d disable/enable  •  y confirm  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
@@ -337,4 +371,14 @@ func filterLogLines(lines []string, filter int) []string {
 		}
 	}
 	return result
+}
+
+func setUserDisabled(service UserService, id int, disabled bool, username string) tea.Cmd {
+	return func() tea.Msg {
+		if service == nil { return userActionMsg{username: username, disabled: disabled, err: fmt.Errorf("user service unavailable")} }
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		err := service.SetUserDisabled(ctx, id, disabled)
+		return userActionMsg{username: username, disabled: disabled, err: err}
+	}
 }
