@@ -17,7 +17,6 @@ RUN apk add --no-cache ca-certificates tzdata \
     && chown -R 10001:10001 /var/lib/v-sftp
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /out/v-sftp /usr/local/bin/v-sftp
-COPY --from=build --chown=10001:10001 /src/sqlite_ddl.sql /src/postgres_ddl.sql ./
 ENV LISTEN_ADDR=0.0.0.0:2022 \
     HEALTH_ADDR=0.0.0.0:8081 \
     HOST_KEY_PATH=/var/lib/v-sftp/host_key \
