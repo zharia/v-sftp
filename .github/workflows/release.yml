@@ -79,6 +79,8 @@ jobs:
           args: check
 
       - name: Verify source
+        env:
+          CGO_ENABLED: "0"
         run: |
           go test -short ./...
           go vet ./...
