@@ -2,16 +2,12 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
-	"fmt"
 	"strings"
 )
 
-// openUserFilesystemRoot opens the user's virtual root beneath BASE_FS_ROOT.
-// All subsequent filesystem operations must be performed relative to the
-// returned os.Root; absolute-path checks followed by ordinary os calls are
-// vulnerable to symlink and rename races.
 // openUserFilesystemRoot opens the user's virtual root beneath BASE_FS_ROOT.
 // All filesystem operations are performed relative to the returned os.Root.
 func openUserFilesystemRoot(user *User) (*os.Root, error) {
@@ -171,61 +167,3 @@ func createUserFilesystemRoot(username string) (string, error) {
 }
 
 
-// openExistingUserFilesystemRoot opens an already-provisioned user root without
-// creating directories. Browser portal reads must never provision storage as a
-// side effect of browsing.
-func openExistingUserFilesystemRoot(user *User) (*os.Root, error) {
-	if user == nil || strings.TrimSpace(user.Username) == "" || user.Username == "." || user.Username == ".." || filepath.Base(user.Username) != user.Username || strings.ContainsRune(user.Username, 92) || strings.ContainsRune(user.Username, 47) {
-		return nil, errors.New("invalid user filesystem identity")
-	}
-	baseAbs, err := filepath.Abs(getEnvOrDefault("BASE_FS_ROOT", "./data/fs"))
-	if err != nil { return nil, err }
-	base, err := os.OpenRoot(baseAbs)
-	if err != nil { return nil, err }
-	userPath := filepath.FromSlash(strings.TrimSpace(user.RootPath))
-	if userPath == "" { userPath = filepath.Join(baseAbs, user.Username) }
-	userAbs, err := filepath.Abs(userPath)
-	if err != nil { _ = base.Close(); return nil, err }
-	rel, err := filepath.Rel(baseAbs, userAbs)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		rel = user.Username
-	}
-	if rel == "." { _ = base.Close(); return nil, errors.New("user root cannot be the shared filesystem base") }
-	current := base
-	owned := make([]*os.Root, 0)
-	for _, component := range strings.Split(rel, string(filepath.Separator)) {
-		if component == "" || component == "." { continue }
-		info, statErr := current.Lstat(component)
-		if statErr != nil {
-			for _, opened := range owned { _ = opened.Close() }
-			_ = base.Close()
-			return nil, statErr
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			for _, opened := range owned { _ = opened.Close() }
-			_ = base.Close()
-			return nil, errors.New("user root path contains a symlink or non-directory component")
-		}
-		next, openErr := current.OpenRoot(component)
-		if openErr != nil {
-			for _, opened := range owned { _ = opened.Close() }
-			_ = base.Close()
-			return nil, openErr
-		}
-		openedInfo, statErr := next.Stat(".")
-		if statErr != nil || !os.SameFile(info, openedInfo) {
-			_ = next.Close()
-			for _, opened := range owned { _ = opened.Close() }
-			_ = base.Close()
-			if statErr != nil { return nil, statErr }
-			return nil, errors.New("user root changed while it was being opened")
-		}
-		owned = append(owned, next)
-		current = next
-	}
-	if len(owned) == 0 { _ = base.Close(); return nil, errors.New("user root cannot be the shared filesystem base") }
-	root := owned[len(owned)-1]
-	for _, opened := range owned[:len(owned)-1] { _ = opened.Close() }
-	_ = base.Close()
-	return root, nil
-}
