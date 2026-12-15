@@ -59,11 +59,10 @@ jobs:
           Subsystem sftp internal-sftp
           ForceCommand internal-sftp -d /tmp/v-sftp-openssh-root
           LogLevel VERBOSE
-          ErrorLog $RUNNER_TEMP/sshd/sshd.log
           EOF
           sudo mkdir -p /run/sshd
           sudo /usr/sbin/sshd -t -f "$RUNNER_TEMP/sshd/sshd_config"
-          sudo /usr/sbin/sshd -f "$RUNNER_TEMP/sshd/sshd_config"
+          sudo /usr/sbin/sshd -E "$RUNNER_TEMP/sshd/sshd.log" -f "$RUNNER_TEMP/sshd/sshd_config"
       - name: Start v-sftp with SQLite storage
         env:
           DB_TYPE: sqlite
