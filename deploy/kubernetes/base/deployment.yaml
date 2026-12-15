@@ -35,6 +35,9 @@ spec:
             - name: health
               containerPort: 8081
               protocol: TCP
+            - name: portal
+              containerPort: 8082
+              protocol: TCP
           envFrom:
             - configMapRef:
                 name: v-sftp-config
