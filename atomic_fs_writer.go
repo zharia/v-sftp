@@ -89,6 +89,30 @@ func (w *atomicFSWriter) WriteAt(p []byte, off int64) (int, error) {
 	return n, nil
 }
 
+// applySetstat applies handle-based SFTP attributes to the staged upload. The
+// final target is intentionally absent until CLOSE publishes the completed file.
+func (w *atomicFSWriter) applySetstat(attrs *sftp.FileStat, flags sftp.FileAttrFlags) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed { return os.ErrClosed }
+	if w.failed != nil { return w.failed }
+	if attrs == nil { return nil }
+	if flags.Size {
+		if attrs.Size > uint64(1<<63-1) { return os.ErrInvalid }
+		if err := w.file.Truncate(int64(attrs.Size)); err != nil { return err }
+	}
+	if flags.Permissions {
+		if err := w.file.Chmod(os.FileMode(attrs.Mode & 0o777)); err != nil { return err }
+	}
+	if flags.UidGid && (attrs.UID != 0 || attrs.GID != 0) {
+		if err := w.file.Chown(int(attrs.UID), int(attrs.GID)); err != nil { return err }
+	}
+	if flags.Acmodtime {
+		if err := w.root.Chtimes(w.temp, time.Unix(int64(attrs.Atime), 0), time.Unix(int64(attrs.Mtime), 0)); err != nil { return err }
+	}
+	return nil
+}
+
 func (w *atomicFSWriter) Sync() error {
 	w.mu.Lock(); defer w.mu.Unlock()
 	if w.closed { return os.ErrClosed }
