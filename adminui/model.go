@@ -27,7 +27,7 @@ type probeMsg probeResult
 
 type tickMsg time.Time
 
-type telemetryMsg struct { snapshot admincontrol.Snapshot; err error }
+type telemetryMsg struct {\n\tsnapshot admincontrol.Snapshot\n\terr error\n}
 
 type UserService interface {
 	ListUsers(context.Context) ([]admin.UserSummary, error)
@@ -145,8 +145,8 @@ func (m model) View() tea.View {
 		} else {
 			b.WriteString("  Last checked      awaiting first probe\n")
 		}
-		b.WriteString(fmt.Sprintf("  Active transports %d\\n", m.activeConnections))
-		b.WriteString(fmt.Sprintf("  Admin channel     %s\\n\\n", statusLabel(m.controlStatus)))
+		b.WriteString(fmt.Sprintf("  Active transports %d\n", m.activeConnections))
+		b.WriteString(fmt.Sprintf("  Admin channel     %s\n\n", statusLabel(m.controlStatus)))
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
