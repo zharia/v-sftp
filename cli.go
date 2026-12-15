@@ -34,8 +34,8 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
   data=map[string]string{"version":cliVersion};output="v-sftp "+cliVersion
  case "capabilities":
   if len(args)!=1{return cliUsageError(stdout,stderr,opts,"usage: v-sftp capabilities")}
-  data=map[string]interface{}{"schema_version":cliSchemaVersion,"read_only":true,"management_schema_version":admincontrol.ProtocolVersion,"management_operations":[]string{"users.list","users.set_disabled","users.set_permissions","users.create_public_key","users.create_password"},"commands":[]string{"version","capabilities","status","doctor","config show","users list","users get","users create","users enable","users disable","users permissions","connections list","connections count","logs tail","service health","service readiness"},"output_formats":[]string{"text","json"},"management_transport":"unix-domain-socket"}
-  output="Read-only operational CLI; JSON output and Unix-socket telemetry are available."
+  data=map[string]interface{}{"schema_version":cliSchemaVersion,"read_only":false,"management_schema_version":admincontrol.ProtocolVersion,"mutations_require_confirmation":true,"password_input":"stdin-only","caller_request_ids":true,"management_operations":[]string{"users.list","users.set_disabled","users.set_permissions","users.create_public_key","users.create_password"},"commands":[]string{"version","capabilities","status","doctor","config show","users list","users get","users create","users enable","users disable","users permissions","connections list","connections count","logs tail","service health","service readiness"},"output_formats":[]string{"text","json"},"management_transport":"unix-domain-socket"}
+  output="Operational and account-administration CLI; mutations use the daemon management socket."
  case "users":
   userData,userOutput,userCode,userErr:=runUsersCLI(ctx,args[1:],opts)
   if userErr!=nil{writeCLIError(stdout,stderr,opts,userErr.code,userErr.message,userErr.retryable);return userCode}
