@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode"
 
+	"codelabs.co.zm/v-sftp/internal/admin"
+
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -24,17 +26,8 @@ type probeMsg probeResult
 
 type tickMsg time.Time
 
-type UserSummary struct {
-	ID          int
-	Username    string
-	DisplayName string
-	GroupName   string
-	Perms       uint8
-	Disabled    bool
-}
-
 type UserService interface {
-	ListUsers(context.Context) ([]UserSummary, error)
+	ListUsers(context.Context) ([]admin.UserSummary, error)
 }
 
 type usersMsg struct {
