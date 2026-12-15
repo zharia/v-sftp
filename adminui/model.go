@@ -135,7 +135,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if m.page == 1 && m.editingPermissions {
+		if (m.page == 1 || m.page == 4) && m.editingPermissions {
 			switch msg.String() {
 			case "r": m.stagedPermissions ^= 1
 			case "l": m.stagedPermissions ^= 2
@@ -154,14 +154,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch msg.String() {
-		case "q", "ctrl+c", "esc":
+		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "esc", "b":
+			if m.page == 4 {
+				m.page = 1
+				m.confirmUserAction = false
+				m.editingPermissions = false
+			} else {
+				return m, tea.Quit
+			}
+		case "enter":
+			if m.page == 1 && !m.creatingUser && !m.confirmUserAction && !m.editingPermissions && m.selectedUser >= 0 && m.selectedUser < len(m.users) {
+				m.page = 4
+				m.userActionStatus = ""
+			}
 		case "up", "k":
 			if m.page == 1 && m.selectedUser > 0 { m.selectedUser-- }
 		case "down", "j":
 			if m.page == 1 && m.selectedUser+1 < len(m.users) { m.selectedUser++ }
 		case "d":
-			if m.page == 1 && len(m.users) > 0 && !m.editingPermissions { m.confirmUserAction = true; m.userActionStatus = "" }
+			if (m.page == 1 || m.page == 4) && len(m.users) > 0 && m.selectedUser >= 0 && m.selectedUser < len(m.users) && !m.editingPermissions { m.confirmUserAction = true; m.userActionStatus = "" }
 		case "a":
 			if m.page == 1 && !m.creatingUser {
 				m.creatingUser = true
@@ -173,7 +186,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.userActionStatus = ""
 			}
 		case "p":
-			if m.page == 1 && len(m.users) > 0 {
+			if (m.page == 1 || m.page == 4) && len(m.users) > 0 && m.selectedUser >= 0 && m.selectedUser < len(m.users) {
 				m.confirmUserAction = false
 				m.editingPermissions = true
 				m.stagedPermissions = m.users[m.selectedUser].Perms
@@ -183,7 +196,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.confirmUserAction = false
 			m.editingPermissions = false
 		case "y":
-			if m.page == 1 && m.confirmUserAction && m.selectedUser >= 0 && m.selectedUser < len(m.users) {
+			if (m.page == 1 || m.page == 4) && m.confirmUserAction && m.selectedUser >= 0 && m.selectedUser < len(m.users) {
 				user := m.users[m.selectedUser]
 				m.confirmUserAction = false
 				m.userActionStatus = "Updating account status…"
@@ -299,6 +312,8 @@ func (m model) View() tea.View {
 				b.WriteString(fmt.Sprintf("  %-19s  %-30s  %s\n", safeCell(username, 19), safeCell(connection.RemoteAddr, 30), connection.ConnectedAt.Local().Format("15:04:05")))
 			}
 		}
+	} else if m.page == 4 {
+			m.renderUserDetails(&b)
 	} else if m.page == 1 {
 		if m.creatingUser {
 			labels := []string{"Username", "Display name", "Group name", "Public-key file"}
@@ -337,6 +352,7 @@ func (m model) View() tea.View {
 					b.WriteString(fmt.Sprintf("%s %-4d  %-19s  %-24s  %-13s  %-11s  %s\n",
 						marker, user.ID, safeCell(user.Username, 19), safeCell(user.DisplayName, 24), safeCell(user.GroupName, 13), permissionLabel(user.Perms), state))
 				}
+				b.WriteString("\n  Enter: open selected account details\n")
 				if m.editingPermissions && m.selectedUser < len(m.users) {
 					b.WriteString(fmt.Sprintf("\n  Edit permissions for %q: %s\n", safeCell(m.users[m.selectedUser].Username, 48), permissionLabel(m.stagedPermissions)))
 					b.WriteString("  r=read  l=list  w=write  x=delete; y=save, n=cancel\n")
@@ -369,10 +385,82 @@ func (m model) View() tea.View {
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("1 overview  •  2 users  •  a add account  •  ↑/↓ select  •  d disable/enable  •  p edit permissions  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
+	if m.page == 4 {
+		b.WriteString("b / Esc back to users  •  d enable/disable  •  p edit permissions  •  r refresh  •  q quit\n")
+	} else {
+		b.WriteString("1 overview  •  2 users  •  a add account  •  ↑/↓ select  •  Enter details  •  d disable/enable  •  p edit permissions  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
+	}
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
+}
+
+func (m model) renderUserDetails(b *strings.Builder) {
+	b.WriteString("USER ACCOUNT DETAILS\n")
+	if m.usersErr != "" {
+		b.WriteString("  User inventory unavailable: " + m.usersErr + "\n")
+		return
+	}
+	if m.selectedUser < 0 || m.selectedUser >= len(m.users) {
+		b.WriteString("  No account is selected. Return to the user inventory and select an account.\n")
+		return
+	}
+	user := m.users[m.selectedUser]
+	state := "ENABLED"
+	if user.Disabled { state = "DISABLED" }
+	b.WriteString("\n")
+	b.WriteString("  ACCOUNT IDENTITY\n")
+	b.WriteString("  ──────────────────────────────────────────────────────────\n")
+	b.WriteString(fmt.Sprintf("  Account ID       %d\n", user.ID))
+	b.WriteString(fmt.Sprintf("  Username         %s\n", safeCell(user.Username, 96)))
+	displayName := safeCell(user.DisplayName, 96)
+	if displayName == "" { displayName = "(not set)" }
+	b.WriteString(fmt.Sprintf("  Display name     %s\n", displayName))
+	groupName := safeCell(user.GroupName, 96)
+	if groupName == "" { groupName = "(not set)" }
+	b.WriteString(fmt.Sprintf("  Group            %s\n", groupName))
+	b.WriteString(fmt.Sprintf("  Account state    %s\n", state))
+	b.WriteString("\n  FILESYSTEM PERMISSIONS\n")
+	b.WriteString("  ──────────────────────────────────────────────────────────\n")
+	permissions := []struct { bit uint8; name string; description string }{
+		{1, "Read", "Read file contents"},
+		{2, "List", "List directory contents"},
+		{4, "Write", "Create and modify files"},
+		{8, "Delete", "Delete files and directories"},
+	}
+	for _, permission := range permissions {
+		granted := "DENIED"
+		if user.Perms&permission.bit != 0 { granted = "GRANTED" }
+		b.WriteString(fmt.Sprintf("  %-9s %-8s %s\n", permission.name, granted, permission.description))
+	}
+	b.WriteString(fmt.Sprintf("\n  Permission mask  %s (0x%02x)\n", permissionLabel(user.Perms), user.Perms))
+	b.WriteString("\n  LIVE SESSIONS\n")
+	b.WriteString("  ──────────────────────────────────────────────────────────\n")
+	matches := 0
+	for _, connection := range m.connections {
+		if connection.Username != user.Username { continue }
+		matches++
+		connected := "unknown"
+		if !connection.ConnectedAt.IsZero() { connected = connection.ConnectedAt.Local().Format("2006-01-02 15:04:05 MST") }
+		b.WriteString(fmt.Sprintf("  Remote address   %s\n", safeCell(connection.RemoteAddr, 96)))
+		b.WriteString(fmt.Sprintf("  Connected since  %s\n", connected))
+	}
+	if matches == 0 { b.WriteString("  No active SSH sessions for this account.\n") } else {
+		b.WriteString(fmt.Sprintf("  Active sessions  %d\n", matches))
+	}
+	b.WriteString("\n  CREDENTIALS & HOST PATHS\n")
+	b.WriteString("  ──────────────────────────────────────────────────────────\n")
+	b.WriteString("  Password hashes, public keys and host filesystem paths are intentionally excluded from the management interface.\n")
+	if m.confirmUserAction {
+		action := "disable"
+		if user.Disabled { action = "enable" }
+		b.WriteString(fmt.Sprintf("\n  Confirm %s account %q?  y = confirm, n = cancel\n", action, safeCell(user.Username, 48)))
+	}
+	if m.editingPermissions {
+		b.WriteString(fmt.Sprintf("\n  Edit permissions: %s\n", permissionLabel(m.stagedPermissions)))
+		b.WriteString("  r=read  l=list  w=write  x=delete; y=save, n=cancel\n")
+	}
+	if m.userActionStatus != "" { b.WriteString("  " + m.userActionStatus + "\n") }
 }
 
 func loadUsers(service UserService) tea.Cmd {
