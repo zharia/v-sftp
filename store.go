@@ -860,7 +860,7 @@ type storedPublicKey struct { Key ssh.PublicKey; Fingerprint string; AuthorizedK
 
 func parseStoredPublicKeys(raw string) ([]storedPublicKey, error) {
 	var keys []storedPublicKey
-	for _, line := range strings.Split(raw, "\\n") {
+	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line); if line == "" { continue }
 		key, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
 		if err != nil || key == nil || len(options) != 0 || strings.TrimSpace(string(rest)) != "" { return nil, fmt.Errorf("stored public-key configuration is invalid") }
@@ -870,7 +870,7 @@ func parseStoredPublicKeys(raw string) ([]storedPublicKey, error) {
 }
 
 func validateUserPublicKey(raw string) (storedPublicKey, error) {
-	if len(raw) == 0 || len(raw) > 16*1024 || strings.ContainsAny(raw, "\\r\\n") { return storedPublicKey{}, fmt.Errorf("provide one valid OpenSSH public key") }
+	if len(raw) == 0 || len(raw) > 16*1024 || strings.ContainsAny(raw, "\r\n") { return storedPublicKey{}, fmt.Errorf("provide one valid OpenSSH public key") }
 	keys, err := parseStoredPublicKeys(strings.TrimSpace(raw))
 	if err != nil || len(keys) != 1 { return storedPublicKey{}, fmt.Errorf("provide one valid OpenSSH public key without authorized_keys options") }
 	return keys[0], nil
@@ -887,7 +887,7 @@ func (s *UserStore) AddUserPublicKey(ctx context.Context, userID int, raw string
 	lines := make([]string, 0, len(existing)+1)
 	for _, item := range existing { if item.Fingerprint == key.Fingerprint { return fmt.Errorf("this SSH key is already registered") }; lines = append(lines, item.AuthorizedKey) }
 	lines = append(lines, key.AuthorizedKey)
-	if _, err = tx.ExecContext(ctx, "UPDATE sftp_users SET public_key = "+s.placeholder(1)+" WHERE id = "+s.placeholder(2), strings.Join(lines, "\\n"), userID); err != nil { return fmt.Errorf("save account public key: %w", err) }
+	if _, err = tx.ExecContext(ctx, "UPDATE sftp_users SET public_key = "+s.placeholder(1)+" WHERE id = "+s.placeholder(2), strings.Join(lines, "\n"), userID); err != nil { return fmt.Errorf("save account public key: %w", err) }
 	if err = tx.Commit(); err != nil { return fmt.Errorf("commit public-key update: %w", err) }; return nil
 }
 
@@ -900,7 +900,7 @@ func (s *UserStore) RemoveUserPublicKey(ctx context.Context, userID int, fingerp
 	lines := make([]string, 0, len(existing)); removed := false
 	for _, item := range existing { if item.Fingerprint == fingerprint { removed = true } else { lines = append(lines, item.AuthorizedKey) } }
 	if !removed { return sql.ErrNoRows }
-	var value any; if len(lines) > 0 { value = strings.Join(lines, "\\n") }
+	var value any; if len(lines) > 0 { value = strings.Join(lines, "\n") }
 	if _, err = tx.ExecContext(ctx, "UPDATE sftp_users SET public_key = "+s.placeholder(1)+" WHERE id = "+s.placeholder(2), value, userID); err != nil { return fmt.Errorf("save account public keys: %w", err) }
 	if err = tx.Commit(); err != nil { return fmt.Errorf("commit public-key update: %w", err) }; return nil
 }
