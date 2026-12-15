@@ -64,6 +64,21 @@ FUSE remains a separately gated capability. Host-level mounted acceptance, force
 - Startup, liveness and readiness probes.
 - Single-replica deployment profile with a Recreate strategy while shared-writer and host-key coordination remain gated.
 
+### Administration and agent integration
+
+The administration workstream adds a daemon-owned management plane intended to make the service operable by both people and automation without creating a second database authority.
+
+- **Interactive administration TUI:** service overview, credential-free user inventory, active SSH connections, recent logs, staged permission editing, and account creation.
+- **Operational CLI:** version and capability discovery, service status, doctor checks, configuration inspection, storage diagnostics, connection inventory, log tailing, and account administration.
+- **Machine-readable output:** versioned JSON envelopes with request correlation and structured errors; human diagnostics remain on standard error.
+- **Local management protocol:** bounded, versioned requests over a permission-restricted Unix socket. Linux mutation attribution uses kernel peer credentials, not a caller-supplied actor name.
+- **MCP adapter:** stdio JSON-RPC tools for account administration and read-only storage diagnostics. The adapter is a client of the daemon and never opens the database itself.
+- **Retry safety:** caller request IDs allow identical mutation retries to replay the original result during the daemon lifetime; reusing an ID with different content is rejected.
+
+Account mutations require confirmation in the CLI or MCP adapter. Passwords supplied to the CLI are read from standard input rather than command-line arguments. MCP password creation necessarily places the password in tool arguments, so it should be used only with a trusted local MCP host that protects tool arguments and transcripts. Disabling an account prevents future authentication; it does not terminate already-established SSH transports.
+
+This administration and agent integration is currently implemented on the `workstream/admin-tui` development branch. It is not represented as part of a released production build. See the [agent operations guide](AGENT_OPERATIONS.md) and [local management protocol](ADMIN_CONTROL_PROTOCOL.md).
+
 ## Why these choices matter
 
 | Benefit | Practical consequence |
@@ -88,7 +103,7 @@ Implemented does not mean production-approved. The current project posture is **
 | Filesystem backend | Implemented | Complete adversarial confinement and platform acceptance |
 | SQLite and PostgreSQL storage | Implemented | Complete cross-process lease, crash-recovery and parity gates |
 | Chunked I/O and staged publication | Implemented | Complete failure-injection and concurrent-writer evidence |
-| Health and readiness endpoints | Implemented | Extend operational monitoring and deployment acceptance |
+| Health and readiness endpoints | Implemented | Extend operational monitoring and deployment acceptance |\n| CLI, TUI, local management protocol and MCP adapter | Implemented on development workstream | Complete security review and release integration before general availability |\n| Storage diagnostics | Implemented on development workstream | Validate against supported deployment profiles and document remediation boundaries |
 | Graceful process shutdown | Implemented | Verify under real client/session and active-write termination |
 | OCI container | Build validated in CI | Publish and verify release images from main/tags |
 | Kubernetes manifests | Schema-validated in CI | Live-cluster install, upgrade, rollback and PVC restore acceptance |

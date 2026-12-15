@@ -2,9 +2,9 @@
 
 > **Project website:** [v-sftp — Keep the protocol. Choose the storage.](https://zharia.github.io/v-sftp/)
 >
-> **Production status:** not yet approved for production. Track the release gates in the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md). See [health and liveness probes](docs/HEALTH_CHECKS.md) for service monitoring.
+> **Production status:** not yet approved for production. Track the release gates in the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md). See [health and liveness probes](docs/HEALTH_CHECKS.md) for service monitoring, and [agent and CLI operations](docs/AGENT_OPERATIONS.md) for automation.
 >
-> Explore [capabilities, engineering progress and benefits](docs/FEATURES_AND_BENEFITS.md), [installation and distribution](docs/PACKAGING.md), [Kubernetes deployment](deploy/kubernetes/README.md), [database FUSE support](docs/DATABASE_FUSE.md), [health and liveness probes](docs/HEALTH_CHECKS.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap).
+> Explore [capabilities, engineering progress and benefits](docs/FEATURES_AND_BENEFITS.md), [installation and distribution](docs/PACKAGING.md), [Kubernetes deployment](deploy/kubernetes/README.md), [database FUSE support](docs/DATABASE_FUSE.md), [health and liveness probes](docs/HEALTH_CHECKS.md), [agent and CLI operations](docs/AGENT_OPERATIONS.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap).
 
 <p align="center">
   <strong>A practical, self-hosted SFTP service — with a database at its heart.</strong>
@@ -140,7 +140,7 @@ The TUI reads the configured health endpoint and database, displaying liveness/r
 
 ### Local management protocol
 
-The daemon owns account administration. The CLI and TUI communicate with it through the versioned, permission-restricted Unix socket; neither client independently updates SQL records. The protocol exposes credential-free user inventory and account mutations, uses Linux kernel peer credentials for mutation attribution, and emits daemon-side audit events. See [the protocol specification](docs/ADMIN_CONTROL_PROTOCOL.md) for envelopes, operations, bounds, idempotency and compatibility.
+The daemon owns account administration. The CLI and TUI communicate with it through the versioned, permission-restricted Unix socket; neither client independently updates SQL records. The protocol exposes credential-free user inventory and account mutations, uses Linux kernel peer credentials for mutation attribution, and emits daemon-side audit events. The CLI, TUI and MCP adapter share this authority rather than opening the database independently. See [the protocol specification](docs/ADMIN_CONTROL_PROTOCOL.md) for envelopes, operations, bounds, idempotency and compatibility, and the [agent operations guide](docs/AGENT_OPERATIONS.md) for command examples, JSON output, capabilities discovery and MCP setup.
 
 ### Model Context Protocol (MCP)
 
