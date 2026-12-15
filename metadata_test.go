@@ -39,7 +39,7 @@ func TestExtractPortalMetadataUsesNamedReaderForTextFormats(t *testing.T) {
 func TestExtractPortalMetadataPDFUsesLibrary(t *testing.T) {
 	data := metadataPDFFixture("/Title (Quarterly Figures) /Author (Finance Team) /Creator (Excel) /Producer (PDF Engine)")
 	info := metadataTestInfo{name: "report.pdf", size: int64(len(data)), mod: time.Unix(400, 0)}
-	got := extractPortalMetadata(bytes.NewReader(data), info, "report.pdf")
+	got := extractPortalMetadata(context.Background(), bytes.NewReader(data), info, "report.pdf")
 	if got.MIMEType != "application/pdf" || got.Category != "Document" {
 		t.Fatalf("PDF classification = %q / %q", got.MIMEType, got.Category)
 	}
