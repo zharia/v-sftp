@@ -87,6 +87,7 @@ func TestPortalServesMetadataJavaScript(t *testing.T) {
 
 func TestPortalMetadataFilesystemReadsAuthenticatedFile(t *testing.T) {
 	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
 	userRoot := filepath.Join(base, "metadata-user")
 	if err := os.MkdirAll(userRoot, 0750); err != nil {
 		t.Fatal(err)
