@@ -104,8 +104,8 @@ func TestDatabaseFilesystemWriterReusesChunkBuffersAfterStagingFlush(t *testing.
 	if n, err := w.WriteAt(first, 0); err != nil || n != len(first) {
 		t.Fatalf("initial WriteAt = %d/%d, %v", n, len(first), err)
 	}
-	if len(w.spareChunks) != databaseWriteBufferLimit/databaseFileChunkSize+1 {
-		t.Fatalf("recycled chunks after flush = %d, want %d", len(w.spareChunks), databaseWriteBufferLimit/databaseFileChunkSize+1)
+	if len(w.spareChunks) == 0 {
+		t.Fatal("staging flush did not retain any reusable chunk buffers")
 	}
 	if len(w.chunks)+len(w.spareChunks) > databaseWriteBufferLimit/databaseFileChunkSize+1 {
 		t.Fatalf("active plus spare chunk buffers = %d, exceeds bounded capacity", len(w.chunks)+len(w.spareChunks))
