@@ -12,11 +12,11 @@
         let
           pkgs = import nixpkgs { inherit system; };
           goPkgs = import nixpkgsGo127 { inherit system; };
-          package = pkgs.buildGoModule {
+          goBuild = pkgs.buildGoModule.override { go = goPkgs.go_1_27; };
+          package = goBuild {
             pname = "v-sftp";
             version = "0.1.0";
             src = self;
-            go = goPkgs.go_1_27;
             subPackages = [ "." ];
             # Fixed-output hash for the module dependency closure recorded by go.sum.
             vendorHash = pkgs.lib.fakeHash;
