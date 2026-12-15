@@ -10,13 +10,14 @@ The portal is deliberately read-only. It supports:
 - Browsing directories and viewing file names, types, sizes and modification times.
 - Searching and sorting the current directory.
 - Browsing a responsive photo gallery with image thumbnails and an immersive, keyboard-navigable viewer.\n- Previewing raster images, PDF documents, and plain-text formats inline.\n- Downloading individual files.
+- Managing multiple SSH public keys on the signed-in account, including fingerprint display and individual revocation.
 - Signing out and expiring server-side sessions.
 
-It does not support uploads, file or directory creation, renaming, moving, deletion, metadata changes, sharing, or account administration. The interface does not expose mutation controls, and the HTTP API has no mutation endpoints.
+The file workspace remains read-only: it does not support uploads, file or directory creation, renaming, moving, deletion, metadata changes, or sharing. The account owner can add and revoke their own SSH public keys from the account-security section.
 
 ## Authentication and permissions
 
-Portal sign-in uses the existing bcrypt password hash associated with the SFTP account. Disabled accounts and accounts without a password cannot sign in. SSH public-key authentication is not a browser-login mechanism.
+Portal sign-in uses the existing bcrypt password hash associated with the SFTP account. Disabled accounts and accounts without a password cannot sign in. SSH public-key authentication is not a browser-login mechanism. Signed-in users can manage up to 20 SSH public keys for SFTP authentication. Keys are stored as newline-delimited OpenSSH authorized-key entries; the portal displays SHA256 fingerprints and permits revocation of individual keys. Only one plain public-key line is accepted per submission; authorized_keys options are rejected. Key changes affect subsequent SSH authentication attempts and do not disconnect existing sessions.
 
 The account must have the List permission to enter the portal and browse directories. The Read permission is checked independently for every download. A user with List but without Read can browse metadata but cannot download file contents. All paths are resolved within the authenticated user's filesystem root or database user ID; a request cannot select another account's storage.
 
@@ -48,6 +49,9 @@ The reverse proxy should preserve the original Host header, forward requests to 
 | GET | /portal/api/config | Return non-secret portal feature configuration |
 | POST | /portal/api/login | Authenticate with username and password |
 | POST | /portal/api/signup | Create an account when `WEB_SIGNUP_ENABLED=true`; returns a signed-in session |
+| GET | /portal/api/ssh-keys | List the signed-in account's SSH key fingerprints and comments |
+| POST | /portal/api/ssh-keys | Add one SSH public key; requires X-CSRF-Token |
+| DELETE | /portal/api/ssh-keys | Revoke one key by fingerprint; requires X-CSRF-Token |
 | POST | /portal/api/logout | Invalidate the current session; requires X-CSRF-Token |
 | GET | /portal/api/me | Return the current account identity and CSRF token |
 | GET | /portal/api/files?path=... | List one directory |
