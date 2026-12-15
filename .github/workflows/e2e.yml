@@ -2,6 +2,7 @@ name: End-to-end acceptance
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   schedule:
     - cron: "41 3 * * 4"
