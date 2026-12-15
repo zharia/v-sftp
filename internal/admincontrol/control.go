@@ -57,6 +57,15 @@ type Server struct {
 }
 
 
+func sortConnections(connections []ConnectionSummary) {
+	sort.Slice(connections, func(i, j int) bool {
+		if connections[i].ConnectedAt.Equal(connections[j].ConnectedAt) {
+			return connections[i].RemoteAddr < connections[j].RemoteAddr
+		}
+		return connections[i].ConnectedAt.Before(connections[j].ConnectedAt)
+	})
+}
+
 func Listen(path string, snapshot func() Snapshot, logPath string) (*Server, error) {
 	return listen(path, snapshot, logPath, nil, nil)
 }
