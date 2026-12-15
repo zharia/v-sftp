@@ -119,18 +119,20 @@ func (m model) View() tea.View {
 	b.WriteString("v-sftp  /  ADMINISTRATION\n")
 	b.WriteString(strings.Repeat("━", max(1, min(m.width, 72))) + "\n\n")
 	if m.page == 2 {
-		b.WriteString("ACTIVE CONNECTIONS\\n")
-		b.WriteString("  USERNAME             REMOTE ADDRESS                  CONNECTED SINCE\\n")
-		b.WriteString("  ───────────────────  ──────────────────────────────  ────────────────────\\n")
+		b.WriteString("ACTIVE CONNECTIONS\n")
+		b.WriteString("  USERNAME             REMOTE ADDRESS                  CONNECTED SINCE\n")
+		b.WriteString("  ───────────────────  ──────────────────────────────  ────────────────────\n")
 		if m.controlStatus != "connected" {
-			b.WriteString("  Local admin channel unavailable.\\n")
+			b.WriteString("  Local admin channel unavailable.\n")
 		} else if len(m.connections) == 0 {
-			b.WriteString("  No active SSH transports.\\n")
+			b.WriteString("  No active SSH transports.\n")
 		} else {
 			for _, connection := range m.connections {
 				username := connection.Username
-				if username == "" { username = "(authenticating)" }
-				b.WriteString(fmt.Sprintf("  %-19s  %-30s  %s\\n", safeCell(username, 19), safeCell(connection.RemoteAddr, 30), connection.ConnectedAt.Local().Format("15:04:05")))
+				if username == "" {
+					username = "(authenticating)"
+				}
+				b.WriteString(fmt.Sprintf("  %-19s  %-30s  %s\n", safeCell(username, 19), safeCell(connection.RemoteAddr, 30), connection.ConnectedAt.Local().Format("15:04:05")))
 			}
 		}
 	} else if m.page == 1 {
