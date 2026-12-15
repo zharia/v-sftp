@@ -15,6 +15,7 @@ import (
  "strconv"
  "strings"
  "time"
+ "codelabs.co.zm/v-sftp/internal/admin"
  "codelabs.co.zm/v-sftp/internal/admincontrol"
 )
 
@@ -68,8 +69,8 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
  return code
 }
 func parseCLIOptions(args []string)(map[string]interface{},[]string,error){
- o:=map[string]interface{}{"json":false};rest:=make([]string,0,len(args))
- for i:=0;i<len(args);i++{switch args[i]{case "--json":o["json"]=true;case "--output":if i+1>=len(args)||(args[i+1]!="json"&&args[i+1]!="text"){return o,nil,errors.New("--output must be json or text")};i++;o["json"]=args[i]=="json";default:rest=append(rest,args[i])}}
+ o:=map[string]interface{}{"json":false,"request_id":""};rest:=make([]string,0,len(args))
+ for i:=0;i<len(args);i++{switch args[i]{case "--json":o["json"]=true;case "--request-id":if i+1>=len(args){return o,nil,errors.New("--request-id requires a value")};i++;if !validCLIRequestID(args[i]){return o,nil,errors.New("--request-id must be 1-128 letters, digits, dot, underscore, colon or hyphen")};o["request_id"]=args[i];case "--output":if i+1>=len(args)||(args[i+1]!="json"&&args[i+1]!="text"){return o,nil,errors.New("--output must be json or text")};i++;o["json"]=args[i]=="json";default:rest=append(rest,args[i])}}
  return o,rest,nil
 }
 func writeCLIEnvelope(w io.Writer,e map[string]interface{}){_=json.NewEncoder(w).Encode(e)}
@@ -105,7 +106,7 @@ func formatConnections(s admincontrol.Snapshot)string{if len(s.Connections)==0{r
 func formatDoctor(c []map[string]interface{})string{var b strings.Builder;for _,x:=range c{fmt.Fprintf(&b,"%s: %s",x["name"],x["status"]);if detail,ok:=x["detail"].(string);ok&&detail!=""{fmt.Fprintf(&b," (%s)",detail)};b.WriteByte('\n')};return strings.TrimRight(b.String(),"\n")}
 func formatConfig(c map[string]string)string{var b strings.Builder;for _,k:=range []string{"listen_addr","health_addr","admin_socket_path","storage_backend","db_type","log_path"}{fmt.Fprintf(&b,"%s=%s\n",k,c[k])};return strings.TrimRight(b.String(),"\n")}
 func printCLIHelp(w io.Writer,o map[string]interface{}){
- h:="v-sftp — SFTP service administration\n\nUsage: v-sftp [--json|--output json] <command> [arguments]\n\nCommands:\n  version                 Print version\n  capabilities            Describe supported commands and output contract\n  status                  Summarise service health and active connections\n  users list|get|create|enable|disable|permissions  Manage accounts\n  doctor                  Run read-only configuration and service checks\n  config show             Show non-secret effective configuration\n  connections list|count  Inspect active SSH transports\n  logs tail [--lines N]   Read up to 200 recent log lines\n  service health|readiness Probe HTTP health endpoints\n  tui                     Launch interactive administration TUI\n  mount-db-fuse ...       Mount a database-backed user root\n\nJSON mode emits one versioned envelope on stdout; diagnostics are not mixed into JSON."
+ h:="v-sftp — SFTP service administration\n\nUsage: v-sftp [--json|--output json] [--request-id ID] <command> [arguments]\n\nCommands:\n  version                 Print version\n  capabilities            Describe supported commands and output contract\n  status                  Summarise service health and active connections\n  users list|get|create|enable|disable|permissions  Manage accounts\n  doctor                  Run read-only configuration and service checks\n  config show             Show non-secret effective configuration\n  connections list|count  Inspect active SSH transports\n  logs tail [--lines N]   Read up to 200 recent log lines\n  service health|readiness Probe HTTP health endpoints\n  tui                     Launch interactive administration TUI\n  mount-db-fuse ...       Mount a database-backed user root\n\nJSON mode emits one versioned envelope on stdout; diagnostics are not mixed into JSON."
  if o["json"].(bool){writeCLIEnvelope(w,map[string]interface{}{"schema_version":cliSchemaVersion,"request_id":newRequestID(),"ok":true,"data":map[string]string{"help":h},"error":nil})}else{fmt.Fprintln(w,h)}
 }
 
@@ -114,7 +115,7 @@ func cliErr(code,message string,retryable bool)*cliCommandError{return &cliComma
 
 func runUsersCLI(ctx context.Context,args []string,opts map[string]interface{})(interface{},string,int,*cliCommandError){
  if len(args)==0{return nil,"",2,cliErr("INVALID_ARGUMENT","usage: v-sftp users list|get|create|enable|disable|permissions",false)}
- client:=admincontrol.NewClient(adminSocketPath())
+ client:=admincontrol.NewClient(adminSocketPath());client.RequestID=opts["request_id"].(string)
  switch args[0]{
  case "list":
   if len(args)!=1{return nil,"",2,cliErr("INVALID_ARGUMENT","usage: v-sftp users list",false)}
@@ -135,10 +136,10 @@ func runUsersCLI(ctx context.Context,args []string,opts map[string]interface{})(
   if err:=client.SetUserDisabled(ctx,id,disabled);err!=nil{return nil,"",2,managementCLIError(err)}
   return map[string]interface{}{"id":id,"disabled":disabled},fmt.Sprintf("User %d %s.",id,accountState(disabled)),0,nil
  case "permissions":
-  if len(args)!=5||args[2]!="--permissions"||args[4]!="--yes"{return nil,"",2,cliErr("INVALID_ARGUMENT","usage: v-sftp users permissions ID --permissions r,l,w,x --yes",false)}
+  if (len(args)!=4&&len(args)!=5)||args[2]!="--permissions"||(len(args)==5&&args[4]!="--yes"){return nil,"",2,cliErr("INVALID_ARGUMENT","usage: v-sftp users permissions ID --permissions r,l,w,x [--yes]",false)}
   id,err:=strconv.Atoi(args[1]);if err!=nil||id<=0{return nil,"",2,cliErr("INVALID_ARGUMENT","user ID must be a positive integer",false)}
   perms,err:=parsePermissionFlags(args[3]);if err!=nil{return nil,"",2,cliErr("INVALID_ARGUMENT",err.Error(),false)}
-  if !confirmCLIAction(fmt.Sprintf("Replace user %d permissions with %s",id,permissionNames(perms)),true,false){return nil,"",1,cliErr("CONFIRMATION_REQUIRED","permission replacement requires --yes",false)}
+  yes:=len(args)==5&&args[4]=="--yes";if !confirmCLIAction(fmt.Sprintf("Replace user %d permissions with %s",id,permissionNames(perms)),yes,false){return nil,"",1,cliErr("CONFIRMATION_REQUIRED","permission replacement cancelled; non-interactive use requires --yes",false)}
   if err:=client.SetUserPermissions(ctx,id,perms);err!=nil{return nil,"",2,managementCLIError(err)}
   return map[string]interface{}{"id":id,"permissions":perms},fmt.Sprintf("User %d permissions set to %s.",id,permissionNames(perms)),0,nil
  case "create":return runCreateUserCLI(ctx,args[1:])
@@ -182,6 +183,7 @@ func runCreateUserCLI(ctx context.Context,args []string)(interface{},string,int,
  return map[string]interface{}{"id":id,"username":values["--username"],"authentication":"public_key"},fmt.Sprintf("Created public-key account %s (id %d).",values["--username"],id),0,nil
 }
 
+func validCLIRequestID(value string)bool{if len(value)<1||len(value)>128{return false};for _,r:=range value{if !(r>='a'&&r<='z')&&!(r>='A'&&r<='Z')&&!(r>='0'&&r<='9')&&r!='.'&&r!='_'&&r!=':'&&r!='-'{return false}};return true}
 func confirmCLIAction(description string,yes,passwordInput bool)bool{
  if yes{return true};if passwordInput{return false}
  info,err:=os.Stdin.Stat();if err!=nil||info.Mode()&os.ModeCharDevice==0{return false}

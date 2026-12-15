@@ -174,7 +174,7 @@ func writeProtocol(w io.Writer,r protocolResponse)error{
 	enc:=json.NewEncoder(w);return enc.Encode(r)
 }
 
-type Client struct { Path string; Timeout time.Duration }
+type Client struct { Path string; Timeout time.Duration; RequestID string }
 func NewClient(path string)*Client{return &Client{Path:path,Timeout:5*time.Second}}
 func (c *Client) call(ctx context.Context,operation string,payload any)(json.RawMessage,error){
 	if c==nil||c.Path==""{return nil,errors.New("admin control client is not configured")}
@@ -183,7 +183,7 @@ func (c *Client) call(ctx context.Context,operation string,payload any)(json.Raw
 	callCtx,cancel:=context.WithTimeout(ctx,timeout);defer cancel()
 	conn,err:=(&net.Dialer{}).DialContext(callCtx,"unix",c.Path);if err!=nil{return nil,err};defer conn.Close()
 	if deadline,ok:=callCtx.Deadline();ok{_=conn.SetDeadline(deadline)}
-	id:=fmt.Sprintf("cli-%d",time.Now().UnixNano())
+	id:=c.RequestID;if id==""{id=fmt.Sprintf("cli-%d",time.Now().UnixNano())}
 	req:=protocolRequest{SchemaVersion:ProtocolVersion,RequestID:id,Operation:operation}
 	if payload!=nil{req.Payload,_=json.Marshal(payload)}
 	if err:=json.NewEncoder(conn).Encode(req);err!=nil{return nil,err}
