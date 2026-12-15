@@ -26,12 +26,15 @@ The daemon sends restrictive browser security headers, including a same-origin C
 
 ## Listener and deployment
 
+Self-registration is optional and disabled by default. Set `WEB_SIGNUP_ENABLED=true` to expose the account-creation form on the login page and landing page. New accounts use password authentication, receive a private user root, and start with read, list and write permissions (no delete permission); the browser portal itself remains read-only. Registration is rate-limited to three attempts per source address and username per minute. Usernames follow the same safe 1–64 character rule as administrator-created accounts; passwords must be 12–72 bytes. There is no email verification or approval workflow, so enable public registration only when that is acceptable for your deployment. Put the portal behind HTTPS before exposing it beyond localhost. Set `WEB_SIGNUP_ENABLED=false` (or omit it) to disable new registrations; existing accounts are unaffected.
+
 The portal listener is configured independently from SFTP and health checks:
 
 | Variable | Default | Purpose |
 |---|---|---|
 | WEB_ADDR | 127.0.0.1:8082 | HTTP listener address |
 | WEB_COOKIE_SECURE | true | Mark the session cookie Secure |
+| WEB_SIGNUP_ENABLED | false | Allow public self-service account registration |
 
 The default listener is loopback-only. To make the portal remotely available, place it behind a TLS-terminating reverse proxy and configure WEB_ADDR to bind to an appropriate private interface. Do not expose the portal over untrusted plaintext HTTP. Keep WEB_COOKIE_SECURE=true when HTTPS is used. Set it to false only for local, non-production HTTP development.
 
@@ -42,7 +45,9 @@ The reverse proxy should preserve the original Host header, forward requests to 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | /portal/ | Portal application |
+| GET | /portal/api/config | Return non-secret portal feature configuration |
 | POST | /portal/api/login | Authenticate with username and password |
+| POST | /portal/api/signup | Create an account when `WEB_SIGNUP_ENABLED=true`; returns a signed-in session |
 | POST | /portal/api/logout | Invalidate the current session; requires X-CSRF-Token |
 | GET | /portal/api/me | Return the current account identity and CSRF token |
 | GET | /portal/api/files?path=... | List one directory |
@@ -57,6 +62,6 @@ Filesystem storage is opened through the existing confined os.Root mechanism. Da
 ## Limitations
 
 - Sessions are in-memory and do not survive a daemon restart.
-- Browser login requires an existing password credential; SSH-key-only accounts need a password set by an administrator before portal access.
+- Browser login requires a password credential; SSH-key-only accounts need a password set by an administrator before portal access. Self-registration creates password-based accounts when enabled.
 - Preview support is limited to raster images (JPEG, PNG, GIF, WebP, AVIF), PDF, and plain-text formats (TXT, Markdown, CSV, logs, JSON, XML). SVG, HTML, scripts, archives, and unknown formats are not rendered inline. The gallery covers the currently open folder, not a recursive index.
 - Storage quotas and aggregate usage reporting are not currently exposed.
