@@ -121,11 +121,59 @@ jobs:
           exit "$status"
       - name: Capture storage footprint
         if: always()
+        env:
+          SQLITE_DATABASE: ${{ runner.temp }}/v-sftp-benchmark.db
+          OPENSSH_ROOT: /tmp/v-sftp-openssh-root
+          BENCH_RESULTS: ${{ runner.temp }}/sftp-storage-comparison
         run: |
-          echo "SQLite database allocated bytes:" >> "$GITHUB_STEP_SUMMARY"
-          du -B1 -s "$RUNNER_TEMP/v-sftp-benchmark.db" >> "$GITHUB_STEP_SUMMARY" || true
-          echo "OpenSSH file tree allocated bytes:" >> "$GITHUB_STEP_SUMMARY"
-          du -B1 -s /tmp/v-sftp-openssh-root >> "$GITHUB_STEP_SUMMARY" || true
+          mkdir -p "$BENCH_RESULTS"
+          python3 - <<'PY'
+          import json, os, pathlib
+
+          def measure(paths, recursive=False):
+              files = []
+              for raw in paths:
+                  path = pathlib.Path(raw)
+                  if path.is_file():
+                      candidates = [path]
+                  elif recursive and path.is_dir():
+                      candidates = [p for p in path.rglob("*") if p.is_file()]
+                  else:
+                      candidates = []
+                  for item in candidates:
+                      try:
+                          stat = item.stat()
+                      except FileNotFoundError:
+                          continue
+                      files.append({
+                          "path": str(item),
+                          "logical_bytes": stat.st_size,
+                          "allocated_bytes": getattr(stat, "st_blocks", 0) * 512,
+                      })
+              return {
+                  "file_count": len(files),
+                  "logical_bytes": sum(x["logical_bytes"] for x in files),
+                  "allocated_bytes": sum(x["allocated_bytes"] for x in files),
+                  "files": files,
+              }
+
+          sqlite_path = pathlib.Path(os.environ["SQLITE_DATABASE"])
+          sqlite_files = [str(sqlite_path), str(sqlite_path) + "-wal", str(sqlite_path) + "-shm"]
+          report = {
+              "measurement": "post-workload; allocated bytes use filesystem st_blocks",
+              "sqlite_database": measure(sqlite_files),
+              "openssh_filesystem": measure([os.environ["OPENSSH_ROOT"]], recursive=True),
+          }
+          output = pathlib.Path(os.environ["BENCH_RESULTS"]) / "storage-footprint.json"
+          output.write_text(json.dumps(report, indent=2) + "\\n")
+          print(json.dumps(report, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("## Storage footprint\\n\\n")
+              summary.write("| Backend | Files | Logical bytes | Allocated bytes |\\n")
+              summary.write("|---|---:|---:|---:|\\n")
+              for name, item in (("SQLite (DB + WAL + SHM)", report["sqlite_database"]), ("OpenSSH filesystem", report["openssh_filesystem"])):
+                  summary.write(f"| {name} | {item['file_count']} | {item['logical_bytes']:,} | {item['allocated_bytes']:,} |\\n")
+          PY
       - name: Make diagnostics readable for artifact upload
         if: always()
         run: |
