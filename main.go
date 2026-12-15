@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -139,7 +140,11 @@ func main() {
 	if err != nil {
 		logger.Fatalf("Failed to load or create host key: %v", err)
 	}
-	authLimiter := newAuthAttemptLimiter(10, time.Minute, 4096)
+	authLimit, err := strconv.Atoi(getEnvOrDefault("AUTH_ATTEMPT_LIMIT", "10"))
+	if err != nil || authLimit < 1 {
+		logger.Fatalf("Invalid AUTH_ATTEMPT_LIMIT %q: expected a positive integer", getEnvOrDefault("AUTH_ATTEMPT_LIMIT", "10"))
+	}
+	authLimiter := newAuthAttemptLimiter(authLimit, time.Minute, 4096)
 	dummyPasswordHash, err := bcrypt.GenerateFromPassword([]byte("v-sftp-invalid-auth-placeholder"), bcrypt.DefaultCost)
 	if err != nil { logger.Fatalf("Failed to initialise authentication verifier: %v", err) }
 	sshConfig := &ssh.ServerConfig{
