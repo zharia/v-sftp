@@ -95,8 +95,30 @@ func TestPortalMetadataFilesystemReadsAuthenticatedFile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(userRoot, "report.pdf"), pdf, 0640); err != nil {
 		t.Fatal(err)
 	}
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`CREATE TABLE sftp_users (
+		id INTEGER PRIMARY KEY, display_name TEXT NOT NULL, group_name TEXT NOT NULL,
+		username TEXT UNIQUE NOT NULL, password_hash TEXT, public_key TEXT,
+		root_path TEXT NOT NULL, perms INTEGER NOT NULL, disabled BOOLEAN NOT NULL DEFAULT FALSE
+	)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO sftp_users
+		(id,display_name,group_name,username,root_path,perms,disabled)
+		VALUES(7,'Metadata User','test','metadata-user',?,?,FALSE)`, userRoot, int(PermList))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := zap.NewNop().Sugar()
+	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "filesystem", logger: logger}
 	p := &webPortal{
-		backend: "filesystem",
+		store: store, backend: "filesystem", logger: logger,
 		sessions: map[string]portalSession{
 			"metadata-session": {
 				User: &User{ID: 7, Username: "metadata-user", RootPath: userRoot, Perms: PermList},
