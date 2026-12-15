@@ -142,6 +142,37 @@ The TUI reads the configured health endpoint and database, displaying liveness/r
 
 The daemon owns account administration. The CLI and TUI communicate with it through the versioned, permission-restricted Unix socket; neither client independently updates SQL records. The protocol exposes credential-free user inventory and account mutations, uses Linux kernel peer credentials for mutation attribution, and emits daemon-side audit events. See [the protocol specification](docs/ADMIN_CONTROL_PROTOCOL.md) for envelopes, operations, bounds, idempotency and compatibility.
 
+### Model Context Protocol (MCP)
+
+Run the stdio adapter as a child process of a local MCP host:
+
+```json
+{
+  "mcpServers": {
+    "v-sftp": {
+      "command": "/absolute/path/to/v-sftp",
+      "args": ["mcp", "serve"],
+      "env": {
+        "ADMIN_SOCKET_PATH": "/absolute/path/to/data/admin.sock"
+      }
+    }
+  }
+}
+```
+
+The adapter implements MCP JSON-RPC over newline-delimited standard input/output. It supports `initialize`, `ping`, `tools/list`, and `tools/call`. Diagnostics are written to standard error; standard output is reserved for protocol messages. The daemon must already be running and its local administrative socket must be accessible to the MCP process.
+
+Available tools:
+- `users_list`, `users_get`
+- `users_set_enabled`
+- `users_set_permissions`
+- `users_create_public_key`
+- `users_create_password`
+
+Every mutation requires `confirm: true`. Permission replacement uses the complete bitset (read=1, list=2, write=4, delete=8). The adapter never accesses the database directly and returns no password hashes, public keys, or filesystem paths.
+
+**Credential handling:** password creation necessarily places the password in the MCP tool arguments. Use it only with a trusted local MCP host that protects tool arguments, logs, and conversation transcripts. Prefer public-key creation where possible. MCP itself does not provide a universal secret-input channel. The MCP server inherits the operating-system identity and socket permissions of its parent process; it does not add remote authentication or elevate privileges.
+
 ### Account administration CLI
 
 Account operations are sent to the daemon-owned management service over the local Unix socket. The CLI does not open the service database.

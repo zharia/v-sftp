@@ -17,6 +17,7 @@ import (
  "time"
  "codelabs.co.zm/v-sftp/internal/admin"
  "codelabs.co.zm/v-sftp/internal/admincontrol"
+ "codelabs.co.zm/v-sftp/internal/mcpserver"
 )
 
 var cliVersion = "dev"
@@ -25,6 +26,7 @@ const cliSchemaVersion = "1"
 func runCLI(args []string, stdout, stderr io.Writer) int {
  opts, args, err := parseCLIOptions(args)
  if err != nil { writeCLIError(stdout,stderr,opts,"INVALID_ARGUMENT",err.Error(),false); return 2 }
+ if len(args)>0 && args[0]=="mcp" { if len(args)!=2||args[1]!="serve" { return cliUsageError(stdout,stderr,opts,"usage: v-sftp mcp serve") }; if opts["request_id"].(string)!="" { return cliUsageError(stdout,stderr,opts,"--request-id is not applicable to MCP stdio") }; if err:=mcpserver.New(admincontrol.NewClient(adminSocketPath())).Serve(context.Background(),os.Stdin,stdout);err!=nil{fmt.Fprintln(stderr,"MCP server:",err);return 2};return 0 }
  if len(args)==0 || args[0]=="help" || args[0]=="--help" || args[0]=="-h" { printCLIHelp(stdout,opts); return 0 }
  ctx,cancel:=context.WithTimeout(context.Background(),4*time.Second); defer cancel()
  var data interface{}; var output string; code:=0
@@ -34,7 +36,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
   data=map[string]string{"version":cliVersion};output="v-sftp "+cliVersion
  case "capabilities":
   if len(args)!=1{return cliUsageError(stdout,stderr,opts,"usage: v-sftp capabilities")}
-  data=map[string]interface{}{"schema_version":cliSchemaVersion,"read_only":false,"management_schema_version":admincontrol.ProtocolVersion,"mutations_require_confirmation":true,"password_input":"stdin-only","caller_request_ids":true,"management_operations":[]string{"users.list","users.set_disabled","users.set_permissions","users.create_public_key","users.create_password"},"commands":[]string{"version","capabilities","status","doctor","config show","users list","users get","users create","users enable","users disable","users permissions","connections list","connections count","logs tail","service health","service readiness"},"output_formats":[]string{"text","json"},"management_transport":"unix-domain-socket"}
+  data=map[string]interface{}{"schema_version":cliSchemaVersion,"read_only":false,"management_schema_version":admincontrol.ProtocolVersion,"mutations_require_confirmation":true,"password_input":"stdin-only","caller_request_ids":true,"management_operations":[]string{"users.list","users.set_disabled","users.set_permissions","users.create_public_key","users.create_password"},"commands":[]string{"version","capabilities","status","doctor","config show","users list","users get","users create","users enable","users disable","users permissions","mcp serve","connections list","connections count","logs tail","service health","service readiness"},"output_formats":[]string{"text","json"},"management_transport":"unix-domain-socket"}
   output="Operational and account-administration CLI; mutations use the daemon management socket."
  case "users":
   userData,userOutput,userCode,userErr:=runUsersCLI(ctx,args[1:],opts)
@@ -107,7 +109,7 @@ func formatConnections(s admincontrol.Snapshot)string{if len(s.Connections)==0{r
 func formatDoctor(c []map[string]interface{})string{var b strings.Builder;for _,x:=range c{fmt.Fprintf(&b,"%s: %s",x["name"],x["status"]);if detail,ok:=x["detail"].(string);ok&&detail!=""{fmt.Fprintf(&b," (%s)",detail)};b.WriteByte('\n')};return strings.TrimRight(b.String(),"\n")}
 func formatConfig(c map[string]string)string{var b strings.Builder;for _,k:=range []string{"listen_addr","health_addr","admin_socket_path","storage_backend","db_type","log_path"}{fmt.Fprintf(&b,"%s=%s\n",k,c[k])};return strings.TrimRight(b.String(),"\n")}
 func printCLIHelp(w io.Writer,o map[string]interface{}){
- h:="v-sftp — SFTP service administration\n\nUsage: v-sftp [--json|--output json] [--request-id ID] <command> [arguments]\n\nCommands:\n  version                 Print version\n  capabilities            Describe supported commands and output contract\n  status                  Summarise service health and active connections\n  users list|get|create|enable|disable|permissions  Manage accounts\n  doctor                  Run read-only configuration and service checks\n  config show             Show non-secret effective configuration\n  connections list|count  Inspect active SSH transports\n  logs tail [--lines N]   Read up to 200 recent log lines\n  service health|readiness Probe HTTP health endpoints\n  tui                     Launch interactive administration TUI\n  mount-db-fuse ...       Mount a database-backed user root\n\nJSON mode emits one versioned envelope on stdout; diagnostics are not mixed into JSON."
+ h:="v-sftp — SFTP service administration\n\nUsage: v-sftp [--json|--output json] [--request-id ID] <command> [arguments]\n\nCommands:\n  version                 Print version\n  capabilities            Describe supported commands and output contract\n  status                  Summarise service health and active connections\n  users list|get|create|enable|disable|permissions  Manage accounts\n  mcp serve               Run the stdio Model Context Protocol server\n  doctor                  Run read-only configuration and service checks\n  config show             Show non-secret effective configuration\n  connections list|count  Inspect active SSH transports\n  logs tail [--lines N]   Read up to 200 recent log lines\n  service health|readiness Probe HTTP health endpoints\n  tui                     Launch interactive administration TUI\n  mount-db-fuse ...       Mount a database-backed user root\n\nJSON mode emits one versioned envelope on stdout; diagnostics are not mixed into JSON."
  if o["json"].(bool){writeCLIEnvelope(w,map[string]interface{}{"schema_version":cliSchemaVersion,"request_id":newRequestID(),"ok":true,"data":map[string]string{"help":h},"error":nil})}else{fmt.Fprintln(w,h)}
 }
 

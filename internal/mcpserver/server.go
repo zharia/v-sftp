@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"codelabs.co.zm/v-sftp/internal/admincontrol"
 )
@@ -166,4 +165,3 @@ func (s *Server) callTool(ctx context.Context,name string,args map[string]json.R
 	}
 }
 
-var _ = time.Second
