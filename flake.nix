@@ -19,7 +19,7 @@
             src = self;
             subPackages = [ "." ];
             # Fixed-output hash for the module dependency closure recorded by go.sum.
-            vendorHash = pkgs.lib.fakeHash;
+            vendorHash = "sha256-ozStvC/o9MI70C14xhuAebltQrnR2gzwJXWd0Iy94Fg=";
             env.CGO_ENABLED = "0";
             ldflags = [ "-s" "-w" ];
             doCheck = true;
