@@ -622,7 +622,14 @@ func (s *UserStore) InspectStorage(ctx context.Context) (admincontrol.StorageRep
 // Password hashes, public keys, and host filesystem paths are deliberately
 // excluded from the returned projection.
 func (s *UserStore) ListUsers(ctx context.Context) ([]admin.UserSummary, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, username, display_name, group_name, perms, disabled
+	rows, err := s.db.QueryContext(ctx, `SELECT id, username, display_name, group_name, perms, disabled,
+		CASE
+			WHEN COALESCE(password_hash, '') <> '' AND COALESCE(public_key, '') <> '' THEN 'password + public key'
+			WHEN COALESCE(password_hash, '') <> '' THEN 'password'
+			WHEN COALESCE(public_key, '') <> '' THEN 'public key'
+			ELSE 'unknown'
+		END,
+		CAST(created_at AS TEXT)
 		FROM sftp_users ORDER BY username`)
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
@@ -633,7 +640,7 @@ func (s *UserStore) ListUsers(ctx context.Context) ([]admin.UserSummary, error) 
 	for rows.Next() {
 		var user admin.UserSummary
 		var perms int64
-		if err := rows.Scan(&user.ID, &user.Username, &user.DisplayName, &user.GroupName, &perms, &user.Disabled); err != nil {
+		if err := rows.Scan(&user.ID, &user.Username, &user.DisplayName, &user.GroupName, &perms, &user.Disabled, &user.AuthMethod, &user.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan user inventory: %w", err)
 		}
 		if perms < 0 || perms > 255 {
