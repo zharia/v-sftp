@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"codelabs.co.zm/v-sftp/internal/admin"
+	"codelabs.co.zm/v-sftp/internal/admincontrol"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -26,6 +27,8 @@ type probeMsg probeResult
 
 type tickMsg time.Time
 
+type telemetryMsg struct { snapshot admincontrol.Snapshot; err error }
+
 type UserService interface {
 	ListUsers(context.Context) ([]admin.UserSummary, error)
 }
@@ -38,6 +41,9 @@ type usersMsg struct {
 type model struct {
 	listenAddr string
 	healthAddr string
+	controlAddr string
+	activeConnections int
+	controlStatus string
 	backend    string
 	dbType     string
 	status     probeResult
@@ -52,6 +58,7 @@ func Run(users UserService) error {
 	m := model{
 		listenAddr:  envOr("LISTEN_ADDR", "0.0.0.0:2022"),
 		healthAddr:  envOr("HEALTH_ADDR", "127.0.0.1:8081"),
+		controlAddr: envOr("ADMIN_SOCKET_PATH", "./data/admin.sock"),
 		backend:     strings.ToLower(envOr("STORAGE_BACKEND", "filesystem")),
 		dbType:      envOr("DB_TYPE", "sqlite"),
 		userService: users,
@@ -62,7 +69,7 @@ func Run(users UserService) error {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(probe(m.healthAddr), loadUsers(m.userService), tick())
+	return tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadUsers(m.userService), tick())
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -77,12 +84,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.page = 1
 			return m, loadUsers(m.userService)
 		case "r":
-			return m, tea.Batch(probe(m.healthAddr), loadUsers(m.userService))
+			return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadUsers(m.userService))
 		}
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 	case probeMsg:
 		m.status = probeResult(msg)
+	case telemetryMsg:
+		if msg.err != nil { m.controlStatus = "unavailable" } else {
+			m.activeConnections = msg.snapshot.ActiveConnections
+			m.controlStatus = "connected"
+		}
 	case usersMsg:
 		m.users = msg.users
 		m.usersErr = ""
@@ -90,7 +102,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.usersErr = "check database connectivity and application logs"
 		}
 	case tickMsg:
-		return m, tea.Batch(probe(m.healthAddr), tick())
+		return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), tick())
 	}
 	return m, nil
 }
@@ -133,7 +145,8 @@ func (m model) View() tea.View {
 		} else {
 			b.WriteString("  Last checked      awaiting first probe\n")
 		}
-		b.WriteString("\n")
+		b.WriteString(fmt.Sprintf("  Active transports %d\\n", m.activeConnections))
+		b.WriteString(fmt.Sprintf("  Admin channel     %s\\n\\n", statusLabel(m.controlStatus)))
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
@@ -227,4 +240,13 @@ func envOr(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func controlProbe(path string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		snapshot, err := admincontrol.Fetch(ctx, path)
+		return telemetryMsg{snapshot: snapshot, err: err}
+	}
 }
