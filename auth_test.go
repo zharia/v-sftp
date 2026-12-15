@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"context"
 	"database/sql"
 	"fmt"
 	"net"
@@ -92,3 +93,25 @@ func TestPublicKeyAuthCallbackAcceptsOnlyConfiguredEnabledKey(t *testing.T) {
 }
 
 var _ ssh.ConnMetadata = testConnMetadata{}
+
+
+func TestPasswordProvisioningAuthenticatesThroughSSHCallback(t *testing.T) {
+	store, dummy, _ := newAuthTestStore(t)
+	store.storageBackend = "database"
+	const password = "correct horse battery staple"
+	id, err := store.CreatePasswordUser(context.Background(), "provisioned", "Provisioned User", "users", password, 3)
+	if err != nil { t.Fatalf("provision password account: %v", err) }
+	if id <= 0 { t.Fatalf("provisioned account ID = %d", id) }
+
+	callback := passwordAuthCallback(store, zap.NewNop().Sugar(), newAuthAttemptLimiter(10, time.Minute, 64), dummy)
+	permissions, err := callback(authMeta("provisioned", "192.0.2.77"), []byte(password))
+	if err != nil { t.Fatalf("newly provisioned password account failed SSH authentication: %v", err) }
+	if permissions.Extensions["username"] != "provisioned" {
+		t.Fatalf("authenticated username = %q, want provisioned", permissions.Extensions["username"])
+	}
+
+	_, err = callback(authMeta("provisioned", "192.0.2.78"), []byte("incorrect password"))
+	if err == nil || err.Error() != "authentication failed" {
+		t.Fatalf("incorrect password result = %v, want generic authentication failure", err)
+	}
+}
