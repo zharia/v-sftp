@@ -1,46 +1,166 @@
 #!/usr/bin/env python3
-import csv,hashlib,json,os,pathlib,shlex,statistics,subprocess,tempfile,time
-key=os.environ["BENCH_SSH_KEY"]; out=pathlib.Path(os.environ.get("BENCH_RESULTS","sftp-storage-comparison")); out.mkdir(parents=True,exist_ok=True)
-repeats=int(os.environ.get("BENCH_REPEATS","3")); buf=int(os.environ.get("SFTP_BUFFER",str(256*1024))); req=int(os.environ.get("SFTP_REQUESTS","64"))
-sizes=[4096,1048576,8388608,33554432]
-targets=[("v-sftp-sqlite","127.0.0.1",2022,"bench"),("openssh-filesystem","127.0.0.1",2222,"sftpbench")]
-opts=["-i",key,"-oBatchMode=yes","-oIdentitiesOnly=yes","-oStrictHostKeyChecking=no","-oUserKnownHostsFile=/dev/null","-oLogLevel=ERROR","-oCompression=no"]
-def sha(p):
- h=hashlib.sha256()
- with open(p,"rb") as f:
-  for b in iter(lambda:f.read(1048576),b""): h.update(b)
- return h.hexdigest()
-def sftp(host,port,user,commands):
- with tempfile.NamedTemporaryFile("w",delete=False) as f: f.write("\n".join(commands)+"\n"); batch=f.name
- cmd=["sftp","-q","-b",batch,"-P",str(port),"-B",str(buf),"-R",str(req),*opts,f"{user}@{host}"]
- start=time.perf_counter()
- try: p=subprocess.run(cmd,text=True,capture_output=True,timeout=600)
- finally: os.unlink(batch)
- elapsed=time.perf_counter()-start
- if p.returncode: raise RuntimeError(f"SFTP failed for {user}@{host}:{port} using {commands!r} (exit {p.returncode}):\nstdout: {p.stdout}\nstderr: {p.stderr}")
- return elapsed
-samples=[]; summary=[]
-with tempfile.TemporaryDirectory() as td:
- root=pathlib.Path(td)
- for size in sizes:
-  src=root/f"payload-{size}"; block=hashlib.sha256(f"payload-{size}".encode()).digest()
-  with src.open("wb") as f:
-   left=size
-   while left: part=block[:min(left,len(block))]; f.write(part); left-=len(part)
-  expected=sha(src)
-  for name,host,port,user in targets:
-   ups=[]; dns=[]; uts=[]; dts=[]
-   for i in range(1,repeats+1):
-    remote=f"bench-{size}-{i}.bin"; u=sftp(host,port,user,[f"put {shlex.quote(str(src))} {remote}"])
-    dst=root/f"download-{name}-{size}-{i}"; d=sftp(host,port,user,[f"get {remote} {shlex.quote(str(dst))}"])
-    if sha(dst)!=expected: raise RuntimeError(f"checksum mismatch: {name}, {size} bytes")
-    dst.unlink(); ur=size/u/1048576; dr=size/d/1048576
-    ups.append(ur); dns.append(dr); uts.append(u); dts.append(d)
-    samples.append({"backend":name,"size_bytes":size,"iteration":i,"upload_seconds":round(u,6),"upload_mib_s":round(ur,3),"download_seconds":round(d,6),"download_mib_s":round(dr,3),"sha256_verified":True,"buffer_bytes":buf,"outstanding_requests":req})
-   summary.append({"backend":name,"size_bytes":size,"repeats":repeats,"upload_median_seconds":statistics.median(uts),"upload_median_mib_s":statistics.median(ups),"download_median_seconds":statistics.median(dts),"download_median_mib_s":statistics.median(dns)})
-   print(f"{name:20s} {size:>10,d} B upload {statistics.median(ups):8.2f} MiB/s download {statistics.median(dns):8.2f} MiB/s",flush=True)
-with (out/"raw.csv").open("w",newline="") as f:
- w=csv.DictWriter(f,fieldnames=list(samples[0])); w.writeheader(); w.writerows(samples)
-with (out/"summary.json").open("w") as f:
- json.dump({"method":"OpenSSH sftp client; v-sftp SQLite vs OpenSSH internal-sftp filesystem","client":{"buffer_bytes":buf,"outstanding_requests":req,"compression":False},"repeats":repeats,"summaries":summary,"notes":["Fresh SSH/SFTP session per transfer; timings include handshake and subsystem startup.","Both servers share runner, kernel, backing volume and page cache.","v-sftp stores metadata and 32 KiB chunks in SQLite; OpenSSH writes ordinary files.","All downloaded payloads are SHA-256 verified.","CI measurements are comparative, not production SLAs."]},f,indent=2)
+"""Compare SQLite-backed v-sftp with OpenSSH internal-sftp filesystem storage."""
+import csv
+import hashlib
+import json
+import os
+import pathlib
+import shlex
+import statistics
+import subprocess
+import tempfile
+import time
+
+key = os.environ["BENCH_SSH_KEY"]
+out = pathlib.Path(os.environ.get("BENCH_RESULTS", "sftp-storage-comparison"))
+out.mkdir(parents=True, exist_ok=True)
+repeats = int(os.environ.get("BENCH_REPEATS", "3"))
+buf = int(os.environ.get("SFTP_BUFFER", str(256 * 1024)))
+req = int(os.environ.get("SFTP_REQUESTS", "64"))
+if repeats < 1 or buf < 1 or req < 1:
+    raise ValueError("BENCH_REPEATS, SFTP_BUFFER and SFTP_REQUESTS must be positive")
+
+sizes = [4096, 1048576, 8388608, 33554432]
+targets = [
+    ("v-sftp-sqlite", "127.0.0.1", 2022, "bench"),
+    ("openssh-filesystem", "127.0.0.1", 2222, "sftpbench"),
+]
+ssh_options = [
+    "-i", key, "-oBatchMode=yes", "-oIdentitiesOnly=yes",
+    "-oStrictHostKeyChecking=no", "-oUserKnownHostsFile=/dev/null",
+    "-oLogLevel=ERROR", "-oCompression=no",
+]
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def sftp(host, port, user, commands):
+    with tempfile.NamedTemporaryFile("w", delete=False) as stream:
+        stream.write("\n".join(commands) + "\n")
+        batch = stream.name
+    command = [
+        "sftp", "-q", "-b", batch, "-P", str(port),
+        "-B", str(buf), "-R", str(req), *ssh_options,
+        f"{user}@{host}",
+    ]
+    started = time.perf_counter()
+    try:
+        result = subprocess.run(command, text=True, capture_output=True, timeout=600)
+    finally:
+        os.unlink(batch)
+    elapsed = time.perf_counter() - started
+    if result.returncode:
+        raise RuntimeError(
+            f"SFTP failed for {user}@{host}:{port} using {commands!r} "
+            f"(exit {result.returncode}):\nstdout: {result.stdout}\nstderr: {result.stderr}"
+        )
+    return elapsed
+
+
+samples = []
+summary = []
+with tempfile.TemporaryDirectory() as temp_dir:
+    root = pathlib.Path(temp_dir)
+    for size in sizes:
+        source = root / f"payload-{size}"
+        block = hashlib.sha256(f"payload-{size}".encode()).digest()
+        with source.open("wb") as stream:
+            remaining = size
+            while remaining:
+                part = block[:min(remaining, len(block))]
+                stream.write(part)
+                remaining -= len(part)
+        expected_hash = sha256(source)
+        measurements = {target[0]: {"upload": [], "download": [], "upload_seconds": [], "download_seconds": []}
+                        for target in targets}
+
+        # Alternate which backend runs first on each paired repetition to
+        # reduce systematic runner-load and cache-order bias.
+        for iteration in range(1, repeats + 1):
+            ordered_targets = targets if iteration % 2 else list(reversed(targets))
+            for name, host, port, user in ordered_targets:
+                remote = f"bench-{size}-{iteration}.bin"
+                upload_time = sftp(host, port, user, [
+                    f"put {shlex.quote(str(source))} {remote}"
+                ])
+                destination = root / f"download-{name}-{size}-{iteration}"
+                download_time = sftp(host, port, user, [
+                    f"get {remote} {shlex.quote(str(destination))}"
+                ])
+                if sha256(destination) != expected_hash:
+                    raise RuntimeError(f"checksum mismatch: {name}, {size} bytes")
+                destination.unlink()
+
+                upload_rate = size / upload_time / 1048576
+                download_rate = size / download_time / 1048576
+                values = measurements[name]
+                values["upload"].append(upload_rate)
+                values["download"].append(download_rate)
+                values["upload_seconds"].append(upload_time)
+                values["download_seconds"].append(download_time)
+                samples.append({
+                    "backend": name,
+                    "size_bytes": size,
+                    "iteration": iteration,
+                    "upload_seconds": round(upload_time, 6),
+                    "upload_mib_s": round(upload_rate, 3),
+                    "download_seconds": round(download_time, 6),
+                    "download_mib_s": round(download_rate, 3),
+                    "sha256_verified": True,
+                    "buffer_bytes": buf,
+                    "outstanding_requests": req,
+                    "backend_order": "first" if ordered_targets[0][0] == name else "second",
+                })
+
+        for name, _, _, _ in targets:
+            values = measurements[name]
+            upload_median = statistics.median(values["upload"])
+            download_median = statistics.median(values["download"])
+            summary.append({
+                "backend": name,
+                "size_bytes": size,
+                "repeats": repeats,
+                "upload_median_seconds": statistics.median(values["upload_seconds"]),
+                "upload_median_mib_s": upload_median,
+                "download_median_seconds": statistics.median(values["download_seconds"]),
+                "download_median_mib_s": download_median,
+            })
+            print(
+                f"{name:20s} {size:>10,d} B "
+                f"upload {upload_median:8.2f} MiB/s "
+                f"download {download_median:8.2f} MiB/s",
+                flush=True,
+            )
+
+with (out / "raw.csv").open("w", newline="") as stream:
+    writer = csv.DictWriter(stream, fieldnames=list(samples[0]))
+    writer.writeheader()
+    writer.writerows(samples)
+
+report = {
+    "method": "OpenSSH sftp client; v-sftp SQLite vs OpenSSH internal-sftp filesystem",
+    "client": {
+        "buffer_bytes": buf,
+        "outstanding_requests": req,
+        "compression": False,
+    },
+    "repeats": repeats,
+    "backend_order": "alternated per paired repetition to reduce order bias",
+    "summaries": summary,
+    "notes": [
+        "Fresh SSH/SFTP session per transfer; timings include handshake and subsystem startup.",
+        "Both servers share runner, kernel, backing volume and page cache.",
+        "v-sftp stores metadata and 32 KiB chunks in SQLite; OpenSSH writes ordinary files.",
+        "All downloaded payloads are SHA-256 verified.",
+        "CI measurements are comparative, not production SLAs.",
+    ],
+}
+with (out / "summary.json").open("w") as stream:
+    json.dump(report, stream, indent=2)
 print(f"Reports: {out}/raw.csv and {out}/summary.json")
