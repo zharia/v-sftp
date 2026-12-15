@@ -13,7 +13,7 @@ import (
 
 	"go.uber.org/zap"
 
-	"codelabs.co.zm/v-sftp/adminui"
+	"codelabs.co.zm/v-sftp/internal/admin"
 )
 
 type Permission uint8
@@ -582,7 +582,7 @@ func rebindMigrationQuery(query string, postgres bool) string {
 // ListUsers returns a credential-free inventory for administrative displays.
 // Password hashes, public keys, and host filesystem paths are deliberately
 // excluded from the returned projection.
-func (s *UserStore) ListUsers(ctx context.Context) ([]adminui.UserSummary, error) {
+func (s *UserStore) ListUsers(ctx context.Context) ([]admin.UserSummary, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, username, display_name, group_name, perms, disabled
 		FROM sftp_users ORDER BY username`)
 	if err != nil {
@@ -590,7 +590,7 @@ func (s *UserStore) ListUsers(ctx context.Context) ([]adminui.UserSummary, error
 	}
 	defer rows.Close()
 
-	users := make([]adminui.UserSummary, 0)
+	users := make([]admin.UserSummary, 0)
 	for rows.Next() {
 		var user adminui.UserSummary
 		var perms int64
