@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -67,6 +68,7 @@ func (p *webPortal) handler() http.Handler {
 	mux.HandleFunc("GET /portal/api/me",p.authenticated(p.me))
 	mux.HandleFunc("GET /portal/api/files",p.authenticated(p.list))
 	mux.HandleFunc("GET /portal/api/download",p.authenticated(p.download))
+	mux.HandleFunc("GET /portal/api/preview",p.authenticated(p.preview))
 	mux.HandleFunc("GET /portal/assets.css",p.asset("portal/assets.css","text/css; charset=utf-8"))
 	mux.HandleFunc("GET /portal/assets.js",p.asset("portal/assets.js","text/javascript; charset=utf-8"))
 	return portalSecurityHeaders(mux)
@@ -156,6 +158,46 @@ func (p *webPortal) list(w http.ResponseWriter,r *http.Request){
 	parent:="";if name!=""{parent=path.Dir(name);if parent=="."{parent=""}}
 	portalJSON(w,200,portalListing{Path:name,Parent:parent,Items:items,Count:len(items)})
 }
+func portalPreviewType(name string) string {
+ switch strings.ToLower(path.Ext(name)) {
+ case ".jpg", ".jpeg": return "image/jpeg"
+ case ".png": return "image/png"
+ case ".gif": return "image/gif"
+ case ".webp": return "image/webp"
+ case ".avif": return "image/avif"
+ case ".pdf": return "application/pdf"
+ case ".txt", ".md", ".csv", ".log", ".json", ".xml": return "text/plain; charset=utf-8"
+ default: return ""
+ }
+}
+
+// preview serves an allowlist of passive formats inline; active formats such
+// as SVG and HTML are deliberately excluded.
+func (p *webPortal) preview(w http.ResponseWriter, r *http.Request) {
+ s:=portalCurrent(r)
+ if s.User.Perms&PermRead==0 { portalError(w,403,"permission_denied"); return }
+ name,err:=portalPath(r.URL.Query().Get("path"))
+ if err!=nil||name=="" { portalError(w,400,"invalid_path"); return }
+ contentType:=portalPreviewType(name)
+ if contentType=="" { portalError(w,415,"preview_not_supported"); return }
+ fs,root,err:=p.filesystem(s); if err!=nil { portalError(w,500,"storage_unavailable"); return }
+ var reader io.ReadSeeker; var info os.FileInfo
+ if fs!=nil {
+  defer fs.close(); info,err=fs.stat(name)
+  if err==nil&&info.IsDir(){err=os.ErrInvalid}
+  if err==nil { var rowID,storedSize int64; err=fs.db.QueryRow(fs.q("SELECT id,size FROM sftp_files WHERE user_id=? AND path=? AND is_directory=FALSE"),fs.userID,name).Scan(&rowID,&storedSize); if err==nil { reader=io.NewSectionReader(&dbBlobReaderAt{fs:fs,rowID:rowID,size:storedSize},0,storedSize) } }
+ } else {
+  defer root.Close(); rel,e:=virtualPath(name); err=e
+  if err==nil { var file *os.File; file,err=root.Open(rel); if err==nil { info,err=file.Stat(); if err==nil&&info.IsDir(){err=os.ErrInvalid}; if err==nil{reader=file}else{_=file.Close()} } }
+ }
+ if err!=nil { if errors.Is(err,os.ErrNotExist){portalError(w,404,"file_not_found")}else if errors.Is(err,os.ErrPermission){portalError(w,403,"permission_denied")}else{portalError(w,400,"file_unavailable")}; return }
+ w.Header().Set("Content-Type",contentType)
+ w.Header().Set("Content-Disposition",mime.FormatMediaType("inline",map[string]string{"filename":path.Base(name)}))
+ w.Header().Set("Cache-Control","private, no-store")
+ w.Header().Set("X-Content-Type-Options","nosniff")
+ http.ServeContent(w,r,path.Base(name),info.ModTime(),reader)
+}
+
 func (p *webPortal) download(w http.ResponseWriter,r *http.Request){
 	s:=portalCurrent(r);if s.User.Perms&PermRead==0{portalError(w,403,"permission_denied");return}
 	name,err:=portalPath(r.URL.Query().Get("path"));if err!=nil||name==""{portalError(w,400,"invalid_path");return}
