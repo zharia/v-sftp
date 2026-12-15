@@ -83,6 +83,7 @@ func (p *webPortal) handler() http.Handler {
 	mux.HandleFunc("GET /portal/assets.css",p.asset("portal/assets.css","text/css; charset=utf-8"))
 	mux.HandleFunc("GET /portal/assets.js",p.asset("portal/assets.js","text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /portal/gallery.js",p.asset("portal/gallery.js","text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /portal/metadata.js",p.asset("portal/metadata.js","text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /portal/landing.css",p.asset("portal/landing.css","text/css; charset=utf-8"))
 	return portalSecurityHeaders(mux)
 }
