@@ -4,14 +4,14 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"database/sql"
 	"os"
 	"path/filepath"
-	"strings"
-	"database/sql"
-	"go.uber.org/zap"
 	"reflect"
+	"strings"
 	"testing"
 
+	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 )
