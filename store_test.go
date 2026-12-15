@@ -40,14 +40,15 @@ func TestListUsersReturnsCredentialFreeSortedInventory(t *testing.T) {
 		public_key TEXT,
 		root_path TEXT NOT NULL,
 		perms INTEGER NOT NULL,
-		disabled BOOLEAN NOT NULL
+		disabled BOOLEAN NOT NULL,
+		created_at DATETIME NOT NULL
 	)`)
 	if err != nil { t.Fatal(err) }
 	_, err = db.Exec(`INSERT INTO sftp_users
-		(id, display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
+		(id, display_name, group_name, username, password_hash, public_key, root_path, perms, disabled, created_at)
 		VALUES
-		(2, 'Zed', 'ops', 'zed', 'secret-hash', 'ssh-ed25519 SECRET', '/srv/private/zed', 15, 0),
-		(1, 'Ada', 'finance', 'ada', 'another-hash', 'ssh-ed25519 PRIVATE', '/srv/private/ada', 3, 1)`)
+		(2, 'Zed', 'ops', 'zed', 'secret-hash', 'ssh-ed25519 SECRET', '/srv/private/zed', 15, 0, '2026-12-15 12:00:00'),
+		(1, 'Ada', 'finance', 'ada', 'another-hash', NULL, '/srv/private/ada', 3, 1, '2026-12-14 09:30:00')`)
 	if err != nil { t.Fatal(err) }
 
 	store := &UserStore{db: db, dbType: "sqlite"}
@@ -62,6 +63,19 @@ func TestListUsersReturnsCredentialFreeSortedInventory(t *testing.T) {
 	}
 	if users[1].Perms != 15 || users[1].Disabled {
 		t.Fatalf("unexpected second user projection: %#v", users[1])
+	}
+	if users[0].AuthMethod != "password" || users[1].AuthMethod != "password + public key" {
+		t.Fatalf("unexpected authentication methods: ada=%q zed=%q", users[0].AuthMethod, users[1].AuthMethod)
+	}
+	if users[0].CreatedAt == "" || users[1].CreatedAt == "" {
+		t.Fatalf("creation timestamps were not projected: %#v", users)
+	}
+	for _, user := range users {
+		encoded, err := json.Marshal(user)
+		if err != nil { t.Fatal(err) }
+		if strings.Contains(string(encoded), "secret-hash") || strings.Contains(string(encoded), "ssh-ed25519 SECRET") || strings.Contains(string(encoded), "/srv/private/") {
+			t.Fatalf("credential or host path leaked in user projection: %s", encoded)
+		}
 	}
 }
 
