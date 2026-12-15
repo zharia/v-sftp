@@ -73,6 +73,7 @@ jobs:
           HOST_KEY_PATH: ${{ runner.temp }}/v-sftp-host-key
           LOG_PATH: ${{ runner.temp }}/v-sftp-benchmark.log
           LOG_LEVEL: debug
+          AUTH_ATTEMPT_LIMIT: "100"
           ADMIN_SOCKET_PATH: ${{ runner.temp }}/v-sftp-admin.sock
         run: |
           set -euo pipefail
