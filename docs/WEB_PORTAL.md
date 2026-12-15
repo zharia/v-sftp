@@ -9,7 +9,7 @@ The portal is deliberately read-only. It supports:
 - Password-based sign-in for enabled accounts.
 - Browsing directories and viewing file names, types, sizes and modification times.
 - Searching and sorting the current directory.
-- Downloading individual files.
+- Browsing a responsive photo gallery with image thumbnails and an immersive, keyboard-navigable viewer.\n- Previewing raster images, PDF documents, and plain-text formats inline.\n- Downloading individual files.
 - Signing out and expiring server-side sessions.
 
 It does not support uploads, file or directory creation, renaming, moving, deletion, metadata changes, sharing, or account administration. The interface does not expose mutation controls, and the HTTP API has no mutation endpoints.
@@ -46,17 +46,17 @@ The reverse proxy should preserve the original Host header, forward requests to 
 | POST | /portal/api/logout | Invalidate the current session; requires X-CSRF-Token |
 | GET | /portal/api/me | Return the current account identity and CSRF token |
 | GET | /portal/api/files?path=... | List one directory |
-| GET | /portal/api/download?path=... | Download one file |
+| GET | /portal/api/download?path=... | Download one file |\n| GET | /portal/api/preview?path=... | Inline preview of allowlisted formats |
 
 The API returns JSON errors with an error code. Directory paths are virtual-root-relative and traversal components are rejected. Temporary upload paths are not exposed.
 
 ## Storage behaviour
 
-Filesystem storage is opened through the existing confined os.Root mechanism. Database storage queries rows and content chunks using the authenticated user's database ID. Portal directory listing and downloads do not create directories, update file access timestamps, or write file content. Download responses stream through bounded range readers for the database backend rather than loading an entire file into memory.
+Filesystem storage is opened through the existing confined os.Root mechanism. Database storage queries rows and content chunks using the authenticated user's database ID. Portal directory listing, previews, and downloads do not create directories, update file access timestamps, or write file content. Preview responses use the same confined storage boundary and require Read permission. Download responses stream through bounded range readers for the database backend rather than loading an entire file into memory.
 
 ## Limitations
 
 - Sessions are in-memory and do not survive a daemon restart.
 - Browser login requires an existing password credential; SSH-key-only accounts need a password set by an administrator before portal access.
-- The first release is a file browser and downloader, not a document collaboration or preview suite.
+- Preview support is limited to raster images (JPEG, PNG, GIF, WebP, AVIF), PDF, and plain-text formats (TXT, Markdown, CSV, logs, JSON, XML). SVG, HTML, scripts, archives, and unknown formats are not rendered inline. The gallery covers the currently open folder, not a recursive index.
 - Storage quotas and aggregate usage reporting are not currently exposed.
