@@ -40,6 +40,16 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def rate_statistics(values):
+    """Return descriptive throughput statistics without hiding sample spread."""
+    return {
+        "median": statistics.median(values),
+        "min": min(values),
+        "max": max(values),
+        "stdev": statistics.stdev(values) if len(values) > 1 else 0.0,
+    }
+
+
 def sftp(host, port, user, commands):
     with tempfile.NamedTemporaryFile("w", delete=False) as stream:
         stream.write("\n".join(commands) + "\n")
@@ -153,6 +163,8 @@ with tempfile.TemporaryDirectory() as temp_dir:
                 "upload_median_mib_s": upload_median,
                 "download_median_seconds": statistics.median(values["download_seconds"]),
                 "download_median_mib_s": download_median,
+                "upload_mib_s_statistics": rate_statistics(values["upload"]),
+                "download_mib_s_statistics": rate_statistics(values["download"]),
             })
             print(
                 f"{name:20s} {size:>10,d} B "
@@ -200,6 +212,8 @@ with tempfile.TemporaryDirectory() as temp_dir:
             "upload_median_mib_s": statistics.median(row["upload_mib_s"] for row in rows),
             "download_median_seconds": statistics.median(row["download_seconds"] for row in rows),
             "download_median_mib_s": statistics.median(row["download_mib_s"] for row in rows),
+            "upload_mib_s_statistics": rate_statistics([row["upload_mib_s"] for row in rows]),
+            "download_mib_s_statistics": rate_statistics([row["download_mib_s"] for row in rows]),
         })
 
 with (out / "raw.csv").open("w", newline="") as stream:
