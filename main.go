@@ -85,7 +85,12 @@ func main() {
 		log.Fatalf("Error loading .env file: %v", err)
 	}
 	if len(os.Args) == 2 && os.Args[1] == "tui" {
-		if err := adminui.Run(); err != nil {
+		store := NewUserStore(getEnvOrDefault("DB_DSN", "./data/sftp.db"))
+		if store == nil || store.db == nil {
+			log.Fatal("Failed to connect to the user store.")
+		}
+		defer store.db.Close()
+		if err := adminui.Run(store); err != nil {
 			log.Fatalf("Administrative TUI failed: %v", err)
 		}
 		return
