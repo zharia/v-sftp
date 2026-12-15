@@ -155,7 +155,7 @@ func benchmarkSFTPDownload(b *testing.B, backend string, size int) {
 
 func BenchmarkSFTPDatabaseUpload(b *testing.B) {
 	for _, backend := range []string{"disk", "memory"} {
-		for _, size := range []int{4 * 1024, 32 * 1024, 256 * 1024, 1024 * 1024} {
+		for _, size := range []int{4 * 1024, 32 * 1024, 256 * 1024, 1024 * 1024, 2 * 1024 * 1024, 4 * 1024 * 1024} {
 			b.Run(fmt.Sprintf("%s/%dKiB", backend, size/1024), func(b *testing.B) {
 				benchmarkSFTPUpload(b, backend, size)
 			})
@@ -165,7 +165,7 @@ func BenchmarkSFTPDatabaseUpload(b *testing.B) {
 
 func BenchmarkSFTPDatabaseDownload(b *testing.B) {
 	for _, backend := range []string{"disk", "memory"} {
-		for _, size := range []int{4 * 1024, 32 * 1024, 256 * 1024, 1024 * 1024} {
+		for _, size := range []int{4 * 1024, 32 * 1024, 256 * 1024, 1024 * 1024, 2 * 1024 * 1024, 4 * 1024 * 1024} {
 			b.Run(fmt.Sprintf("%s/%dKiB", backend, size/1024), func(b *testing.B) {
 				benchmarkSFTPDownload(b, backend, size)
 			})
