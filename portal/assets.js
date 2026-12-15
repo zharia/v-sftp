@@ -1,7 +1,7 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id),state={csrf:'',user:null,path:'',items:[],query:'',sort:'name',busy:false};
 const login=$('login'),app=$('app');
-async function api(url,options={}){const headers=new Headers(options.headers||{});if(options.body)headers.set('Content-Type','application/json');if(options.method==='POST'&&state.csrf)headers.set('X-CSRF-Token',state.csrf);const response=await fetch(url,{...options,headers,credentials:'same-origin'});const data=await response.json().catch(()=>({error:'unexpected_response'}));if(!response.ok)throw new Error(data.error||'request_failed');return data}
+async function api(url,options={}){const headers=new Headers(options.headers||{});if(options.body)headers.set('Content-Type','application/json');if(['POST','PUT','PATCH','DELETE'].includes(options.method)&&state.csrf)headers.set('X-CSRF-Token',state.csrf);const response=await fetch(url,{...options,headers,credentials:'same-origin'});const data=await response.json().catch(()=>({error:'unexpected_response'}));if(!response.ok)throw new Error(data.error||'request_failed');return data}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const size=n=>{if(n===0)return '0 B';const u=['B','KB','MB','GB','TB'];let i=0,v=n;while(v>=1024&&i<u.length-1){v/=1024;i++}return (i? v.toFixed(v>=10?1:2):v)+' '+u[i]};
 const date=s=>{const d=new Date(s);return Number.isNaN(d.getTime())?'—':new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric'}).format(d)};
