@@ -62,6 +62,7 @@ func newWebPortal(store *UserStore, backend string, logger *zap.SugaredLogger) (
 }
 func (p *webPortal) handler() http.Handler {
 	mux:=http.NewServeMux()
+	mux.HandleFunc("GET /",p.serveLanding)
 	mux.HandleFunc("GET /portal/",p.serveApp)
 	mux.HandleFunc("POST /portal/api/login",p.login)
 	mux.HandleFunc("POST /portal/api/logout",p.authenticated(p.logout))
@@ -72,6 +73,7 @@ func (p *webPortal) handler() http.Handler {
 	mux.HandleFunc("GET /portal/assets.css",p.asset("portal/assets.css","text/css; charset=utf-8"))
 	mux.HandleFunc("GET /portal/assets.js",p.asset("portal/assets.js","text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /portal/gallery.js",p.asset("portal/gallery.js","text/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /portal/landing.css",p.asset("portal/landing.css","text/css; charset=utf-8"))
 	return portalSecurityHeaders(mux)
 }
 func portalSecurityHeaders(next http.Handler) http.Handler {
@@ -84,6 +86,11 @@ func portalSecurityHeaders(next http.Handler) http.Handler {
 }
 func (p *webPortal) asset(name,contentType string) http.HandlerFunc {
 	return func(w http.ResponseWriter,r *http.Request){data,err:=portalAssets.ReadFile(name);if err!=nil{http.NotFound(w,r);return};w.Header().Set("Content-Type",contentType);w.Header().Set("Cache-Control","public, max-age=300");_,_=w.Write(data)}
+}
+func (p *webPortal) serveLanding(w http.ResponseWriter,r *http.Request) {
+	if r.URL.Path != "/" { http.NotFound(w,r); return }
+	data,err:=portalAssets.ReadFile("portal/landing.html"); if err!=nil { http.Error(w,"landing page unavailable",500); return }
+	w.Header().Set("Content-Type","text/html; charset=utf-8"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
 }
 func (p *webPortal) serveApp(w http.ResponseWriter,r *http.Request) {
 	if r.URL.Path!="/portal/"&&r.URL.Path!="/portal/index.html"{http.NotFound(w,r);return}
