@@ -94,10 +94,12 @@ func (p *webPortal) clearCookie(w http.ResponseWriter){http.SetCookie(w,&http.Co
 func (p *webPortal) deleteSession(token string){p.mu.Lock();delete(p.sessions,token);p.mu.Unlock()}
 func (p *webPortal) login(w http.ResponseWriter,r *http.Request){
 	host,_,_:=net.SplitHostPort(r.RemoteAddr);if host==""{host=r.RemoteAddr}
-	if !p.limiter.Allow(host,time.Now()){portalError(w,429,"authentication_rate_limited");return}
+	now:=time.Now()
+	if !p.limiter.Allow(host,now){portalError(w,429,"authentication_rate_limited");return}
 	r.Body=http.MaxBytesReader(w,r.Body,8<<10)
 	var input struct{Username string `json:"username"`;Password string `json:"password"`}
 	if err:=json.NewDecoder(r.Body).Decode(&input);err!=nil||strings.TrimSpace(input.Username)==""||len(input.Password)>1024{portalError(w,400,"invalid_request");return}
+	if !p.limiter.AllowAccount(input.Username,time.Now()){portalError(w,429,"authentication_rate_limited");return}
 	ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
 	user,lookupErr:=p.store.FetchUserByUsername(ctx,strings.TrimSpace(input.Username))
 	hash:=p.dummyHash;eligible:=lookupErr==nil&&user!=nil&&!user.Disabled&&user.PasswordHash.Valid
@@ -122,7 +124,10 @@ func (p *webPortal) authenticated(next http.HandlerFunc)http.HandlerFunc{
 	return func(w http.ResponseWriter,r *http.Request){
 		token,s,ok:=p.session(r);if !ok{p.clearCookie(w);portalError(w,401,"session_expired");return}
 		if r.Method!=http.MethodGet&&r.Method!=http.MethodHead{csrf:=r.Header.Get("X-CSRF-Token");if csrf==""||subtle.ConstantTimeCompare([]byte(csrf),[]byte(s.CSRF))!=1{portalError(w,403,"csrf_check_failed");return}}
-		_ = token
+		ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second)
+		user,err:=p.store.FetchUserByUsername(ctx,s.User.Username);cancel()
+		if err!=nil||user==nil||user.Disabled{p.deleteSession(token);p.clearCookie(w);portalError(w,401,"session_expired");return}
+		s.User=user
 		r=r.WithContext(context.WithValue(r.Context(),portalSessionContextKey{},s));next.ServeHTTP(w,r)
 	}
 }
