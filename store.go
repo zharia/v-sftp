@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+
+	"codelabs.co.zm/v-sftp/adminui"
 )
 
 type Permission uint8
@@ -574,4 +576,35 @@ func rebindMigrationQuery(query string, postgres bool) string {
 		}
 	}
 	return b.String()
+}
+
+ 
+// ListUsers returns a credential-free inventory for administrative displays.
+// Password hashes, public keys, and host filesystem paths are deliberately
+// excluded from the returned projection.
+func (s *UserStore) ListUsers(ctx context.Context) ([]adminui.UserSummary, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, username, display_name, group_name, perms, disabled
+		FROM sftp_users ORDER BY username`)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	defer rows.Close()
+
+	users := make([]adminui.UserSummary, 0)
+	for rows.Next() {
+		var user adminui.UserSummary
+		var perms int64
+		if err := rows.Scan(&user.ID, &user.Username, &user.DisplayName, &user.GroupName, &perms, &user.Disabled); err != nil {
+			return nil, fmt.Errorf("scan user inventory: %w", err)
+		}
+		if perms < 0 || perms > 255 {
+			return nil, fmt.Errorf("user %d has invalid permission bitmask %d", user.ID, perms)
+		}
+		user.Perms = uint8(perms)
+		users = append(users, user)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate user inventory: %w", err)
+	}
+	return users, nil
 }
