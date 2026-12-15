@@ -5,6 +5,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"context"
+
+	"codelabs.co.zm/v-sftp/internal/admin"
 )
 
 func TestGetHealth(t *testing.T) {
@@ -81,4 +84,61 @@ func TestMaskedSecretNeverExposesCredential(t *testing.T) {
 	if got != strings.Repeat("•", 24) {
 		t.Fatalf("masked secret = %q, want 24 bullets", got)
 	}
+}
+
+
+type passwordCreationService struct {
+	calls int
+	username, displayName, groupName, password string
+	perms uint8
+	err error
+}
+
+func (s *passwordCreationService) ListUsers(context.Context) ([]admin.UserSummary, error) { return nil, nil }
+func (s *passwordCreationService) SetUserDisabled(context.Context, int, bool) error { return nil }
+func (s *passwordCreationService) SetUserPermissions(context.Context, int, uint8) error { return nil }
+func (s *passwordCreationService) CreatePublicKeyUser(context.Context, string, string, string, string, uint8) (int, error) { return 0, nil }
+func (s *passwordCreationService) CreatePasswordUser(_ context.Context, username, displayName, groupName, password string, perms uint8) (int, error) {
+	s.calls++
+	s.username, s.displayName, s.groupName, s.password, s.perms = username, displayName, groupName, password, perms
+	return 42, s.err
+}
+
+func TestCreatePasswordUserRequiresMatchingConfirmation(t *testing.T) {
+	service := &passwordCreationService{}
+	msg := createPasswordUser(service, [5]string{"alice", "Alice", "ops", "correct horse battery staple", "incorrect"} )()
+	result, ok := msg.(createUserMsg)
+	if !ok || result.err == nil { t.Fatalf("expected password confirmation failure, got %#v", msg) }
+	if service.calls != 0 { t.Fatalf("service called %d times for mismatched credentials", service.calls) }
+}
+
+func TestCreatePasswordUserPassesConfirmedCredentialToService(t *testing.T) {
+	service := &passwordCreationService{}
+	password := "correct horse battery staple"
+	msg := createPasswordUser(service, [5]string{"alice", "Alice", "ops", password, password})()
+	result, ok := msg.(createUserMsg)
+	if !ok || result.err != nil { t.Fatalf("createPasswordUser() = %#v", msg) }
+	if result.id != 42 || result.method != "password" { t.Fatalf("unexpected creation result: %#v", result) }
+	if service.calls != 1 || service.username != "alice" || service.displayName != "Alice" || service.groupName != "ops" || service.password != password || service.perms != 3 {
+		t.Fatalf("unexpected service invocation: %#v", service)
+	}
+}
+
+func TestCreatePasswordUserRejectsInvalidLengthWithoutCallingService(t *testing.T) {
+	for _, password := range []string{"short", strings.Repeat("x", 73)} {
+		service := &passwordCreationService{}
+		msg := createPasswordUser(service, [5]string{"alice", "Alice", "ops", password, password})()
+		result := msg.(createUserMsg)
+		if result.err == nil { t.Errorf("expected invalid length rejection for %d bytes", len(password)) }
+		if service.calls != 0 { t.Errorf("service called for invalid password length") }
+	}
+}
+
+func TestPasswordCreationFailureDoesNotExposeCredential(t *testing.T) {
+	service := &passwordCreationService{err: context.DeadlineExceeded}
+	password := "correct horse battery staple"
+	msg := createPasswordUser(service, [5]string{"alice", "Alice", "ops", password, password})()
+	result := msg.(createUserMsg)
+	if result.err == nil { t.Fatal("expected service error") }
+	if strings.Contains(result.err.Error(), password) { t.Fatal("error exposes password") }
 }
