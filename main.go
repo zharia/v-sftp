@@ -25,6 +25,7 @@ import (
 	"github.com/joho/godotenv"
 
 	"codelabs.co.zm/v-sftp/adminui"
+	"codelabs.co.zm/v-sftp/internal/admincontrol"
 
 	_ "github.com/lib/pq"
 	_ "modernc.org/sqlite"
@@ -201,6 +202,17 @@ func main() {
 
 	var activeMu sync.Mutex
 	activeConnections := make(map[net.Conn]struct{})
+	adminSocketPath := getEnvOrDefault("ADMIN_SOCKET_PATH", "./data/admin.sock")
+	adminServer, err := admincontrol.Listen(adminSocketPath, func() admincontrol.Snapshot {
+		activeMu.Lock()
+		defer activeMu.Unlock()
+		return admincontrol.Snapshot{ActiveConnections: len(activeConnections)}
+	})
+	if err != nil {
+		logger.Fatalf("Failed to start local administrative control socket: %v", err)
+	}
+	defer adminServer.Close()
+	logger.Infof("Local administrative control socket listening at %s", adminSocketPath)
 	var sessions sync.WaitGroup
 	connectionSlots := make(chan struct{}, 256)
 	for {
