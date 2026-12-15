@@ -34,25 +34,28 @@ jobs:
       - name: Prepare OpenSSH baseline
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/openssh-root" "$RUNNER_TEMP/sshd"
+          mkdir -p "$RUNNER_TEMP/sshd" /tmp/v-sftp-openssh-root
+          sudo useradd --create-home --shell /usr/sbin/nologin sftpbench
+          sudo install -d -m 0700 -o sftpbench -g sftpbench /home/sftpbench/.ssh
+          sudo chown sftpbench:sftpbench /tmp/v-sftp-openssh-root
           ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/bench_key"
-          install -m 0600 "$RUNNER_TEMP/bench_key.pub" "$RUNNER_TEMP/sshd/authorized_keys"
+          sudo install -m 0600 -o sftpbench -g sftpbench "$RUNNER_TEMP/bench_key.pub" /home/sftpbench/.ssh/authorized_keys
           ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/sshd/host_key"
           cat > "$RUNNER_TEMP/sshd/sshd_config" <<EOF
           Port 2222
           ListenAddress 127.0.0.1
           HostKey $RUNNER_TEMP/sshd/host_key
           PidFile $RUNNER_TEMP/sshd/sshd.pid
-          AuthorizedKeysFile $RUNNER_TEMP/sshd/authorized_keys
-          PermitRootLogin prohibit-password
+          AuthorizedKeysFile .ssh/authorized_keys
+          PermitRootLogin no
           PubkeyAuthentication yes
           PasswordAuthentication no
           KbdInteractiveAuthentication no
           UsePAM no
           StrictModes no
-          AllowUsers root
+          AllowUsers sftpbench
           Subsystem sftp internal-sftp
-          ForceCommand internal-sftp -d $RUNNER_TEMP/openssh-root
+          ForceCommand internal-sftp -d /tmp/v-sftp-openssh-root
           LogLevel ERROR
           EOF
           sudo mkdir -p /run/sshd
@@ -93,7 +96,7 @@ jobs:
           echo "SQLite database allocated bytes:" >> "$GITHUB_STEP_SUMMARY"
           du -B1 -s "$RUNNER_TEMP/v-sftp-benchmark.db" >> "$GITHUB_STEP_SUMMARY" || true
           echo "OpenSSH file tree allocated bytes:" >> "$GITHUB_STEP_SUMMARY"
-          du -B1 -s "$RUNNER_TEMP/openssh-root" >> "$GITHUB_STEP_SUMMARY" || true
+          du -B1 -s /tmp/v-sftp-openssh-root >> "$GITHUB_STEP_SUMMARY" || true
       - name: Upload raw results and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
