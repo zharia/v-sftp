@@ -1,0 +1,56 @@
+name: SQLite-backed SFTP benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      benchtime:
+        description: Go benchmark duration per case
+        required: true
+        default: 2s
+        type: string
+      count:
+        description: Number of benchmark repetitions
+        required: true
+        default: "3"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sftp-sqlite-benchmarks-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sqlite-sftp:
+    name: SFTP protocol over SQLite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Download Go modules
+        run: go mod download
+      - name: Run SQLite-backed SFTP benchmarks
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -tags=integration -run '^$' \
+            -bench '^BenchmarkSFTPDatabase' \
+            -benchmem \
+            -benchtime='${{ inputs.benchtime }}' \
+            -count='${{ inputs.count }}' \
+            -timeout=25m . | tee sftp-sqlite-benchmarks.txt
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-sqlite-benchmarks-${{ github.run_number }}
+          path: sftp-sqlite-benchmarks.txt
+          if-no-files-found: error
+          retention-days: 30
