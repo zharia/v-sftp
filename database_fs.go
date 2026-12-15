@@ -501,15 +501,11 @@ func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 	if w.chunks == nil { w.chunks = make(map[int64][]byte) }
 
 	for consumed := 0; consumed < len(p); {
-		// Keep a full coalescing buffer in memory until another chunk actually
-		// arrives. This lets uploads that end exactly on the buffer boundary
-		// publish their chunks directly in Close's atomic transaction instead
-		// of writing them to staging only to copy them into the live table.
-		// If more data follows, flush before accepting it so memory remains
-		// bounded by databaseWriteBufferLimit.
-		// Keep an upload exactly at the buffer limit in memory so Close can
-		// publish it in one transaction. Flush only when the next chunk pushes
-		// the bounded buffer beyond the limit.
+		// Keep a full coalescing buffer in memory until another chunk arrives.
+		// This lets uploads that end exactly on the buffer boundary publish
+		// directly in Close's atomic transaction instead of staging and copying
+		// the same chunks. If more data follows, flush before accepting it so
+		// memory remains bounded by databaseWriteBufferLimit.
 		if w.bufferedBytes > databaseWriteBufferLimit {
 			if err := w.flushStagedLocked(); err != nil { return 0, err }
 		}
