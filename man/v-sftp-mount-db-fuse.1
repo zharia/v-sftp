@@ -7,24 +7,91 @@ v-sftp-mount-db-fuse \- mount a v-sftp database-backed user filesystem
 .SH DESCRIPTION
 Mounts the selected account's database-backed virtual root at
 .I MOUNTPOINT
-using Linux FUSE. The command runs in the foreground until unmounted or terminated by SIGINT, SIGTERM, or SIGHUP. The mountpoint must be an empty directory. The mount uses kernel default permission checking and does not enable allow_other. It uses the same DB_TYPE and DB_DSN configuration as the SFTP server. A .env file is loaded when present; process environment variables take precedence.
+using Linux FUSE. The command runs in the foreground until the filesystem is unmounted or the process is terminated. It mounts only the named account's virtual root; it does not start the SFTP server.
+.PP
+The mount uses the same
+.B DB_TYPE
+and
+.B DB_DSN
+configuration as the SFTP service. A
+.B .env
+file in the current working directory is loaded when present; process environment variables take precedence over file values.
 .SH ARGUMENTS
 .TP
 .I USERNAME
-Existing v-sftp account to mount.
+Existing v-sftp account whose database-backed virtual root is to be mounted.
 .TP
 .I MOUNTPOINT
-Existing directory at which to mount the virtual filesystem.
+Existing directory at which to mount the virtual filesystem. Create the directory before invoking the command; it must be suitable as a FUSE mountpoint.
 .SH REQUIREMENTS
-Linux kernel FUSE support, accessible /dev/fuse, and permission to access the configured database. The account must have read/list permissions; mutation additionally requires corresponding write/delete permissions.
+Linux with kernel FUSE support, accessible
+.I /dev/fuse
+and permission to access the configured database. The account must have read and list permissions to browse and read its root. Mutations additionally require the corresponding v-sftp write and delete permissions.
+.PP
+The database storage backend must be selected and configured. This command does not mount a filesystem-backed account.
+.SH ACCESS CONTROL
+The adapter enforces the account's v-sftp permissions and owner read/write/execute mode bits during lookup, open and directory mutation. It does not enable the FUSE
+.B default_permissions
+mount option or
+.BR allow_other .
+Mounted files are presented as owned by the mounting process UID/GID because per-file ownership is not modelled. Ownership changes with
+.B chown
+are unsupported.
 .SH EXAMPLES
+Create a mountpoint and mount an account:
+.PP
 .nf
 mkdir -p /mnt/v-sftp/alice
 v-sftp mount-db-fuse alice /mnt/v-sftp/alice
+.fi
+.PP
+Unmount from another terminal:
+.PP
+.nf
 fusermount3 -u /mnt/v-sftp/alice
 .fi
-.SH NOTES
-Writes are staged and completed files are published on successful handle release. Fsync and flush persist staging; release performs publication. Failed or stale concurrent updates return an I/O or retryable conflict error rather than silently merging data. File ownership is presented as the mounting daemon UID/GID; chown is unsupported. Rename replacement is atomic for files and empty directories; non-empty directory replacement and rename-exchange are unsupported. O_EXCL creates reserve their path in the database lease table across processes. Unmount the filesystem before stopping the database service.
+.SH FILE OPERATIONS
+The adapter supports directory traversal, metadata lookup, chunk-backed range reads, file creation, staged writes, file and directory removal, and transactional file/directory rename. Its writable contract includes:
+.IP \(bu 2
+New files may be written at arbitrary offsets.
+.IP \(bu 2
+Existing files support non-truncating random-offset updates. Untouched chunks remain in place while modified chunks are staged and overlaid when the handle is successfully released.
+.IP \(bu 2
+Existing files may be replaced through an explicit truncate-on-open.
+.IP \(bu 2
+.B mkdir
+,
+.BR rm ,
+.BR rmdir ,
+and same-filesystem file/directory rename use the account's write/delete permissions. Directory subtree moves update path metadata transactionally without copying payload chunks.
+.IP \(bu 2
+.B O_APPEND
+writes append at the current end of the open handle under its writer lock. If another append handle publishes first, a stale handle fails with
+.B EAGAIN
+rather than overwriting the earlier append; callers may reopen and retry. This protects data but does not provide transparent cross-process append serialization.
+.IP \(bu 2
+Read/write (
+.BR O_RDWR )
+handles are supported when the account has both read and write permissions. Reads through that handle observe its staged writes before publication.
+.IP \(bu 2
+.B chmod
+and file-size/time changes through
+.B setattr
+are supported. Ownership changes are rejected because per-file UID/GID ownership is not represented.
+.PP
+Unsupported operations fail rather than silently weakening atomicity or data preservation. Rename replacement is atomic for files and empty directories; non-empty directory replacement and rename-exchange are unsupported.
+.SH WRITE LIFECYCLE
+Writes are staged separately from the currently published file state. Flush/fsync persists staging data; successful file-handle release publishes the completed file atomically. A failed publication is returned as a FUSE release error and does not expose a partially written replacement.
+.PP
+Exclusive (
+.B O_EXCL
+) file creation reserves the path in the database lease table across processes. Stale concurrent updates return an I/O or retryable conflict error rather than silently merging data.
+.SH LIMITATIONS
+The mount process runs in the foreground. File ownership is represented by the mount process UID/GID; per-file ownership and
+.B chown
+are unsupported. Non-empty directory replacement and rename-exchange are unsupported. Concurrent append handles are protected against lost updates, but transparent cross-process append serialization is not provided.
+.PP
+Unmount the filesystem before stopping the database service. Do not run the SFTP daemon and FUSE mount with different database files or connection settings if they are intended to expose the same data.
 .SH SEE ALSO
 .BR v-sftp (1),
 .BR fusermount3 (1)
