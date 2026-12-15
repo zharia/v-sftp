@@ -35,6 +35,9 @@ jobs:
       - name: Download modules
         run: go mod download
 
+      - name: Resolve metadata module checksums
+        run: go mod download -json github.com/mutablelogic/go-metadata@v1.1.1
+
       - name: Unit tests (SQLite and isolated fixtures only)
         run: go test -short ./...
 
