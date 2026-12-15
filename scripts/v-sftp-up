@@ -76,7 +76,9 @@ if [[ ! -x "$TARGET" ]]; then
   [[ "$EXPECTED" =~ ^[[:xdigit:]]{64}$ ]] \
     || die "no valid SHA-256 checksum found for $ASSET_NAME"
   ACTUAL="$(sha256_file "$TMP_DIR/$ASSET_NAME")"
-  [[ "${ACTUAL,,}" == "${EXPECTED,,}" ]] \
+  ACTUAL="$(printf '%s' "$ACTUAL" | tr '[:upper:]' '[:lower:]')"
+  EXPECTED="$(printf '%s' "$EXPECTED" | tr '[:upper:]' '[:lower:]')"
+  [[ "$ACTUAL" == "$EXPECTED" ]] \
     || die "SHA-256 verification failed for $ASSET_NAME"
 
   chmod 0755 "$TMP_DIR/$ASSET_NAME"
