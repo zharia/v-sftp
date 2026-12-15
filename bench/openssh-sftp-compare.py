@@ -17,7 +17,7 @@ def sftp(host,port,user,commands):
  try: p=subprocess.run(cmd,text=True,capture_output=True,timeout=600)
  finally: os.unlink(batch)
  elapsed=time.perf_counter()-start
- if p.returncode: raise RuntimeError(f"SFTP failed: {p.stdout}\n{p.stderr}")
+ if p.returncode: raise RuntimeError(f"SFTP failed for {user}@{host}:{port} using {commands!r} (exit {p.returncode}):\\nstdout: {p.stdout}\\nstderr: {p.stderr}")
  return elapsed
 samples=[]; summary=[]
 with tempfile.TemporaryDirectory() as td:
