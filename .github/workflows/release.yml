@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   release:
-    name: Build and publish distributions
+    name: Build and publish standalone binaries
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -83,7 +83,7 @@ jobs:
           go test -short ./...
           go vet ./...
 
-      - name: Build archives and Linux packages
+      - name: Build standalone executables
         uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
