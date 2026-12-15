@@ -159,9 +159,28 @@ jobs:
 
           sqlite_path = pathlib.Path(os.environ["SQLITE_DATABASE"])
           sqlite_files = [str(sqlite_path), str(sqlite_path) + "-wal", str(sqlite_path) + "-shm"]
+          import sqlite3
+
+          sqlite_stats = {}
+          try:
+              uri = "file:" + str(sqlite_path) + "?mode=ro"
+              with sqlite3.connect(uri, uri=True, timeout=5) as db:
+                  for pragma in ("page_size", "page_count", "freelist_count", "journal_mode"):
+                      sqlite_stats[pragma] = db.execute(f"PRAGMA {pragma}").fetchone()[0]
+                  sqlite_stats["integrity_check"] = db.execute("PRAGMA integrity_check").fetchone()[0]
+                  try:
+                      sqlite_stats["table_pages"] = {
+                          name: size for name, size in db.execute(
+                              "SELECT name, SUM(pgsize) FROM dbstat GROUP BY name ORDER BY SUM(pgsize) DESC"
+                          )
+                      }
+                  except sqlite3.DatabaseError as error:
+                      sqlite_stats["table_pages_unavailable"] = str(error)
+
           report = {
               "measurement": "post-workload; allocated bytes use filesystem st_blocks",
               "sqlite_database": measure(sqlite_files),
+              "sqlite_pages": sqlite_stats,
               "openssh_filesystem": measure([os.environ["OPENSSH_ROOT"]], recursive=True),
           }
           output = pathlib.Path(os.environ["BENCH_RESULTS"]) / "storage-footprint.json"
