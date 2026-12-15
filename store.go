@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"embed"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -20,6 +21,9 @@ import (
 	"codelabs.co.zm/v-sftp/internal/admin"
 	"codelabs.co.zm/v-sftp/internal/admincontrol"
 )
+
+//go:embed sqlite_ddl.sql postgres_ddl.sql
+var schemaFiles embed.FS
 
 type Permission uint8
 
@@ -83,7 +87,7 @@ func applyDDLIfNeeded(dbType string, db *sql.DB, logger *zap.SugaredLogger) erro
 		return nil
 	}
 	logger.Infof("sftp_users table is absent; applying initial schema")
-	ddlBytes, err := os.ReadFile(dbType + "_ddl.sql")
+	ddlBytes, err := schemaFiles.ReadFile(dbType + "_ddl.sql")
 	if err != nil { return fmt.Errorf("read %s_ddl.sql: %w", dbType, err) }
 	tx, err := db.Begin()
 	if err != nil { return fmt.Errorf("begin initial schema transaction: %w", err) }
