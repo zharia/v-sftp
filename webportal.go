@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
+	"database/sql"
+	"golang.org/x/crypto/ssh"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -71,6 +73,9 @@ func (p *webPortal) handler() http.Handler {
 	mux.HandleFunc("POST /portal/api/signup",p.signup)
 	mux.HandleFunc("POST /portal/api/logout",p.authenticated(p.logout))
 	mux.HandleFunc("GET /portal/api/me",p.authenticated(p.me))
+	mux.HandleFunc("GET /portal/api/ssh-keys",p.authenticated(p.listSSHKeys))
+	mux.HandleFunc("POST /portal/api/ssh-keys",p.authenticated(p.addSSHKey))
+	mux.HandleFunc("DELETE /portal/api/ssh-keys",p.authenticated(p.removeSSHKey))
 	mux.HandleFunc("GET /portal/api/files",p.authenticated(p.list))
 	mux.HandleFunc("GET /portal/api/download",p.authenticated(p.download))
 	mux.HandleFunc("GET /portal/api/preview",p.authenticated(p.preview))
@@ -243,4 +248,42 @@ func (p *webPortal) download(w http.ResponseWriter,r *http.Request){
 	if err!=nil{if errors.Is(err,os.ErrNotExist){portalError(w,404,"file_not_found")}else if errors.Is(err,os.ErrPermission){portalError(w,403,"permission_denied")}else{portalError(w,400,"file_unavailable")};return}
 	w.Header().Set("Content-Type","application/octet-stream");w.Header().Set("Content-Disposition","attachment; filename="+strconv.Quote(path.Base(name)));w.Header().Set("X-Content-Type-Options","nosniff")
 	http.ServeContent(w,r,path.Base(name),info.ModTime(),reader)
+}
+
+
+type portalSSHKey struct { Fingerprint string `json:"fingerprint"`; Type string `json:"type"`; Comment string `json:"comment"` }
+
+func portalSSHKeys(user *User) ([]portalSSHKey, error) {
+	if user == nil || !user.PublicKey.Valid { return []portalSSHKey{}, nil }
+	keys, err := parseStoredPublicKeys(user.PublicKey.String); if err != nil { return nil, err }
+	result := make([]portalSSHKey, 0, len(keys))
+	for _, item := range keys { _, comment, _, _, _ := ssh.ParseAuthorizedKey([]byte(item.AuthorizedKey)); result = append(result, portalSSHKey{Fingerprint:item.Fingerprint, Type:item.Key.Type(), Comment:comment}) }
+	return result, nil
+}
+func (p *webPortal) listSSHKeys(w http.ResponseWriter, r *http.Request) {
+	keys, err := portalSSHKeys(portalCurrent(r).User); if err != nil { p.logger.Warnf("Could not parse stored SSH keys: %v", err); portalError(w, 500, "ssh_key_store_invalid"); return }
+	portalJSON(w, 200, map[string]any{"keys":keys})
+}
+func (p *webPortal) addSSHKey(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 17<<10); var input struct { PublicKey string `json:"public_key"` }
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil { portalError(w, 400, "invalid_request"); return }
+	key, err := validateUserPublicKey(input.PublicKey); if err != nil { portalError(w, 400, "invalid_public_key"); return }
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second); defer cancel()
+	if err := p.store.AddUserPublicKey(ctx, portalCurrent(r).User.ID, input.PublicKey); err != nil {
+		if errors.Is(err, sql.ErrNoRows) { portalError(w, 404, "account_not_found"); return }
+		if strings.Contains(err.Error(), "already registered") { portalError(w, 409, "key_already_registered"); return }
+		if strings.Contains(err.Error(), "at most 20") { portalError(w, 409, "key_limit_reached"); return }
+		p.logger.Warnf("Portal SSH key registration failed: %v", err); portalError(w, 400, "ssh_key_rejected"); return
+	}
+	portalJSON(w, 201, map[string]string{"fingerprint":key.Fingerprint})
+}
+func (p *webPortal) removeSSHKey(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<10); var input struct { Fingerprint string `json:"fingerprint"` }
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || len(input.Fingerprint) > 128 { portalError(w, 400, "invalid_request"); return }
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second); defer cancel()
+	if err := p.store.RemoveUserPublicKey(ctx, portalCurrent(r).User.ID, input.Fingerprint); err != nil {
+		if errors.Is(err, sql.ErrNoRows) { portalError(w, 404, "key_not_found"); return }
+		p.logger.Warnf("Portal SSH key revocation failed: %v", err); portalError(w, 400, "ssh_key_revoke_failed"); return
+	}
+	portalJSON(w, 200, map[string]bool{"ok":true})
 }
