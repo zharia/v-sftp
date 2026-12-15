@@ -11,3 +11,7 @@ spec:
       port: 2022
       targetPort: sftp
       protocol: TCP
+    - name: portal
+      port: 8082
+      targetPort: portal
+      protocol: TCP
