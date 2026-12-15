@@ -634,3 +634,34 @@ func (s *UserStore) SetUserDisabled(ctx context.Context, userID int, disabled bo
 	if s.logger != nil { s.logger.Infof("Administrative account status changed: user_id=%d disabled=%t", userID, disabled) }
 	return nil
 }
+
+
+// SetUserPermissions replaces the account permission bitmask. Only the four
+// permissions understood by the SFTP handlers may be persisted.
+func (s *UserStore) SetUserPermissions(ctx context.Context, userID int, perms uint8) error {
+	if userID <= 0 {
+		return fmt.Errorf("user ID must be positive")
+	}
+	if perms &^ uint8(PermRead|PermList|PermWrite|PermDelete) != 0 {
+		return fmt.Errorf("permission bitmask contains unsupported flags")
+	}
+	query := "UPDATE sftp_users SET perms = ? WHERE id = ?"
+	if strings.EqualFold(s.dbType, "postgres") {
+		query = "UPDATE sftp_users SET perms = $1 WHERE id = $2"
+	}
+	result, err := s.db.ExecContext(ctx, query, perms, userID)
+	if err != nil {
+		return fmt.Errorf("update user permissions: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check permission update: %w", err)
+	}
+	if affected != 1 {
+		return sql.ErrNoRows
+	}
+	if s.logger != nil {
+		s.logger.Infof("Administrative account permissions changed: user_id=%d perms=%d", userID, perms)
+	}
+	return nil
+}
