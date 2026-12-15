@@ -504,8 +504,8 @@ func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 		// Keep a full coalescing buffer in memory until another chunk arrives.
 		// This lets uploads that end exactly on the buffer boundary publish
 		// directly in Close's atomic transaction instead of staging and copying
-		// the same chunks. If more data follows, flush before accepting it so
-		// memory remains bounded by databaseWriteBufferLimit.
+		// the same chunks. Permit at most one additional storage chunk before
+		// flushing, keeping the coalescing buffer strictly bounded.
 		if w.bufferedBytes > databaseWriteBufferLimit {
 			if err := w.flushStagedLocked(); err != nil { return 0, err }
 		}
