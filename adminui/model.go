@@ -54,7 +54,6 @@ type model struct {
 	page       int
 	width      int
 	height     int
-	err        string
 }
 
 func Run(users UserService) error {
@@ -92,9 +91,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 	case probeMsg:
 		m.status = probeResult(msg)
-		m.err = ""
-	case errorMsg:
-		m.err = string(msg)
 	case usersMsg:
 		m.users = msg.users
 		m.usersErr = ""
@@ -106,8 +102,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
-
-type errorMsg string
 
 func (m model) View() tea.View {
 	var b strings.Builder
@@ -129,8 +123,8 @@ func (m model) View() tea.View {
 				if user.Disabled {
 					state = "disabled"
 				}
-				b.WriteString(fmt.Sprintf("  %-4d  %-19.19s  %-24.24s  %-13.13s  %-11s  %s\n",
-					user.ID, user.Username, user.DisplayName, user.GroupName, permissionLabel(user.Perms), state))
+				b.WriteString(fmt.Sprintf("  %-4d  %-19s  %-24s  %-13s  %-11s  %s\n",
+					user.ID, safeCell(user.Username, 19), safeCell(user.DisplayName, 24), safeCell(user.GroupName, 13), permissionLabel(user.Perms), state))
 			}
 		}
 	} else {
@@ -146,9 +140,6 @@ func (m model) View() tea.View {
 			b.WriteString(fmt.Sprintf("  Last checked      %s\n", m.status.checkedAt.Local().Format("15:04:05")))
 		} else {
 			b.WriteString("  Last checked      awaiting first probe\n")
-		}
-		if m.err != "" {
-			b.WriteString("\n  Probe error       " + m.err + "\n")
 		}
 		b.WriteString("\n")
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
