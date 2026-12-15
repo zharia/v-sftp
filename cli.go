@@ -75,7 +75,7 @@ func parseCLIOptions(args []string)(map[string]interface{},[]string,error){
 }
 func cliResponseID(opts map[string]interface{})string{if value,ok:=opts["request_id"].(string);ok&&value!=""{return value};return newRequestID()}
 func writeCLIEnvelope(w io.Writer,e map[string]interface{}){_=json.NewEncoder(w).Encode(e)}
-func writeCLIError(w,stderr io.Writer,o map[string]interface{},code,msg string,retry bool){if o["json"].(bool){writeCLIEnvelope(w,map[string]interface{}{"schema_version":cliSchemaVersion,"request_id":newRequestID(),"ok":false,"data":nil,"error":map[string]interface{}{"code":code,"message":msg,"retryable":retry}})}else{fmt.Fprintln(stderr,"error:",msg)}}
+func writeCLIError(w,stderr io.Writer,o map[string]interface{},code,msg string,retry bool){if o["json"].(bool){writeCLIEnvelope(w,map[string]interface{}{"schema_version":cliSchemaVersion,"request_id":cliResponseID(o),"ok":false,"data":nil,"error":map[string]interface{}{"code":code,"message":msg,"retryable":retry}})}else{fmt.Fprintln(stderr,"error:",msg)}}
 func cliUsageError(w,stderr io.Writer,o map[string]interface{},msg string)int{writeCLIError(w,stderr,o,"INVALID_ARGUMENT",msg,false);return 2}
 func newRequestID()string{var b [12]byte;if _,e:=rand.Read(b[:]);e!=nil{return strconv.FormatInt(time.Now().UnixNano(),16)};return hex.EncodeToString(b[:])}
 func adminSocketPath()string{return getEnvOrDefault("ADMIN_SOCKET_PATH","./data/admin.sock")}
