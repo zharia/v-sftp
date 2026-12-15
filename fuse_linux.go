@@ -123,6 +123,23 @@ func fuseMode(info os.FileInfo) uint32 {
 	return mode | syscall.S_IFREG
 }
 
+// populateFuseAttr fills the kernel-visible attributes returned with LOOKUP.
+// default_permissions evaluates ownership and mode from this entry response;
+// Getattr alone is insufficient because the kernel may enforce permissions
+// before issuing a later setattr request.
+func populateFuseAttr(out *fuse.Attr, info os.FileInfo) {
+	modTime := info.ModTime()
+	out.Mode = fuseMode(info)
+	out.Size = uint64(info.Size())
+	out.Mtime = uint64(modTime.Unix())
+	out.Atime = out.Mtime
+	out.Ctime = out.Mtime
+	out.Uid = uint32(os.Getuid())
+	out.Gid = uint32(os.Getgid())
+	out.Nlink = 1
+	if info.IsDir() { out.Nlink = 2 }
+}
+
 func (n *databaseFuseNode) checkMode(required os.FileMode) syscall.Errno {
 	info, err := n.store.stat(n.currentPath())
 	if err != nil { return fuseErr(err) }
@@ -138,7 +155,9 @@ func (n *databaseFuseNode) Lookup(ctx context.Context, name string, out *fuse.En
 	info, err := n.store.stat(childName)
 	if err != nil { return nil, fuseErr(err) }
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms}
-	return n.NewInode(ctx, child, fs.StableAttr{Mode:fuseMode(info)}), 0
+	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:fuseMode(info)})
+	populateFuseAttr(&out.Attr, info)
+	return inode, 0
 }
 
 func (n *databaseFuseNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
@@ -184,13 +203,21 @@ func (n *databaseFuseNode) Setattr(ctx context.Context, f fs.FileHandle, in *fus
 	if f == nil && n.pendingWriter() != nil {
 		if _, sizeRequested := in.GetSize(); sizeRequested { return syscall.EBUSY }
 	}
-	_, uidRequested := in.GetUID()
-	_, gidRequested := in.GetGID()
+	requestedUID, uidRequested := in.GetUID()
+	requestedGID, gidRequested := in.GetGID()
+	// Ownership is not represented by this filesystem. Linux may nevertheless
+	// include the caller's unchanged UID/GID in a chmod setattr request. Accept
+	// those identity-preserving fields as no-ops, but never permit ownership
+	// changes that the database cannot persist.
+	if uidRequested && requestedUID != uint32(os.Getuid()) { return syscall.EPERM }
+	if gidRequested && requestedGID != uint32(os.Getgid()) { return syscall.EPERM }
 	_, modeRequested := in.GetMode()
-	// Linux may bundle ownership fields with chmod. Ownership is not
-	// represented by this filesystem, so reject ownership-only requests;
-	// incidental owner fields must not block a mode update.
-	if (uidRequested || gidRequested) && !modeRequested { return syscall.EPERM }
+	_, sizeRequested := in.GetSize()
+	_, mtimeRequested := in.GetMTime()
+	_, atimeRequested := in.GetATime()
+	if !modeRequested && !sizeRequested && !mtimeRequested && !atimeRequested {
+		return n.Getattr(ctx, f, out)
+	}
 	if writer := n.writerFor(f); writer != nil {
 		currentSize, _, active := writer.Snapshot()
 		if active {
@@ -261,8 +288,12 @@ func (n *databaseFuseNode) Mkdir(ctx context.Context, name string, mode uint32, 
 	if !validFuseName(name) { return nil, syscall.EINVAL }
 	childName := n.child(name)
 	if err := n.store.mkdir(childName, os.FileMode(mode)); err != nil { return nil, fuseErr(err) }
+	info, err := n.store.stat(childName)
+	if err != nil { return nil, fuseErr(err) }
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms}
-	return n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFDIR}), 0
+	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:fuseMode(info)})
+	populateFuseAttr(&out.Attr, info)
+	return inode, 0
 }
 
 // Rename implements the database-backed namespace move. The database layer
@@ -342,7 +373,14 @@ func (n *databaseFuseNode) Create(ctx context.Context, name string, flags uint32
 		}
 	}
 	child := &databaseFuseNode{store:n.store, name:childName, perms:n.perms, pending:writer}
-	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG})
+	inode := n.NewInode(ctx, child, fs.StableAttr{Mode:syscall.S_IFREG | (mode & 0777)})
+	out.Mode = syscall.S_IFREG | (mode & 0777)
+	out.Size = 0
+	out.Uid = uint32(os.Getuid())
+	out.Gid = uint32(os.Getgid())
+	out.Nlink = 1
+	now := uint64(time.Now().Unix())
+	out.Mtime, out.Atime, out.Ctime = now, now, now
 	return inode, &databaseFuseHandle{writer:writer, node:child, append:flags&uint32(syscall.O_APPEND) != 0}, fuse.FOPEN_DIRECT_IO, 0
 }
 

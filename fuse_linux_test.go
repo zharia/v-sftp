@@ -85,6 +85,29 @@ func TestDatabaseFuseRenameRejectsUnsupportedAndUnsafeRequests(t *testing.T) {
 
 
 
+func TestDatabaseFuseLookupPopulatesKernelOwnerAttributes(t *testing.T) {
+	store, db := testDatabaseFS(t)
+	defer db.Close()
+	writer, err := store.writeMode("entry.txt", 0640)
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("entry"), 0); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+	info, err := store.stat("entry.txt")
+	if err != nil { t.Fatal(err) }
+
+	out := &fuse.Attr{}
+	populateFuseAttr(out, info)
+	if out.Uid != uint32(os.Getuid()) || out.Gid != uint32(os.Getgid()) {
+		t.Fatalf("kernel-visible owner = %d:%d, want %d:%d", out.Uid, out.Gid, os.Getuid(), os.Getgid())
+	}
+	if out.Mode&syscall.S_IFMT != syscall.S_IFREG || out.Mode&0777 != 0640 {
+		t.Fatalf("kernel-visible mode = %#o, want regular file 0640", out.Mode)
+	}
+	if out.Size != uint64(len("entry")) {
+		t.Fatalf("kernel-visible size = %d, want %d", out.Size, len("entry"))
+	}
+}
+
 func TestDatabaseFuseAppendModeAppendsAndRejectsStaleConcurrentHandle(t *testing.T) {
 	store, db := testDatabaseFS(t)
 	defer db.Close()
@@ -237,9 +260,22 @@ func TestDatabaseFuseSetattrSupportsZeroTruncateAndMetadata(t *testing.T) {
 	}
 	for i, value := range zeros { if value != 0 { t.Fatalf("extended byte %d = %d, want zero", i, value) } }
 
-	owner := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{Valid:fuse.FATTR_UID, Owner:fuse.Owner{Uid:1234}}}
-	if errno := node.Setattr(context.Background(), nil, owner, out); errno != syscall.EPERM {
-		t.Fatalf("ownership setattr errno = %v, want EPERM", errno)
+	// Some Linux FUSE setattr requests carry the caller's unchanged owner
+	// alongside chmod. Such fields are harmless no-ops because this VFS
+	// exposes the mounting process identity rather than persistent ownership.
+	unchangedOwner := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{
+		Valid:fuse.FATTR_UID | fuse.FATTR_GID,
+		Owner:fuse.Owner{Uid:uint32(os.Getuid()), Gid:uint32(os.Getgid())},
+	}}
+	if errno := node.Setattr(context.Background(), nil, unchangedOwner, out); errno != 0 {
+		t.Fatalf("identity-preserving ownership setattr errno = %v, want success", errno)
+	}
+	changedOwner := &fuse.SetAttrIn{SetAttrInCommon:fuse.SetAttrInCommon{
+		Valid:fuse.FATTR_UID,
+		Owner:fuse.Owner{Uid:uint32(os.Getuid()) + 1},
+	}}
+	if errno := node.Setattr(context.Background(), nil, changedOwner, out); errno != syscall.EPERM {
+		t.Fatalf("ownership-changing setattr errno = %v, want EPERM", errno)
 	}
 }
 
@@ -304,7 +340,8 @@ func TestDatabaseFuseMountEndToEnd(t *testing.T) {
 	}
 	createdData, err := os.ReadFile(created)
 	if err != nil || string(createdData) != string(payload) {
-		t.Fatalf("read created FUSE file = %q, %v", createdData, err)
+		info, statErr := store.stat("created.txt")
+		t.Fatalf("read created FUSE file = %q, %v (database stat: %#v, %v)", createdData, err, info, statErr)
 	}
 	if err := os.Remove(created); err != nil { t.Fatalf("remove created FUSE file: %v", err) }
 
