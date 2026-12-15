@@ -201,12 +201,14 @@ func main() {
 	}()
 
 	var activeMu sync.Mutex
-	activeConnections := make(map[net.Conn]struct{})
+	activeConnections := make(map[net.Conn]admincontrol.ConnectionSummary)
 	adminSocketPath := getEnvOrDefault("ADMIN_SOCKET_PATH", "./data/admin.sock")
 	adminServer, err := admincontrol.Listen(adminSocketPath, func() admincontrol.Snapshot {
 		activeMu.Lock()
 		defer activeMu.Unlock()
-		return admincontrol.Snapshot{ActiveConnections: len(activeConnections)}
+		connections := make([]admincontrol.ConnectionSummary, 0, len(activeConnections))
+		for _, connection := range activeConnections { connections = append(connections, connection) }
+		return admincontrol.Snapshot{ActiveConnections: len(activeConnections), Connections: connections}
 	})
 	if err != nil {
 		logger.Fatalf("Failed to start local administrative control socket: %v", err)
@@ -232,7 +234,7 @@ func main() {
 			continue
 		}
 		activeMu.Lock()
-		activeConnections[nConn] = struct{}{}
+		activeConnections[nConn] = admincontrol.ConnectionSummary{RemoteAddr: nConn.RemoteAddr().String(), ConnectedAt: time.Now().UTC()}
 		activeMu.Unlock()
 		sessions.Add(1)
 		go func(conn net.Conn) {
@@ -251,6 +253,13 @@ func main() {
 				return
 			}
 			_ = conn.SetDeadline(time.Time{})
+			activeMu.Lock()
+			activeConnections[conn] = admincontrol.ConnectionSummary{
+				Username: sshConn.Permissions.Extensions["username"],
+				RemoteAddr: conn.RemoteAddr().String(),
+				ConnectedAt: time.Now().UTC(),
+			}
+			activeMu.Unlock()
 			logger.Infof("New SSH connection from %s (%s)", sshConn.RemoteAddr(), sshConn.ClientVersion())
 			// Discard global requests
 			go ssh.DiscardRequests(reqs)
