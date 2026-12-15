@@ -17,6 +17,14 @@ This mode amortises SSH negotiation and subsystem startup across four transfers.
 
 Persistent-mode throughput is an aggregate across a mixed-size batch. It should not be compared directly with any single-file row in the fresh-session table.
 
+## Concurrent-client mode
+
+The workflow also runs `bench/openssh-sftp-concurrency.py` at concurrency levels 1, 2 and 4, with ten repetitions per level and backend. Each worker uses one persistent SFTP session to upload the four test files, then one persistent session to download them. Workers in a phase run simultaneously; upload and download are measured as separate phases. Every downloaded file is SHA-256 verified.
+
+The report records aggregate throughput (total bytes across workers divided by phase wall time), each worker's session duration, and the distribution across repeated aggregate samples (minimum, median, p95, maximum and standard deviation). The p95 is a percentile of ten run-level throughput observations, not per-request latency. This workload is intended to expose contention and throughput scaling; it does not yet measure per-operation latency percentiles or model multiple independent database hosts.
+
+Raw samples and summaries are written to `concurrency-raw.csv` and `concurrency-summary.json` in artifact `openssh-sftp-storage-comparison-N`. The workflow raises the benchmark-only authentication attempt limit to avoid throttling the test harness; the daemon's default limit is unchanged.
+
 ## Latest verified ten-repetition CI result
 
 Run [#24](https://github.com/zharia/v-sftp/actions/runs/49665138553), commit `df5fb018e41400a3bd4a5379c6994e49e9100280`, completed successfully on 2026-12-15. The workflow confirms ten repetitions, alternates backend order per paired repetition, and completed all workload, storage-capture and artifact-upload steps. All 80 fresh-session downloads (4 sizes × 2 backends × 10 repetitions) and all 20 persistent-session batch downloads passed SHA-256 verification.
