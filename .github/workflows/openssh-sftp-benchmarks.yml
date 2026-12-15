@@ -1,0 +1,112 @@
+name: OpenSSH SFTP storage comparison
+on:
+  push:
+    branches: [workstream/admin-tui]
+    paths: [".github/workflows/openssh-sftp-benchmarks.yml", "bench/openssh-sftp-compare.py", "main.go", "database_fs.go", "store.go", "sftp_handler.go", "go.mod", "go.sum"]
+  schedule:
+    - cron: "37 3 * * 2"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: openssh-sftp-benchmarks-\${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compare:
+    name: OpenSSH file storage vs v-sftp SQLite storage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Install OpenSSH and SQLite tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-client openssh-server sqlite3 curl python3
+      - name: Build v-sftp
+        run: |
+          go mod download
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/v-sftp" .
+      - name: Prepare OpenSSH baseline
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/openssh-root" "$RUNNER_TEMP/sshd"
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/bench_key"
+          install -m 0600 "$RUNNER_TEMP/bench_key.pub" "$RUNNER_TEMP/sshd/authorized_keys"
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/sshd/host_key"
+          cat > "$RUNNER_TEMP/sshd/sshd_config" <<EOF
+          Port 2222
+          ListenAddress 127.0.0.1
+          HostKey $RUNNER_TEMP/sshd/host_key
+          PidFile $RUNNER_TEMP/sshd/sshd.pid
+          AuthorizedKeysFile $RUNNER_TEMP/sshd/authorized_keys
+          PermitRootLogin prohibit-password
+          PubkeyAuthentication yes
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          UsePAM no
+          StrictModes no
+          AllowUsers root
+          Subsystem sftp internal-sftp
+          ForceCommand internal-sftp -d $RUNNER_TEMP/openssh-root
+          LogLevel ERROR
+          EOF
+          sudo mkdir -p /run/sshd
+          sudo /usr/sbin/sshd -t -f "$RUNNER_TEMP/sshd/sshd_config"
+          sudo /usr/sbin/sshd -f "$RUNNER_TEMP/sshd/sshd_config"
+      - name: Start v-sftp with SQLite storage
+        env:
+          DB_TYPE: sqlite
+          DB_DSN: \${{ runner.temp }}/v-sftp-benchmark.db
+          STORAGE_BACKEND: database
+          LISTEN_ADDR: 127.0.0.1:2022
+          HEALTH_ADDR: 127.0.0.1:8081
+          HOST_KEY_PATH: \${{ runner.temp }}/v-sftp-host-key
+          LOG_PATH: \${{ runner.temp }}/v-sftp-benchmark.log
+          LOG_LEVEL: error
+          ADMIN_SOCKET_PATH: \${{ runner.temp }}/v-sftp-admin.sock
+        run: |
+          set -euo pipefail
+          nohup "$RUNNER_TEMP/v-sftp" > "$RUNNER_TEMP/v-sftp.stdout.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/v-sftp.pid"
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:8081/readyz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --show-error --fail http://127.0.0.1:8081/readyz
+          sqlite3 "$DB_DSN" "INSERT INTO sftp_users(display_name,group_name,username,password_hash,public_key,root_path,perms,disabled) VALUES('Benchmark','benchmark','bench',NULL,'$(cat "$RUNNER_TEMP/bench_key.pub")','',15,0);"
+      - name: Run identical SFTP client workloads against both servers
+        env:
+          BENCH_SSH_KEY: \${{ runner.temp }}/bench_key
+          BENCH_RESULTS: \${{ runner.temp }}/sftp-storage-comparison
+          BENCH_REPEATS: "3"
+          SFTP_BUFFER: "262144"
+          SFTP_REQUESTS: "64"
+        run: python3 bench/openssh-sftp-compare.py
+      - name: Capture storage footprint
+        if: always()
+        run: |
+          echo "SQLite database allocated bytes:" >> "$GITHUB_STEP_SUMMARY"
+          du -B1 -s "$RUNNER_TEMP/v-sftp-benchmark.db" >> "$GITHUB_STEP_SUMMARY" || true
+          echo "OpenSSH file tree allocated bytes:" >> "$GITHUB_STEP_SUMMARY"
+          du -B1 -s "$RUNNER_TEMP/openssh-root" >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload raw results and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openssh-sftp-storage-comparison-\${{ github.run_number }}
+          path: |
+            \${{ runner.temp }}/sftp-storage-comparison/
+            \${{ runner.temp }}/v-sftp-benchmark.log
+            \${{ runner.temp }}/v-sftp.stdout.log
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Stop benchmark services
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/v-sftp.pid" ]; then kill "$(cat "$RUNNER_TEMP/v-sftp.pid")" 2>/dev/null || true; fi
+          if [ -f "$RUNNER_TEMP/sshd/sshd.pid" ]; then sudo kill "$(cat "$RUNNER_TEMP/sshd/sshd.pid")" 2>/dev/null || true; fi
