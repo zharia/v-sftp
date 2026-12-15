@@ -107,8 +107,7 @@ func (s *Server) handleVersioned(conn net.Conn, raw []byte) error {
 	result := s.dispatch(req,Actor{UID:actorUID})
 	body, err := json.Marshal(result)
 	if err != nil { return err }
-	body = append(body,'
-')
+	body = append(body, byte(10))
 	if len(body)>maxProtocolResponseBytes { return errors.New("response size out of bounds") }
 	if isMutation(req.Operation) && result.OK {
 		s.requestCache[key]=cachedResponse{fingerprint:hex.EncodeToString(fingerprint[:]),body:body}

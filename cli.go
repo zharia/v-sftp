@@ -31,7 +31,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
   data=map[string]string{"version":cliVersion};output="v-sftp "+cliVersion
  case "capabilities":
   if len(args)!=1{return cliUsageError(stdout,stderr,opts,"usage: v-sftp capabilities")}
-  data=map[string]interface{}{"schema_version":cliSchemaVersion,"read_only":true,"commands":[]string{"version","capabilities","status","doctor","config show","connections list","connections count","logs tail","service health","service readiness"},"output_formats":[]string{"text","json"},"management_transport":"unix-domain-socket"}
+  data=map[string]interface{}{"schema_version":cliSchemaVersion,"read_only":true,"management_schema_version":admincontrol.ProtocolVersion,"management_operations":[]string{"users.list","users.set_disabled","users.set_permissions","users.create_public_key","users.create_password"},"commands":[]string{"version","capabilities","status","doctor","config show","connections list","connections count","logs tail","service health","service readiness"},"output_formats":[]string{"text","json"},"management_transport":"unix-domain-socket"}
   output="Read-only operational CLI; JSON output and Unix-socket telemetry are available."
  case "status":
   if len(args)!=1{return cliUsageError(stdout,stderr,opts,"usage: v-sftp status")}
