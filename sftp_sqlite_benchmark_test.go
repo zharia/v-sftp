@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -20,36 +21,38 @@ import (
 // and exposes it through the same pkg/sftp request server used by integration
 // tests. Database/schema setup and protocol-pair startup are outside timed
 // regions; each measured operation is a real SFTP client request.
-func newSFTPSQLiteBenchmark(b *testing.B) (*sftp.Client, *sql.DB) {
+func newSFTPSQLiteBenchmark(b *testing.B, backend string) (*sftp.Client, *sql.DB) {
 	b.Helper()
-	db, err := sql.Open("sqlite", ":memory:")
+	var dsn string
+	switch backend {
+	case "disk":
+		dsn = filepath.Join(b.TempDir(), "sftp-benchmark.sqlite")
+	case "memory":
+		dsn = ":memory:"
+	default:
+		b.Fatalf("unknown SQLite benchmark backend %q", backend)
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		b.Fatal(err)
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	_, err = db.Exec(`CREATE TABLE sftp_files (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		user_id INTEGER NOT NULL,
-		path TEXT NOT NULL,
-		parent_path TEXT NOT NULL DEFAULT '',
-		is_directory BOOLEAN NOT NULL,
-		content BLOB,
-		mode INTEGER NOT NULL,
-		size INTEGER NOT NULL,
-		mod_time DATETIME NOT NULL,
-		access_time DATETIME NOT NULL,
-		revision BIGINT NOT NULL DEFAULT 1,
-		UNIQUE(user_id,path)
-	)`)
-	if err != nil {
+	// Use the application's schema migration path. The minimal user table is
+	// required because the production filesystem schema references sftp_users.
+	if _, err := db.Exec(`CREATE TABLE sftp_users (id INTEGER PRIMARY KEY)`); err != nil {
 		_ = db.Close()
 		b.Fatal(err)
 	}
-	if err := ensureFileChunkSchema(db, "sqlite"); err != nil {
+	if _, err := db.Exec(`INSERT INTO sftp_users(id) VALUES(7)`); err != nil {
 		_ = db.Close()
 		b.Fatal(err)
 	}
+	if err := ensureFilesystemSchema(db, "sqlite"); err != nil {
+		_ = db.Close()
+		b.Fatal(err)
+	}
+
 	fs := &databaseFileSystem{db: db, dbType: "sqlite", userID: 7}
 	if err := fs.ensureRoot(); err != nil {
 		_ = db.Close()
@@ -90,8 +93,8 @@ func newSFTPSQLiteBenchmark(b *testing.B) (*sftp.Client, *sql.DB) {
 	return client, db
 }
 
-func benchmarkSFTPUpload(b *testing.B, size int) {
-	client, _ := newSFTPSQLiteBenchmark(b)
+func benchmarkSFTPUpload(b *testing.B, backend string, size int) {
+	client, _ := newSFTPSQLiteBenchmark(b, backend)
 	payload := make([]byte, size)
 	for i := range payload {
 		payload[i] = byte(i*31 + 7)
@@ -113,8 +116,8 @@ func benchmarkSFTPUpload(b *testing.B, size int) {
 	}
 }
 
-func benchmarkSFTPDownload(b *testing.B, size int) {
-	client, _ := newSFTPSQLiteBenchmark(b)
+func benchmarkSFTPDownload(b *testing.B, backend string, size int) {
+	client, _ := newSFTPSQLiteBenchmark(b, backend)
 	payload := make([]byte, size)
 	for i := range payload {
 		payload[i] = byte(i*31 + 7)
@@ -151,23 +154,33 @@ func benchmarkSFTPDownload(b *testing.B, size int) {
 }
 
 func BenchmarkSFTPDatabaseUpload(b *testing.B) {
-	for _, size := range []int{4 * 1024, 32 * 1024, 256 * 1024, 1024 * 1024} {
-		b.Run(fmt.Sprintf("%dKiB", size/1024), func(b *testing.B) {
-			benchmarkSFTPUpload(b, size)
-		})
+	for _, backend := range []string{"disk", "memory"} {
+		for _, size := range []int{4 * 1024, 32 * 1024, 256 * 1024, 1024 * 1024} {
+			b.Run(fmt.Sprintf("%s/%dKiB", backend, size/1024), func(b *testing.B) {
+				benchmarkSFTPUpload(b, backend, size)
+			})
+		}
 	}
 }
 
 func BenchmarkSFTPDatabaseDownload(b *testing.B) {
-	for _, size := range []int{4 * 1024, 32 * 1024, 256 * 1024, 1024 * 1024} {
-		b.Run(fmt.Sprintf("%dKiB", size/1024), func(b *testing.B) {
-			benchmarkSFTPDownload(b, size)
-		})
+	for _, backend := range []string{"disk", "memory"} {
+		for _, size := range []int{4 * 1024, 32 * 1024, 256 * 1024, 1024 * 1024} {
+			b.Run(fmt.Sprintf("%s/%dKiB", backend, size/1024), func(b *testing.B) {
+				benchmarkSFTPDownload(b, backend, size)
+			})
+		}
 	}
 }
 
 func BenchmarkSFTPDatabaseMetadata(b *testing.B) {
-	client, _ := newSFTPSQLiteBenchmark(b)
+	for _, backend := range []string{"disk", "memory"} {
+		b.Run(backend, func(b *testing.B) { benchmarkSFTPDatabaseMetadata(b, backend) })
+	}
+}
+
+func benchmarkSFTPDatabaseMetadata(b *testing.B, backend string) {
+	client, _ := newSFTPSQLiteBenchmark(b, backend)
 	if err := client.Mkdir("metadata"); err != nil {
 		b.Fatal(err)
 	}
