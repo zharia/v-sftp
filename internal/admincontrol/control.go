@@ -16,9 +16,16 @@ import (
 
 const maxRequestBytes = 4096
 
+type ConnectionSummary struct {
+	Username    string    `json:"username,omitempty"`
+	RemoteAddr  string    `json:"remote_addr"`
+	ConnectedAt time.Time `json:"connected_at"`
+}
+
 type Snapshot struct {
-	ActiveConnections int       `json:"active_connections"`
-	ObservedAt        time.Time `json:"observed_at"`
+	ActiveConnections int                 `json:"active_connections"`
+	Connections       []ConnectionSummary `json:"connections,omitempty"`
+	ObservedAt        time.Time           `json:"observed_at"`
 }
 
 type request struct {
