@@ -136,7 +136,7 @@ func portalPath(raw string)(string,error){
 	clean:=path.Clean("/"+strings.TrimLeft(raw,"/"));if clean=="/"{return "",nil};return strings.TrimPrefix(clean,"/"),nil
 }
 func (p *webPortal) filesystem(s portalSession)(*databaseFileSystem,*os.Root,error){
-	if p.backend=="database"{fs:=&databaseFileSystem{db:p.store.db,dbType:p.store.dbType,userID:s.User.ID};if err:=fs.ensureRoot();err!=nil{return nil,nil,err};return fs,nil,nil}
+	if p.backend=="database"{fs:=&databaseFileSystem{db:p.store.db,dbType:p.store.dbType,userID:s.User.ID};return fs,nil,nil}
 	root,err:=openUserFilesystemRoot(s.User);return nil,root,err
 }
 func (p *webPortal) list(w http.ResponseWriter,r *http.Request){
@@ -145,7 +145,7 @@ func (p *webPortal) list(w http.ResponseWriter,r *http.Request){
 	fs,root,err:=p.filesystem(s);if err!=nil{portalError(w,500,"storage_unavailable");return};if root!=nil{defer root.Close()}else{defer fs.close()}
 	var entries []os.FileInfo
 	if fs!=nil{entries,err=fs.list(name)}else{rel:=name;if rel==""{rel="."};var dir *os.File;dir,err=root.Open(rel);if err==nil{entries,err=dir.Readdir(-1);_=dir.Close()}}
-	if err!=nil{if errors.Is(err,os.ErrNotExist){portalError(w,404,"folder_not_found")}else if errors.Is(err,os.ErrPermission){portalError(w,403,"permission_denied")}else{portalError(w,400,"folder_unavailable")};return}
+	if err!=nil{if errors.Is(err,os.ErrNotExist)&&fs!=nil&&name==""{entries=[]os.FileInfo{}}else if errors.Is(err,os.ErrNotExist){portalError(w,404,"folder_not_found");return}else if errors.Is(err,os.ErrPermission){portalError(w,403,"permission_denied");return}else{portalError(w,400,"folder_unavailable");return}}
 	items:=make([]portalFile,0,len(entries))
 	for _,info:=range entries{if strings.HasPrefix(info.Name(),atomicUploadTempPrefix){continue};itemPath:=info.Name();if name!=""{itemPath=name+"/"+info.Name()};items=append(items,portalFile{Name:info.Name(),Path:itemPath,Directory:info.IsDir(),Size:info.Size(),Modified:info.ModTime(),Mode:info.Mode().Perm().String()})}
 	parent:="";if name!=""{parent=path.Dir(name);if parent=="."{parent=""}}
@@ -156,7 +156,7 @@ func (p *webPortal) download(w http.ResponseWriter,r *http.Request){
 	name,err:=portalPath(r.URL.Query().Get("path"));if err!=nil||name==""{portalError(w,400,"invalid_path");return}
 	fs,root,err:=p.filesystem(s);if err!=nil{portalError(w,500,"storage_unavailable");return}
 	var reader io.ReadSeeker;var info os.FileInfo
-	if fs!=nil{defer fs.close();info,err=fs.stat(name);if err==nil&&info.IsDir(){err=os.ErrInvalid};if err==nil{ra,e:=fs.read(name);err=e;if err==nil{reader=io.NewSectionReader(ra,0,info.Size())}}}else{defer root.Close();rel,e:=virtualPath(name);err=e;if err==nil{var f *os.File;f,err=root.Open(rel);if err==nil{info,err=f.Stat();if err==nil&&info.IsDir(){err=os.ErrInvalid};if err==nil{reader=f}else{_=f.Close()}}}}
+	if fs!=nil{defer fs.close();info,err=fs.stat(name);if err==nil&&info.IsDir(){err=os.ErrInvalid};if err==nil{var rowID int64;var storedSize int64;err=fs.db.QueryRow(fs.q("SELECT id,size FROM sftp_files WHERE user_id=? AND path=? AND is_directory=FALSE"),fs.userID,name).Scan(&rowID,&storedSize);if err==nil{reader=io.NewSectionReader(&dbBlobReaderAt{fs:fs,rowID:rowID,size:storedSize},0,storedSize)}}}else{defer root.Close();rel,e:=virtualPath(name);err=e;if err==nil{var f *os.File;f,err=root.Open(rel);if err==nil{info,err=f.Stat();if err==nil&&info.IsDir(){err=os.ErrInvalid};if err==nil{reader=f}else{_=f.Close()}}}}
 	if err!=nil{if errors.Is(err,os.ErrNotExist){portalError(w,404,"file_not_found")}else if errors.Is(err,os.ErrPermission){portalError(w,403,"permission_denied")}else{portalError(w,400,"file_unavailable")};return}
 	w.Header().Set("Content-Type","application/octet-stream");w.Header().Set("Content-Disposition","attachment; filename="+strconv.Quote(path.Base(name)));w.Header().Set("X-Content-Type-Options","nosniff")
 	http.ServeContent(w,r,path.Base(name),info.ModTime(),reader)
