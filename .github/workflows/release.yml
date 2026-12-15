@@ -5,37 +5,75 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      tag:
-        description: Existing version tag to build
-        required: true
+      ref:
+        description: Branch, tag, or commit to compile (defaults to main)
+        required: false
+        default: main
+        type: string
+      version:
+        description: Release version without the leading v (leave blank for an automatic main build)
+        required: false
         type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.version || inputs.ref || github.ref }}
   cancel-in-progress: false
 
 jobs:
   release:
     name: Build and publish distributions
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ inputs.tag || github.ref }}
-      - uses: actions/setup-go@v5
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+
+      - name: Resolve release tag
+        id: release
+        shell: bash
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          else
+            VERSION="${VERSION_INPUT#v}"
+            if [[ -z "${VERSION}" ]]; then
+              VERSION="0.0.0-main.${GITHUB_RUN_NUMBER}"
+            fi
+            if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Version must be semantic version syntax, for example 1.2.3 or 1.2.3-rc.1"
+              exit 1
+            fi
+            RELEASE_TAG="v${VERSION}"
+            if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
+              echo "::error::Tag ${RELEASE_TAG} already exists. Choose another version or use the tag push workflow."
+              exit 1
+            fi
+            git tag -a "${RELEASE_TAG}" -m "Release ${RELEASE_TAG}"
+          fi
+          echo "tag=${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
+          echo "Building release ${RELEASE_TAG} from $(git rev-parse --short HEAD)"
+
       - name: Verify source
         run: |
           go test -short ./...
           go vet ./...
+
       - name: Build archives and Linux packages
         uses: goreleaser/goreleaser-action@v6
         with:
