@@ -56,3 +56,26 @@ func TestListUsersReturnsCredentialFreeSortedInventory(t *testing.T) {
 		t.Fatalf("unexpected second user projection: %#v", users[1])
 	}
 }
+
+func TestSetUserDisabledUpdatesOnlyRequestedAccount(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	db.SetMaxOpenConns(1)
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE sftp_users (
+		id INTEGER PRIMARY KEY, username TEXT NOT NULL, disabled BOOLEAN NOT NULL
+	)`)
+	if err != nil { t.Fatal(err) }
+	if _, err := db.Exec(`INSERT INTO sftp_users(id, username, disabled) VALUES (1, 'ada', 0), (2, 'zed', 0)`); err != nil { t.Fatal(err) }
+	store := &UserStore{db: db, dbType: "sqlite"}
+	if err := store.SetUserDisabled(context.Background(), 2, true); err != nil { t.Fatal(err) }
+	var adaDisabled, zedDisabled bool
+	if err := db.QueryRow("SELECT disabled FROM sftp_users WHERE id=1").Scan(&adaDisabled); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT disabled FROM sftp_users WHERE id=2").Scan(&zedDisabled); err != nil { t.Fatal(err) }
+	if adaDisabled || !zedDisabled { t.Fatalf("unexpected account states: ada=%v zed=%v", adaDisabled, zedDisabled) }
+	if err := store.SetUserDisabled(context.Background(), 2, false); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT disabled FROM sftp_users WHERE id=2").Scan(&zedDisabled); err != nil { t.Fatal(err) }
+	if zedDisabled { t.Fatal("expected account to be re-enabled") }
+	if err := store.SetUserDisabled(context.Background(), 99, true); err != sql.ErrNoRows { t.Fatalf("missing account error = %v, want sql.ErrNoRows", err) }
+	if err := store.SetUserDisabled(context.Background(), 0, true); err == nil { t.Fatal("expected invalid user ID to be rejected") }
+}
