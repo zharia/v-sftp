@@ -130,9 +130,9 @@ func (m model) View() tea.View {
 	b.WriteString("v-sftp  /  ADMINISTRATION\n")
 	b.WriteString(strings.Repeat("━", max(1, min(m.width, 72))) + "\n\n")
 	if m.page == 3 {
-		b.WriteString("RECENT LOGS  (last 100 lines)\\n")
-		if m.logsErr != "" { b.WriteString("  " + m.logsErr + "\\n") } else if m.logs == nil { b.WriteString("  Loading logs…\\n") } else if len(m.logs) == 0 { b.WriteString("  No log entries found.\\n") } else {
-			for _, line := range m.logs { b.WriteString("  " + safeCell(line, 240) + "\\n") }
+		b.WriteString("RECENT LOGS  (last 100 lines)\n")
+		if m.logsErr != "" { b.WriteString("  " + m.logsErr + "\n") } else if m.logs == nil { b.WriteString("  Loading logs…\n") } else if len(m.logs) == 0 { b.WriteString("  No log entries found.\n") } else {
+			for _, line := range m.logs { b.WriteString("  " + safeCell(line, 240) + "\n") }
 		}
 	} else if m.page == 2 {
 		b.WriteString("ACTIVE CONNECTIONS\n")
