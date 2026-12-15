@@ -79,3 +79,24 @@ func TestSetUserDisabledUpdatesOnlyRequestedAccount(t *testing.T) {
 	if err := store.SetUserDisabled(context.Background(), 99, true); err != sql.ErrNoRows { t.Fatalf("missing account error = %v, want sql.ErrNoRows", err) }
 	if err := store.SetUserDisabled(context.Background(), 0, true); err == nil { t.Fatal("expected invalid user ID to be rejected") }
 }
+
+func TestSetUserPermissionsValidatesAndUpdatesOnlySelectedAccount(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	db.SetMaxOpenConns(1)
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE sftp_users (
+		id INTEGER PRIMARY KEY, username TEXT NOT NULL, perms INTEGER NOT NULL
+	)`)
+	if err != nil { t.Fatal(err) }
+	if _, err := db.Exec(`INSERT INTO sftp_users(id, username, perms) VALUES (1, 'ada', 3), (2, 'zed', 1)`); err != nil { t.Fatal(err) }
+	store := &UserStore{db: db, dbType: "sqlite"}
+	if err := store.SetUserPermissions(context.Background(), 2, uint8(PermRead|PermWrite|PermDelete)); err != nil { t.Fatal(err) }
+	var adaPerms, zedPerms int
+	if err := db.QueryRow("SELECT perms FROM sftp_users WHERE id=1").Scan(&adaPerms); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT perms FROM sftp_users WHERE id=2").Scan(&zedPerms); err != nil { t.Fatal(err) }
+	if adaPerms != 3 || zedPerms != 13 { t.Fatalf("unexpected permission masks: ada=%d zed=%d", adaPerms, zedPerms) }
+	if err := store.SetUserPermissions(context.Background(), 2, 16); err == nil { t.Fatal("expected unsupported permission bits to be rejected") }
+	if err := store.SetUserPermissions(context.Background(), 0, 1); err == nil { t.Fatal("expected invalid user ID to be rejected") }
+	if err := store.SetUserPermissions(context.Background(), 99, 1); err != sql.ErrNoRows { t.Fatalf("missing account error = %v, want sql.ErrNoRows", err) }
+}
