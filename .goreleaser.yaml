@@ -14,51 +14,17 @@ builds:
       - goos: windows
         goarch: arm64
     flags: [-trimpath]
-    ldflags: [-s, -w]
+    ldflags:
+      - -s
+      - -w
 archives:
-  - id: default
+  - id: standalone
     ids: [v-sftp]
-    formats: [tar.gz]
-    format_overrides:
-      - goos: windows
-        formats: [zip]
-    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
-    files:
-      - README.md
-      - LICENSE
-      - BENCHMARKS.md
-      - ROADMAP.md
-      - docs/PACKAGING.md
-      - man/*.1
-      - packaging/v-sftp.env.example
+    formats: [binary]
+    name_template: '{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
 checksum:
   name_template: checksums.txt
   algorithm: sha256
-nfpms:
-  - id: linux
-    package_name: v-sftp
-    vendor: Zharia
-    homepage: https://zharia.github.io/v-sftp/
-    maintainer: v-sftp contributors
-    description: Self-hosted SFTP server with filesystem and SQL-backed storage.
-    license: MIT
-    formats: [deb, rpm]
-    ids: [v-sftp]
-    bindir: /usr/bin
-    contents:
-      - src: packaging/v-sftp.service
-        dst: /usr/lib/systemd/system/v-sftp.service
-      - src: packaging/v-sftp.env.example
-        dst: /etc/v-sftp/v-sftp.env.example
-        type: config|noreplace
-      - src: man/v-sftp.1
-        dst: /usr/share/man/man1/v-sftp.1
-      - src: man/v-sftp-mount-db-fuse.1
-        dst: /usr/share/man/man1/v-sftp-mount-db-fuse.1
-    scripts:
-      postinstall: packaging/postinstall.sh
-      preremove: packaging/preremove.sh
-    recommends: [fuse3]
 release:
   github:
     owner: zharia
