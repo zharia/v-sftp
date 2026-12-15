@@ -31,7 +31,7 @@ type UserService interface {
 }
 
 type usersMsg struct {
-	users []UserSummary
+	users []admin.UserSummary
 	err   error
 }
 
@@ -41,7 +41,7 @@ type model struct {
 	backend    string
 	dbType     string
 	status     probeResult
-	users      []UserSummary
+	users      []admin.UserSummary
 	usersErr   string
 	userService UserService
 	page       int
