@@ -184,3 +184,15 @@ cc -O2 -pthread \
 ```
 
 Keep the lwext4 commit, filesystem geometry, journal setting, RAM-disk size, compiler, and optimisation flags fixed between runs.
+
+
+## End-to-end SFTP comparison: OpenSSH vs v-sftp
+
+The dedicated [OpenSSH SFTP storage comparison workflow](.github/workflows/openssh-sftp-benchmarks.yml) measures the real protocol path using the same OpenSSH `sftp` client against two servers on the same Linux runner:
+
+- OpenSSH `internal-sftp` writing ordinary files to an isolated host directory.
+- v-sftp running as a daemon with its SQLite-backed virtual filesystem.
+
+It measures 4 KiB, 1 MiB, 8 MiB and 32 MiB uploads and downloads, with three repetitions per direction and backend. SSH compression is disabled, client buffering and outstanding request count are fixed, and every downloaded payload is SHA-256 verified. Results include individual timings, median MiB/s, and post-run allocated storage footprints. See [the benchmark methodology](bench/README-openssh-sftp.md).
+
+This is intentionally distinct from the Go storage microbenchmarks and lwext4 RAM-block-device benchmark above. It includes SSH authentication, SFTP framing, session setup, and the actual production server/storage integration. Both servers share one runner and backing volume, making the comparison controlled but still specific to the GitHub-hosted runner; it is not a production capacity guarantee.
