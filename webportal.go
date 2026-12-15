@@ -94,6 +94,7 @@ func (p *webPortal) asset(name,contentType string) http.HandlerFunc {
 func (p *webPortal) serveLanding(w http.ResponseWriter,r *http.Request) {
 	if r.URL.Path != "/" { http.NotFound(w,r); return }
 	data,err:=portalAssets.ReadFile("portal/landing.html"); if err!=nil { http.Error(w,"landing page unavailable",500); return }
+	if !p.signupEnabled { data=[]byte(strings.ReplaceAll(string(data), `id="landing-signup-link"`, `id="landing-signup-link" hidden`)); data=[]byte(strings.ReplaceAll(string(data), `id="landing-signup-cta"`, `id="landing-signup-cta" hidden`)) }
 	w.Header().Set("Content-Type","text/html; charset=utf-8"); w.Header().Set("Cache-Control","no-store"); _,_=w.Write(data)
 }
 func (p *webPortal) serveApp(w http.ResponseWriter,r *http.Request) {
