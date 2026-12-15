@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"database/sql"
+	"go.uber.org/zap"
 	"reflect"
 	"testing"
 
@@ -276,4 +277,20 @@ func TestCreatePasswordUserProvisionsConfinedFilesystemRoot(t *testing.T) {
 	info, err := os.Stat(filepath.Join(base, "alice"))
 	if err != nil { t.Fatal(err) }
 	if !info.IsDir() || info.Mode().Perm() != 0750 { t.Fatalf("unexpected account root: dir=%t mode=%o", info.IsDir(), info.Mode().Perm()) }
+}
+
+func TestApplyDDLIfNeededUsesEmbeddedSQLiteSchema(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "bootstrap.db"))
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+
+	logger := zap.NewNop().Sugar()
+	if err := applyDDLIfNeeded("sqlite", db, logger); err != nil {
+		t.Fatalf("apply embedded SQLite schema: %v", err)
+	}
+	var exists bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='sftp_users')").Scan(&exists); err != nil {
+		t.Fatal(err)
+	}
+	if !exists { t.Fatal("embedded schema did not create sftp_users") }
 }
