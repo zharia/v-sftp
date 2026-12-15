@@ -42,12 +42,20 @@ jobs:
       - name: Run SQLite-backed SFTP benchmarks
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
+          if [[ ! "$BENCHTIME" =~ ^[0-9]+(ns|us|µs|ms|s|m|h)$ ]]; then
+            echo "Invalid benchtime: $BENCHTIME" >&2
+            exit 2
+          fi
+          if [[ ! "$BENCHCOUNT" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid count: $BENCHCOUNT" >&2
+            exit 2
+          fi
           go test -tags=integration -run '^$' \
             -bench '^BenchmarkSFTPDatabase' \
             -benchmem \
-            -benchtime='${{ inputs.benchtime }}' \
-            -count='${{ inputs.count }}' \
+            -benchtime="$BENCHTIME" \
+            -count="$BENCHCOUNT" \
             -timeout=25m . | tee sftp-sqlite-benchmarks.txt
       - name: Upload benchmark results
         uses: actions/upload-artifact@v4
