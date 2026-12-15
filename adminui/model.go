@@ -162,6 +162,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.page == 1 && m.selectedUser+1 < len(m.users) { m.selectedUser++ }
 		case "d":
 			if m.page == 1 && len(m.users) > 0 && !m.editingPermissions { m.confirmUserAction = true; m.userActionStatus = "" }
+		case "a":
+			if m.page == 1 && !m.creatingUser {
+				m.creatingUser = true
+				m.newUserFields = [5]string{}
+				m.newUserField = 0
+				m.newUserPasswordMode = false
+				m.confirmUserAction = false
+				m.editingPermissions = false
+				m.userActionStatus = ""
+			}
 		case "p":
 			if m.page == 1 && len(m.users) > 0 {
 				m.confirmUserAction = false
