@@ -1,6 +1,7 @@
 package main
 
 import (
+ "bufio"
  "context"
  "crypto/rand"
  "encoding/hex"
@@ -10,6 +11,7 @@ import (
  "io"
  "net"
  "net/http"
+ "os"
  "strconv"
  "strings"
  "time"
@@ -31,8 +33,12 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
   data=map[string]string{"version":cliVersion};output="v-sftp "+cliVersion
  case "capabilities":
   if len(args)!=1{return cliUsageError(stdout,stderr,opts,"usage: v-sftp capabilities")}
-  data=map[string]interface{}{"schema_version":cliSchemaVersion,"read_only":true,"management_schema_version":admincontrol.ProtocolVersion,"management_operations":[]string{"users.list","users.set_disabled","users.set_permissions","users.create_public_key","users.create_password"},"commands":[]string{"version","capabilities","status","doctor","config show","connections list","connections count","logs tail","service health","service readiness"},"output_formats":[]string{"text","json"},"management_transport":"unix-domain-socket"}
+  data=map[string]interface{}{"schema_version":cliSchemaVersion,"read_only":true,"management_schema_version":admincontrol.ProtocolVersion,"management_operations":[]string{"users.list","users.set_disabled","users.set_permissions","users.create_public_key","users.create_password"},"commands":[]string{"version","capabilities","status","doctor","config show","users list","users get","users create","users enable","users disable","users permissions","connections list","connections count","logs tail","service health","service readiness"},"output_formats":[]string{"text","json"},"management_transport":"unix-domain-socket"}
   output="Read-only operational CLI; JSON output and Unix-socket telemetry are available."
+ case "users":
+  userData,userOutput,userCode,userErr:=runUsersCLI(ctx,args[1:],opts)
+  if userErr!=nil{writeCLIError(stdout,stderr,opts,userErr.code,userErr.message,userErr.retryable);return userCode}
+  data,output,code=userData,userOutput,userCode
  case "status":
   if len(args)!=1{return cliUsageError(stdout,stderr,opts,"usage: v-sftp status")}
   s:=collectServiceStatus(ctx);data=s;output=formatServiceStatus(s);if s["readiness"].(map[string]interface{})["status"]!="ready"||s["control_channel"]!="connected"{code=2}
@@ -99,6 +105,110 @@ func formatConnections(s admincontrol.Snapshot)string{if len(s.Connections)==0{r
 func formatDoctor(c []map[string]interface{})string{var b strings.Builder;for _,x:=range c{fmt.Fprintf(&b,"%s: %s",x["name"],x["status"]);if detail,ok:=x["detail"].(string);ok&&detail!=""{fmt.Fprintf(&b," (%s)",detail)};b.WriteByte('\n')};return strings.TrimRight(b.String(),"\n")}
 func formatConfig(c map[string]string)string{var b strings.Builder;for _,k:=range []string{"listen_addr","health_addr","admin_socket_path","storage_backend","db_type","log_path"}{fmt.Fprintf(&b,"%s=%s\n",k,c[k])};return strings.TrimRight(b.String(),"\n")}
 func printCLIHelp(w io.Writer,o map[string]interface{}){
- h:="v-sftp — SFTP service administration\n\nUsage: v-sftp [--json|--output json] <command> [arguments]\n\nCommands:\n  version                 Print version\n  capabilities            Describe supported commands and output contract\n  status                  Summarise service health and active connections\n  doctor                  Run read-only configuration and service checks\n  config show             Show non-secret effective configuration\n  connections list|count  Inspect active SSH transports\n  logs tail [--lines N]   Read up to 200 recent log lines\n  service health|readiness Probe HTTP health endpoints\n  tui                     Launch interactive administration TUI\n  mount-db-fuse ...       Mount a database-backed user root\n\nJSON mode emits one versioned envelope on stdout; diagnostics are not mixed into JSON."
+ h:="v-sftp — SFTP service administration\n\nUsage: v-sftp [--json|--output json] <command> [arguments]\n\nCommands:\n  version                 Print version\n  capabilities            Describe supported commands and output contract\n  status                  Summarise service health and active connections\n  users list|get|create|enable|disable|permissions  Manage accounts\n  doctor                  Run read-only configuration and service checks\n  config show             Show non-secret effective configuration\n  connections list|count  Inspect active SSH transports\n  logs tail [--lines N]   Read up to 200 recent log lines\n  service health|readiness Probe HTTP health endpoints\n  tui                     Launch interactive administration TUI\n  mount-db-fuse ...       Mount a database-backed user root\n\nJSON mode emits one versioned envelope on stdout; diagnostics are not mixed into JSON."
  if o["json"].(bool){writeCLIEnvelope(w,map[string]interface{}{"schema_version":cliSchemaVersion,"request_id":newRequestID(),"ok":true,"data":map[string]string{"help":h},"error":nil})}else{fmt.Fprintln(w,h)}
+}
+
+type cliCommandError struct { code string; message string; retryable bool }
+func cliErr(code,message string,retryable bool)*cliCommandError{return &cliCommandError{code:code,message:message,retryable:retryable}}
+
+func runUsersCLI(ctx context.Context,args []string,opts map[string]interface{})(interface{},string,int,*cliCommandError){
+ if len(args)==0{return nil,"",2,cliErr("INVALID_ARGUMENT","usage: v-sftp users list|get|create|enable|disable|permissions",false)}
+ client:=admincontrol.NewClient(adminSocketPath())
+ switch args[0]{
+ case "list":
+  if len(args)!=1{return nil,"",2,cliErr("INVALID_ARGUMENT","usage: v-sftp users list",false)}
+  users,err:=client.ListUsers(ctx);if err!=nil{return nil,"",2,managementCLIError(err)}
+  return users,formatUsers(users),0,nil
+ case "get":
+  if len(args)!=2{return nil,"",2,cliErr("INVALID_ARGUMENT","usage: v-sftp users get ID",false)}
+  id,err:=strconv.Atoi(args[1]);if err!=nil||id<=0{return nil,"",2,cliErr("INVALID_ARGUMENT","user ID must be a positive integer",false)}
+  users,err:=client.ListUsers(ctx);if err!=nil{return nil,"",2,managementCLIError(err)}
+  for _,user:=range users{if user.ID==id{return user,formatUser(user),0,nil}}
+  return nil,"",2,cliErr("USER_NOT_FOUND","no account exists with the requested id",false)
+ case "enable","disable":
+  if len(args)<2||len(args)>3{return nil,"",2,cliErr("INVALID_ARGUMENT","usage: v-sftp users enable|disable ID [--yes]",false)}
+  id,err:=strconv.Atoi(args[1]);if err!=nil||id<=0{return nil,"",2,cliErr("INVALID_ARGUMENT","user ID must be a positive integer",false)}
+  yes:=len(args)==3&&args[2]=="--yes";if len(args)==3&&!yes{return nil,"",2,cliErr("INVALID_ARGUMENT","only --yes is supported here",false)}
+  disabled:=args[0]=="disable"
+  if !confirmCLIAction(fmt.Sprintf("Set user %d disabled=%t",id,disabled),yes,false){return nil,"",1,cliErr("CONFIRMATION_REQUIRED","operation cancelled or requires --yes",false)}
+  if err:=client.SetUserDisabled(ctx,id,disabled);err!=nil{return nil,"",2,managementCLIError(err)}
+  return map[string]interface{}{"id":id,"disabled":disabled},fmt.Sprintf("User %d %s.",id,accountState(disabled)),0,nil
+ case "permissions":
+  if len(args)!=5||args[2]!="--permissions"||args[4]!="--yes"{return nil,"",2,cliErr("INVALID_ARGUMENT","usage: v-sftp users permissions ID --permissions r,l,w,x --yes",false)}
+  id,err:=strconv.Atoi(args[1]);if err!=nil||id<=0{return nil,"",2,cliErr("INVALID_ARGUMENT","user ID must be a positive integer",false)}
+  perms,err:=parsePermissionFlags(args[3]);if err!=nil{return nil,"",2,cliErr("INVALID_ARGUMENT",err.Error(),false)}
+  if !confirmCLIAction(fmt.Sprintf("Replace user %d permissions with %s",id,permissionNames(perms)),true,false){return nil,"",1,cliErr("CONFIRMATION_REQUIRED","permission replacement requires --yes",false)}
+  if err:=client.SetUserPermissions(ctx,id,perms);err!=nil{return nil,"",2,managementCLIError(err)}
+  return map[string]interface{}{"id":id,"permissions":perms},fmt.Sprintf("User %d permissions set to %s.",id,permissionNames(perms)),0,nil
+ case "create":return runCreateUserCLI(ctx,args[1:])
+ default:return nil,"",2,cliErr("INVALID_ARGUMENT","unknown users command; use list, get, create, enable, disable or permissions",false)
+ }
+}
+
+func runCreateUserCLI(ctx context.Context,args []string)(interface{},string,int,*cliCommandError){
+ values:=map[string]string{};yes:=false;passwordStdin:=false
+ for i:=0;i<len(args);i++{
+  switch args[i]{
+  case "--yes":yes=true
+  case "--password-stdin":passwordStdin=true
+  case "--username","--display-name","--group","--permissions","--public-key-file":
+   if i+1>=len(args){return nil,"",2,cliErr("INVALID_ARGUMENT",args[i]+" requires a value",false)}
+   key:=args[i];i++;values[key]=args[i]
+  default:return nil,"",2,cliErr("INVALID_ARGUMENT","unknown create option: "+args[i],false)
+  }
+ }
+ for _,key:=range []string{"--username","--display-name","--group"}{if strings.TrimSpace(values[key])==""{return nil,"",2,cliErr("INVALID_ARGUMENT",key+" is required",false)}}
+ perms:=uint8(3);var err error
+ if value,ok:=values["--permissions"];ok{perms,err=parsePermissionFlags(value);if err!=nil{return nil,"",2,cliErr("INVALID_ARGUMENT",err.Error(),false)}}
+ if passwordStdin&&values["--public-key-file"]!=""{return nil,"",2,cliErr("INVALID_ARGUMENT","choose either --password-stdin or --public-key-file",false)}
+ if !passwordStdin&&values["--public-key-file"]==""{return nil,"",2,cliErr("INVALID_ARGUMENT","one of --public-key-file or --password-stdin is required",false)}
+ if !confirmCLIAction("Create account "+values["--username"],yes,passwordStdin){return nil,"",1,cliErr("CONFIRMATION_REQUIRED","account creation cancelled; non-interactive use requires --yes",false)}
+ client:=admincontrol.NewClient(adminSocketPath())
+ if passwordStdin{
+  raw,readErr:=io.ReadAll(io.LimitReader(os.Stdin,4097));if readErr!=nil{return nil,"",2,cliErr("INPUT_ERROR","could not read password from stdin",false)}
+  if len(raw)>4096{return nil,"",2,cliErr("INPUT_TOO_LARGE","password input exceeds 4096 bytes",false)}
+  password:=strings.TrimSuffix(strings.TrimSuffix(string(raw),"\n"),"\r")
+  if len(password)<12||len(password)>72{return nil,"",2,cliErr("INVALID_ARGUMENT","password must contain 12-72 bytes",false)}
+  id,createErr:=client.CreatePasswordUser(ctx,values["--username"],values["--display-name"],values["--group"],password,perms);password=""
+  if createErr!=nil{return nil,"",2,managementCLIError(createErr)}
+  return map[string]interface{}{"id":id,"username":values["--username"],"authentication":"password"},fmt.Sprintf("Created password account %s (id %d).",values["--username"],id),0,nil
+ }
+ file,openErr:=os.Open(values["--public-key-file"]);if openErr!=nil{return nil,"",2,cliErr("INPUT_ERROR","could not open public-key file",false)};defer file.Close()
+ raw,readErr:=io.ReadAll(io.LimitReader(file,16*1024+1));if readErr!=nil{return nil,"",2,cliErr("INPUT_ERROR","could not read public-key file",false)}
+ if len(raw)>16*1024{return nil,"",2,cliErr("INPUT_TOO_LARGE","public-key file exceeds 16 KiB",false)}
+ id,createErr:=client.CreatePublicKeyUser(ctx,values["--username"],values["--display-name"],values["--group"],string(raw),perms)
+ if createErr!=nil{return nil,"",2,managementCLIError(createErr)}
+ return map[string]interface{}{"id":id,"username":values["--username"],"authentication":"public_key"},fmt.Sprintf("Created public-key account %s (id %d).",values["--username"],id),0,nil
+}
+
+func confirmCLIAction(description string,yes,passwordInput bool)bool{
+ if yes{return true};if passwordInput{return false}
+ info,err:=os.Stdin.Stat();if err!=nil||info.Mode()&os.ModeCharDevice==0{return false}
+ fmt.Fprintf(os.Stderr,"%s [y/N] ",description)
+ answer,err:=bufio.NewReader(os.Stdin).ReadString('\n')
+ return err==nil&&(strings.EqualFold(strings.TrimSpace(answer),"y")||strings.EqualFold(strings.TrimSpace(answer),"yes"))
+}
+func parsePermissionFlags(value string)(uint8,error){
+ if strings.TrimSpace(value)==""{return 0,fmt.Errorf("permissions must be a comma-separated combination of r,l,w,x")}
+ var bits uint8
+ for _,part:=range strings.Split(strings.ToLower(value),","){switch strings.TrimSpace(part){case "r":bits|=1;case "l":bits|=2;case "w":bits|=4;case "x":bits|=8;default:return 0,fmt.Errorf("unsupported permission %q; use r,l,w,x",part)}}
+ return bits,nil
+}
+func permissionNames(bits uint8)string{
+ var names []string
+ for _,item:=range []struct{bit uint8;name string}{{1,"r"},{2,"l"},{4,"w"},{8,"x"}}{if bits&item.bit!=0{names=append(names,item.name)}}
+ if len(names)==0{return "none"};return strings.Join(names,",")
+}
+func formatUsers(users []admin.UserSummary)string{
+ if len(users)==0{return "No SFTP accounts."};var b strings.Builder
+ for _,user:=range users{fmt.Fprintf(&b,"%d\t%s\t%s\t%s\t%s\t%s\n",user.ID,user.Username,user.DisplayName,user.GroupName,permissionNames(user.Perms),accountState(user.Disabled))}
+ return strings.TrimRight(b.String(),"\n")
+}
+func formatUser(user admin.UserSummary)string{return fmt.Sprintf("ID: %d\nUsername: %s\nDisplay name: %s\nGroup: %s\nPermissions: %s\nStatus: %s",user.ID,user.Username,user.DisplayName,user.GroupName,permissionNames(user.Perms),accountState(user.Disabled))}
+func accountState(disabled bool)string{if disabled{return "disabled"};return "enabled"}
+func managementCLIError(err error)*cliCommandError{
+ message:=err.Error()
+ for _,code:=range []string{"USER_NOT_FOUND","INVALID_ARGUMENT","REQUEST_ID_CONFLICT","IDENTITY_UNAVAILABLE","UNSUPPORTED_VERSION","UNKNOWN_OPERATION"}{if strings.HasPrefix(message,code+":"){return cliErr(code,strings.TrimSpace(strings.TrimPrefix(message,code+":")),false)}}
+ return cliErr("CONTROL_UNAVAILABLE",message,true)
 }
