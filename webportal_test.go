@@ -65,3 +65,19 @@ func TestPortalPreviewTypesArePassiveAndAllowlisted(t *testing.T) {
  for _,name:=range []string{"active.svg","page.html","script.js","archive.zip","unknown.bin"}{if got:=portalPreviewType(name);got!=""{t.Errorf("portalPreviewType(%q)=%q, want unsupported",name,got)}}
 }
 func TestPortalRegistersPreviewRoute(t *testing.T){p:=&webPortal{};rec:=httptest.NewRecorder();p.handler().ServeHTTP(rec,httptest.NewRequest(http.MethodGet,"/portal/api/preview?path=photo.jpg",nil));if rec.Code!=http.StatusUnauthorized{t.Fatalf("unauthenticated preview returned %d, want 401",rec.Code)}}
+
+
+func TestPortalServesEmbeddedGalleryJavaScript(t *testing.T) {
+	p := &webPortal{}
+	rec := httptest.NewRecorder()
+	p.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/portal/gallery.js", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("gallery script returned %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/javascript; charset=utf-8" {
+		t.Fatalf("gallery script content type = %q", got)
+	}
+	if rec.Body.Len() == 0 {
+		t.Fatal("gallery script response was empty")
+	}
+}
