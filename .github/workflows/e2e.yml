@@ -11,6 +11,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CGO_ENABLED: "0"
+
 concurrency:
   group: e2e-${{ github.ref }}
   cancel-in-progress: false
