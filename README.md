@@ -214,6 +214,8 @@ Global `--json` (or `--output json`) may appear before or after the command. JSO
 
 This initial CLI is read-only. User mutations and agent-facing management tools will follow once the daemon owns a shared management service and versioned control protocol; the CLI will not independently update SQL records.
 
+Storage diagnostics are exposed through `v-sftp storage status`, `v-sftp storage inspect`, `doctor`, and the MCP read-only tools `storage_status` / `storage_inspect`. Database-backed reports include virtual-file counts, logical payload bytes, staged chunk counts, writer-lease counts, expired leases, schema version, and SQLite integrity status. Filesystem-backed reports state whether the configured root is available; payload capacity is not guessed from host filesystem metadata. These operations do not clean up staging or expired leases.
+
 The default listener is 0.0.0.0:2022. Choose an address appropriate to your network and firewall configuration.
 
 ### 3. Choose a storage backend
