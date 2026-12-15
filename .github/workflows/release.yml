@@ -69,6 +69,13 @@ jobs:
           echo "tag=${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
           echo "Building release ${RELEASE_TAG} from $(git rev-parse --short HEAD)"
 
+      - name: Validate GoReleaser configuration
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: check
+
       - name: Verify source
         run: |
           go test -short ./...
