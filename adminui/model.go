@@ -46,6 +46,7 @@ type model struct {
 	healthAddr string
 	controlAddr       string
 	activeConnections int
+	connections []admincontrol.ConnectionSummary
 	controlStatus     string
 	backend    string
 	dbType     string
@@ -86,6 +87,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "2":
 			m.page = 1
 			return m, loadUsers(m.userService)
+		case "3":
+			m.page = 2
 		case "r":
 			return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadUsers(m.userService))
 		}
@@ -96,6 +99,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case telemetryMsg:
 		if msg.err != nil { m.controlStatus = "unavailable" } else {
 			m.activeConnections = msg.snapshot.ActiveConnections
+			m.connections = msg.snapshot.Connections
 			m.controlStatus = "connected"
 		}
 	case usersMsg:
@@ -114,7 +118,22 @@ func (m model) View() tea.View {
 	var b strings.Builder
 	b.WriteString("v-sftp  /  ADMINISTRATION\n")
 	b.WriteString(strings.Repeat("━", max(1, min(m.width, 72))) + "\n\n")
-	if m.page == 1 {
+	if m.page == 2 {
+		b.WriteString("ACTIVE CONNECTIONS\\n")
+		b.WriteString("  USERNAME             REMOTE ADDRESS                  CONNECTED SINCE\\n")
+		b.WriteString("  ───────────────────  ──────────────────────────────  ────────────────────\\n")
+		if m.controlStatus != "connected" {
+			b.WriteString("  Local admin channel unavailable.\\n")
+		} else if len(m.connections) == 0 {
+			b.WriteString("  No active SSH transports.\\n")
+		} else {
+			for _, connection := range m.connections {
+				username := connection.Username
+				if username == "" { username = "(authenticating)" }
+				b.WriteString(fmt.Sprintf("  %-19s  %-30s  %s\\n", safeCell(username, 19), safeCell(connection.RemoteAddr, 30), connection.ConnectedAt.Local().Format("15:04:05")))
+			}
+		}
+	} else if m.page == 1 {
 		b.WriteString("USER ACCOUNTS\n")
 		b.WriteString("  ID    USERNAME             DISPLAY NAME             GROUP          PERMISSIONS  STATE\n")
 		b.WriteString("  ────  ───────────────────  ────────────────────────  ─────────────  ───────────  ────────\n")
@@ -153,7 +172,7 @@ func (m model) View() tea.View {
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("1 overview  •  2 users  •  r refresh  •  q quit\n")
+	b.WriteString("1 overview  •  2 users  •  3 connections  •  r refresh  •  q quit\n")
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
