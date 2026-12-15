@@ -72,7 +72,7 @@ jobs:
           HEALTH_ADDR: 127.0.0.1:8081
           HOST_KEY_PATH: ${{ runner.temp }}/v-sftp-host-key
           LOG_PATH: ${{ runner.temp }}/v-sftp-benchmark.log
-          LOG_LEVEL: error
+          LOG_LEVEL: debug
           ADMIN_SOCKET_PATH: ${{ runner.temp }}/v-sftp-admin.sock
         run: |
           set -euo pipefail
@@ -102,7 +102,22 @@ jobs:
           BENCH_REPEATS: "3"
           SFTP_BUFFER: "32768"
           SFTP_REQUESTS: "64"
-        run: python3 bench/openssh-sftp-compare.py
+        run: |
+          set +e
+          python3 bench/openssh-sftp-compare.py
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "Benchmark failed with exit code $status; collecting server diagnostics." >&2
+            echo "v-sftp process:" >&2
+            ps -o pid,ppid,stat,etime,cmd -p "$(cat "$RUNNER_TEMP/v-sftp.pid")" >&2 || true
+            echo "v-sftp stdout:" >&2
+            tail -n 300 "$RUNNER_TEMP/v-sftp.stdout.log" >&2 || true
+            echo "v-sftp application log:" >&2
+            tail -n 500 "$RUNNER_TEMP/v-sftp-benchmark.log" >&2 || true
+            echo "OpenSSH daemon log:" >&2
+            sudo tail -n 200 "$RUNNER_TEMP/sshd/sshd.log" >&2 || true
+          fi
+          exit "$status"
       - name: Capture storage footprint
         if: always()
         run: |
@@ -110,6 +125,13 @@ jobs:
           du -B1 -s "$RUNNER_TEMP/v-sftp-benchmark.db" >> "$GITHUB_STEP_SUMMARY" || true
           echo "OpenSSH file tree allocated bytes:" >> "$GITHUB_STEP_SUMMARY"
           du -B1 -s /tmp/v-sftp-openssh-root >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Make diagnostics readable for artifact upload
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/sftp-storage-comparison"
+          sudo install -m 0644 "$RUNNER_TEMP/sshd/sshd.log" "$RUNNER_TEMP/sftp-storage-comparison/sshd.log" 2>/dev/null || true
+          install -m 0644 "$RUNNER_TEMP/v-sftp-benchmark.log" "$RUNNER_TEMP/sftp-storage-comparison/v-sftp-benchmark.log" 2>/dev/null || true
+          install -m 0644 "$RUNNER_TEMP/v-sftp.stdout.log" "$RUNNER_TEMP/sftp-storage-comparison/v-sftp.stdout.log" 2>/dev/null || true
       - name: Upload raw results and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -117,9 +139,6 @@ jobs:
           name: openssh-sftp-storage-comparison-${{ github.run_number }}
           path: |
             ${{ runner.temp }}/sftp-storage-comparison/
-            ${{ runner.temp }}/v-sftp-benchmark.log
-            ${{ runner.temp }}/v-sftp.stdout.log
-            ${{ runner.temp }}/sshd/sshd.log
           if-no-files-found: warn
           retention-days: 30
       - name: Stop benchmark services
