@@ -94,6 +94,24 @@ func (m model) Init() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
+		if m.page == 1 && m.editingPermissions {
+			switch msg.String() {
+			case "r": m.stagedPermissions ^= 1
+			case "l": m.stagedPermissions ^= 2
+			case "w": m.stagedPermissions ^= 4
+			case "x": m.stagedPermissions ^= 8
+			case "y":
+				if m.selectedUser >= 0 && m.selectedUser < len(m.users) {
+					user := m.users[m.selectedUser]
+					m.editingPermissions = false
+					m.userActionStatus = "Updating permissions…"
+					return m, setUserPermissions(m.userService, user.ID, m.stagedPermissions, user.Username)
+				}
+			case "n", "esc":
+				m.editingPermissions = false
+			}
+			return m, nil
+		}
 		switch msg.String() {
 		case "q", "ctrl+c", "esc":
 			return m, tea.Quit
@@ -110,22 +128,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.stagedPermissions = m.users[m.selectedUser].Perms
 				m.userActionStatus = ""
 			}
-		case "R", "L", "W", "D":
-			if m.page == 1 && m.editingPermissions {
-				bit := uint8(0)
-				switch msg.String() { case "R": bit = 1; case "L": bit = 2; case "W": bit = 4; case "D": bit = 8 }
-				m.stagedPermissions ^= bit
-			}
 		case "n":
 			m.confirmUserAction = false
 			m.editingPermissions = false
 		case "y":
-			if m.page == 1 && m.editingPermissions && m.selectedUser >= 0 && m.selectedUser < len(m.users) {
-				user := m.users[m.selectedUser]
-				m.editingPermissions = false
-				m.userActionStatus = "Updating permissions…"
-				return m, setUserPermissions(m.userService, user.ID, m.stagedPermissions, user.Username)
-			}
 			if m.page == 1 && m.confirmUserAction && m.selectedUser >= 0 && m.selectedUser < len(m.users) {
 				user := m.users[m.selectedUser]
 				m.confirmUserAction = false
@@ -135,16 +141,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "1":
 			m.page = 0
 			m.confirmUserAction = false
+			m.editingPermissions = false
 		case "2":
 			m.page = 1
 			m.confirmUserAction = false
+			m.editingPermissions = false
 			return m, loadUsers(m.userService)
 		case "3":
 			m.page = 2
 			m.confirmUserAction = false
+			m.editingPermissions = false
 		case "4":
 			m.page = 3
 			m.confirmUserAction = false
+			m.editingPermissions = false
 			return m, loadLogs(m.controlAddr)
 		case "f":
 			m.logFilter = (m.logFilter + 1) % 4
@@ -247,7 +257,7 @@ func (m model) View() tea.View {
 			}
 			if m.editingPermissions && m.selectedUser < len(m.users) {
 				b.WriteString(fmt.Sprintf("\n  Edit permissions for %q: %s\n", safeCell(m.users[m.selectedUser].Username, 48), permissionLabel(m.stagedPermissions)))
-				b.WriteString("  R=read  L=list  W=write  D=delete; y=save, n=cancel\n")
+				b.WriteString("  r=read  l=list  w=write  x=delete; y=save, n=cancel\n")
 			}
 			if m.confirmUserAction && m.selectedUser < len(m.users) {
 				user := m.users[m.selectedUser]
@@ -276,7 +286,7 @@ func (m model) View() tea.View {
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("1 overview  •  2 users  •  ↑/↓ select  •  d disable/enable  •  p permissions  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
+	b.WriteString("1 overview  •  2 users  •  ↑/↓ select  •  d disable/enable  •  p edit permissions  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
