@@ -144,7 +144,8 @@ func TestPasswordCreationFailureDoesNotExposeCredential(t *testing.T) {
 }
 
 func TestUsersErrorRetainsActionableClientFailure(t *testing.T) {
-	m := model{}
+	// The error is rendered on the Users page, not the default Overview page.
+	m := model{page: 1}
 	updated, _ := m.Update(usersMsg{err: context.DeadlineExceeded})
 	got := updated.(model)
 	if got.usersErr != context.DeadlineExceeded.Error() {
