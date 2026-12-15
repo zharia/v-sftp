@@ -12,8 +12,6 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
-
-	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 )
 
