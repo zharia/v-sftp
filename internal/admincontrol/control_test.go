@@ -32,7 +32,7 @@ func TestListenFetchAndSocketPermissions(t *testing.T) {
 func TestListenRefusesExistingPath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "existing.sock")
 	if err := os.WriteFile(path, []byte("not a socket"), 0600); err != nil { t.Fatal(err) }
-	if _, err := Listen(path, func() Snapshot { return Snapshot{} }); err == nil {
+	if _, err := Listen(path, func() Snapshot { return Snapshot{} }, filepath.Join(t.TempDir(), "missing.log")); err == nil {
 		t.Fatal("expected existing path to be refused")
 	}
 }
