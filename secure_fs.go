@@ -12,7 +12,20 @@ import (
 // All subsequent filesystem operations must be performed relative to the
 // returned os.Root; absolute-path checks followed by ordinary os calls are
 // vulnerable to symlink and rename races.
+// openUserFilesystemRoot opens the user's virtual root beneath BASE_FS_ROOT.
+// All filesystem operations are performed relative to the returned os.Root.
 func openUserFilesystemRoot(user *User) (*os.Root, error) {
+	return openUserFilesystemRootWithPolicy(user, true)
+}
+
+// openExistingUserFilesystemRoot is the read-only portal variant. It uses
+// exactly the same path resolution and confinement as SFTP, but never creates
+// a missing user directory.
+func openExistingUserFilesystemRoot(user *User) (*os.Root, error) {
+	return openUserFilesystemRootWithPolicy(user, false)
+}
+
+func openUserFilesystemRootWithPolicy(user *User, provision bool) (*os.Root, error) {
 	if user == nil || strings.TrimSpace(user.Username) == "" || user.Username == "." || user.Username == ".." || filepath.Base(user.Username) != user.Username || strings.ContainsAny(user.Username, `/\\`) {
 		return nil, errors.New("invalid user filesystem identity")
 	}
@@ -33,7 +46,7 @@ func openUserFilesystemRoot(user *User) (*os.Root, error) {
 	}
 	userAbs, err := filepath.Abs(userPath)
 	if err != nil {
-		base.Close()
+		_ = base.Close()
 		return nil, err
 	}
 	rel, err := filepath.Rel(baseAbs, userAbs)
@@ -42,14 +55,10 @@ func openUserFilesystemRoot(user *User) (*os.Root, error) {
 		userAbs = filepath.Join(baseAbs, rel)
 	}
 	if rel == "." {
-		// A user's root may not be the shared base directory itself.
-		base.Close()
+		_ = base.Close()
 		return nil, errors.New("user root cannot be the shared filesystem base")
 	}
-	// Open each path component independently. os.Root confines traversal, but
-	// a symlink to another user's directory inside BASE_FS_ROOT would still
-	// cross account boundaries. Reject symlink components and verify the
-	// opened directory identity to close the Lstat/OpenRoot substitution race.
+
 	current := base
 	var owned []*os.Root
 	for _, component := range strings.Split(rel, string(filepath.Separator)) {
@@ -57,35 +66,35 @@ func openUserFilesystemRoot(user *User) (*os.Root, error) {
 			continue
 		}
 		info, statErr := current.Lstat(component)
-		if os.IsNotExist(statErr) {
+		if os.IsNotExist(statErr) && provision {
 			if mkdirErr := current.Mkdir(component, 0750); mkdirErr != nil && !os.IsExist(mkdirErr) {
-				for _, opened := range owned { opened.Close() }
-				base.Close()
+				for _, opened := range owned { _ = opened.Close() }
+				_ = base.Close()
 				return nil, mkdirErr
 			}
 			info, statErr = current.Lstat(component)
 		}
 		if statErr != nil {
-			for _, opened := range owned { opened.Close() }
-			base.Close()
+			for _, opened := range owned { _ = opened.Close() }
+			_ = base.Close()
 			return nil, statErr
 		}
 		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			for _, opened := range owned { opened.Close() }
-			base.Close()
+			for _, opened := range owned { _ = opened.Close() }
+			_ = base.Close()
 			return nil, errors.New("user root path contains a symlink or non-directory component")
 		}
 		next, openErr := current.OpenRoot(component)
 		if openErr != nil {
-			for _, opened := range owned { opened.Close() }
-			base.Close()
+			for _, opened := range owned { _ = opened.Close() }
+			_ = base.Close()
 			return nil, openErr
 		}
 		openedInfo, statErr := next.Stat(".")
 		if statErr != nil || !os.SameFile(info, openedInfo) {
-			next.Close()
-			for _, opened := range owned { opened.Close() }
-			base.Close()
+			_ = next.Close()
+			for _, opened := range owned { _ = opened.Close() }
+			_ = base.Close()
 			if statErr != nil { return nil, statErr }
 			return nil, errors.New("user root changed while it was being opened")
 		}
@@ -93,12 +102,12 @@ func openUserFilesystemRoot(user *User) (*os.Root, error) {
 		current = next
 	}
 	if len(owned) == 0 {
-		base.Close()
+		_ = base.Close()
 		return nil, errors.New("user root cannot be the shared filesystem base")
 	}
 	root := owned[len(owned)-1]
-	for _, opened := range owned[:len(owned)-1] { opened.Close() }
-	base.Close()
+	for _, opened := range owned[:len(owned)-1] { _ = opened.Close() }
+	_ = base.Close()
 	user.RootPath = userAbs
 	return root, nil
 }

@@ -141,3 +141,56 @@ func TestPortalSignupCreatesLeastPrivilegeAccountAndSession(t *testing.T) {
  if err:=json.Unmarshal(rec.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
  if response.CSRF==""||response.User.Username!="newuser"{t.Fatalf("signup did not return signed-in identity: %#v",response)}
 }
+
+
+// TestPortalFilesystemListingReturnsUploadedFiles exercises the complete
+// authenticated portal path against the same filesystem root used by SFTP.
+func TestPortalFilesystemListingReturnsUploadedFiles(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+	userRoot := filepath.Join(base, "zharia")
+	if err := os.MkdirAll(userRoot, 0750); err != nil { t.Fatal(err) }
+	payload := []byte("uploaded through SFTP")
+	if err := os.WriteFile(filepath.Join(userRoot, "atmospheric-stratus-42819.png"), payload, 0640); err != nil { t.Fatal(err) }
+
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`CREATE TABLE sftp_users (
+		id INTEGER PRIMARY KEY, display_name TEXT NOT NULL, group_name TEXT NOT NULL,
+		username TEXT UNIQUE NOT NULL, password_hash TEXT, public_key TEXT,
+		root_path TEXT NOT NULL, perms INTEGER NOT NULL, disabled BOOLEAN NOT NULL DEFAULT FALSE
+	)`)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`INSERT INTO sftp_users
+		(id,display_name,group_name,username,root_path,perms,disabled)
+		VALUES(1,'Test User','test','zharia',?, ?, FALSE)`,
+		userRoot, int(PermRead|PermList))
+	if err != nil { t.Fatal(err) }
+
+	logger := zap.NewNop().Sugar()
+	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "filesystem", logger: logger}
+	p := &webPortal{
+		store: store, backend: "filesystem", logger: logger,
+		sessions: map[string]portalSession{
+			"test-session": {User: &User{ID: 1, Username: "zharia", RootPath: userRoot, Perms: PermRead|PermList}, Expires: time.Now().Add(time.Hour)},
+		},
+		secureCookie: false,
+	}
+	req := httptest.NewRequest(http.MethodGet, "/portal/api/files", nil)
+	req.AddCookie(&http.Cookie{Name: portalSessionCookie, Value: "test-session"})
+	rec := httptest.NewRecorder()
+	p.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK { t.Fatalf("listing returned %d: %s", rec.Code, rec.Body.String()) }
+
+	var listing portalListing
+	if err := json.Unmarshal(rec.Body.Bytes(), &listing); err != nil { t.Fatal(err) }
+	if listing.Count != 1 || len(listing.Items) != 1 {
+		t.Fatalf("listing returned count=%d items=%#v; expected uploaded file", listing.Count, listing.Items)
+	}
+	item := listing.Items[0]
+	if item.Name != "atmospheric-stratus-42819.png" || item.Size != int64(len(payload)) || item.Directory {
+		t.Fatalf("unexpected listed file: %#v", item)
+	}
+}
