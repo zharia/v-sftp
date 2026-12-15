@@ -63,8 +63,31 @@ def sftp(host, port, user, commands):
     return elapsed
 
 
+def persistent_sftp(host, port, user, commands):
+    """Run a batch of transfers over one SSH/SFTP session."""
+    with tempfile.NamedTemporaryFile("w", delete=False) as stream:
+        stream.write("\\n".join(commands) + "\\n")
+        batch = stream.name
+    command = [
+        "sftp", "-q", "-b", batch, "-P", str(port),
+        "-B", str(buf), "-R", str(req), *ssh_options,
+        f"{user}@{host}",
+    ]
+    started = time.perf_counter()
+    try:
+        result = subprocess.run(command, text=True, capture_output=True, timeout=900)
+    finally:
+        os.unlink(batch)
+    elapsed = time.perf_counter() - started
+    if result.returncode:
+        raise RuntimeError(f"Persistent SFTP failed for {user}@{host}:{port}: {result.stderr}")
+    return elapsed
+
+
 samples = []
 summary = []
+persistent_samples = []
+persistent_summary = []
 with tempfile.TemporaryDirectory() as temp_dir:
     root = pathlib.Path(temp_dir)
     for size in sizes:
@@ -138,6 +161,47 @@ with tempfile.TemporaryDirectory() as temp_dir:
                 flush=True,
             )
 
+    # Persistent mode amortises connection setup across all four file sizes.
+    total_bytes = sum(sizes)
+    for iteration in range(1, repeats + 1):
+        ordered_targets = targets if iteration % 2 else list(reversed(targets))
+        for name, host, port, user in ordered_targets:
+            upload_commands = [
+                "put " + shlex.quote(str(root / ("payload-" + str(size)))) + " persistent-" + str(size) + "-" + str(iteration) + ".bin"
+                for size in sizes
+            ]
+            upload_time = persistent_sftp(host, port, user, upload_commands)
+            download_commands = [
+                "get persistent-" + str(size) + "-" + str(iteration) + ".bin " + shlex.quote(str(root / ("persistent-" + name + "-" + str(size) + "-" + str(iteration))))
+                for size in sizes
+            ]
+            download_time = persistent_sftp(host, port, user, download_commands)
+            for size in sizes:
+                destination = root / ("persistent-" + name + "-" + str(size) + "-" + str(iteration))
+                if sha256(destination) != sha256(root / ("payload-" + str(size))):
+                    raise RuntimeError("persistent-session checksum mismatch: " + name + ", " + str(size))
+                destination.unlink()
+            persistent_samples.append({
+                "backend": name, "iteration": iteration, "payload_bytes": total_bytes,
+                "upload_seconds": round(upload_time, 6),
+                "upload_mib_s": round(total_bytes / upload_time / 1048576, 3),
+                "download_seconds": round(download_time, 6),
+                "download_mib_s": round(total_bytes / download_time / 1048576, 3),
+                "files_per_session": len(sizes), "sha256_verified": True,
+                "backend_order": "first" if ordered_targets[0][0] == name else "second",
+            })
+
+    for name, _, _, _ in targets:
+        rows = [row for row in persistent_samples if row["backend"] == name]
+        persistent_summary.append({
+            "backend": name, "repeats": len(rows), "files_per_session": len(sizes),
+            "payload_bytes_per_direction": total_bytes,
+            "upload_median_seconds": statistics.median(row["upload_seconds"] for row in rows),
+            "upload_median_mib_s": statistics.median(row["upload_mib_s"] for row in rows),
+            "download_median_seconds": statistics.median(row["download_seconds"] for row in rows),
+            "download_median_mib_s": statistics.median(row["download_mib_s"] for row in rows),
+        })
+
 with (out / "raw.csv").open("w", newline="") as stream:
     writer = csv.DictWriter(stream, fieldnames=list(samples[0]))
     writer.writeheader()
@@ -153,8 +217,11 @@ report = {
     "repeats": repeats,
     "backend_order": "alternated per paired repetition to reduce order bias",
     "summaries": summary,
+    "persistent_session_samples": persistent_samples,
+    "persistent_session_summary": persistent_summary,
     "notes": [
         "Fresh SSH/SFTP session per transfer; timings include handshake and subsystem startup.",
+        "Persistent mode transfers all four sizes per direction over one session; throughput is aggregate, not per-file.",
         "Both servers share runner, kernel, backing volume and page cache.",
         "v-sftp stores metadata and 32 KiB chunks in SQLite; OpenSSH writes ordinary files.",
         "All downloaded payloads are SHA-256 verified.",
