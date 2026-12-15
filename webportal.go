@@ -1,0 +1,163 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
+)
+
+//go:embed portal/*
+var portalAssets embed.FS
+
+const portalSessionCookie = "v_sftp_portal"
+const portalSessionTTL = 12 * time.Hour
+
+type portalSession struct { User *User; CSRF string; Expires time.Time }
+type webPortal struct {
+	store *UserStore
+	backend string
+	logger *zap.SugaredLogger
+	dummyHash []byte
+	limiter *authAttemptLimiter
+	mu sync.RWMutex
+	sessions map[string]portalSession
+	secureCookie bool
+}
+type portalFile struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Directory bool `json:"directory"`
+	Size int64 `json:"size"`
+	Modified time.Time `json:"modified"`
+	Mode string `json:"mode"`
+}
+type portalListing struct {
+	Path string `json:"path"`
+	Parent string `json:"parent"`
+	Items []portalFile `json:"items"`
+	Count int `json:"count"`
+}
+
+func newWebPortal(store *UserStore, backend string, logger *zap.SugaredLogger) (*webPortal,error) {
+	dummy,err:=bcrypt.GenerateFromPassword([]byte("v-sftp-portal-invalid-auth-placeholder"),bcrypt.DefaultCost)
+	if err!=nil{return nil,err}
+	return &webPortal{store:store,backend:backend,logger:logger,dummyHash:dummy,limiter:newAuthAttemptLimiter(8,time.Minute,4096),sessions:make(map[string]portalSession),secureCookie:strings.EqualFold(getEnvOrDefault("WEB_COOKIE_SECURE","true"),"true")},nil
+}
+func (p *webPortal) handler() http.Handler {
+	mux:=http.NewServeMux()
+	mux.HandleFunc("GET /portal/",p.serveApp)
+	mux.HandleFunc("POST /portal/api/login",p.login)
+	mux.HandleFunc("POST /portal/api/logout",p.authenticated(p.logout))
+	mux.HandleFunc("GET /portal/api/me",p.authenticated(p.me))
+	mux.HandleFunc("GET /portal/api/files",p.authenticated(p.list))
+	mux.HandleFunc("GET /portal/api/download",p.authenticated(p.download))
+	mux.HandleFunc("GET /portal/assets.css",p.asset("portal/assets.css","text/css; charset=utf-8"))
+	mux.HandleFunc("GET /portal/assets.js",p.asset("portal/assets.js","text/javascript; charset=utf-8"))
+	return portalSecurityHeaders(mux)
+}
+func portalSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		w.Header().Set("X-Content-Type-Options","nosniff"); w.Header().Set("Referrer-Policy","same-origin"); w.Header().Set("X-Frame-Options","DENY")
+		w.Header().Set("Permissions-Policy","camera=(), microphone=(), geolocation=()")
+		w.Header().Set("Content-Security-Policy","default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+		next.ServeHTTP(w,r)
+	})
+}
+func (p *webPortal) asset(name,contentType string) http.HandlerFunc {
+	return func(w http.ResponseWriter,r *http.Request){data,err:=portalAssets.ReadFile(name);if err!=nil{http.NotFound(w,r);return};w.Header().Set("Content-Type",contentType);w.Header().Set("Cache-Control","public, max-age=300");_,_=w.Write(data)}
+}
+func (p *webPortal) serveApp(w http.ResponseWriter,r *http.Request) {
+	if r.URL.Path!="/portal/"&&r.URL.Path!="/portal/index.html"{http.NotFound(w,r);return}
+	data,err:=portalAssets.ReadFile("portal/index.html");if err!=nil{http.Error(w,"portal unavailable",500);return}
+	w.Header().Set("Content-Type","text/html; charset=utf-8");w.Header().Set("Cache-Control","no-store");_,_=w.Write(data)
+}
+func portalJSON(w http.ResponseWriter,status int,value any){w.Header().Set("Content-Type","application/json");w.Header().Set("Cache-Control","no-store");w.WriteHeader(status);_=json.NewEncoder(w).Encode(value)}
+func portalError(w http.ResponseWriter,status int,code string){portalJSON(w,status,map[string]string{"error":code})}
+func (p *webPortal) setCookie(w http.ResponseWriter,token string,expires time.Time){http.SetCookie(w,&http.Cookie{Name:portalSessionCookie,Value:token,Path:"/portal/",HttpOnly:true,Secure:p.secureCookie,SameSite:http.SameSiteStrictMode,Expires:expires,MaxAge:int(time.Until(expires).Seconds())})}
+func (p *webPortal) clearCookie(w http.ResponseWriter){http.SetCookie(w,&http.Cookie{Name:portalSessionCookie,Value:"",Path:"/portal/",HttpOnly:true,Secure:p.secureCookie,SameSite:http.SameSiteStrictMode,MaxAge:-1})}
+func (p *webPortal) deleteSession(token string){p.mu.Lock();delete(p.sessions,token);p.mu.Unlock()}
+func (p *webPortal) login(w http.ResponseWriter,r *http.Request){
+	host,_,_:=net.SplitHostPort(r.RemoteAddr);if host==""{host=r.RemoteAddr}
+	if !p.limiter.Allow(host,time.Now()){portalError(w,429,"authentication_rate_limited");return}
+	r.Body=http.MaxBytesReader(w,r.Body,8<<10)
+	var input struct{Username string `json:"username"`;Password string `json:"password"`}
+	if err:=json.NewDecoder(r.Body).Decode(&input);err!=nil||strings.TrimSpace(input.Username)==""||len(input.Password)>1024{portalError(w,400,"invalid_request");return}
+	ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
+	user,lookupErr:=p.store.FetchUserByUsername(ctx,strings.TrimSpace(input.Username))
+	hash:=p.dummyHash;eligible:=lookupErr==nil&&user!=nil&&!user.Disabled&&user.PasswordHash.Valid
+	if eligible{hash=[]byte(user.PasswordHash.String)}
+	passwordErr:=bcrypt.CompareHashAndPassword(hash,[]byte(input.Password))
+	if !eligible||passwordErr!=nil{if lookupErr!=nil&&!errors.Is(lookupErr,context.Canceled){p.logger.Warnf("Portal authentication lookup failed: %v",lookupErr)};portalError(w,401,"invalid_credentials");return}
+	if user.Perms&PermList==0{portalError(w,403,"file_listing_not_permitted");return}
+	tokenBytes:=make([]byte,32);csrfBytes:=make([]byte,32)
+	if _,err:=rand.Read(tokenBytes);err!=nil{portalError(w,500,"session_creation_failed");return}
+	if _,err:=rand.Read(csrfBytes);err!=nil{portalError(w,500,"session_creation_failed");return}
+	token:=hex.EncodeToString(tokenBytes);csrf:=hex.EncodeToString(csrfBytes);expires:=time.Now().Add(portalSessionTTL)
+	p.mu.Lock();p.sessions[token]=portalSession{User:user,CSRF:csrf,Expires:expires};p.mu.Unlock();p.setCookie(w,token,expires)
+	portalJSON(w,200,map[string]any{"csrf":csrf,"user":map[string]string{"username":user.Username,"display_name":user.DisplayName}})
+}
+func (p *webPortal) session(r *http.Request)(string,portalSession,bool){
+	cookie,err:=r.Cookie(portalSessionCookie);if err!=nil{return "",portalSession{},false}
+	p.mu.RLock();s,ok:=p.sessions[cookie.Value];p.mu.RUnlock()
+	if !ok||time.Now().After(s.Expires)||s.User==nil||s.User.Disabled{p.deleteSession(cookie.Value);return cookie.Value,portalSession{},false}
+	return cookie.Value,s,true
+}
+func (p *webPortal) authenticated(next http.HandlerFunc)http.HandlerFunc{
+	return func(w http.ResponseWriter,r *http.Request){
+		token,s,ok:=p.session(r);if !ok{p.clearCookie(w);portalError(w,401,"session_expired");return}
+		if r.Method!=http.MethodGet&&r.Method!=http.MethodHead{csrf:=r.Header.Get("X-CSRF-Token");if csrf==""||subtle.ConstantTimeCompare([]byte(csrf),[]byte(s.CSRF))!=1{portalError(w,403,"csrf_check_failed");return}}
+		_ = token
+		r=r.WithContext(context.WithValue(r.Context(),portalSessionContextKey{},s));next.ServeHTTP(w,r)
+	}
+}
+type portalSessionContextKey struct{}
+func portalCurrent(r *http.Request)portalSession{s,_:=r.Context().Value(portalSessionContextKey{}).(portalSession);return s}
+func (p *webPortal) me(w http.ResponseWriter,r *http.Request){s:=portalCurrent(r);portalJSON(w,200,map[string]any{"csrf":s.CSRF,"user":map[string]string{"username":s.User.Username,"display_name":s.User.DisplayName}})}
+func (p *webPortal) logout(w http.ResponseWriter,r *http.Request){cookie,_:=r.Cookie(portalSessionCookie);if cookie!=nil{p.deleteSession(cookie.Value)};p.clearCookie(w);portalJSON(w,200,map[string]bool{"ok":true})}
+func portalPath(raw string)(string,error){
+	if strings.ContainsRune(raw,0){return "",os.ErrInvalid};raw=strings.ReplaceAll(raw,"\","/")
+	for _,part:=range strings.Split(raw,"/"){if part==".."{return "",os.ErrPermission}}
+	clean:=path.Clean("/"+strings.TrimLeft(raw,"/"));if clean=="/"{return "",nil};return strings.TrimPrefix(clean,"/"),nil
+}
+func (p *webPortal) filesystem(s portalSession)(*databaseFileSystem,*os.Root,error){
+	if p.backend=="database"{fs:=&databaseFileSystem{db:p.store.db,dbType:p.store.dbType,userID:s.User.ID};if err:=fs.ensureRoot();err!=nil{return nil,nil,err};return fs,nil,nil}
+	root,err:=openUserFilesystemRoot(s.User);return nil,root,err
+}
+func (p *webPortal) list(w http.ResponseWriter,r *http.Request){
+	s:=portalCurrent(r);if s.User.Perms&PermList==0{portalError(w,403,"permission_denied");return}
+	name,err:=portalPath(r.URL.Query().Get("path"));if err!=nil{portalError(w,400,"invalid_path");return}
+	fs,root,err:=p.filesystem(s);if err!=nil{portalError(w,500,"storage_unavailable");return};if root!=nil{defer root.Close()}else{defer fs.close()}
+	var entries []os.FileInfo
+	if fs!=nil{entries,err=fs.list(name)}else{rel:=name;if rel==""{rel="."};var dir *os.File;dir,err=root.Open(rel);if err==nil{entries,err=dir.Readdir(-1);_=dir.Close()}}
+	if err!=nil{if errors.Is(err,os.ErrNotExist){portalError(w,404,"folder_not_found")}else if errors.Is(err,os.ErrPermission){portalError(w,403,"permission_denied")}else{portalError(w,400,"folder_unavailable")};return}
+	items:=make([]portalFile,0,len(entries))
+	for _,info:=range entries{if strings.HasPrefix(info.Name(),atomicUploadTempPrefix){continue};itemPath:=info.Name();if name!=""{itemPath=name+"/"+info.Name()};items=append(items,portalFile{Name:info.Name(),Path:itemPath,Directory:info.IsDir(),Size:info.Size(),Modified:info.ModTime(),Mode:info.Mode().Perm().String()})}
+	parent:="";if name!=""{parent=path.Dir(name);if parent=="."{parent=""}}
+	portalJSON(w,200,portalListing{Path:name,Parent:parent,Items:items,Count:len(items)})
+}
+func (p *webPortal) download(w http.ResponseWriter,r *http.Request){
+	s:=portalCurrent(r);if s.User.Perms&PermRead==0{portalError(w,403,"permission_denied");return}
+	name,err:=portalPath(r.URL.Query().Get("path"));if err!=nil||name==""{portalError(w,400,"invalid_path");return}
+	fs,root,err:=p.filesystem(s);if err!=nil{portalError(w,500,"storage_unavailable");return}
+	var reader io.ReadSeeker;var info os.FileInfo
+	if fs!=nil{defer fs.close();info,err=fs.stat(name);if err==nil&&info.IsDir(){err=os.ErrInvalid};if err==nil{ra,e:=fs.read(name);err=e;if err==nil{reader=io.NewSectionReader(ra,0,info.Size())}}}else{defer root.Close();rel,e:=virtualPath(name);err=e;if err==nil{var f *os.File;f,err=root.Open(rel);if err==nil{info,err=f.Stat();if err==nil&&info.IsDir(){err=os.ErrInvalid};if err==nil{reader=f}else{_=f.Close()}}}}
+	if err!=nil{if errors.Is(err,os.ErrNotExist){portalError(w,404,"file_not_found")}else if errors.Is(err,os.ErrPermission){portalError(w,403,"permission_denied")}else{portalError(w,400,"file_unavailable")};return}
+	w.Header().Set("Content-Type","application/octet-stream");w.Header().Set("Content-Disposition","attachment; filename="+strconv.Quote(path.Base(name)));w.Header().Set("X-Content-Type-Options","nosniff")
+	http.ServeContent(w,r,path.Base(name),info.ModTime(),reader)
+}
