@@ -199,7 +199,7 @@ Both modes use the application's `ensureFilesystemSchema` migration path, includ
 
 The suite currently measures:
 
-- Uploads at 4 KiB, 32 KiB, 256 KiB, and 1 MiB (including CREATE, WRITE, and CLOSE/publication).
+- Uploads at 4 KiB, 32 KiB, 256 KiB, 1 MiB, 2 MiB, and 4 MiB (including CREATE, WRITE, and CLOSE/publication).
 - Downloads at the same sizes (including OPEN, READ, and CLOSE).
 - Metadata operations: STAT and directory listing.
 
@@ -212,6 +212,9 @@ CGO_ENABLED=0 go test -tags=integration -run '^$' -bench '^BenchmarkSFTPDatabase
 ```
 
 The dedicated workflow is manual-only and accepts `benchtime` and `count` inputs. It uploads the raw Go benchmark output as a 30-day artifact. New benchmark cases can be added under the `BenchmarkSFTPDatabase` name prefix without coupling this workload to the regular unit, integration, or end-to-end correctness workflows.
+
+
+The SFTP upload/download size sweep now extends through 4 MiB. The 2 MiB and 4 MiB cases exercise repeated staging flushes beyond the 1 MiB coalescing threshold, making it possible to distinguish the exact-boundary optimisation from sustained large-file behaviour.
 
 ## SFTP upload staging threshold
 
