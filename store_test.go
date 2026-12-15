@@ -294,3 +294,48 @@ func TestApplyDDLIfNeededUsesEmbeddedSQLiteSchema(t *testing.T) {
 	}
 	if !exists { t.Fatal("embedded schema did not create sftp_users") }
 }
+
+
+func TestUserSSHKeysCanBeAddedListedAndRevokedIndividually(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	db.SetMaxOpenConns(1); defer db.Close()
+	_, err = db.Exec(`CREATE TABLE sftp_users (
+		id INTEGER PRIMARY KEY, display_name TEXT NOT NULL, group_name TEXT NOT NULL,
+		username TEXT NOT NULL, password_hash TEXT, public_key TEXT, root_path TEXT NOT NULL,
+		perms INTEGER NOT NULL, disabled BOOLEAN NOT NULL
+	)`)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`INSERT INTO sftp_users (id,display_name,group_name,username,root_path,perms,disabled) VALUES (1,'Alice','staff','alice','database://alice',3,0)`)
+	if err != nil { t.Fatal(err) }
+	store := &UserStore{db:db, dbType:"sqlite"}
+	makeKey := func() string {
+		_, private, err := ed25519.GenerateKey(rand.Reader); if err != nil { t.Fatal(err) }
+		public, err := ssh.NewPublicKey(private.Public()); if err != nil { t.Fatal(err) }
+		return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public)))
+	}
+	first, second := makeKey(), makeKey()
+	if err := store.AddUserPublicKey(context.Background(), 1, first); err != nil { t.Fatal(err) }
+	if err := store.AddUserPublicKey(context.Background(), 1, second); err != nil { t.Fatal(err) }
+	if err := store.AddUserPublicKey(context.Background(), 1, first); err == nil { t.Fatal("duplicate key was accepted") }
+	var raw sql.NullString
+	if err := db.QueryRow("SELECT public_key FROM sftp_users WHERE id=1").Scan(&raw); err != nil { t.Fatal(err) }
+	keys, err := parseStoredPublicKeys(raw.String)
+	if err != nil { t.Fatal(err) }
+	if len(keys) != 2 { t.Fatalf("stored %d keys, want 2", len(keys)) }
+	if err := store.RemoveUserPublicKey(context.Background(), 1, keys[0].Fingerprint); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT public_key FROM sftp_users WHERE id=1").Scan(&raw); err != nil { t.Fatal(err) }
+	keys, err = parseStoredPublicKeys(raw.String)
+	if err != nil { t.Fatal(err) }
+	if len(keys) != 1 || keys[0].Fingerprint != ssh.FingerprintSHA256(mustParseTestKey(t, second)) { t.Fatalf("unexpected remaining keys: %#v", keys) }
+	if err := store.RemoveUserPublicKey(context.Background(), 1, keys[0].Fingerprint); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT public_key FROM sftp_users WHERE id=1").Scan(&raw); err != nil { t.Fatal(err) }
+	if raw.Valid { t.Fatalf("public_key should be NULL after final revocation, got %q", raw.String) }
+}
+
+func mustParseTestKey(t *testing.T, raw string) ssh.PublicKey {
+	t.Helper()
+	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(raw))
+	if err != nil { t.Fatal(err) }
+	return key
+}
