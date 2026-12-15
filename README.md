@@ -130,6 +130,14 @@ Or run directly from source:
 go run .
 ```
 
+Launch the optional administrative terminal interface with:
+
+```sh
+go run . tui
+```
+
+The TUI reads the configured health endpoint and displays liveness/readiness alongside the effective listener and storage configuration. It does not start or stop the SFTP daemon; run it alongside an already-running server. Press `r` to refresh health checks or `q` to exit.
+
 The default listener is 0.0.0.0:2022. Choose an address appropriate to your network and firewall configuration.
 
 ### 3. Choose a storage backend
