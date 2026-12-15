@@ -402,3 +402,9 @@ Issues and improvements are welcome. Please include reproducible steps, relevant
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Download a compiled release
+
+Ready-to-run binaries and Linux packages are published on the [GitHub Releases page](https://github.com/zharia/v-sftp/releases/latest). To build a release from `main`, open [Actions → Release packages](https://github.com/zharia/v-sftp/actions/workflows/release.yml), choose **Run workflow**, leave the source ref as `main`, and run it. Leave the version blank for an automatically numbered prerelease, or supply a version such as `1.0.0` for a versioned release.
+
+For Linux x86-64, download the `linux_amd64` archive, extract it, and run `./v-sftp`. No Go toolchain is required. The archive contains the executable, documentation, manual pages, and example configuration. See [the release and installation guide](docs/PACKAGING.md) for platform selection, checksums, and setup.
