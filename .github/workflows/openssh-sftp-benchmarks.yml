@@ -76,11 +76,22 @@ jobs:
           set -euo pipefail
           nohup "$RUNNER_TEMP/v-sftp" > "$RUNNER_TEMP/v-sftp.stdout.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/v-sftp.pid"
+          ready=0
           for attempt in $(seq 1 60); do
-            if curl --silent --fail http://127.0.0.1:8081/readyz >/dev/null; then break; fi
+            if curl --silent --show-error --fail --max-time 2 http://127.0.0.1:8081/readyz >/dev/null; then ready=1; break; fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/v-sftp.pid")" 2>/dev/null; then
+              cat "$RUNNER_TEMP/v-sftp.stdout.log"
+              cat "$RUNNER_TEMP/v-sftp-benchmark.log" 2>/dev/null || true
+              exit 1
+            fi
             sleep 1
           done
-          curl --silent --show-error --fail http://127.0.0.1:8081/readyz
+          if [ "$ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/v-sftp.stdout.log"
+            cat "$RUNNER_TEMP/v-sftp-benchmark.log" 2>/dev/null || true
+            echo "v-sftp readiness timed out" >&2
+            exit 1
+          fi
           sqlite3 "$DB_DSN" "INSERT INTO sftp_users(display_name,group_name,username,password_hash,public_key,root_path,perms,disabled) VALUES('Benchmark','benchmark','bench',NULL,'$(cat "$RUNNER_TEMP/bench_key.pub")','',15,0);"
       - name: Run identical SFTP client workloads against both servers
         env:
