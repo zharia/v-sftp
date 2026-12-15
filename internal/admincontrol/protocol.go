@@ -55,12 +55,13 @@ type protocolResponse struct {
 type cachedResponse struct { fingerprint string; body []byte }
 
 func (s *Server) serveConnection(conn net.Conn, logPath string, snapshot func() Snapshot) error {
-	_ = conn.SetDeadline(time.Now().Add(3*time.Second))
-	raw, err := io.ReadAll(io.LimitReader(conn, maxProtocolRequestBytes+1))
-	if err != nil { return err }
-	if len(raw) == 0 || len(raw) > maxProtocolRequestBytes { return errors.New("request size out of bounds") }
+	_ = conn.SetDeadline(time.Now().Add(10*time.Second))
+	decoder := json.NewDecoder(io.LimitReader(conn, maxProtocolRequestBytes+1))
 	var probe map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &probe); err != nil { return err }
+	if err := decoder.Decode(&probe); err != nil { return err }
+	raw, err := json.Marshal(probe)
+	if err != nil { return err }
+	if len(raw) > maxProtocolRequestBytes { return errors.New("request size out of bounds") }
 	if _, versioned := probe["schema_version"]; versioned {
 		return s.handleVersioned(conn, raw)
 	}
