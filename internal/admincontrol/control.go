@@ -11,11 +11,14 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
 
 const maxRequestBytes = 4096
+const maxLogBytes = 256 * 1024
+const maxLogLines = 200
 
 type ConnectionSummary struct {
 	Username    string    `json:"username,omitempty"`
@@ -31,10 +34,12 @@ type Snapshot struct {
 
 type request struct {
 	Operation string `json:"operation"`
+	Limit     int    `json:"limit,omitempty"`
 }
 
 type response struct {
 	Snapshot *Snapshot `json:"snapshot,omitempty"`
+	Logs     []string  `json:"logs,omitempty"`
 	Error    string    `json:"error,omitempty"`
 }
 
@@ -45,7 +50,7 @@ type Server struct {
 	wg       sync.WaitGroup
 }
 
-func Listen(path string, snapshot func() Snapshot) (*Server, error) {
+func Listen(path string, snapshot func() Snapshot, logPath string) (*Server, error) {
 	if path == "" || snapshot == nil {
 		return nil, errors.New("admin control socket path and snapshot provider are required")
 	}
@@ -84,6 +89,12 @@ func Listen(path string, snapshot func() Snapshot) (*Server, error) {
 				var req request
 				if err := decoder.Decode(&req); err != nil {
 					_ = json.NewEncoder(conn).Encode(response{Error: "invalid request"})
+					return
+				}
+				if req.Operation == "logs" {
+					lines, err := ReadLogTail(logPath, req.Limit)
+					if err != nil { _ = json.NewEncoder(conn).Encode(response{Error: "log file unavailable"}); return }
+					_ = json.NewEncoder(conn).Encode(response{Logs: lines})
 					return
 				}
 				if req.Operation != "snapshot" {
@@ -130,4 +141,39 @@ func Fetch(ctx context.Context, path string) (Snapshot, error) {
 	if reply.Error != "" { return result, errors.New(reply.Error) }
 	if reply.Snapshot == nil { return result, errors.New("empty admin control response") }
 	return *reply.Snapshot, nil
+}
+
+func ReadLogTail(path string, limit int) ([]string, error) {
+	if limit <= 0 || limit > maxLogLines { limit = maxLogLines }
+	file, err := os.Open(path)
+	if err != nil { return nil, err }
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil { return nil, err }
+	start := int64(0)
+	if info.Size() > maxLogBytes { start = info.Size() - maxLogBytes }
+	if _, err := file.Seek(start, 0); err != nil { return nil, err }
+	data, err := io.ReadAll(io.LimitReader(file, maxLogBytes))
+	if err != nil { return nil, err }
+	lines := strings.Split(string(data), "\n")
+	if start > 0 && len(lines) > 0 { lines = lines[1:] }
+	if len(lines) > limit { lines = lines[len(lines)-limit:] }
+	result := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line != "" { result = append(result, line) }
+	}
+	return result, nil
+}
+
+func FetchLogs(ctx context.Context, path string, limit int) ([]string, error) {
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
+	if err != nil { return nil, err }
+	defer conn.Close()
+	if deadline, ok := ctx.Deadline(); ok { _ = conn.SetDeadline(deadline) }
+	if err := json.NewEncoder(conn).Encode(request{Operation: "logs", Limit: limit}); err != nil { return nil, err }
+	var reply response
+	if err := json.NewDecoder(io.LimitReader(conn, maxRequestBytes)).Decode(&reply); err != nil { return nil, err }
+	if reply.Error != "" { return nil, errors.New(reply.Error) }
+	return reply.Logs, nil
 }
