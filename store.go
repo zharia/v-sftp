@@ -608,3 +608,28 @@ func (s *UserStore) ListUsers(ctx context.Context) ([]admin.UserSummary, error) 
 	}
 	return users, nil
 }
+
+
+// SetUserDisabled changes only the account's login eligibility. Existing SSH
+// transports are not forcibly disconnected by this operation.
+func (s *UserStore) SetUserDisabled(ctx context.Context, userID int, disabled bool) error {
+	if userID <= 0 {
+		return fmt.Errorf("user ID must be positive")
+	}
+	query := "UPDATE sftp_users SET disabled = ? WHERE id = ?"
+	if strings.EqualFold(s.dbType, "postgres") {
+		query = "UPDATE sftp_users SET disabled = $1 WHERE id = $2"
+	}
+	result, err := s.db.ExecContext(ctx, query, disabled, userID)
+	if err != nil {
+		return fmt.Errorf("update user status: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check user status update: %w", err)
+	}
+	if affected != 1 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
