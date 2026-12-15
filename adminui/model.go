@@ -108,7 +108,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "esc", "ctrl+c":
 				m.creatingUser = false
 				m.newUserFields = [5]string{}
-			case "m":
+			case "ctrl+t":
 				m.newUserPasswordMode = !m.newUserPasswordMode
 				m.newUserFields = [5]string{}
 				m.newUserField = 3
@@ -316,7 +316,7 @@ func (m model) View() tea.View {
 				if m.newUserPasswordMode && index >= 3 { value = maskedSecret(m.newUserFields[index]) }
 				b.WriteString(fmt.Sprintf("  %s %-18s %s\n", marker, label+":", value))
 			}
-			b.WriteString("\n  m: switch authentication  •  Tab/Enter: next field  •  Ctrl+S: create  •  Esc: cancel\n")
+			b.WriteString("\n  Ctrl+T: switch authentication  •  Tab/Enter: next field  •  Ctrl+S: create  •  Esc: cancel\n")
 			if m.userActionStatus != "" { b.WriteString("  " + m.userActionStatus + "\n") }
 		} else {
 			b.WriteString("USER ACCOUNTS\n")
