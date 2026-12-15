@@ -1,6 +1,6 @@
 # CLI and agent operations
 
-This guide documents the administration surface implemented on the `workstream/admin-tui` development branch. It is a development-workstream capability, not a claim that the latest administration features are already present in a released binary.
+This guide documents the administration surface present on `main`: the interactive TUI, operator/automation CLI, daemon-owned local management protocol, and stdio MCP adapter. Their inclusion on `main` does not by itself constitute a production release or override the production go-live gates.
 
 ## Architecture
 

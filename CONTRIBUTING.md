@@ -13,7 +13,7 @@ This repository uses a deliberately small, workstream-oriented branch structure.
 - A workstream must have a clear scope and be recorded in [WORKSTREAMS.md](WORKSTREAMS.md) before its branch is created.
 - Create a workstream branch from `development`, not from `main` or another workstream.
 - Keep using the existing branch for that workstream. Do not create another branch for each task, subtask, milestone, bug, or experiment within it.
-- When the workstream is complete, integrate it into `development`, verify the integrated result, and retire the workstream branch.
+- When the workstream is complete, integrate it into the designated integration branch, verify the integrated result, and retire or clearly mark the workstream branch as complete. Promotion to `main` requires the applicable checks and release policy.
 - Reopen or continue a workstream by reusing its existing branch when practical; do not create a duplicate branch for the same scope.
 
 ## Prohibited branch patterns

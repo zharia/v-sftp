@@ -43,7 +43,7 @@ Completed implementation (subject to continued regression coverage):
 
 - [ ] **Make staging reclamation operationally complete.** The current cleanup runs during schema initialisation (normally startup), not continuously. Decide whether startup-only cleanup is sufficient or whether an explicit maintenance operation is required. If adding periodic cleanup, make it safe across multiple instances and observable; do not introduce a timer-based reaper without race-safe leases.
 - [ ] **Test database failure and recovery.** Inject failures during chunk flush, final publication, commit, and database reconnect. Verify retry behaviour, staging retention, atomic visibility, and cleanup after recovery.
-- [ ] **Add storage diagnostics.** Expose or log bounded metrics for active/expired staging rows, flush sizes, write/publish latency, database errors, and directory-list latency without logging file contents or credentials.
+- [x] **Provide read-only storage diagnostics.** The CLI, doctor command and MCP adapter expose backend health and supported usage/integrity metrics without logging file contents or credentials. This does not replace the remaining performance and operational observability work.
 - [ ] **Document backup and restore.** Specify consistent SQLite/PostgreSQL backup procedures, restore validation, schema migration expectations, and recovery of in-progress staging data.
 
 ## Foundation exit criteria

@@ -1,6 +1,6 @@
 # Local management protocol
 
-The daemon owns the management service. The CLI and TUI are clients of the Unix-domain socket; they must not open or mutate the service database independently.
+The daemon owns the management service. The CLI, TUI and MCP adapter are clients of the Unix-domain socket; none may open or mutate the service database independently.
 
 ## Transport and trust boundary
 

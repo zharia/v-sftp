@@ -77,7 +77,7 @@ The administration workstream adds a daemon-owned management plane intended to m
 
 Account mutations require confirmation in the CLI or MCP adapter. Passwords supplied to the CLI are read from standard input rather than command-line arguments. MCP password creation necessarily places the password in tool arguments, so it should be used only with a trusted local MCP host that protects tool arguments and transcripts. Disabling an account prevents future authentication; it does not terminate already-established SSH transports.
 
-This administration and agent integration is currently implemented on the `workstream/admin-tui` development branch. It is not represented as part of a released production build. See the [agent operations guide](AGENT_OPERATIONS.md) and [local management protocol](ADMIN_CONTROL_PROTOCOL.md).
+The administration and agent integration is now part of `main`. It is available in builds from the current source tree; it is not, by that fact alone, a separately approved production release. See the [agent operations guide](AGENT_OPERATIONS.md) and [local management protocol](ADMIN_CONTROL_PROTOCOL.md).
 
 ## Why these choices matter
 
