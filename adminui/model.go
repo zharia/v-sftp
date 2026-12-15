@@ -564,7 +564,7 @@ func createPasswordUser(service UserService, fields [5]string) tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		id, err := service.CreatePasswordUser(ctx, fields[0], fields[1], fields[2], fields[3], 3)
-		return createUserMsg{username: username, id: id, err: err}
+		return createUserMsg{username: username, id: id, method: "password", err: err}
 	}
 }
 
