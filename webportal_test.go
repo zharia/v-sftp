@@ -129,6 +129,49 @@ func TestPortalMetadataFilesystemReadsAuthenticatedFile(t *testing.T) {
 	}
 }
 
+
+func TestPortalMetadataDatabaseReadsStoredFile(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	pdf := metadataPDFFixture("/Title (Database Metadata Report) /Author (Database Test)")
+	writer, err := fs.write("report.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := writer.WriteAt(pdf, 0); err != nil || n != len(pdf) {
+		t.Fatalf("write PDF = %d, %v", n, err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	logger := zap.NewNop().Sugar()
+	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "database", logger: logger}
+	p := &webPortal{
+		store: store, backend: "database", logger: logger,
+		sessions: map[string]portalSession{
+			"database-metadata-session": {
+				User: &User{ID: fs.userID, Username: "metadata-user", Perms: PermList},
+				Expires: time.Now().Add(time.Hour),
+			},
+		},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/portal/api/metadata?path=report.pdf", nil)
+	req.AddCookie(&http.Cookie{Name: portalSessionCookie, Value: "database-metadata-session"})
+	rec := httptest.NewRecorder()
+	p.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("database metadata endpoint returned %d: %s", rec.Code, rec.Body.String())
+	}
+	var result portalMetadata
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Name != "report.pdf" || result.MIMEType != "application/pdf" || !result.Extracted {
+		t.Fatalf("unexpected database-backed metadata: %#v", result)
+	}
+}
+
 func TestPortalRegistersPreviewRoute(t *testing.T){p:=&webPortal{};rec:=httptest.NewRecorder();p.handler().ServeHTTP(rec,httptest.NewRequest(http.MethodGet,"/portal/api/preview?path=photo.jpg",nil));if rec.Code!=http.StatusUnauthorized{t.Fatalf("unauthenticated preview returned %d, want 401",rec.Code)}}
 
 
