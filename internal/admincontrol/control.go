@@ -174,7 +174,7 @@ func FetchLogs(ctx context.Context, path string, limit int) ([]string, error) {
 	if deadline, ok := ctx.Deadline(); ok { _ = conn.SetDeadline(deadline) }
 	if err := json.NewEncoder(conn).Encode(request{Operation: "logs", Limit: limit}); err != nil { return nil, err }
 	var reply response
-	if err := json.NewDecoder(io.LimitReader(conn, maxRequestBytes)).Decode(&reply); err != nil { return nil, err }
+	if err := json.NewDecoder(io.LimitReader(conn, maxResponseBytes)).Decode(&reply); err != nil { return nil, err }
 	if reply.Error != "" { return nil, errors.New(reply.Error) }
 	return reply.Logs, nil
 }
