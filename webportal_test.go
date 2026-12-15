@@ -3,6 +3,8 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -42,4 +44,18 @@ func TestPortalServesEmbeddedApplication(t *testing.T) {
 	if rec.Code != http.StatusOK { t.Fatalf("portal returned %d", rec.Code) }
 	if !strings.Contains(rec.Body.String(), "Sign in to your files") { t.Fatal("portal login UI missing") }
 	if rec.Header().Get("Cache-Control") != "no-store" { t.Fatal("portal document must not be cached") }
+}
+
+
+func TestPortalFilesystemOpenDoesNotProvisionMissingUserRoot(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+	user := &User{Username: "missing", RootPath: filepath.Join(base, "missing")}
+	if root, err := openExistingUserFilesystemRoot(user); err == nil {
+		_ = root.Close()
+		t.Fatal("opened a user root that does not exist")
+	}
+	if _, err := os.Stat(filepath.Join(base, "missing")); !os.IsNotExist(err) {
+		t.Fatalf("read-only portal created a missing user root: %v", err)
+	}
 }
