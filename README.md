@@ -121,14 +121,16 @@ The application loads .env when present; process environment variables can be us
 
 ```sh
 go build -o v-sftp .
-./v-sftp
+./v-sftp serve
 ```
 
 Or run directly from source:
 
 ```sh
-go run .
+go run . serve
 ```
+
+The `serve` command starts the SFTP listener, health endpoints, local administration socket, and read-only web portal in the foreground. Press Ctrl+C to shut it down cleanly. Running `v-sftp` without a command displays CLI help; it does not start the daemon.
 
 Launch the optional administrative terminal interface with:
 
