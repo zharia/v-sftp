@@ -24,6 +24,13 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - name: Install native metadata build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
+            libavfilter-dev libswresample-dev libswscale-dev \
+            libexif-dev libheif-dev libraw-dev
       - run: go mod download
       - run: go test -race -count=1 -timeout=18m ./...
 
@@ -38,6 +45,13 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - name: Install native metadata build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
+            libavfilter-dev libswresample-dev libswscale-dev \
+            libexif-dev libheif-dev libraw-dev
       - run: go mod download
       - run: go test -race -tags=integration -run '^TestSFTP' -count=1 -timeout=12m .
 
@@ -52,6 +66,13 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - name: Install native metadata build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
+            libavfilter-dev libswresample-dev libswscale-dev \
+            libexif-dev libheif-dev libraw-dev
       - run: go mod download
       - run: go test -race -tags=integration -run '^(TestDatabaseFuse|TestPrepareDatabaseFuse)' -count=1 -timeout=12m .
 
@@ -82,5 +103,12 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - name: Install native metadata build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
+            libavfilter-dev libswresample-dev libswscale-dev \
+            libexif-dev libheif-dev libraw-dev
       - run: go mod download
       - run: go test -race -run '^TestPostgresDatabaseFilesystemChunkedPayload$' -count=1 -timeout=18m .
