@@ -49,8 +49,23 @@ type UserStore struct {
 	logger *zap.SugaredLogger
 }
 
+const sqliteBusyTimeoutMilliseconds = 10000
+
+// sqliteDSNWithBusyTimeout configures every physical modernc SQLite
+// connection, rather than setting a PRAGMA on only one pooled connection.
+func sqliteDSNWithBusyTimeout(dsn string) string {
+	separator := "?"
+	if strings.Contains(dsn, "?") {
+		separator = "&"
+	}
+	return dsn + separator + "_pragma=busy_timeout(" + fmt.Sprint(sqliteBusyTimeoutMilliseconds) + ")"
+}
+
 func NewUserStore(dsn string) *UserStore {
 	dbType := getEnvOrDefault("DB_TYPE", "sqlite")
+	if strings.EqualFold(dbType, "sqlite") {
+		dsn = sqliteDSNWithBusyTimeout(dsn)
+	}
 	db, err := sql.Open(dbType, dsn)
 	if err != nil {
 		panic(err)
