@@ -17,7 +17,58 @@ This mode amortises SSH negotiation and subsystem startup across four transfers.
 
 Persistent-mode throughput is an aggregate across a mixed-size batch. It should not be compared directly with any single-file row in the fresh-session table.
 
-## Latest verified CI result
+## Latest verified ten-repetition CI result
+
+Run [#24](https://github.com/zharia/v-sftp/actions/runs/49665138553), commit `df5fb018e41400a3bd4a5379c6994e49e9100280`, completed successfully on 2026-12-15. The workflow confirms ten repetitions, alternates backend order per paired repetition, and completed all workload, storage-capture and artifact-upload steps. All 80 fresh-session downloads (4 sizes × 2 backends × 10 repetitions) and all 20 persistent-session batch downloads passed SHA-256 verification.
+
+### Fresh session per transfer
+
+Median throughput in MiB/s, with observed minimum–maximum across ten samples:
+
+| Payload | Backend | Upload median (range) | Download median (range) |
+|---:|---|---:|---:|
+| 4 KiB | v-sftp / SQLite | 0.042 (0.037–0.071) | 0.042 (0.041–0.042) |
+| 4 KiB | OpenSSH / filesystem | 0.023 (0.022–0.023) | 0.023 (0.023–0.023) |
+| 1 MiB | v-sftp / SQLite | 9.580 (9.433–15.538) | 9.836 (9.368–10.042) |
+| 1 MiB | OpenSSH / filesystem | 5.730 (5.625–5.766) | 5.722 (5.695–5.756) |
+| 8 MiB | v-sftp / SQLite | 51.108 (45.781–66.320) | 58.822 (58.239–59.578) |
+| 8 MiB | OpenSSH / filesystem | 30.317 (30.093–42.927) | 43.471 (42.386–43.648) |
+| 32 MiB | v-sftp / SQLite | 94.974 (92.336–112.608) | 129.685 (124.389–156.443) |
+| 32 MiB | OpenSSH / filesystem | 106.937 (103.739–108.256) | 147.544 (135.597–149.166) |
+
+Interpretation: v-sftp/SQLite has the higher median at 1 MiB and 8 MiB in both directions. OpenSSH is faster at 4 KiB and 32 MiB. At 32 MiB, OpenSSH leads by about 12.6% on upload and 13.8% on download. At 8 MiB, v-sftp leads by about 68.6% on upload and 35.3% on download. These are measurements of the complete fresh SSH/SFTP operation, not isolated storage-engine throughput.
+
+The spread matters: v-sftp's 1 MiB upload and 8 MiB upload distributions contain notably faster samples than their medians, while OpenSSH's 8 MiB upload has two slower samples. Treat the medians as the central comparison, not as deterministic rates. The raw CSV preserves every sample and alternating backend order for independent analysis.
+
+### Persistent SFTP session
+
+Each sample transfers a mixed batch of 4 KiB + 1 MiB + 8 MiB + 32 MiB (42,995,712 bytes) over one upload session and one download session. Median aggregate throughput, with observed minimum–maximum across ten samples:
+
+| Backend | Upload median (range) | Download median (range) |
+|---|---:|---:|
+| v-sftp / SQLite | 103.177 MiB/s (97.445–111.620) | 137.630 MiB/s (133.421–139.254) |
+| OpenSSH / filesystem | 131.478 MiB/s (125.215–134.124) | 171.141 MiB/s (159.410–179.287) |
+
+OpenSSH leads persistent aggregate throughput by approximately 27.4% on upload and 24.3% on download. The batch contains four files and amortises connection setup; do not compare its aggregate rate with a single-file row above.
+
+### Storage footprint
+
+Post-workload measurements:
+
+| Measurement | SQLite | OpenSSH filesystem |
+|---|---:|---:|
+| Stored objects/files | 1 database | 80 files |
+| Logical bytes | 908,574,720 | 859,914,240 |
+| Allocated bytes | 908,578,816 | 859,914,240 |
+
+SQLite page size was 4,096 bytes, with 221,820 total pages and 8,333 freelist pages (34,131,968 reusable bytes). Subtracting freelist pages leaves 874,442,752 bytes of non-freelist database pages, about 1.69% above the OpenSSH payload bytes. The physical SQLite file is about 5.66% larger than the OpenSSH payload, but that includes reusable freelist pages and database structure; it is not a like-for-like payload overhead measurement. SQLite `integrity_check` returned `ok`.
+
+The workflow artifact `openssh-sftp-storage-comparison-24` contains `raw.csv`, `summary.json`, `storage-footprint.json` and server diagnostics. `summary.json` records ten fresh-session repetitions per backend/size and ten persistent-session repetitions per backend.
+
+---
+
+## Historical three-repetition result (run #22)
+
 
 Run [#22](https://github.com/zharia/v-sftp/actions/runs/49663705648), commit `9c5697123ba3e84d788f0d8c37a60807e0ee9702`, completed successfully on 2026-12-15. All fresh-session and persistent-session downloads passed SHA-256 verification.
 
