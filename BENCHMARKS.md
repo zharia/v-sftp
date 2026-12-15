@@ -188,7 +188,14 @@ Keep the lwext4 commit, filesystem geometry, journal setting, RAM-disk size, com
 
 ## End-to-end SFTP protocol benchmarks over SQLite
 
-The separately dispatchable **SQLite-backed SFTP benchmarks** workflow measures the SFTP interface against the production SQLite database filesystem implementation. Unlike `BenchmarkStorage`, these cases send real SFTP client requests through `github.com/pkg/sftp`'s request server and the v-sftp `SftpHandler`; database operations, chunk staging, atomic publication on CLOSE, and SFTP request framing are included.
+The separately dispatchable **SQLite-backed SFTP benchmarks** workflow measures the SFTP interface against the production SQLite database filesystem implementation. These cases send real SFTP client requests through `github.com/pkg/sftp`'s request server and the v-sftp `SftpHandler`; database operations, chunk staging, atomic publication on CLOSE, and SFTP request framing are included.
+
+Each workload runs against both SQLite storage modes:
+
+- **disk**: a real SQLite database file created in the benchmark's temporary directory on the runner filesystem.
+- **memory**: SQLite `:memory:` with one database connection.
+
+Both modes use the application's `ensureFilesystemSchema` migration path, including the production filesystem and chunk-table schema. The temporary database and protocol server are created outside the timed region.
 
 The suite currently measures:
 
@@ -196,7 +203,7 @@ The suite currently measures:
 - Downloads at the same sizes (including OPEN, READ, and CLOSE).
 - Metadata operations: STAT and directory listing.
 
-The benchmark server and client communicate over an in-process pipe. This intentionally isolates the SFTP protocol and storage path from SSH handshake/encryption and external network variability. The database is SQLite `:memory:` with one connection, so these results measure the database-backed SFTP path without disk-device latency; they must not be interpreted as SQLite-on-disk or network throughput. The existing storage benchmark suite remains responsible for comparing SQLite disk and memory storage primitives.
+The benchmark server and client communicate over an in-process pipe. This intentionally isolates the SFTP protocol and storage path from SSH handshake/encryption and external network variability. Disk-mode timings include SQLite database-file I/O as mediated by the runner filesystem and its page cache; they are not equivalent to forced-durable writes or uncached physical-device latency. Memory mode provides a useful lower-bound comparison without database-file I/O.
 
 Run locally with:
 
