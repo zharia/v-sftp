@@ -27,7 +27,7 @@
 .metadata-summary strong{display:block;color:#e5effb;font-size:11px;overflow-wrap:anywhere;line-height:1.45}
 .metadata-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:23px}
 .metadata-search{height:38px;display:flex;align-items:center;gap:9px;flex:1;max-width:460px;padding:0 12px;border:1px solid #30445e;border-radius:8px;background:#0b1726;color:#8db9e9}
-.metadata-search span{font-size:19px}.metadata-search input{width:100%;min-width:0;border:0;outline:0;background:none;color:#eaf2fc;font:11px inherit}.metadata-search input::placeholder{color:#71859e}
+.metadata-search span{font-size:19px}.metadata-search input{width:100%;min-width:0;border:0;outline:0;background:none;color:#eaf2fc;font:inherit;font-size:11px}.metadata-search input::placeholder{color:#71859e}
 .metadata-export,.metadata-copy{border:1px solid #35516e;border-radius:7px;background:#172b42;color:#a9d0fa;padding:9px 12px;font-size:9px;font-weight:600;white-space:nowrap}
 .metadata-export:hover,.metadata-copy:hover{background:#234363}
 .metadata-group{margin:0 0 25px}.metadata-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
