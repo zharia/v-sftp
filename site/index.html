@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b1118">
 <title>v-sftp — Keep the protocol. Choose the storage.</title>
-<meta name="description" content="A self-hosted SFTP service with isolated user spaces and a choice between conventional filesystem storage and a SQL-backed virtual filesystem.">
+<meta name="description" content="Self-hosted SFTP with isolated user spaces, filesystem or SQL storage, operational diagnostics, and an agent-oriented administration workstream.">
 <meta property="og:title" content="v-sftp — Keep the protocol. Choose the storage.">
 <meta property="og:description" content="Secure file exchange. Your infrastructure. Your storage model.">
 <meta property="og:type" content="website">
@@ -116,6 +116,21 @@ BASE_FS_ROOT=./data/fs
 <div class="security-notes"><div><b>SECURITY BASICS</b><span>Protect your SSH host key · Prefer public-key authentication · Restrict network exposure · Back up the database and filesystem data · Verify PostgreSQL TLS certificates.</span></div><div><b>LINUX FUSE</b><span>The implemented <code>mount-db-fuse</code> command exposes one database-backed account as a local mount. It requires Linux FUSE and access to <code>/dev/fuse</code>; see the FUSE guide for supported operations and host-level acceptance.</span></div></div>
 </div></section>
 
+<section class="section features" id="admin"><div class="wrap">
+<div class="section-kicker dark-kicker"><div class="eyebrow dark">OPERATOR & AGENT INTERFACE</div><span>05 — MAKE THE SERVICE MANAGEABLE</span></div>
+<div class="section-head compact"><h2>Human-operated.<br><i>Agent-accessible.</i></h2><div class="intro"><p>Administration is being developed around one principle: the daemon remains the authority. A terminal interface, automation-friendly CLI and Model Context Protocol adapter act as clients of the same bounded local management interface—not competing paths into the database.</p></div></div>
+<div class="feature-grid">
+<article><span class="feature-icon">⌘</span><small>01 / INTERACTIVE</small><h3>Administration TUI</h3><p>A terminal dashboard for service health, account administration, active SSH connections and recent logs, with staged permission editing.</p></article>
+<article><span class="feature-icon">›_</span><small>02 / AUTOMATION</small><h3>Structured CLI</h3><p>Discover capabilities, inspect service and storage status, manage accounts and consume versioned JSON envelopes with structured errors.</p></article>
+<article><span class="feature-icon">⇄</span><small>03 / AGENT INTERFACE</small><h3>MCP tools</h3><p>A local stdio adapter exposes account operations and read-only storage diagnostics to compatible agent hosts.</p></article>
+<article><span class="feature-icon">◈</span><small>04 / ONE AUTHORITY</small><h3>Daemon-owned control</h3><p>CLI, TUI and MCP share a permission-restricted Unix socket. On Linux, mutation audit attribution comes from kernel peer credentials.</p></article>
+<article><span class="feature-icon">⌕</span><small>05 / DIAGNOSTICS</small><h3>Storage inspection</h3><p>Inspect backend health, virtual-file and payload totals where supported, staged writes, writer leases and SQLite integrity—without changing data.</p></article>
+<article><span class="feature-icon">⛨</span><small>06 / GUARDED MUTATIONS</small><h3>Explicit intent</h3><p>Mutations require confirmation, request IDs support safe retries during a daemon lifetime, and credential material is excluded from inventory responses.</p></article>
+</div>
+<div class="honesty-note"><b>DEVELOPMENT-WORKSTREAM STATUS</b><p>These administration and agent-integration capabilities are implemented on <code>workstream/admin-tui</code> and are not yet part of the main-branch release surface. The MCP password tool necessarily carries its password in tool arguments; use only a trusted local MCP host that protects arguments and transcripts. Disabling an account blocks future authentication but does not terminate existing SSH transports. Storage inspection is read-only and does not reclaim expired leases or repair data.</p></div>
+<div class="feature-bottom"><span>ONE DAEMON · MULTIPLE CLIENTS · NO SECOND DATABASE AUTHORITY</span><i></i><a class="arrow-link" href="https://github.com/zharia/v-sftp/blob/workstream/admin-tui/docs/AGENT_OPERATIONS.md">Read the agent operations guide ↗</a></div>
+</div></section>
+
 <section class="section operations" id="platform"><div class="wrap">
 <div class="section-kicker dark-kicker"><div class="eyebrow dark">DEPLOYMENT & OPERATIONS</div><span>05 — FROM PROCESS TO CLUSTER</span></div>
 <div class="section-head"><h2>Built to run.<br><i>Designed to be operated.</i></h2><div class="intro"><p>The service now has an operational path beyond a developer workstation: a hardened container image, Kubernetes manifests, persistent state, health probes and bounded shutdown behaviour.</p><a class="arrow-link" href="https://github.com/zharia/v-sftp/blob/main/deploy/kubernetes/README.md">Read the Kubernetes deployment guide ↗</a></div></div>
@@ -132,7 +147,7 @@ BASE_FS_ROOT=./data/fs
 </div></section>
 
 <section class="section roadmap" id="roadmap"><div class="wrap">
-<div class="section-kicker dark-kicker"><div class="eyebrow dark">ENGINEERING STATUS</div><span>05 — CORRECTNESS BEFORE SURFACE AREA</span></div>
+<div class="section-kicker dark-kicker"><div class="eyebrow dark">ENGINEERING STATUS</div><span>06 — CORRECTNESS BEFORE SURFACE AREA</span></div>
 <div class="section-head"><h2>A foundation<br><i>under active verification.</i></h2><div class="intro"><p>The core service, both storage models, health endpoints, graceful shutdown, container build, Kubernetes manifests and database-backed FUSE adapter are implemented. Database concurrency, crash recovery, host-level mounted FUSE lifecycle and live-cluster deployment still require their respective acceptance evidence.</p></div></div>
 <div class="status-grid"><div class="status-list"><div><span>Core SFTP service</span><b class="tag done">IMPLEMENTED</b></div><div><span>Filesystem backend</span><b class="tag done">IMPLEMENTED</b></div><div><span>SQLite / PostgreSQL backend</span><b class="tag progress">VERIFYING</b></div><div><span>Chunked I/O + staged publication</span><b class="tag done">IMPLEMENTED</b></div><div><span>Health + readiness endpoints</span><b class="tag done">IMPLEMENTED</b></div><div><span>Container build + hardening</span><b class="tag done">IMPLEMENTED</b></div><div><span>Kubernetes manifests</span><b class="tag done">IMPLEMENTED</b></div><div><span>Writable Linux FUSE adapter</span><b class="tag done">IMPLEMENTED</b></div><div><span>Multi-instance lifecycle</span><b class="tag progress">IN PROGRESS</b></div></div><div class="status-copy"><h3>What must be proven next</h3><ol><li>Writer leases cannot expire while a live writer still owns staged data.</li><li>Failure, disconnect and process-crash recovery preserve atomic visibility.</li><li>SQLite and PostgreSQL pass the same filesystem contract.</li><li>Concurrent readers, writers, renames and append handles behave predictably.</li><li>End-to-end SFTP and FUSE tests cover real client lifecycles.</li><li>Live Kubernetes install, upgrade, rollback and persistent-volume restore are accepted.</li></ol><a class="arrow-link" href="https://github.com/zharia/v-sftp/blob/main/ROADMAP.md">Read the detailed roadmap ↗</a><br><a class="arrow-link" href="https://github.com/zharia/v-sftp/blob/main/docs/PRODUCTION_GO_LIVE.md">Work down the production go-live checklist ↗</a></div></div>
 <div class="honesty-note"><b>ENGINEERING HONESTY</b><p>v-sftp is an evolving project, not a claim of production-grade multi-instance readiness. The FUSE adapter is implemented; host-level mount lifecycle, forced-unmount recovery and concurrent SFTP/FUSE acceptance remain outstanding. This is an acceptance boundary, not an unfinished implementation.</p></div>
