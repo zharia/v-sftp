@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"fmt"
 	"strings"
 )
 
@@ -125,4 +126,37 @@ func virtualPath(requested string) (string, error) {
 		if strings.HasPrefix(component, atomicUploadTempPrefix) { return "", os.ErrPermission }
 	}
 	return req, nil
+}
+
+
+// createUserFilesystemRoot provisions a previously unused, username-scoped
+// directory beneath BASE_FS_ROOT without following symlinks or adopting an
+// existing directory left by another account.
+func createUserFilesystemRoot(username string) (string, error) {
+	if username == "" || username == "." || username == ".." || filepath.Base(username) != username || strings.ContainsAny(username, `/\\`) {
+		return "", errors.New("invalid user filesystem identity")
+	}
+	baseAbs, err := filepath.Abs(getEnvOrDefault("BASE_FS_ROOT", "./data/fs"))
+	if err != nil { return "", err }
+	base, err := os.OpenRoot(baseAbs)
+	if err != nil { return "", fmt.Errorf("open configured filesystem base: %w", err) }
+	defer base.Close()
+	if err := base.Mkdir(username, 0750); err != nil {
+		if errors.Is(err, os.ErrExist) { return "", errors.New("user filesystem directory already exists; refusing to adopt it") }
+		return "", fmt.Errorf("create user filesystem directory: %w", err)
+	}
+	root, err := base.OpenRoot(username)
+	if err != nil {
+		_ = base.Remove(username)
+		return "", err
+	}
+	info, err := root.Stat(".")
+	if err != nil || !info.IsDir() {
+		root.Close()
+		_ = base.Remove(username)
+		if err != nil { return "", err }
+		return "", errors.New("new user filesystem root is not a directory")
+	}
+	if err := root.Close(); err != nil { return "", err }
+	return filepath.Join(baseAbs, username), nil
 }
