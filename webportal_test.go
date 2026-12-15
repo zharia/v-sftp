@@ -156,7 +156,7 @@ func TestPortalMetadataDatabaseReadsStoredFile(t *testing.T) {
 	fs, db := testDatabaseFS(t)
 	defer db.Close()
 	pdf := metadataPDFFixture("/Title (Database Metadata Report) /Author (Database Test)")
-	writer, err := fs.write("report.pdf")
+	writer, err := fs.writeMode("report.pdf", 0640)
 	if err != nil {
 		t.Fatal(err)
 	}
