@@ -36,7 +36,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
   data=map[string]string{"version":cliVersion};output="v-sftp "+cliVersion
  case "capabilities":
   if len(args)!=1{return cliUsageError(stdout,stderr,opts,"usage: v-sftp capabilities")}
-  data=map[string]interface{}{"schema_version":cliSchemaVersion,"read_only":false,"management_schema_version":admincontrol.ProtocolVersion,"mutations_require_confirmation":true,"password_input":"stdin-only","caller_request_ids":true,"management_operations":[]string{"users.list","users.set_disabled","users.set_permissions","users.create_public_key","users.create_password"},"commands":[]string{"version","capabilities","status","doctor","config show","users list","users get","users create","users enable","users disable","users permissions","mcp serve","connections list","connections count","logs tail","service health","service readiness"},"output_formats":[]string{"text","json"},"management_transport":"unix-domain-socket"}
+  data=map[string]interface{}{"schema_version":cliSchemaVersion,"read_only":false,"management_schema_version":admincontrol.ProtocolVersion,"mutations_require_confirmation":true,"password_input":"stdin-only","caller_request_ids":true,"management_operations":[]string{"users.list","users.set_disabled","users.set_permissions","users.create_public_key","users.create_password"},"commands":[]string{"version","capabilities","status","doctor","config show","storage status","storage inspect","users list","users get","users create","users enable","users disable","users permissions","mcp serve","connections list","connections count","logs tail","service health","service readiness"},"output_formats":[]string{"text","json"},"management_transport":"unix-domain-socket"}
   output="Operational and account-administration CLI; mutations use the daemon management socket."
  case "users":
   userData,userOutput,userCode,userErr:=runUsersCLI(ctx,args[1:],opts)
@@ -47,7 +47,20 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
   s:=collectServiceStatus(ctx);data=s;output=formatServiceStatus(s);if s["readiness"].(map[string]interface{})["status"]!="ready"||s["control_channel"]!="connected"{code=2}
  case "doctor":
   if len(args)!=1{return cliUsageError(stdout,stderr,opts,"usage: v-sftp doctor")}
-  checks:=runDoctor(ctx);healthy:=allChecksPass(checks);data=map[string]interface{}{"checks":checks,"healthy":healthy};output=formatDoctor(checks);if !healthy{code=2}
+  checks:=runDoctor(ctx)
+  report,storageErr:=admincontrol.NewClient(adminSocketPath()).InspectStorage(ctx)
+  if storageErr!=nil { checks=append(checks,map[string]interface{}{"name":"storage_inspection","status":"fail","detail":"daemon storage inspection unavailable"}) } else {
+   checks=append(checks,map[string]interface{}{"name":"database","status":pass(report.DatabaseStatus=="connected"),"detail":report.DatabaseStatus})
+   if report.Backend=="filesystem" { checks=append(checks,map[string]interface{}{"name":"filesystem_root","status":pass(report.FilesystemRootStatus=="available"),"detail":report.FilesystemRootStatus}) }
+   if report.Backend=="database" { checks=append(checks,map[string]interface{}{"name":"storage_integrity","status":pass(report.IntegrityStatus=="ok"||report.IntegrityStatus=="connection_ok"),"detail":report.IntegrityStatus}) }
+  }
+  healthy:=allChecksPass(checks);data=map[string]interface{}{"checks":checks,"healthy":healthy};output=formatDoctor(checks);if !healthy{code=2}
+ case "storage":
+  if len(args)!=2||(args[1]!="status"&&args[1]!="inspect"){return cliUsageError(stdout,stderr,opts,"usage: v-sftp storage status|inspect")}
+  report,e:=admincontrol.NewClient(adminSocketPath()).InspectStorage(ctx)
+  if e!=nil{writeCLIError(stdout,stderr,opts,"STORAGE_INSPECTION_FAILED","daemon storage inspection unavailable: "+e.Error(),true);return 2}
+  data=report;output=formatStorageReport(report)
+  if report.DatabaseStatus!="connected"||(report.Backend=="filesystem"&&report.FilesystemRootStatus!="available")||(report.Backend=="database"&&report.IntegrityStatus!="ok"&&report.IntegrityStatus!="connection_ok"){code=2}
  case "config":
   if len(args)!=2||args[1]!="show"{return cliUsageError(stdout,stderr,opts,"usage: v-sftp config show")}
   c:=safeConfig();data=c;output=formatConfig(c)
@@ -105,11 +118,18 @@ func pass(ok bool)string{if ok{return "pass"};return "fail"}
 func allChecksPass(c []map[string]interface{})bool{for _,x:=range c{if x["status"]!="pass"{return false}};return true}
 func safeConfig()map[string]string{return map[string]string{"listen_addr":getEnvOrDefault("LISTEN_ADDR","0.0.0.0:2022"),"health_addr":getEnvOrDefault("HEALTH_ADDR","127.0.0.1:8081"),"admin_socket_path":adminSocketPath(),"storage_backend":strings.ToLower(getEnvOrDefault("STORAGE_BACKEND","filesystem")),"db_type":strings.ToLower(getEnvOrDefault("DB_TYPE","sqlite")),"log_path":getEnvOrDefault("LOG_PATH","./logs/sftp.log")}}
 func formatServiceStatus(s map[string]interface{})string{return fmt.Sprintf("Liveness: %s (HTTP %d)\nReadiness: %s (HTTP %d)\nAdmin control: %s\nActive connections: %d",s["liveness"].(map[string]interface{})["status"],s["liveness"].(map[string]interface{})["http_status"],s["readiness"].(map[string]interface{})["status"],s["readiness"].(map[string]interface{})["http_status"],s["control_channel"],s["active_connections"])}
-func formatConnections(s admincontrol.Snapshot)string{if len(s.Connections)==0{return "No active SSH connections."};var b strings.Builder;for _,c:=range s.Connections{fmt.Fprintf(&b,"%s\t%s\t%s\n",c.Username,c.RemoteAddr,c.ConnectedAt.Format(time.RFC3339))};return strings.TrimRight(b.String(),"\n")}
+func formatStorageReport(r admincontrol.StorageReport)string{
+ var b strings.Builder
+ fmt.Fprintf(&b,"Backend: %s\nDatabase: %s (%s, %d ms)\nFilesystem root: %s\nUsers: %d\nIntegrity: %s",r.Backend,r.DatabaseDriver,r.DatabaseStatus,r.DatabaseLatencyMS,r.FilesystemRootStatus,r.UserCount,r.IntegrityStatus)
+ if r.DatabasePayloadMetricsAvailable { fmt.Fprintf(&b,"\nVirtual files: %d\nPayload bytes: %d\nStaged chunks: %d\nWriter leases: %d\nExpired leases: %d\nFilesystem schema: %d",r.VirtualFileCount,r.PayloadBytes,r.StagedChunkCount,r.WriterLeaseCount,r.ExpiredWriterLeaseCount,r.FilesystemSchemaVersion) }
+ return b.String()
+}
+func formatConnections(s admincontrol.Snapshot){if len(s.Connections)==0{return "No active SSH connections."};var b strings.Builder;for _,c:=range s.Connections{fmt.Fprintf(&b,"%s\t%s\t%s\n",c.Username,c.RemoteAddr,c.ConnectedAt.Format(time.RFC3339))};return strings.TrimRight(b.String(),"\n")}
 func formatDoctor(c []map[string]interface{})string{var b strings.Builder;for _,x:=range c{fmt.Fprintf(&b,"%s: %s",x["name"],x["status"]);if detail,ok:=x["detail"].(string);ok&&detail!=""{fmt.Fprintf(&b," (%s)",detail)};b.WriteByte('\n')};return strings.TrimRight(b.String(),"\n")}
 func formatConfig(c map[string]string)string{var b strings.Builder;for _,k:=range []string{"listen_addr","health_addr","admin_socket_path","storage_backend","db_type","log_path"}{fmt.Fprintf(&b,"%s=%s\n",k,c[k])};return strings.TrimRight(b.String(),"\n")}
 func printCLIHelp(w io.Writer,o map[string]interface{}){
- h:="v-sftp — SFTP service administration\n\nUsage: v-sftp [--json|--output json] [--request-id ID] <command> [arguments]\n\nCommands:\n  version                 Print version\n  capabilities            Describe supported commands and output contract\n  status                  Summarise service health and active connections\n  users list|get|create|enable|disable|permissions  Manage accounts\n  mcp serve               Run the stdio Model Context Protocol server\n  doctor                  Run read-only configuration and service checks\n  config show             Show non-secret effective configuration\n  connections list|count  Inspect active SSH transports\n  logs tail [--lines N]   Read up to 200 recent log lines\n  service health|readiness Probe HTTP health endpoints\n  tui                     Launch interactive administration TUI\n  mount-db-fuse ...       Mount a database-backed user root\n\nJSON mode emits one versioned envelope on stdout; diagnostics are not mixed into JSON."
+ h:="v-sftp — SFTP service administration\n\nUsage: v-sftp [--json|--output json] [--request-id ID] <command> [arguments]\n\nCommands:\n  version                 Print version\n  capabilities            Describe supported commands and output contract\n  status                  Summarise service health and active connections\n  users list|get|create|enable|disable|permissions  Manage accounts\n  mcp serve               Run the stdio Model Context Protocol server\n  doctor                  Run read-only configuration and service checks\n  config show             Show non-secret effective configuration\n  connections list|count  Inspect active SSH transports\n  logs tail [--lines N]   Read up to 200 recent log lines\n  service health|readiness Probe HTTP health endpoints
+  storage status|inspect Inspect storage health and integrity\n  tui                     Launch interactive administration TUI\n  mount-db-fuse ...       Mount a database-backed user root\n\nJSON mode emits one versioned envelope on stdout; diagnostics are not mixed into JSON."
  if o["json"].(bool){writeCLIEnvelope(w,map[string]interface{}{"schema_version":cliSchemaVersion,"request_id":newRequestID(),"ok":true,"data":map[string]string{"help":h},"error":nil})}else{fmt.Fprintln(w,h)}
 }
 

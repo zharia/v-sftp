@@ -21,6 +21,12 @@ func TestCLIRejectsInvalidLogLimit(t *testing.T){
  var got map[string]interface{};if e:=json.Unmarshal(out.Bytes(),&got);e!=nil{t.Fatal(e)}
  if got["error"]==nil{t.Fatalf("expected error envelope: %#v",got)}
 }
+func TestStorageCommandRequiresManagementSocket(t *testing.T){
+ t.Setenv("ADMIN_SOCKET_PATH",t.TempDir()+"/missing.sock");var out,stderr bytes.Buffer
+ if code:=runCLI([]string{"--json","storage","inspect"},&out,&stderr);code!=2{t.Fatalf("exit=%d",code)}
+ var got map[string]interface{};if err:=json.Unmarshal(out.Bytes(),&got);err!=nil{t.Fatal(err)}
+ if got["ok"]!=false||got["error"]==nil{t.Fatalf("unexpected envelope: %#v",got)}
+}
 func TestDoctorValidatesAddressSyntax(t *testing.T){
  t.Setenv("LISTEN_ADDR","not-an-address");t.Setenv("HEALTH_ADDR","127.0.0.1:8081");t.Setenv("ADMIN_SOCKET_PATH","/tmp/v-sftp.sock")
  checks:=runDoctor(t.Context());if checks[0]["status"]!="fail"{t.Fatalf("invalid address passed: %#v",checks[0])}

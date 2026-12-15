@@ -21,6 +21,7 @@ func (f *fakeManagement) SetUserDisabled(_ context.Context,id int,disabled bool)
 func (f *fakeManagement) SetUserPermissions(_ context.Context,id int,p uint8)error{f.permissions++;for i:=range f.users{if f.users[i].ID==id{f.users[i].Perms=p}};return nil}
 func (f *fakeManagement) CreatePublicKeyUser(context.Context,string,string,string,string,uint8)(int,error){return 9,nil}
 func (f *fakeManagement) CreatePasswordUser(context.Context,string,string,string,string,uint8)(int,error){return 10,nil}
+func (f *fakeManagement) InspectStorage(context.Context)(admincontrol.StorageReport,error){return admincontrol.StorageReport{Backend:"database",DatabaseStatus:"connected",IntegrityStatus:"ok"},nil}
 
 func setup(t *testing.T)(*Server,*fakeManagement){
 	t.Helper();f:=&fakeManagement{users:[]admin.UserSummary{{ID:5,Username:"alice",DisplayName:"Alice",GroupName:"staff",Perms:3}}}
@@ -36,7 +37,7 @@ func TestMCPInitializeAndListTools(t *testing.T){
 	var init map[string]any;if err:=json.Unmarshal([]byte(lines[0]),&init);err!=nil{t.Fatal(err)}
 	if init["result"].(map[string]any)["protocolVersion"]!=ProtocolVersion{t.Fatalf("unexpected initialize: %s",lines[0])}
 	var listed map[string]any;if err:=json.Unmarshal([]byte(lines[1]),&listed);err!=nil{t.Fatal(err)}
-	if len(listed["result"].(map[string]any)["tools"].([]any))!=6{t.Fatalf("unexpected tools: %s",lines[1])}
+	if len(listed["result"].(map[string]any)["tools"].([]any))!=8{t.Fatalf("unexpected tools: %s",lines[1])}
 }
 func TestMCPToolCallsRequireConfirmationAndDelegate(t *testing.T){
 	s,f:=setup(t)

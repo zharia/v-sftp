@@ -18,6 +18,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"codelabs.co.zm/v-sftp/internal/admin"
+	"codelabs.co.zm/v-sftp/internal/admincontrol"
 )
 
 type Permission uint8
@@ -584,6 +585,39 @@ func rebindMigrationQuery(query string, postgres bool) string {
 }
 
  
+// InspectStorage returns a bounded, read-only operational snapshot. It excludes
+// DSNs, credentials, host paths, and file names from the report.
+func (s *UserStore) InspectStorage(ctx context.Context) (admincontrol.StorageReport, error) {
+	report := admincontrol.StorageReport{Backend: strings.ToLower(s.storageBackend), DatabaseDriver: strings.ToLower(s.dbType), DatabaseStatus: "unreachable", FilesystemRootStatus: "not_applicable", IntegrityStatus: "not_checked"}
+	if report.Backend == "" { report.Backend = "filesystem" }
+	if report.Backend == "filesystem" {
+		info, err := os.Stat(getEnvOrDefault("BASE_FS_ROOT", "./data/fs"))
+		switch { case err != nil && errors.Is(err, os.ErrNotExist): report.FilesystemRootStatus = "missing"; case err != nil: report.FilesystemRootStatus = "inaccessible"; case !info.IsDir(): report.FilesystemRootStatus = "not_a_directory"; default: report.FilesystemRootStatus = "available" }
+	}
+	started := time.Now()
+	if err := s.db.PingContext(ctx); err != nil { return report, err }
+	report.DatabaseLatencyMS = time.Since(started).Milliseconds()
+	report.DatabaseStatus = "connected"
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sftp_users").Scan(&report.UserCount); err != nil { return report, err }
+	if report.Backend != "database" { report.IntegrityStatus = "not_applicable"; return report, nil }
+	report.DatabasePayloadMetricsAvailable = true
+	queries := []struct{ query string; target *int64 }{
+		{"SELECT COUNT(*) FROM sftp_files WHERE is_directory = FALSE", &report.VirtualFileCount},
+		{"SELECT COALESCE(SUM(size),0) FROM sftp_files WHERE is_directory = FALSE", &report.PayloadBytes},
+		{"SELECT COUNT(*) FROM sftp_file_write_staging", &report.StagedChunkCount},
+		{"SELECT COUNT(*) FROM sftp_file_writer_leases", &report.WriterLeaseCount},
+		{"SELECT COUNT(*) FROM sftp_file_writer_leases WHERE lease_until < CURRENT_TIMESTAMP", &report.ExpiredWriterLeaseCount},
+	}
+	for _, item := range queries { if err := s.db.QueryRowContext(ctx, item.query).Scan(item.target); err != nil { return report, err } }
+	if err := s.db.QueryRowContext(ctx, "SELECT version FROM sftp_schema_versions WHERE component='filesystem'").Scan(&report.FilesystemSchemaVersion); err != nil { return report, err }
+	if strings.EqualFold(s.dbType, "sqlite") {
+		var integrity string
+		if err := s.db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil { return report, err }
+		report.IntegrityStatus = integrity
+	} else { report.IntegrityStatus = "connection_ok" }
+	return report, nil
+}
+
 // ListUsers returns a credential-free inventory for administrative displays.
 // Password hashes, public keys, and host filesystem paths are deliberately
 // excluded from the returned projection.

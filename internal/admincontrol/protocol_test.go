@@ -27,6 +27,7 @@ func (f *fakeManagement) SetUserDisabled(_ context.Context,id int,value bool)err
 func (f *fakeManagement) SetUserPermissions(context.Context,int,uint8)error{return nil}
 func (f *fakeManagement) CreatePublicKeyUser(context.Context,string,string,string,string,uint8)(int,error){f.mu.Lock();defer f.mu.Unlock();f.created++;return 100+f.created,nil}
 func (f *fakeManagement) CreatePasswordUser(context.Context,string,string,string,string,uint8)(int,error){f.mu.Lock();defer f.mu.Unlock();f.created++;return 100+f.created,nil}
+func (f *fakeManagement) InspectStorage(context.Context)(StorageReport,error){return StorageReport{Backend:"database",DatabaseStatus:"connected",IntegrityStatus:"ok"},nil}
 
 func TestVersionedManagementClientAndAuditIdentity(t *testing.T){
 	dir:=t.TempDir();path:=filepath.Join(dir,"admin.sock");logPath:=filepath.Join(dir,"sftp.log")

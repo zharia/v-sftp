@@ -25,12 +25,29 @@ var requestIDPattern = regexp.MustCompile("^[A-Za-z0-9._:-]{1,128}$")
 
 type Actor struct { UID int }
 
+type StorageReport struct {
+	Backend string `json:"backend"`
+	DatabaseDriver string `json:"database_driver"`
+	DatabaseStatus string `json:"database_status"`
+	DatabaseLatencyMS int64 `json:"database_latency_ms"`
+	UserCount int64 `json:"user_count"`
+	FilesystemRootStatus string `json:"filesystem_root_status"`
+	FilesystemSchemaVersion int `json:"filesystem_schema_version"`
+	IntegrityStatus string `json:"integrity_status"`
+	VirtualFileCount int64 `json:"virtual_file_count"`
+	PayloadBytes int64 `json:"payload_bytes"`
+	StagedChunkCount int64 `json:"staged_chunk_count"`
+	WriterLeaseCount int64 `json:"writer_lease_count"`
+	ExpiredWriterLeaseCount int64 `json:"expired_writer_lease_count"`
+	DatabasePayloadMetricsAvailable bool `json:"database_payload_metrics_available"`
+}
 type ManagementService interface {
 	ListUsers(context.Context) ([]admin.UserSummary, error)
 	SetUserDisabled(context.Context, int, bool) error
 	SetUserPermissions(context.Context, int, uint8) error
 	CreatePublicKeyUser(context.Context, string, string, string, string, uint8) (int, error)
 	CreatePasswordUser(context.Context, string, string, string, string, uint8) (int, error)
+	InspectStorage(context.Context) (StorageReport, error)
 }
 type AuditFunc func(Actor, string, string)
 
@@ -129,6 +146,8 @@ func (s *Server) dispatch(req protocolRequest, actor Actor) protocolResponse {
 	switch req.Operation {
 	case "users.list":
 		users,err:=s.management.ListUsers(ctx);if err!=nil{return fail("INTERNAL_ERROR","could not list users",true)};result.Data=users
+	case "storage.inspect":
+		report,err:=s.management.InspectStorage(ctx);if err!=nil{return fail("STORAGE_INSPECTION_FAILED","could not inspect storage; verify database and storage configuration",true)};result.Data=report
 	case "users.set_disabled":
 		var p struct{ID int `json:"id"`;Disabled *bool `json:"disabled"`}
 		if err:=json.Unmarshal(req.Payload,&p);err!=nil||p.ID<=0||p.Disabled==nil{return fail("INVALID_ARGUMENT","user id and disabled value are required",false)}
@@ -198,6 +217,9 @@ func (c *Client) call(ctx context.Context,operation string,payload any)(json.Raw
 }
 func (c *Client) ListUsers(ctx context.Context)([]admin.UserSummary,error){
 	raw,err:=c.call(ctx,"users.list",nil);if err!=nil{return nil,err};var users []admin.UserSummary;err=json.Unmarshal(raw,&users);return users,err
+}
+func (c *Client) InspectStorage(ctx context.Context)(StorageReport,error){
+	raw,err:=c.call(ctx,"storage.inspect",nil);if err!=nil{return StorageReport{},err};var report StorageReport;err=json.Unmarshal(raw,&report);return report,err
 }
 func (c *Client) SetUserDisabled(ctx context.Context,id int,disabled bool)error{_,err:=c.call(ctx,"users.set_disabled",map[string]any{"id":id,"disabled":disabled});return err}
 func (c *Client) SetUserPermissions(ctx context.Context,id int,permissions uint8)error{_,err:=c.call(ctx,"users.set_permissions",map[string]any{"id":id,"permissions":permissions});return err}

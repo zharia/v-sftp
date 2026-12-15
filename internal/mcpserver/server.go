@@ -97,6 +97,8 @@ func (s *Server) clientFor(args map[string]json.RawMessage)*admincontrol.Client{
 func toolDefinitions()[]map[string]any{
 	return []map[string]any{
 		{"name":"users_list","description":"List accounts. Credential material and filesystem paths are never returned.","inputSchema":schema(map[string]any{})},
+		{"name":"storage_status","description":"Report storage backend, database connectivity, filesystem-root availability, and schema status without exposing paths or credentials.","inputSchema":schema(map[string]any{})},
+		{"name":"storage_inspect","description":"Inspect virtual-file and payload totals, staged chunks, writer leases, and SQLite integrity where supported. Read-only; does not reclaim or modify data.","inputSchema":schema(map[string]any{})},
 		{"name":"users_get","description":"Retrieve one account by numeric ID.","inputSchema":schema(map[string]any{"id":integerProp("Account ID")}, "id")},
 		{"name":"users_set_enabled","description":"Enable or disable an account. Does not terminate existing SSH transports. Requires explicit confirmation.","inputSchema":schema(map[string]any{"id":integerProp("Account ID"),"enabled":map[string]any{"type":"boolean"},"confirm":confirmationProp(),"request_id":requestIDProp()},"id","enabled","confirm")},
 		{"name":"users_set_permissions","description":"Replace the complete permission bitset: read=1, list=2, write=4, delete=8. Requires explicit confirmation.","inputSchema":schema(map[string]any{"id":integerProp("Account ID"),"permissions":map[string]any{"type":"integer","minimum":0,"maximum":15},"confirm":confirmationProp(),"request_id":requestIDProp()},"id","permissions","confirm")},
@@ -124,6 +126,8 @@ func (s *Server) callTool(ctx context.Context,name string,args map[string]json.R
 	switch name {
 	case "users_list":
 		users,err:=s.client.ListUsers(ctx);return users,err
+	case "storage_status","storage_inspect":
+		return s.client.InspectStorage(ctx)
 	case "users_get":
 		id,err:=intArg(args,"id",1,2147483647);if err!=nil{return nil,err}
 		users,err:=s.client.ListUsers(ctx);if err!=nil{return nil,err}
