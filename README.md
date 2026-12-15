@@ -153,7 +153,7 @@ v-sftp users disable 42 --yes
 v-sftp users enable 42 --yes
 v-sftp users permissions 42 --permissions r,l --yes
 v-sftp users create --username alice --display-name "Alice Example" --group staff --public-key-file ./alice.pub --yes
-printf '%s' "$SFTP_INITIAL_PASSWORD" | v-sftp users create --username bob --display-name "Bob Example" --group staff --password-stdin --yes
+read -rsp 'Initial password: ' password; printf '\n'; printf '%s' "$password" | v-sftp users create --username bob --display-name "Bob Example" --group staff --password-stdin --yes; unset password
 ```
 
 Permission letters are `r`ead, `l`ist, `w`rite and delete (`x`); `none` revokes all four. Creation defaults to read+list. Passwords are accepted only through standard input, never as command-line arguments or environment-derived CLI flags. Public keys are read from a bounded file. Account changes prompt on a terminal; automation must explicitly pass `--yes`.

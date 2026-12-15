@@ -36,7 +36,6 @@ func (f *cliManagementFixture) CreatePublicKeyUser(_ context.Context,username,di
 	f.createCalls++;f.users=append(f.users,admin.UserSummary{ID:42,Username:username,DisplayName:displayName,GroupName:groupName,Perms:perms});return 42,nil
 }
 func (f *cliManagementFixture) CreatePasswordUser(_ context.Context,username,displayName,groupName,password string,perms uint8)(int,error){
-	if strings.Contains(password,""){ /* credentials must never enter the audit callback or response */ }
 	f.createCalls++;f.users=append(f.users,admin.UserSummary{ID:43,Username:username,DisplayName:displayName,GroupName:groupName,Perms:perms});return 43,nil
 }
 
