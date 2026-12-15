@@ -8,7 +8,7 @@ The portal is deliberately read-only. It supports:
 
 - Password-based sign-in for enabled accounts.
 - Browsing directories and viewing file names, types, sizes and modification times.
-- Inspecting extracted file metadata, including detected media type and image dimensions, in a file-details panel.
+- Inspecting extracted file metadata in a file-details panel, grouped by the metadata library's namespaces.
 - Searching and sorting the current directory.
 - Browsing a responsive photo gallery with image thumbnails and an immersive, keyboard-navigable viewer.\n- Previewing raster images, PDF documents, and plain-text formats inline.\n- Downloading individual files.
 - Managing multiple SSH public keys on the signed-in account, including fingerprint display and individual revocation.
@@ -69,6 +69,6 @@ Filesystem storage is opened through the existing confined os.Root mechanism. Da
 
 - Sessions are in-memory and do not survive a daemon restart.
 - Browser login requires a password credential; SSH-key-only accounts need a password set by an administrator before portal access. Self-registration creates password-based accounts when enabled.
-- Metadata extraction currently identifies MIME type and media category for arbitrary files, and extracts pixel dimensions for JPEG, PNG and GIF images plus basic document information for PDFs. Metadata is derived on demand from the original file; it is not written back to or embedded in the file. EXIF, audio/video stream tags, and archive contents are not yet decoded.
+- Metadata extraction uses [go-metadata](https://github.com/mutablelogic/go-metadata) and is performed on demand from the original file. It supports metadata handlers for images, PDF and Office/OpenDocument files, ebooks, archives, text and source formats, email, audio and video. The standalone builds use CGO_ENABLED=0 to preserve portable binaries and avoid bundling native-library licensing obligations; consequently audio/video stream metadata, full EXIF, HEIF/AVIF and camera RAW extraction require a future native-enabled build. Extraction is limited to 512 MiB per file, 30 seconds, 256 returned fields, and 4 KiB per field. Metadata is never written back to or embedded in the source file.
 - Preview support is limited to raster images (JPEG, PNG, GIF, WebP, AVIF), PDF, and plain-text formats (TXT, Markdown, CSV, logs, JSON, XML). SVG, HTML, scripts, archives, and unknown formats are not rendered inline. The gallery covers the currently open folder, not a recursive index.
 - Storage quotas and aggregate usage reporting are not currently exposed.

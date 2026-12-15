@@ -1,8 +1,9 @@
 module codelabs.co.zm/v-sftp
 
-go 1.25.0
+go 1.27.2
 
 require (
+	github.com/mutablelogic/go-metadata v1.1.1
 	charm.land/bubbletea/v2 v2.0.8
 	github.com/hanwen/go-fuse/v2 v2.8.0
 	github.com/joho/godotenv v1.5.1
