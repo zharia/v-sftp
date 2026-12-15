@@ -631,5 +631,6 @@ func (s *UserStore) SetUserDisabled(ctx context.Context, userID int, disabled bo
 	if affected != 1 {
 		return sql.ErrNoRows
 	}
+	if s.logger != nil { s.logger.Infof("Administrative account status changed: user_id=%d disabled=%t", userID, disabled) }
 	return nil
 }
