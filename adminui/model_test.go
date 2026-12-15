@@ -142,3 +142,16 @@ func TestPasswordCreationFailureDoesNotExposeCredential(t *testing.T) {
 	if result.err == nil { t.Fatal("expected service error") }
 	if strings.Contains(result.err.Error(), password) { t.Fatal("error exposes password") }
 }
+
+func TestUsersErrorRetainsActionableClientFailure(t *testing.T) {
+	m := model{}
+	updated, _ := m.Update(usersMsg{err: context.DeadlineExceeded})
+	got := updated.(model)
+	if got.usersErr != context.DeadlineExceeded.Error() {
+		t.Fatalf("usersErr = %q, want underlying client error %q", got.usersErr, context.DeadlineExceeded.Error())
+	}
+	view := got.View().Content
+	if !strings.Contains(view, "Unable to load users: "+context.DeadlineExceeded.Error()) {
+		t.Fatalf("TUI view does not expose actionable error: %q", view)
+	}
+}
