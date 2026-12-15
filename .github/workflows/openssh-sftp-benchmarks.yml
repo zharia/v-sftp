@@ -165,14 +165,14 @@ jobs:
               "openssh_filesystem": measure([os.environ["OPENSSH_ROOT"]], recursive=True),
           }
           output = pathlib.Path(os.environ["BENCH_RESULTS"]) / "storage-footprint.json"
-          output.write_text(json.dumps(report, indent=2) + "\\n")
+          output.write_text(json.dumps(report, indent=2) + "\n")
           print(json.dumps(report, indent=2))
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              summary.write("## Storage footprint\\n\\n")
-              summary.write("| Backend | Files | Logical bytes | Allocated bytes |\\n")
-              summary.write("|---|---:|---:|---:|\\n")
+              summary.write("## Storage footprint\n\n")
+              summary.write("| Backend | Files | Logical bytes | Allocated bytes |\n")
+              summary.write("|---|---:|---:|---:|\n")
               for name, item in (("SQLite (DB + WAL + SHM)", report["sqlite_database"]), ("OpenSSH filesystem", report["openssh_filesystem"])):
-                  summary.write(f"| {name} | {item['file_count']} | {item['logical_bytes']:,} | {item['allocated_bytes']:,} |\\n")
+                  summary.write(f"| {name} | {item['file_count']} | {item['logical_bytes']:,} | {item['allocated_bytes']:,} |\n")
           PY
       - name: Make diagnostics readable for artifact upload
         if: always()
