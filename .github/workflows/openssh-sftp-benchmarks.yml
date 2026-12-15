@@ -179,11 +179,29 @@ jobs:
           except sqlite3.DatabaseError as error:
               sqlite_stats["inspection_error"] = str(error)
 
+          sqlite_database = measure(sqlite_files)
+          openssh_filesystem = measure([os.environ["OPENSSH_ROOT"]], recursive=True)
+          if all(key in sqlite_stats for key in ("page_size", "page_count", "freelist_count")):
+              page_size = sqlite_stats["page_size"]
+              page_count = sqlite_stats["page_count"]
+              freelist_count = sqlite_stats["freelist_count"]
+              table_bytes = sum(sqlite_stats.get("table_pages", {}).values())
+              sqlite_stats["page_accounting"] = {
+                  "database_page_bytes": page_size * page_count,
+                  "freelist_bytes": page_size * freelist_count,
+                  "non_freelist_page_bytes": page_size * (page_count - freelist_count),
+                  "table_bytes": table_bytes,
+                  "database_file_bytes": sqlite_database["logical_bytes"],
+                  "file_bytes_outside_page_count": sqlite_database["logical_bytes"] - page_size * page_count,
+                  "openssh_payload_bytes": openssh_filesystem["logical_bytes"],
+                  "live_table_bytes_over_openssh_payload_bytes": round(table_bytes / openssh_filesystem["logical_bytes"], 4) if openssh_filesystem["logical_bytes"] else None,
+              }
+
           report = {
               "measurement": "post-workload; allocated bytes use filesystem st_blocks",
-              "sqlite_database": measure(sqlite_files),
+              "sqlite_database": sqlite_database,
               "sqlite_pages": sqlite_stats,
-              "openssh_filesystem": measure([os.environ["OPENSSH_ROOT"]], recursive=True),
+              "openssh_filesystem": openssh_filesystem,
           }
           output = pathlib.Path(os.environ["BENCH_RESULTS"]) / "storage-footprint.json"
           output.write_text(json.dumps(report, indent=2) + "\n")
