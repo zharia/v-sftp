@@ -51,9 +51,9 @@ RELEASE_JSON="$(curl --fail --silent --show-error --location \
   || die "could not query GitHub Releases"
 
 RELEASE="$(jq -cer --arg os "$GOOS" --arg arch "$GOARCH" '
-  map(select(.draft == false and
-    any(.assets[]?; .name == ("v-sftp_" + (.tag_name | sub("^v"; "")) + "_" + $os + "_" + $arch)) and
-    any(.assets[]?; .name == "checksums.txt"))) |
+  map(. as $release | select($release.draft == false and
+    any($release.assets[]?; .name == ("v-sftp_" + ($release.tag_name | sub("^v"; "")) + "_" + $os + "_" + $arch)) and
+    any($release.assets[]?; .name == "checksums.txt"))) |
   sort_by(.published_at) | last // empty
 ' <<<"$RELEASE_JSON")" || die "GitHub has no published release with an executable for $GOOS/$GOARCH"
 
