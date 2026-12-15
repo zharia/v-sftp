@@ -49,3 +49,24 @@ func TestSafeCellRemovesTerminalControlsAndBoundsText(t *testing.T) {
 		t.Fatalf("safeCell returned %d runes, want at most 12", len([]rune(got)))
 	}
 }
+
+func TestFilterLogLinesBySeverity(t *testing.T) {
+	lines := []string{
+		"2026-01-01 INFO server started",
+		"2026-01-01 WARN retrying connection",
+		"2026-01-01 ERROR failed request",
+		"2026-01-01 FATAL server stopped",
+	}
+	tests := []struct { filter int; want int }{
+		{filter: 0, want: 4},
+		{filter: 1, want: 2},
+		{filter: 2, want: 1},
+		{filter: 3, want: 1},
+	}
+	for _, tt := range tests {
+		got := filterLogLines(lines, tt.filter)
+		if len(got) != tt.want {
+			t.Errorf("filterLogLines(%d) returned %d lines, want %d", tt.filter, len(got), tt.want)
+		}
+	}
+}
