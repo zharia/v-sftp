@@ -56,3 +56,20 @@ func TestReadLogTailRejectsMissingFile(t *testing.T) {
 		t.Fatal("expected missing log file error")
 	}
 }
+
+func TestFetchLogsUsesLocalControlChannel(t *testing.T) {
+	dir := t.TempDir()
+	socket := filepath.Join(dir, "admin.sock")
+	logPath := filepath.Join(dir, "sftp.log")
+	if err := os.WriteFile(logPath, []byte("first\nsecond\nthird\n"), 0600); err != nil { t.Fatal(err) }
+	server, err := Listen(socket, func() Snapshot { return Snapshot{} }, logPath)
+	if err != nil { t.Fatal(err) }
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	lines, err := FetchLogs(ctx, socket, 2)
+	if err != nil { t.Fatal(err) }
+	if len(lines) != 2 || lines[0] != "second" || lines[1] != "third" {
+		t.Fatalf("unexpected log response: %#v", lines)
+	}
+}
