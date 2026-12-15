@@ -507,7 +507,10 @@ func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 		// of writing them to staging only to copy them into the live table.
 		// If more data follows, flush before accepting it so memory remains
 		// bounded by databaseWriteBufferLimit.
-		if w.bufferedBytes >= databaseWriteBufferLimit {
+		// Keep an upload exactly at the buffer limit in memory so Close can
+		// publish it in one transaction. Flush only when the next chunk pushes
+		// the bounded buffer beyond the limit.
+		if w.bufferedBytes > databaseWriteBufferLimit {
 			if err := w.flushStagedLocked(); err != nil { return 0, err }
 		}
 		position := off + int64(consumed)
