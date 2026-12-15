@@ -81,3 +81,24 @@ func TestPortalServesEmbeddedGalleryJavaScript(t *testing.T) {
 		t.Fatal("gallery script response was empty")
 	}
 }
+
+func TestLandingPageIsServedAtRoot(t *testing.T) {
+ p := &webPortal{}
+ handler := p.handler()
+ rec := httptest.NewRecorder()
+ handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+ if rec.Code != http.StatusOK { t.Fatalf("landing page returned %d, want 200", rec.Code) }
+ body := rec.Body.String()
+ for _, want := range []string{"Your files.", "How it works", "href=\"/portal/\"", "read-only"} {
+  if !strings.Contains(strings.ToLower(body), strings.ToLower(want)) { t.Errorf("landing page missing %q", want) }
+ }
+ if rec.Header().Get("Cache-Control") != "no-store" { t.Fatal("landing page must not be cached") }
+}
+func TestLandingStylesheetIsServed(t *testing.T) {
+ p := &webPortal{}
+ rec := httptest.NewRecorder()
+ p.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/portal/landing.css", nil))
+ if rec.Code != http.StatusOK { t.Fatalf("landing stylesheet returned %d, want 200", rec.Code) }
+ if got := rec.Header().Get("Content-Type"); got != "text/css; charset=utf-8" { t.Fatalf("landing stylesheet content type = %q", got) }
+ if rec.Body.Len() == 0 { t.Fatal("landing stylesheet response was empty") }
+}
