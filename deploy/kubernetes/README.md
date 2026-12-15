@@ -20,7 +20,7 @@ Review and adjust the PVC size and storage class in base/pvc.yaml, then:
 
 The default ConfigMap selects database storage backed by SQLite at /var/lib/v-sftp/sftp.db. The same persistent volume stores /var/lib/v-sftp/host_key, which preserves SSH server identity across Pod replacement. The Deployment uses Recreate and one replica to avoid overlapping writers to the same SQLite database and RWO volume.
 
-The included Service is ClusterIP and does not expose SFTP publicly. Configure a LoadBalancer Service, a TCP-capable ingress controller, or a controlled external TCP mapping for client access. The health port 8081 is not exposed by a Service.
+The included Service is ClusterIP and does not expose SFTP publicly. Configure a LoadBalancer Service, a TCP-capable ingress controller, or a controlled external TCP mapping for client access. The health port 8081 is not exposed by a Service. The Service also exposes the read-only browser portal on cluster-internal port 8082. The Pod binds WEB_ADDR to 0.0.0.0:8082; expose it externally only through a TLS-terminating ingress or reverse proxy. Keep WEB_COOKIE_SECURE=true and do not publish the portal as plaintext HTTP.
 
 ### Private GHCR packages
 
@@ -59,8 +59,9 @@ Avoid shell history exposure when handling credentials; use your cluster's exter
 ## Security posture
 
 - The container runs as UID/GID 10001, with a read-only root filesystem, no Linux capabilities, no privilege escalation and the RuntimeDefault seccomp profile.
-- Only TCP 2022 is exposed through the included Service.
+- TCP 2022 (SFTP) and TCP 8082 (read-only portal) are exposed through the included ClusterIP Service; neither is directly internet-facing.
 - Keep the health listener cluster-internal; do not publish port 8081.
+- Publish the portal only behind TLS termination; the portal cookie is Secure by default.
 - Keep database credentials in a Secret or external secret manager, never in a ConfigMap or Git.
 - Persist and back up the SSH host key. Replacing it changes the server identity and causes SSH host-key warnings for clients.
 - Apply cluster NetworkPolicies to restrict inbound SFTP and outbound database traffic.
