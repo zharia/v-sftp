@@ -241,6 +241,7 @@ type dbWriter struct {
 	stageID string
 	chunks map[int64][]byte
 	bufferedBytes int
+	hasStagedChunks bool
 	size int64
 	mode os.FileMode
 	modTime *time.Time
@@ -411,6 +412,7 @@ func (w *dbWriter) flushStagedLocked() error {
 		if _, err := tx.Exec(w.fs.q(query), args...); err != nil { return err }
 	}
 	if err := tx.Commit(); err != nil { return err }
+	w.hasStagedChunks = true
 	w.chunks = make(map[int64][]byte)
 	w.bufferedBytes = 0
 	return nil
@@ -510,18 +512,24 @@ func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 			// A complete chunk overwrite needs no read. Partial writes must
 			// preserve bytes staged by earlier random-offset writes.
 			if chunkOffset != 0 || count != databaseFileChunkSize {
-				var existing []byte
-				err := w.fs.db.QueryRow(w.fs.q(`SELECT content FROM sftp_file_write_staging
-					WHERE user_id=? AND stage_id=? AND chunk_index=?`), w.fs.userID, w.stageID, chunkIndex).Scan(&existing)
-				if err != nil && !errors.Is(err, sql.ErrNoRows) { return 0, err }
-				if err == nil {
-					copy(chunk, existing)
-				} else if w.preserveBase && chunkIndex*databaseFileChunkSize < w.baseSize {
-					var base []byte
-					baseErr := w.fs.db.QueryRow(w.fs.q(`SELECT content FROM sftp_file_chunks
-						WHERE user_id=? AND file_id=? AND chunk_index=?`), w.fs.userID, w.baseFileID, chunkIndex).Scan(&base)
-					if baseErr != nil && !errors.Is(baseErr, sql.ErrNoRows) { return 0, baseErr }
-					if baseErr == nil { copy(chunk, base) }
+				// A brand-new/truncated empty file has no earlier staging row or
+				// base payload to preserve. Avoid a guaranteed-miss SELECT for
+				// every first partial chunk (the common small-file upload case).
+				freshEmptyFile := !w.preserveBase && w.size == 0 && !w.hasStagedChunks
+				if !freshEmptyFile {
+					var existing []byte
+					err := w.fs.db.QueryRow(w.fs.q(`SELECT content FROM sftp_file_write_staging
+						WHERE user_id=? AND stage_id=? AND chunk_index=?`), w.fs.userID, w.stageID, chunkIndex).Scan(&existing)
+					if err != nil && !errors.Is(err, sql.ErrNoRows) { return 0, err }
+					if err == nil {
+						copy(chunk, existing)
+					} else if w.preserveBase && chunkIndex*databaseFileChunkSize < w.baseSize {
+						var base []byte
+						baseErr := w.fs.db.QueryRow(w.fs.q(`SELECT content FROM sftp_file_chunks
+							WHERE user_id=? AND file_id=? AND chunk_index=?`), w.fs.userID, w.baseFileID, chunkIndex).Scan(&base)
+						if baseErr != nil && !errors.Is(baseErr, sql.ErrNoRows) { return 0, baseErr }
+						if baseErr == nil { copy(chunk, base) }
+					}
 				}
 			}
 			w.chunks[chunkIndex] = chunk
@@ -682,10 +690,12 @@ func (w *dbWriter) Close() error {
 		changed, err := updated.RowsAffected()
 		if err != nil { return err }
 		if changed != 1 { return errors.New("concurrent write conflict: file revision changed during publication") }
-		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
-			SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
-			WHERE user_id=? AND stage_id=?
-			ON CONFLICT(user_id,file_id,chunk_index) DO UPDATE SET content=excluded.content`), fileID, w.fs.userID, w.stageID); err != nil { return err }
+		if w.hasStagedChunks {
+			if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
+				SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
+				WHERE user_id=? AND stage_id=?
+				ON CONFLICT(user_id,file_id,chunk_index) DO UPDATE SET content=excluded.content`), fileID, w.fs.userID, w.stageID); err != nil { return err }
+		}
 	} else {
 		insert := `INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
 			VALUES(?,?,?,FALSE,NULL,?,?,COALESCE(?,CURRENT_TIMESTAMP),COALESCE(?,CURRENT_TIMESTAMP))
@@ -704,9 +714,11 @@ func (w *dbWriter) Close() error {
 		}
 		if err != nil { return err }
 		if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=?"), w.fs.userID, fileID); err != nil { return err }
-		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
-			SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
-			WHERE user_id=? AND stage_id=?`), fileID, w.fs.userID, w.stageID); err != nil { return err }
+		if w.hasStagedChunks {
+			if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
+				SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
+				WHERE user_id=? AND stage_id=?`), fileID, w.fs.userID, w.stageID); err != nil { return err }
+		}
 	}
 	// Publish the remaining bounded in-memory chunks in the same transaction.
 	indexes := make([]int64, 0, len(w.chunks))
@@ -726,7 +738,9 @@ func (w *dbWriter) Close() error {
 			" ON CONFLICT(user_id,file_id,chunk_index) DO UPDATE SET content=excluded.content"
 		if _, err = tx.Exec(w.fs.q(query), args...); err != nil { return err }
 	}
-	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
+	if w.hasStagedChunks {
+		if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
+	}
 	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
 	if err = tx.Commit(); err != nil { return err }
 	w.chunks = nil
