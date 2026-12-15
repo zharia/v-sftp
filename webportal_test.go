@@ -2,6 +2,12 @@ package main
 
 import (
 	"net/http"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"time"
+
+	"go.uber.org/zap"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -101,4 +107,38 @@ func TestLandingStylesheetIsServed(t *testing.T) {
  if rec.Code != http.StatusOK { t.Fatalf("landing stylesheet returned %d, want 200", rec.Code) }
  if got := rec.Header().Get("Content-Type"); got != "text/css; charset=utf-8" { t.Fatalf("landing stylesheet content type = %q", got) }
  if rec.Body.Len() == 0 { t.Fatal("landing stylesheet response was empty") }
+}
+
+func TestPortalSignupDisabledByDefault(t *testing.T) {
+ p:=&webPortal{}
+ rec:=httptest.NewRecorder()
+ p.handler().ServeHTTP(rec,httptest.NewRequest(http.MethodPost,"/portal/api/signup",strings.NewReader(`{"username":"newuser","display_name":"New User","password":"long-enough-password"}`)))
+ if rec.Code!=http.StatusNotFound { t.Fatalf("disabled signup returned %d, want 404",rec.Code) }
+ cfg:=httptest.NewRecorder()
+ p.handler().ServeHTTP(cfg,httptest.NewRequest(http.MethodGet,"/portal/api/config",nil))
+ if !strings.Contains(cfg.Body.String(),`"signup_enabled":false`) { t.Fatalf("unexpected portal config: %s",cfg.Body.String()) }
+ landing:=httptest.NewRecorder()
+ p.handler().ServeHTTP(landing,httptest.NewRequest(http.MethodGet,"/",nil))
+ if strings.Contains(landing.Body.String(),`id="landing-signup-link" href`) || strings.Contains(landing.Body.String(),`id="landing-signup-cta" href`) { t.Fatal("landing page exposed signup links while signup is disabled") }
+}
+func TestPortalSignupCreatesLeastPrivilegeAccountAndSession(t *testing.T) {
+ db,err:=sql.Open("sqlite",":memory:");if err!=nil{t.Fatal(err)};db.SetMaxOpenConns(1);defer db.Close()
+ _,err=db.Exec(`CREATE TABLE sftp_users (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,display_name TEXT NOT NULL,group_name TEXT NOT NULL,
+ username TEXT UNIQUE NOT NULL,password_hash TEXT,public_key TEXT,root_path TEXT NOT NULL,
+ perms INTEGER NOT NULL,disabled BOOLEAN NOT NULL DEFAULT FALSE
+ )`);if err!=nil{t.Fatal(err)}
+ logger:=zap.NewNop().Sugar()
+ store:=&UserStore{db:db,dbType:"sqlite",storageBackend:"database",logger:logger}
+ p:=&webPortal{store:store,backend:"database",logger:logger,signupEnabled:true,signupLimiter:newAuthAttemptLimiter(3,time.Minute,32),sessions:make(map[string]portalSession)}
+ req:=httptest.NewRequest(http.MethodPost,"/portal/api/signup",strings.NewReader(`{"username":"newuser","display_name":"New User","password":"long-enough-password"}`));req.RemoteAddr="192.0.2.10:12345"
+ rec:=httptest.NewRecorder();p.handler().ServeHTTP(rec,req)
+ if rec.Code!=http.StatusOK{t.Fatalf("signup returned %d: %s",rec.Code,rec.Body.String())}
+ if rec.Header().Get("Set-Cookie")==""{t.Fatal("signup did not establish a session cookie")}
+ var group,username,hash string;var perms int;var disabled bool
+ if err:=db.QueryRow("SELECT username,group_name,password_hash,perms,disabled FROM sftp_users").Scan(&username,&group,&hash,&perms,&disabled);err!=nil{t.Fatal(err)}
+ if username!="newuser"||group!="self-service"||hash==""||perms!=int(PermRead|PermList|PermWrite)||disabled{t.Fatalf("unexpected self-service account: username=%q group=%q hash=%t perms=%d disabled=%v",username,group,hash!="",perms,disabled)}
+ var response struct{CSRF string `json:"csrf"`;User struct{Username string `json:"username"`} `json:"user"`}
+ if err:=json.Unmarshal(rec.Body.Bytes(),&response);err!=nil{t.Fatal(err)}
+ if response.CSRF==""||response.User.Username!="newuser"{t.Fatalf("signup did not return signed-in identity: %#v",response)}
 }
