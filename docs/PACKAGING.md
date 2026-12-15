@@ -28,12 +28,12 @@ For a typical x86-64 Linux system:
 
 ```sh
 chmod +x v-sftp_*_linux_amd64
-./v-sftp_*_linux_amd64
+./v-sftp_*_linux_amd64 serve
 ```
 
 No extraction, package manager, Go installation, or companion application files are required.
 
-The server creates its configured data directories and SSH host key on first run. Configure it with process environment variables or place an optional `.env` file in the working directory. See the configuration reference in the README before exposing the service to a network.
+The `serve` command starts the SFTP daemon, health endpoints, local administration socket, and read-only web portal in the foreground. Stop it with Ctrl+C. The server creates its configured data directories and SSH host key on first run. Configure it with process environment variables or place an optional `.env` file in the working directory. See the configuration reference in the README before exposing the service to a network.
 
 ## Runtime requirements and boundaries
 
