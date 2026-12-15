@@ -133,7 +133,7 @@ Or run directly from source:
 go run . serve
 ```
 
-The `serve` command starts the SFTP listener, health endpoints, local administration socket, and read-only web portal in the foreground. Press Ctrl+C to shut it down cleanly. Running `v-sftp` without a command displays CLI help; it does not start the daemon.
+The `serve` command starts the SFTP listener, health endpoints, local administration socket, and read-only web portal in the foreground. Press Ctrl+C to shut it down cleanly. Running `v-sftp` without a command displays CLI help; it does not start the daemon. The portal includes a searchable, sortable file table, on-demand metadata inspection, and an immersive image gallery with animated navigation, keyboard/touch controls, image dimensions, and a contextual metadata panel. Preview formats and access boundaries are documented in [the web portal guide](docs/WEB_PORTAL.md).
 
 Launch the optional administrative terminal interface with:
 
