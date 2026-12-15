@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -592,7 +592,7 @@ func (s *UserStore) ListUsers(ctx context.Context) ([]admin.UserSummary, error) 
 
 	users := make([]admin.UserSummary, 0)
 	for rows.Next() {
-		var user adminui.UserSummary
+		var user admin.UserSummary
 		var perms int64
 		if err := rows.Scan(&user.ID, &user.Username, &user.DisplayName, &user.GroupName, &perms, &user.Disabled); err != nil {
 			return nil, fmt.Errorf("scan user inventory: %w", err)
