@@ -131,7 +131,7 @@ func portalCurrent(r *http.Request)portalSession{s,_:=r.Context().Value(portalSe
 func (p *webPortal) me(w http.ResponseWriter,r *http.Request){s:=portalCurrent(r);portalJSON(w,200,map[string]any{"csrf":s.CSRF,"user":map[string]string{"username":s.User.Username,"display_name":s.User.DisplayName}})}
 func (p *webPortal) logout(w http.ResponseWriter,r *http.Request){cookie,_:=r.Cookie(portalSessionCookie);if cookie!=nil{p.deleteSession(cookie.Value)};p.clearCookie(w);portalJSON(w,200,map[string]bool{"ok":true})}
 func portalPath(raw string)(string,error){
-	if strings.ContainsRune(raw,0){return "",os.ErrInvalid};raw=strings.ReplaceAll(raw,"\","/")
+	if strings.ContainsRune(raw,0){return "",os.ErrInvalid};if strings.ContainsRune(raw,92){return "",os.ErrPermission}
 	for _,part:=range strings.Split(raw,"/"){if part==".."||strings.HasPrefix(part,atomicUploadTempPrefix){return "",os.ErrPermission}}
 	clean:=path.Clean("/"+strings.TrimLeft(raw,"/"));if clean=="/"{return "",nil};return strings.TrimPrefix(clean,"/"),nil
 }
