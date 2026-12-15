@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"testing"
 
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -175,4 +176,41 @@ func TestCreatePublicKeyUserProvisionsConfinedFilesystemRoot(t *testing.T) {
 	if info.Mode().Perm() != 0750 { t.Fatalf("root mode = %o, want 750", info.Mode().Perm()) }
 	_, err = store.CreatePublicKeyUser(context.Background(), "alice", "Alice", "ops", testAuthorizedPublicKey(t), 3)
 	if err == nil { t.Fatal("expected duplicate account/root provisioning to fail") }
+}
+
+func TestCreatePasswordUserStoresOnlyBcryptHash(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	db.SetMaxOpenConns(1)
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE sftp_users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
+		password_hash TEXT, public_key TEXT, root_path TEXT NOT NULL, perms INTEGER NOT NULL,
+		disabled BOOLEAN NOT NULL DEFAULT FALSE
+	)`)
+	if err != nil { t.Fatal(err) }
+	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "database"}
+	const password = "correct horse battery staple"
+	id, err := store.CreatePasswordUser(context.Background(), "alice", "Alice Example", "operators", password, 3)
+	if err != nil { t.Fatal(err) }
+	var hash, rootPath string
+	var publicKey sql.NullString
+	var perms int
+	var disabled bool
+	if err := db.QueryRow("SELECT password_hash,public_key,root_path,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&hash,&publicKey,&rootPath,&perms,&disabled); err != nil { t.Fatal(err) }
+	if hash == password || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		t.Fatal("stored credential is not a valid bcrypt hash of the supplied password")
+	}
+	if publicKey.Valid || rootPath != "database://alice" || perms != 3 || disabled {
+		t.Fatalf("unexpected account fields: public_key=%t root=%q perms=%d disabled=%t",publicKey.Valid,rootPath,perms,disabled)
+	}
+	for _, tc := range []struct { username, password string; perms uint8 }{
+		{"../escape", password, 3}, {"bad-short", "short", 3}, {"bad-long", strings.Repeat("x",73), 3},
+		{"bad-perms", password, 16}, {"zero-perms", password, 0},
+	} {
+		if _, err := store.CreatePasswordUser(context.Background(), tc.username, "Name", "group", tc.password, tc.perms); err == nil {
+			t.Errorf("expected invalid password account input to fail: username=%q",tc.username)
+		}
+	}
 }
