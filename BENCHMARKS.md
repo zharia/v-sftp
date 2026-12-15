@@ -205,6 +205,8 @@ The suite currently measures:
 
 The benchmark server and client communicate over an in-process pipe. This intentionally isolates the SFTP protocol and storage path from SSH handshake/encryption and external network variability. Disk-mode timings include SQLite database-file I/O as mediated by the runner filesystem and its page cache; they are not equivalent to forced-durable writes or uncached physical-device latency. Memory mode provides a useful lower-bound comparison without database-file I/O.
 
+The suite also includes `BenchmarkSFTPDatabaseWriterUpload`, which invokes the production `dbWriter.WriteAt` directly with the same 32 KiB write boundaries, then performs the normal atomic `Close` publication. Compare it with `BenchmarkSFTPDatabaseUpload` to separate database-writer cost from `pkg/sftp` packet framing and request dispatch. Both benchmarks run against the same SQLite modes and payload sizes.
+
 Run locally with:
 
 ```sh
@@ -228,5 +230,7 @@ The SFTP-over-SQLite run [#49514433196](https://github.com/zharia/v-sftp/actions
 The writer's in-memory coalescing buffer is 1 MiB. The previous flush condition staged the chunks as soon as the buffer reached that exact size. A 1 MiB upload therefore incurred a staging transaction and then copied those staged chunks into the published chunk table during the atomic CLOSE transaction. Smaller uploads were published directly from memory in one transaction.
 
 The writer now retains a buffer that ends exactly at the threshold and stages only when subsequent data arrives. This removes the avoidable staging-and-copy cycle for uploads that finish at exactly 1 MiB, while retaining bounded buffering and atomic publication. A focused regression test verifies both sides of the boundary: exactly 1 MiB remains in memory; one additional byte causes staging; the final published payload remains intact.
+
+After a successful staging transaction, the writer now recycles the committed 32 KiB chunk buffers for subsequent staging batches in the same upload. Recycled buffers are cleared before reuse, preserving sparse-write semantics. Active and spare buffers share the existing bounded chunk budget; the writer does not accumulate a second payload-sized copy. A regression test verifies buffer identity reuse, stale-byte clearing, bounded buffer count, and the final published payload. The writer-only benchmark above was added to measure this change independently of SFTP framing.
 
 The change is committed on `main`. It has not yet been measured by a post-change SFTP benchmark run. Re-run the manual [SQLite-backed SFTP benchmark workflow](https://github.com/zharia/v-sftp/actions/workflows/sftp-sqlite-benchmarks.yml) before claiming a throughput improvement. The original sample also contains a warm-up outlier in the 4 KiB and 32 KiB disk cases, so medians are more representative than the first observation.
