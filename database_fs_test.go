@@ -90,6 +90,60 @@ func TestDatabaseFilesystemWriteStagesChunksBeforeAtomicPublish(t *testing.T) {
 }
 
 
+func TestDatabaseFilesystemWriterReusesChunkBuffersAfterStagingFlush(t *testing.T) {
+	fs, db := testDatabaseFS(t)
+	defer db.Close()
+	if err := fs.mkdir("reuse", 0755); err != nil { t.Fatal(err) }
+
+	writer, err := fs.write("reuse/large.bin")
+	if err != nil { t.Fatal(err) }
+	w := writer.(*dbWriter)
+
+	firstSize := databaseWriteBufferLimit + 2*databaseFileChunkSize
+	first := bytes.Repeat([]byte{0x5a}, firstSize)
+	if n, err := w.WriteAt(first, 0); err != nil || n != len(first) {
+		t.Fatalf("initial WriteAt = %d/%d, %v", n, len(first), err)
+	}
+	if len(w.spareChunks) != databaseWriteBufferLimit/databaseFileChunkSize+1 {
+		t.Fatalf("recycled chunks after flush = %d, want %d", len(w.spareChunks), databaseWriteBufferLimit/databaseFileChunkSize+1)
+	}
+	if len(w.chunks)+len(w.spareChunks) > databaseWriteBufferLimit/databaseFileChunkSize+1 {
+		t.Fatalf("active plus spare chunk buffers = %d, exceeds bounded capacity", len(w.chunks)+len(w.spareChunks))
+	}
+	recycled := &w.spareChunks[len(w.spareChunks)-1][0]
+
+	// Reuse a buffer at a previously untouched offset. The old contents must
+	// be cleared, or this sparse write would publish stale bytes.
+	lastOffset := int64(firstSize + databaseFileChunkSize)
+	if n, err := w.WriteAt([]byte{0xa5}, lastOffset); err != nil || n != 1 {
+		t.Fatalf("sparse WriteAt = %d/1, %v", n, err)
+	}
+	chunk := w.chunks[lastOffset/int64(databaseFileChunkSize)]
+	if &chunk[0] != recycled {
+		t.Fatal("writer allocated a new chunk instead of reusing the recycled buffer")
+	}
+	if chunk[1] != 0 {
+		t.Fatalf("recycled chunk retained stale byte 0x%02x after reuse", chunk[1])
+	}
+	if len(w.chunks)+len(w.spareChunks) > databaseWriteBufferLimit/databaseFileChunkSize+1 {
+		t.Fatalf("active plus spare chunk buffers = %d, exceeds bounded capacity", len(w.chunks)+len(w.spareChunks))
+	}
+
+	if err := w.Close(); err != nil { t.Fatal(err) }
+	reader, err := fs.read("reuse/large.bin")
+	if err != nil { t.Fatal(err) }
+	want := make([]byte, lastOffset+1)
+	copy(want, first)
+	want[lastOffset] = 0xa5
+	got := make([]byte, len(want))
+	if n, err := reader.ReadAt(got, 0); err != nil && err != io.EOF {
+		t.Fatal(err)
+	} else if n != len(got) {
+		t.Fatalf("published read = %d, want %d", n, len(got))
+	}
+	if !bytes.Equal(got, want) { t.Fatal("published payload contains stale or missing bytes after buffer reuse") }
+}
+
 func TestDatabaseFilesystemWriterSyncPersistsWithoutPublishing(t *testing.T) {
 	fs, db := testDatabaseFS(t)
 	defer db.Close()
