@@ -85,6 +85,9 @@ func main() {
 	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
 		log.Fatalf("Error loading .env file: %v", err)
 	}
+	if len(os.Args) == 1 || (os.Args[1] != "tui" && os.Args[1] != "mount-db-fuse") {
+		os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) == 2 && os.Args[1] == "tui" {
 		store := NewUserStore(getEnvOrDefault("DB_DSN", "./data/sftp.db"))
 		if store == nil || store.db == nil {
