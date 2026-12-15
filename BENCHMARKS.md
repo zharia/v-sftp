@@ -212,3 +212,18 @@ CGO_ENABLED=0 go test -tags=integration -run '^$' -bench '^BenchmarkSFTPDatabase
 ```
 
 The dedicated workflow is manual-only and accepts `benchtime` and `count` inputs. It uploads the raw Go benchmark output as a 30-day artifact. New benchmark cases can be added under the `BenchmarkSFTPDatabase` name prefix without coupling this workload to the regular unit, integration, or end-to-end correctness workflows.
+
+## SFTP upload staging threshold
+
+The SFTP-over-SQLite run [#49514433196](https://github.com/zharia/v-sftp/actions/runs/49514433196) exposed a discontinuity at the 1 MiB upload size on the disk-backed SQLite path:
+
+| Upload size | Median latency | Median throughput |
+|---:|---:|---:|
+| 256 KiB | 5.46 ms | 47.97 MB/s |
+| 1 MiB | 23.96 ms | 43.75 MB/s |
+
+The writer's in-memory coalescing buffer is 1 MiB. The previous flush condition staged the chunks as soon as the buffer reached that exact size. A 1 MiB upload therefore incurred a staging transaction and then copied those staged chunks into the published chunk table during the atomic CLOSE transaction. Smaller uploads were published directly from memory in one transaction.
+
+The writer now retains a buffer that ends exactly at the threshold and stages only when subsequent data arrives. This removes the avoidable staging-and-copy cycle for uploads that finish at exactly 1 MiB, while retaining bounded buffering and atomic publication. A focused regression test verifies both sides of the boundary: exactly 1 MiB remains in memory; one additional byte causes staging; the final published payload remains intact.
+
+The change is committed on `main`. It has not yet been measured by a post-change SFTP benchmark run. Re-run the manual [SQLite-backed SFTP benchmark workflow](https://github.com/zharia/v-sftp/actions/workflows/sftp-sqlite-benchmarks.yml) before claiming a throughput improvement. The original sample also contains a warm-up outlier in the 4 KiB and 32 KiB disk cases, so medians are more representative than the first observation.
