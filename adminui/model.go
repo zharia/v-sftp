@@ -38,6 +38,7 @@ type UserService interface {
 	SetUserDisabled(context.Context, int, bool) error
 	SetUserPermissions(context.Context, int, uint8) error
 	CreatePublicKeyUser(context.Context, string, string, string, string, uint8) (int, error)
+	CreatePasswordUser(context.Context, string, string, string, string, uint8) (int, error)
 }
 
 type usersMsg struct {
