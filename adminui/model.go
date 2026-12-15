@@ -35,6 +35,7 @@ type telemetryMsg struct {
 type UserService interface {
 	ListUsers(context.Context) ([]admin.UserSummary, error)
 	SetUserDisabled(context.Context, int, bool) error
+	SetUserPermissions(context.Context, int, uint8) error
 }
 
 type usersMsg struct {
@@ -45,6 +46,7 @@ type usersMsg struct {
 type logsMsg struct { lines []string; err error }
 
 type userActionMsg struct { username string; disabled bool; err error }
+type userPermissionsMsg struct { username string; perms uint8; err error }
 
 type model struct {
 	listenAddr string
@@ -63,6 +65,8 @@ type model struct {
 	logFilter int
 	selectedUser int
 	confirmUserAction bool
+	editingPermissions bool
+	stagedPermissions uint8
 	userActionStatus string
 	userService UserService
 	page       int
@@ -98,10 +102,30 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "down", "j":
 			if m.page == 1 && m.selectedUser+1 < len(m.users) { m.selectedUser++ }
 		case "d":
-			if m.page == 1 && len(m.users) > 0 { m.confirmUserAction = true; m.userActionStatus = "" }
+			if m.page == 1 && len(m.users) > 0 && !m.editingPermissions { m.confirmUserAction = true; m.userActionStatus = "" }
+		case "p":
+			if m.page == 1 && len(m.users) > 0 {
+				m.confirmUserAction = false
+				m.editingPermissions = true
+				m.stagedPermissions = m.users[m.selectedUser].Perms
+				m.userActionStatus = ""
+			}
+		case "R", "L", "W", "D":
+			if m.page == 1 && m.editingPermissions {
+				bit := uint8(0)
+				switch msg.String() { case "R": bit = 1; case "L": bit = 2; case "W": bit = 4; case "D": bit = 8 }
+				m.stagedPermissions ^= bit
+			}
 		case "n":
 			m.confirmUserAction = false
+			m.editingPermissions = false
 		case "y":
+			if m.page == 1 && m.editingPermissions && m.selectedUser >= 0 && m.selectedUser < len(m.users) {
+				user := m.users[m.selectedUser]
+				m.editingPermissions = false
+				m.userActionStatus = "Updating permissions…"
+				return m, setUserPermissions(m.userService, user.ID, m.stagedPermissions, user.Username)
+			}
 			if m.page == 1 && m.confirmUserAction && m.selectedUser >= 0 && m.selectedUser < len(m.users) {
 				user := m.users[m.selectedUser]
 				m.confirmUserAction = false
@@ -126,6 +150,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.logFilter = (m.logFilter + 1) % 4
 		case "r":
 			m.confirmUserAction = false
+			m.editingPermissions = false
 			return m, tea.Batch(probe(m.healthAddr), controlProbe(m.controlAddr), loadUsers(m.userService), loadLogs(m.controlAddr))
 		}
 	case tea.WindowSizeMsg:
@@ -137,6 +162,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.activeConnections = msg.snapshot.ActiveConnections
 			m.connections = msg.snapshot.Connections
 			m.controlStatus = "connected"
+		}
+	case userPermissionsMsg:
+		if msg.err != nil { m.userActionStatus = "Permission update failed; inspect daemon logs" } else {
+			m.userActionStatus = fmt.Sprintf("Updated permissions for %s to %s", safeCell(msg.username, 48), permissionLabel(msg.perms))
+			return m, loadUsers(m.userService)
 		}
 	case userActionMsg:
 		if msg.err != nil { m.userActionStatus = "Account update failed; inspect daemon logs" } else {
@@ -215,6 +245,10 @@ func (m model) View() tea.View {
 				b.WriteString(fmt.Sprintf("%s %-4d  %-19s  %-24s  %-13s  %-11s  %s\n",
 					marker, user.ID, safeCell(user.Username, 19), safeCell(user.DisplayName, 24), safeCell(user.GroupName, 13), permissionLabel(user.Perms), state))
 			}
+			if m.editingPermissions && m.selectedUser < len(m.users) {
+				b.WriteString(fmt.Sprintf("\n  Edit permissions for %q: %s\n", safeCell(m.users[m.selectedUser].Username, 48), permissionLabel(m.stagedPermissions)))
+				b.WriteString("  R=read  L=list  W=write  D=delete; y=save, n=cancel\n")
+			}
 			if m.confirmUserAction && m.selectedUser < len(m.users) {
 				user := m.users[m.selectedUser]
 				action := "disable"
@@ -242,7 +276,7 @@ func (m model) View() tea.View {
 		b.WriteString("  Health is probed over HTTP; listener address is configuration, not a live socket check.\n")
 	}
 	b.WriteString("\n")
-	b.WriteString("1 overview  •  2 users  •  ↑/↓ select  •  d disable/enable  •  y confirm  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
+	b.WriteString("1 overview  •  2 users  •  ↑/↓ select  •  d disable/enable  •  p permissions  •  3 connections  •  4 logs  •  f filter logs  •  r refresh  •  q quit\n")
 	v := tea.NewView(b.String())
 	v.AltScreen = true
 	return v
@@ -385,5 +419,15 @@ func setUserDisabled(service UserService, id int, disabled bool, username string
 		defer cancel()
 		err := service.SetUserDisabled(ctx, id, disabled)
 		return userActionMsg{username: username, disabled: disabled, err: err}
+	}
+}
+
+func setUserPermissions(service UserService, id int, perms uint8, username string) tea.Cmd {
+	return func() tea.Msg {
+		if service == nil { return userPermissionsMsg{username: username, perms: perms, err: fmt.Errorf("user service unavailable")} }
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		err := service.SetUserPermissions(ctx, id, perms)
+		return userPermissionsMsg{username: username, perms: perms, err: err}
 	}
 }
