@@ -69,6 +69,66 @@ func TestPortalPreviewTypesArePassiveAndAllowlisted(t *testing.T) {
  for name,want:=range map[string]string{"photo.jpg":"image/jpeg","photo.PNG":"image/png","animation.gif":"image/gif","modern.avif":"image/avif","manual.pdf":"application/pdf","notes.md":"text/plain; charset=utf-8"}{if got:=portalPreviewType(name);got!=want{t.Errorf("portalPreviewType(%q)=%q, want %q",name,got,want)}}
  for _,name:=range []string{"active.svg","page.html","script.js","archive.zip","unknown.bin"}{if got:=portalPreviewType(name);got!=""{t.Errorf("portalPreviewType(%q)=%q, want unsupported",name,got)}}
 }
+
+func TestPortalServesMetadataJavaScript(t *testing.T) {
+	p := &webPortal{}
+	rec := httptest.NewRecorder()
+	p.handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/portal/metadata.js", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("metadata script returned %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/javascript; charset=utf-8" {
+		t.Fatalf("metadata script content type = %q", got)
+	}
+	if !strings.Contains(rec.Body.String(), "/portal/api/metadata") {
+		t.Fatal("metadata script does not call the metadata API")
+	}
+}
+
+func TestPortalMetadataFilesystemReadsAuthenticatedFile(t *testing.T) {
+	base := t.TempDir()
+	userRoot := filepath.Join(base, "metadata-user")
+	if err := os.MkdirAll(userRoot, 0750); err != nil {
+		t.Fatal(err)
+	}
+	pdf := metadataPDFFixture("/Title (Portal Metadata Report) /Author (Portal Test)")
+	if err := os.WriteFile(filepath.Join(userRoot, "report.pdf"), pdf, 0640); err != nil {
+		t.Fatal(err)
+	}
+	p := &webPortal{
+		backend: "filesystem",
+		sessions: map[string]portalSession{
+			"metadata-session": {
+				User: &User{ID: 7, Username: "metadata-user", RootPath: userRoot, Perms: PermList},
+				Expires: time.Now().Add(time.Hour),
+			},
+		},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/portal/api/metadata?path=report.pdf", nil)
+	req.AddCookie(&http.Cookie{Name: portalSessionCookie, Value: "metadata-session"})
+	rec := httptest.NewRecorder()
+	p.handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("metadata endpoint returned %d: %s", rec.Code, rec.Body.String())
+	}
+	var result portalMetadata
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Name != "report.pdf" || result.MIMEType != "application/pdf" || !result.Extracted {
+		t.Fatalf("unexpected portal metadata: %#v", result)
+	}
+	foundTitle := false
+	for _, entry := range result.Entries {
+		if entry.Namespace == "dc" && entry.Key == "title" && entry.Value == "Portal Metadata Report" {
+			foundTitle = true
+		}
+	}
+	if !foundTitle {
+		t.Fatalf("PDF title missing from portal metadata: %#v", result.Entries)
+	}
+}
+
 func TestPortalRegistersPreviewRoute(t *testing.T){p:=&webPortal{};rec:=httptest.NewRecorder();p.handler().ServeHTTP(rec,httptest.NewRequest(http.MethodGet,"/portal/api/preview?path=photo.jpg",nil));if rec.Code!=http.StatusUnauthorized{t.Fatalf("unauthenticated preview returned %d, want 401",rec.Code)}}
 
 
