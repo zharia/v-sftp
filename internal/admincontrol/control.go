@@ -19,6 +19,7 @@ import (
 const maxRequestBytes = 4096
 const maxLogBytes = 256 * 1024
 const maxLogLines = 200
+const maxResponseBytes = 2*maxLogBytes + 64*1024
 
 type ConnectionSummary struct {
 	Username    string    `json:"username,omitempty"`
@@ -137,7 +138,7 @@ func Fetch(ctx context.Context, path string) (Snapshot, error) {
 	if deadline, ok := ctx.Deadline(); ok { _ = conn.SetDeadline(deadline) }
 	if err := json.NewEncoder(conn).Encode(request{Operation: "snapshot"}); err != nil { return result, err }
 	var reply response
-	if err := json.NewDecoder(io.LimitReader(conn, maxRequestBytes)).Decode(&reply); err != nil { return result, err }
+	if err := json.NewDecoder(io.LimitReader(conn, maxResponseBytes)).Decode(&reply); err != nil { return result, err }
 	if reply.Error != "" { return result, errors.New(reply.Error) }
 	if reply.Snapshot == nil { return result, errors.New("empty admin control response") }
 	return *reply.Snapshot, nil
