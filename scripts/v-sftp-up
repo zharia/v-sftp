@@ -97,4 +97,6 @@ ln -s "$TARGET" "$LINK_TMP"
 mv -f "$LINK_TMP" "$BIN_DIR/v-sftp"
 
 info "starting v-sftp $TAG"
+# The shell is replaced by the daemon below, so release the update lock first.
+rmdir "$LOCK_DIR"
 exec "$TARGET" serve "$@"
