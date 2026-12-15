@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"io"
 	"os"
@@ -128,29 +129,36 @@ func (h *SftpHandler) openDatabaseWriter(r *sftp.Request, flags sftp.FileOpenFla
 	name, err := h.dbFS.clean(r.Filepath)
 	if err != nil { return nil, err }
 	if name == "" { return nil, os.ErrInvalid }
-	_, statErr := h.dbFS.stat(name)
-	exists := statErr == nil
-	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) { return nil, statErr }
+
+	// Read target metadata exactly once. The former flow statted the target,
+	// then write()/writeExistingMode() queried it again before creating the
+	// writer. That duplicate round trip was particularly expensive for the
+	// small-file SFTP workload.
+	var fileID, size, mode, revision int64
+	var isDirectory bool
+	err = h.dbFS.db.QueryRow(h.dbFS.q(`SELECT id,is_directory,size,mode,revision
+		FROM sftp_files WHERE user_id=? AND path=?`), h.dbFS.userID, name).
+		Scan(&fileID, &isDirectory, &size, &mode, &revision)
+	exists := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) { return nil, err }
+	if exists && isDirectory { return nil, errors.New("is a directory") }
 	if flags.Creat && flags.Excl && exists { return nil, os.ErrExist }
+
+	var writer *dbWriter
 	if flags.Trunc {
 		if !exists && !flags.Creat { return nil, os.ErrNotExist }
-		created, err := h.dbFS.write(name)
-		if err != nil { return nil, err }
-		writer, ok := created.(*dbWriter)
-		if !ok { return nil, errors.New("database backend returned an unsupported writer") }
-		if flags.Excl {
-			if err := writer.reserveExclusive(); err != nil { _ = writer.abort(); return nil, err }
-		}
-		return writer, nil
+		parentInfo, parentErr := h.dbFS.stat(h.dbFS.parent(name))
+		if parentErr != nil || !parentInfo.IsDir() { return nil, os.ErrNotExist }
+		writer, err = h.dbFS.newWriter(name, 0644, 0, 0, 0, false)
+	} else if exists {
+		writer, err = h.dbFS.newWriter(name, os.FileMode(mode), fileID, revision, size, true)
+	} else {
+		if !flags.Creat { return nil, os.ErrNotExist }
+		parentInfo, parentErr := h.dbFS.stat(h.dbFS.parent(name))
+		if parentErr != nil || !parentInfo.IsDir() { return nil, os.ErrNotExist }
+		writer, err = h.dbFS.newWriter(name, 0644, 0, 0, 0, false)
 	}
-	if exists {
-		return h.dbFS.writeExistingMode(name)
-	}
-	if !flags.Creat { return nil, os.ErrNotExist }
-	created, err := h.dbFS.write(name)
 	if err != nil { return nil, err }
-	writer, ok := created.(*dbWriter)
-	if !ok { return nil, errors.New("database backend returned an unsupported writer") }
 	if flags.Excl {
 		if err := writer.reserveExclusive(); err != nil { _ = writer.abort(); return nil, err }
 	}
