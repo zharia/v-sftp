@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"strings"
 )
 
 func TestGetHealth(t *testing.T) {
@@ -36,5 +37,15 @@ func TestGetHealthUnreachable(t *testing.T) {
 	server.Close()
 	if got := getHealth(http.DefaultClient, addr); got != "unreachable" {
 		t.Fatalf("getHealth() = %q, want unreachable", got)
+	}
+}
+
+func TestSafeCellRemovesTerminalControlsAndBoundsText(t *testing.T) {
+	got := safeCell("alice\x1b[31m\noperator", 12)
+	if strings.ContainsRune(got, '\x1b') || strings.ContainsRune(got, '\n') {
+		t.Fatalf("safeCell retained terminal control characters: %q", got)
+	}
+	if len([]rune(got)) > 12 {
+		t.Fatalf("safeCell returned %d runes, want at most 12", len([]rune(got)))
 	}
 }
