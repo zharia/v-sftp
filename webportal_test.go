@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/http"
-	"context"
 	"database/sql"
 	"encoding/json"
 	"time"
