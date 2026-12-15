@@ -39,6 +39,8 @@ type webPortal struct {
 	mu sync.RWMutex
 	sessions map[string]portalSession
 	secureCookie bool
+	signupEnabled bool
+	signupLimiter *authAttemptLimiter
 }
 type portalFile struct {
 	Name string `json:"name"`
@@ -58,13 +60,15 @@ type portalListing struct {
 func newWebPortal(store *UserStore, backend string, logger *zap.SugaredLogger) (*webPortal,error) {
 	dummy,err:=bcrypt.GenerateFromPassword([]byte("v-sftp-portal-invalid-auth-placeholder"),bcrypt.DefaultCost)
 	if err!=nil{return nil,err}
-	return &webPortal{store:store,backend:backend,logger:logger,dummyHash:dummy,limiter:newAuthAttemptLimiter(8,time.Minute,4096),sessions:make(map[string]portalSession),secureCookie:strings.EqualFold(getEnvOrDefault("WEB_COOKIE_SECURE","true"),"true")},nil
+	return &webPortal{store:store,backend:backend,logger:logger,dummyHash:dummy,limiter:newAuthAttemptLimiter(8,time.Minute,4096),sessions:make(map[string]portalSession),secureCookie:strings.EqualFold(getEnvOrDefault("WEB_COOKIE_SECURE","true"),"true"),signupEnabled:strings.EqualFold(strings.TrimSpace(getEnvOrDefault("WEB_SIGNUP_ENABLED","false")),"true"),signupLimiter:newAuthAttemptLimiter(3,time.Minute,4096)},nil
 }
 func (p *webPortal) handler() http.Handler {
 	mux:=http.NewServeMux()
 	mux.HandleFunc("GET /",p.serveLanding)
 	mux.HandleFunc("GET /portal/",p.serveApp)
+	mux.HandleFunc("GET /portal/api/config",p.config)
 	mux.HandleFunc("POST /portal/api/login",p.login)
+	mux.HandleFunc("POST /portal/api/signup",p.signup)
 	mux.HandleFunc("POST /portal/api/logout",p.authenticated(p.logout))
 	mux.HandleFunc("GET /portal/api/me",p.authenticated(p.me))
 	mux.HandleFunc("GET /portal/api/files",p.authenticated(p.list))
@@ -117,12 +121,35 @@ func (p *webPortal) login(w http.ResponseWriter,r *http.Request){
 	passwordErr:=bcrypt.CompareHashAndPassword(hash,[]byte(input.Password))
 	if !eligible||passwordErr!=nil{if lookupErr!=nil&&!errors.Is(lookupErr,context.Canceled){p.logger.Warnf("Portal authentication lookup failed: %v",lookupErr)};portalError(w,401,"invalid_credentials");return}
 	if user.Perms&PermList==0{portalError(w,403,"file_listing_not_permitted");return}
+	if !p.startSession(w,user){return}
+}
+func (p *webPortal) config(w http.ResponseWriter,r *http.Request){portalJSON(w,http.StatusOK,map[string]bool{"signup_enabled":p.signupEnabled})}
+func (p *webPortal) startSession(w http.ResponseWriter,user *User)bool{
 	tokenBytes:=make([]byte,32);csrfBytes:=make([]byte,32)
-	if _,err:=rand.Read(tokenBytes);err!=nil{portalError(w,500,"session_creation_failed");return}
-	if _,err:=rand.Read(csrfBytes);err!=nil{portalError(w,500,"session_creation_failed");return}
+	if _,err:=rand.Read(tokenBytes);err!=nil{portalError(w,500,"session_creation_failed");return false}
+	if _,err:=rand.Read(csrfBytes);err!=nil{portalError(w,500,"session_creation_failed");return false}
 	token:=hex.EncodeToString(tokenBytes);csrf:=hex.EncodeToString(csrfBytes);expires:=time.Now().Add(portalSessionTTL)
-	p.mu.Lock();for key,session:=range p.sessions{if time.Now().After(session.Expires){delete(p.sessions,key)}};if len(p.sessions)>=8192{p.mu.Unlock();portalError(w,503,"session_capacity_reached");return};p.sessions[token]=portalSession{User:user,CSRF:csrf,Expires:expires};p.mu.Unlock();p.setCookie(w,token,expires)
-	portalJSON(w,200,map[string]any{"csrf":csrf,"user":map[string]string{"username":user.Username,"display_name":user.DisplayName}})
+	p.mu.Lock();for key,session:=range p.sessions{if time.Now().After(session.Expires){delete(p.sessions,key)}};if len(p.sessions)>=8192{p.mu.Unlock();portalError(w,503,"session_capacity_reached");return false};p.sessions[token]=portalSession{User:user,CSRF:csrf,Expires:expires};p.mu.Unlock();p.setCookie(w,token,expires)
+	portalJSON(w,http.StatusOK,map[string]any{"csrf":csrf,"user":map[string]string{"username":user.Username,"display_name":user.DisplayName}})
+	return true
+}
+func (p *webPortal) signup(w http.ResponseWriter,r *http.Request){
+	if !p.signupEnabled{portalError(w,http.StatusNotFound,"not_found");return}
+	host,_,_:=net.SplitHostPort(r.RemoteAddr);if host==""{host=r.RemoteAddr}
+	now:=time.Now()
+	if !p.signupLimiter.Allow(host,now){portalError(w,http.StatusTooManyRequests,"signup_rate_limited");return}
+	r.Body=http.MaxBytesReader(w,r.Body,8<<10)
+	var input struct{Username string `json:"username"`;DisplayName string `json:"display_name"`;Password string `json:"password"`}
+	if err:=json.NewDecoder(r.Body).Decode(&input);err!=nil{portalError(w,http.StatusBadRequest,"invalid_request");return}
+	input.Username=strings.TrimSpace(input.Username);input.DisplayName=strings.TrimSpace(input.DisplayName)
+	if input.Username==""||input.DisplayName==""||len(input.DisplayName)>120||len(input.Password)<12||len(input.Password)>72{portalError(w,http.StatusBadRequest,"invalid_signup_details");return}
+	if !p.signupLimiter.AllowAccount(input.Username,time.Now()){portalError(w,http.StatusTooManyRequests,"signup_rate_limited");return}
+	ctx,cancel:=context.WithTimeout(r.Context(),10*time.Second);defer cancel()
+	_,err:=p.store.CreatePasswordUser(ctx,input.Username,input.DisplayName,"self-service",input.Password,uint8(PermRead|PermList))
+	if err!=nil{p.logger.Warnf("Self-service account creation rejected for username=%q: %v",input.Username,err);portalError(w,http.StatusConflict,"account_unavailable");return}
+	user,err:=p.store.FetchUserByUsername(ctx,input.Username)
+	if err!=nil||user==nil{p.logger.Errorf("Self-service account created but could not be loaded: username=%q",input.Username);portalError(w,http.StatusInternalServerError,"account_created_session_failed");return}
+	if !p.startSession(w,user){return}
 }
 func (p *webPortal) session(r *http.Request)(string,portalSession,bool){
 	cookie,err:=r.Cookie(portalSessionCookie);if err!=nil{return "",portalSession{},false}
