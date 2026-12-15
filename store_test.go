@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -213,4 +215,67 @@ func TestCreatePasswordUserStoresOnlyBcryptHash(t *testing.T) {
 			t.Errorf("expected invalid password account input to fail: username=%q",tc.username)
 		}
 	}
+}
+
+
+func TestCreatePasswordUserDatabaseBackend(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	db.SetMaxOpenConns(1)
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE sftp_users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
+		password_hash TEXT, public_key TEXT, root_path TEXT NOT NULL, perms INTEGER NOT NULL,
+		disabled BOOLEAN NOT NULL DEFAULT FALSE
+	)`)
+	if err != nil { t.Fatal(err) }
+	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "database"}
+	password := "correct horse battery staple"
+	id, err := store.CreatePasswordUser(context.Background(), "alice", "Alice Example", "operators", password, 3)
+	if err != nil { t.Fatal(err) }
+	var username, rootPath string
+	var passwordHash sql.NullString
+	var publicKey sql.NullString
+	var perms int
+	var disabled bool
+	if err := db.QueryRow("SELECT username,root_path,password_hash,public_key,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&username,&rootPath,&passwordHash,&publicKey,&perms,&disabled); err != nil { t.Fatal(err) }
+	if username != "alice" || rootPath != "database://alice" || !passwordHash.Valid || publicKey.Valid || perms != 3 || disabled {
+		t.Fatalf("unexpected password account fields: username=%q root=%q hash=%t key=%t perms=%d disabled=%t", username,rootPath,passwordHash.Valid,publicKey.Valid,perms,disabled)
+	}
+	if string(passwordHash.String) == password { t.Fatal("plaintext password was persisted") }
+	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash.String), []byte(password)); err != nil { t.Fatalf("stored bcrypt hash does not verify: %v", err) }
+	for _, tc := range []struct { username, password string; perms uint8 }{
+		{"../escape", "correct horse battery staple", 3},
+		{"bad-short", "short", 3},
+		{"bad-long", strings.Repeat("x", 73), 3},
+		{"bad-perms", "correct horse battery staple", 16},
+		{"zero-perms", "correct horse battery staple", 0},
+	} {
+		if _, err := store.CreatePasswordUser(context.Background(), tc.username, "Name", "group", tc.password, tc.perms); err == nil {
+			t.Errorf("expected invalid account input to fail: %#v", tc)
+		}
+	}
+}
+
+func TestCreatePasswordUserProvisionsConfinedFilesystemRoot(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("BASE_FS_ROOT", base)
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	db.SetMaxOpenConns(1)
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE sftp_users (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
+		password_hash TEXT, public_key TEXT, root_path TEXT NOT NULL, perms INTEGER NOT NULL,
+		disabled BOOLEAN NOT NULL DEFAULT FALSE
+	)`)
+	if err != nil { t.Fatal(err) }
+	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "filesystem"}
+	_, err = store.CreatePasswordUser(context.Background(), "alice", "Alice", "ops", "correct horse battery staple", 3)
+	if err != nil { t.Fatal(err) }
+	info, err := os.Stat(filepath.Join(base, "alice"))
+	if err != nil { t.Fatal(err) }
+	if !info.IsDir() || info.Mode().Perm() != 0750 { t.Fatalf("unexpected account root: dir=%t mode=%o", info.IsDir(), info.Mode().Perm()) }
 }
