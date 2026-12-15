@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 
 	"codelabs.co.zm/v-sftp/internal/admin"
@@ -737,6 +738,78 @@ func (s *UserStore) CreatePublicKeyUser(ctx context.Context, username, displayNa
 	}
 	if s.logger != nil {
 		s.logger.Infof("Administrative public-key account created: user_id=%d username=%s perms=%d", id, username, perms)
+	}
+	return id, nil
+}
+
+
+// CreatePasswordUser provisions a password-only account. Passwords are
+// bcrypt-hashed before they reach the database; plaintext credentials are
+// never logged or retained by the store.
+func (s *UserStore) CreatePasswordUser(ctx context.Context, username, displayName, groupName, password string, perms uint8) (int, error) {
+	username = strings.TrimSpace(username)
+	displayName = strings.TrimSpace(displayName)
+	groupName = strings.TrimSpace(groupName)
+	if !adminUsernamePattern.MatchString(username) || username == "." || username == ".." {
+		return 0, fmt.Errorf("username must be 1-64 safe filename characters")
+	}
+	if displayName == "" || groupName == "" {
+		return 0, fmt.Errorf("display name and group are required")
+	}
+	if len(password) < 12 || len(password) > 72 {
+		return 0, fmt.Errorf("password must contain 12-72 bytes")
+	}
+	if perms == 0 || perms &^ uint8(PermRead|PermList|PermWrite|PermDelete) != 0 {
+		return 0, fmt.Errorf("permission bitmask must contain one or more supported permissions")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return 0, fmt.Errorf("hash account password: %w", err)
+	}
+
+	rootPath := "database://" + username
+	createdFilesystemRoot := false
+	if strings.EqualFold(s.storageBackend, "filesystem") || s.storageBackend == "" {
+		rootPath, err = createUserFilesystemRoot(username)
+		if err != nil {
+			return 0, err
+		}
+		createdFilesystemRoot = true
+	}
+	cleanupRoot := func() {
+		if !createdFilesystemRoot { return }
+		baseAbs, absErr := filepath.Abs(getEnvOrDefault("BASE_FS_ROOT", "./data/fs"))
+		if absErr != nil { return }
+		base, openErr := os.OpenRoot(baseAbs)
+		if openErr != nil { return }
+		defer base.Close()
+		_ = base.Remove(username)
+	}
+
+	var id int
+	query := `INSERT INTO sftp_users
+		(display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
+		VALUES (?, ?, ?, ?, NULL, ?, ?, FALSE)`
+	if strings.EqualFold(s.dbType, "postgres") {
+		query = `INSERT INTO sftp_users
+			(display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
+			VALUES ($1, $2, $3, $4, NULL, $5, $6, FALSE) RETURNING id`
+		err = s.db.QueryRowContext(ctx, query, displayName, groupName, username, string(hash), rootPath, perms).Scan(&id)
+	} else {
+		var result sql.Result
+		result, err = s.db.ExecContext(ctx, query, displayName, groupName, username, string(hash), rootPath, perms)
+		if err == nil {
+			var lastID int64
+			lastID, err = result.LastInsertId()
+			id = int(lastID)
+		}
+	}
+	if err != nil {
+		cleanupRoot()
+		return 0, fmt.Errorf("create password account: %w", err)
+	}
+	if s.logger != nil {
+		s.logger.Infof("Administrative password account created: user_id=%d username=%s perms=%d", id, username, perms)
 	}
 	return id, nil
 }
