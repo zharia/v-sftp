@@ -35,7 +35,6 @@ type User struct {
 	Username     string
 	PasswordHash sql.NullString // bcrypt hash
 	PublicKey    sql.NullString
-	RootPath     string
 	Perms        Permission
 	Disabled     bool
 }
@@ -169,11 +168,11 @@ func (s *UserStore) FetchUserByUsername(ctx context.Context, username string) (*
     if strings.EqualFold(s.dbType, "postgres") {
         placeholder = "$1"
     }
-    query := fmt.Sprintf(`SELECT id, display_name, group_name, username, password_hash, public_key, root_path, perms, disabled FROM sftp_users WHERE username = %s`, placeholder)
+    query := fmt.Sprintf(`SELECT id, display_name, group_name, username, password_hash, public_key, perms, disabled WHERE username = %s`, placeholder)
 
     row := s.db.QueryRowContext(ctx, query, username)
     var user User
-    err := row.Scan(&user.ID, &user.DisplayName, &user.GroupName, &user.Username, &user.PasswordHash, &user.PublicKey, &user.RootPath, &user.Perms, &user.Disabled)
+    err := row.Scan(&user.ID, &user.DisplayName, &user.GroupName, &user.Username, &user.PasswordHash, &user.PublicKey, &user.Perms, &user.Disabled)
     if err != nil {
         s.logger.Errorf("Error fetching user: %v", err)
         return nil, err
@@ -314,17 +313,15 @@ func (s *UserStore) CreatePublicKeyUser(ctx context.Context, username, displayNa
 	_ = comment
 	storedKey := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 
-	rootPath := "couchbase://" + username
-
 	var id int
 	query := `INSERT INTO sftp_users
-		(display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
-		VALUES (?, ?, ?, NULL, ?, ?, ?, FALSE)`
+		(display_name, group_name, username, password_hash, public_key, perms, disabled)
+		VALUES (?, ?, ?, NULL, ?, ?, FALSE)`
 	if strings.EqualFold(s.dbType, "postgres") {
 		query = `INSERT INTO sftp_users
-			(display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
-			VALUES ($1, $2, $3, NULL, $4, $5, $6, FALSE) RETURNING id`
-		err = s.db.QueryRowContext(ctx, query, displayName, groupName, username, storedKey, rootPath, perms).Scan(&id)
+			(display_name, group_name, username, password_hash, public_key, perms, disabled)
+			VALUES ($1, $2, $3, NULL, $4, $5, FALSE) RETURNING id`
+		err = s.db.QueryRowContext(ctx, query, displayName, groupName, username, storedKey, perms).Scan(&id)
 	} else {
 		var result sql.Result
 		result, err = s.db.ExecContext(ctx, query, displayName, groupName, username, storedKey, rootPath, perms)
@@ -372,13 +369,13 @@ func (s *UserStore) CreatePasswordUser(ctx context.Context, username, displayNam
 
 	var id int
 	query := `INSERT INTO sftp_users
-		(display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
-		VALUES (?, ?, ?, ?, NULL, ?, ?, FALSE)`
+		(display_name, group_name, username, password_hash, public_key, perms, disabled)
+		VALUES (?, ?, ?, ?, NULL, ?, FALSE)`
 	if strings.EqualFold(s.dbType, "postgres") {
 		query = `INSERT INTO sftp_users
-			(display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
-			VALUES ($1, $2, $3, $4, NULL, $5, $6, FALSE) RETURNING id`
-		err = s.db.QueryRowContext(ctx, query, displayName, groupName, username, string(hash), rootPath, perms).Scan(&id)
+			(display_name, group_name, username, password_hash, public_key, perms, disabled)
+			VALUES ($1, $2, $3, $4, NULL, $5, FALSE) RETURNING id`
+		err = s.db.QueryRowContext(ctx, query, displayName, groupName, username, string(hash), perms).Scan(&id)
 	} else {
 		var result sql.Result
 		result, err = s.db.ExecContext(ctx, query, displayName, groupName, username, string(hash), rootPath, perms)
