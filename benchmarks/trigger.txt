@@ -5,3 +5,4 @@ Corrected reader slice arithmetic; rerun full benchmark and acceptance suite.
 Bounded 4 MiB contiguous blob coalescing implementation; run full comparative benchmark.
 Reused bounded coalescing buffer to avoid per-run allocations; benchmark latest implementation.
 Direct publication on Close now avoids the unsynced staging transaction; benchmark the combined data-path changes.
+Avoid scratch-buffer allocation for isolated random chunks; benchmark direct-close transaction and coalescing improvements together.
