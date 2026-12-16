@@ -987,7 +987,14 @@ func TestIndependentWriterConnectionsCommitConcurrently(t *testing.T) {
 	for i,writer:=range writers{
 		payloads[i]=bytes.Repeat([]byte{byte(i+1)},256*1024)
 		wg.Add(1)
-		go func(i int,writer *Writer){defer wg.Done();if n,err:=writer.WriteAt(payloads[i],0);err!=nil{errs<-err;return}else if n!=len(payloads[i]){errs<-io.ErrShortWrite;return};ready<-struct{}{};<-startClose;if err:=writer.Close();err!=nil{errs<-err}}(i,writer)
+		go func(i int,writer *Writer){
+			defer wg.Done()
+			n,writeErr:=writer.WriteAt(payloads[i],0)
+			if writeErr==nil&&n!=len(payloads[i]){writeErr=io.ErrShortWrite}
+			ready<-struct{}{};<-startClose
+			if writeErr!=nil{errs<-writeErr;if err:=writer.Abort();err!=nil{errs<-err};return}
+			if err:=writer.Close();err!=nil{errs<-err}
+		}(i,writer)
 	}
 	for i:=0;i<writersCount;i++{<-ready};close(startClose)
 	wg.Wait();close(errs);for err:=range errs{t.Fatal(err)}
