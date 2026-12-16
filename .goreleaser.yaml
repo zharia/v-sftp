@@ -52,7 +52,7 @@ nfpms:
       - src: man/v-sftp.1
         dst: /usr/share/man/man1/v-sftp.1
       - src: man/v-sftp-mount-couchbase-fuse.1
-        dst: /usr/share/man/man1/v-sftp-mount-db-fuse.1
+        dst: /usr/share/man/man1/v-sftp-mount-couchbase-fuse.1
     scripts:
       postinstall: packaging/postinstall.sh
       preremove: packaging/preremove.sh
