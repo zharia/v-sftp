@@ -229,6 +229,7 @@ int vs_cbl_reader_read(vs_cbl_reader *reader, uint64_t chunk_index, uint64_t off
     if (key_length <= 0 || (size_t)key_length >= sizeof(index_key)) return 0;
     FLSlice key = { index_key, (size_t)key_length };
     FLValue chunk_value = FLDict_Get(chunks, key);
+    if (!chunk_value) return 0;
     const CBLBlob *blob = FLValue_GetBlob(chunk_value);
     if (!blob) return 0;
     CBLError cbl_error = {0};
