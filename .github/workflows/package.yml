@@ -31,6 +31,8 @@ jobs:
         run: |
           sh -n packaging/postinstall.sh
           sh -n packaging/preremove.sh
+          bash -n scripts/v-sftp-backup.sh
+          bash -n scripts/v-sftp-restore.sh
       - name: Validate manual pages
         run: |
           sudo apt-get update
