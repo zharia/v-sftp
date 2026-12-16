@@ -1,5 +1,5 @@
 {
-  description = "v-sftp — self-hosted SFTP with filesystem and SQL-backed storage";
+  description = "v-sftp — self-hosted SFTP with Couchbase Lite document-and-blob storage";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
 
   outputs = { self, nixpkgs }:
@@ -21,12 +21,12 @@
             doCheck = true;
             postInstall = ''
               install -Dm644 ${self}/man/v-sftp.1 $out/share/man/man1/v-sftp.1
-              install -Dm644 ${self}/man/v-sftp-mount-db-fuse.1 $out/share/man/man1/v-sftp-mount-db-fuse.1
+              install -Dm644 ${self}/man/v-sftp-mount-couchbase-fuse.1 $out/share/man/man1/v-sftp-mount-db-fuse.1
               install -Dm644 ${self}/packaging/v-sftp.service $out/lib/systemd/system/v-sftp.service
               install -Dm644 ${self}/packaging/v-sftp.env.example $out/share/doc/v-sftp/v-sftp.env.example
             '';
             meta = with pkgs.lib; {
-              description = "Self-hosted SFTP server with filesystem and SQL-backed storage";
+              description = "Self-hosted SFTP server with Couchbase Lite filesystem and SQL account storage";
               homepage = "https://zharia.github.io/v-sftp/";
               license = licenses.mit;
               platforms = platforms.linux;
@@ -99,8 +99,8 @@
                   "DB_DSN=/var/lib/v-sftp/sftp.db"
                   "LISTEN_ADDR=${cfg.listenAddress}"
                   "HOST_KEY_PATH=/var/lib/v-sftp/host_key"
-                  "STORAGE_BACKEND=filesystem"
-                  "BASE_FS_ROOT=/var/lib/v-sftp/files"
+                  "STORAGE_DB_DIR=/var/lib/v-sftp/storage"
+                  "STORAGE_DB_NAME=v-sftp"
                   "LOG_PATH=/var/log/v-sftp/sftp.log"
                 ];
                 EnvironmentFile = lib.optional (cfg.environmentFile != null) cfg.environmentFile;
