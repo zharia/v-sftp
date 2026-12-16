@@ -25,7 +25,7 @@ The filesystem data plane is Couchbase Lite C exclusively. SQL remains only for 
 - [x] Verify open readers remain usable after unlink and replacement (Core CI #1166 passed).
 - [x] Exercise abort, process restart, and recovery of expired staged writes (Core CI #1166 passed).
 - [ ] Add failure-injection coverage for interrupted publication and native/database errors.
-- [ ] Verify lease expiry/reclamation cannot delete a live writer across concurrent processes. Do not claim multi-instance safety until this is demonstrated.
+- [x] Add periodic lease renewal for idle active writers and focused tests for new-file and replacement-writer lease refresh.\n- [ ] Verify lease expiry/reclamation cannot delete a live writer across concurrent processes; do not claim multi-instance safety until demonstrated.
 - [ ] Verify concurrent appends and writer close/write races under the race detector.
 - [ ] Confirm rename, remove, and replacement semantics with open readers and writers.
 
