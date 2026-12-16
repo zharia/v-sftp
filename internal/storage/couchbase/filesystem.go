@@ -511,7 +511,7 @@ func(w *Writer) writeAtLocked(p []byte,off int64)(int,error){
 	done:=0
 	for done<len(p){absolute:=off+int64(done);idx:=absolute/chunkSize;within:=int(absolute%chunkSize);n:=chunkSize-within;if n>len(p)-done{n=len(p)-done}
 		buf:=w.dirty[idx];if buf==nil{var err error;buf,err=w.readChunk(idx);if err!=nil{return done,err};w.dirty[idx]=buf}
-		copy(buf[within:within+n],p[done:done+int64(n)]);done+=n
+		copy(buf[within:within+n],p[done:done+n]);done+=n
 	}
 	if end:=off+int64(done);end>w.size{w.size=end}
 	if done>0{w.stageValid=false}
