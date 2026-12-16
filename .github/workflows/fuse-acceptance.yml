@@ -3,11 +3,6 @@ name: Kernel-mounted FUSE acceptance
 on:
   push:
     branches: [main, workstream/storage-adapter]
-    paths:
-      - "fuse_couchbase_linux.go"
-      - "fuse_kernel_acceptance_linux_test.go"
-      - "internal/storage/**"
-      - ".github/workflows/fuse-acceptance.yml"
   workflow_dispatch: {}
 
 permissions:
