@@ -377,3 +377,48 @@ func TestFailedPublicationConflictKeepsPreviousRevision(t *testing.T) {
 	if err := writer.Abort(); err != nil { t.Fatal(err) }
 }
 
+func TestActiveWriterLeaseRefreshProtectsNewAndReplacementStages(t *testing.T) {
+	engine,err:=Open(t.TempDir(),"writer-lease-refresh")
+	if err!=nil{t.Fatal(err)}
+	defer engine.Close()
+	ctx:=context.Background()
+	fs:=engine.ForUser(92)
+	if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
+
+	assertRenewed:=func(t *testing.T,w *Writer){
+		t.Helper()
+		if err:=engine.transact(func()error{
+			if w.newFile {
+				parent,ok,err:=fs.get(fs.docID(w.parentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
+				reservation:=parent.Reservations[w.name]
+				reservation.Expires=1
+				parent.Reservations[w.name]=reservation
+				return fs.put(fs.docID(parent.ID),parent)
+			}
+			current,ok,err:=fs.get(fs.nodeID(w.nodeID));if err!=nil{return err};if !ok{return os.ErrNotExist}
+			current.Writer.Expires=1
+			return fs.put(fs.nodeID(current.ID),current)
+		});err!=nil{t.Fatal(err)}
+		if err:=w.refreshLease();err!=nil{t.Fatalf("refresh lease: %v",err)}
+		var expires int64
+		if err:=engine.read(func()error{
+			if w.newFile{parent,ok,err:=fs.get(fs.docID(w.parentID));if err!=nil{return err};if !ok{return os.ErrNotExist};expires=parent.Reservations[w.name].Expires;return nil}
+			current,ok,err:=fs.get(fs.nodeID(w.nodeID));if err!=nil{return err};if !ok{return os.ErrNotExist};expires=current.Writer.Expires;return nil
+		});err!=nil{t.Fatal(err)}
+		if expires<=time.Now().UnixNano(){t.Fatalf("lease was not renewed: expiry=%d",expires)}
+		if err:=w.Abort();err!=nil{t.Fatal(err)}
+	}
+
+	newWriter,err:=fs.BeginWrite(ctx,"new-stage.bin",storage.WriteOptions{Mode:0600})
+	if err!=nil{t.Fatal(err)}
+	assertRenewed(t,newWriter.(*Writer))
+
+	seed,err:=fs.BeginWrite(ctx,"existing-stage.bin",storage.WriteOptions{Mode:0600})
+	if err!=nil{t.Fatal(err)}
+	if _,err:=seed.WriteAt([]byte("committed"),0);err!=nil{t.Fatal(err)}
+	if err:=seed.Close();err!=nil{t.Fatal(err)}
+	replacement,err:=fs.BeginWrite(ctx,"existing-stage.bin",storage.WriteOptions{PreserveExisting:true})
+	if err!=nil{t.Fatal(err)}
+	assertRenewed(t,replacement.(*Writer))
+}
+
