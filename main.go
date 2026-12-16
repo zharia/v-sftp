@@ -108,7 +108,7 @@ func main() {
 	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
 		log.Fatalf("Error loading .env file: %v", err)
 	}
-	if len(os.Args) > 1 && os.Args[1] != "tui" && os.Args[1] != "mount-db-fuse" {
+	if len(os.Args) > 1 && os.Args[1] != "tui" && os.Args[1] != "mount-db-fuse" && os.Args[1] != "mount-couchbase-fuse" {
 		os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if len(os.Args) == 2 && os.Args[1] == "tui" {
@@ -124,6 +124,15 @@ func main() {
 		if err := runDatabaseFuse(store, os.Args[2], os.Args[3]); err != nil {
 			log.Fatalf("FUSE mount failed: %v", err)
 		}
+		return
+	}
+	if len(os.Args) == 4 && os.Args[1] == "mount-couchbase-fuse" {
+		store := NewUserStore(getEnvOrDefault("DB_DSN", "./data/sftp.db"))
+		defer store.db.Close()
+		engine, err := couchbasestorage.Open(getEnvOrDefault("STORAGE_DB_DIR", "./data/storage"), getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
+		if err != nil { log.Fatalf("Couchbase Lite open failed: %v", err) }
+		defer engine.Close()
+		if err := runCouchbaseFuse(store, engine, os.Args[2], os.Args[3]); err != nil { log.Fatalf("FUSE mount failed: %v", err) }
 		return
 	}
 	logger, err := initLogger()
