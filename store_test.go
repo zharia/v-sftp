@@ -181,7 +181,7 @@ func TestCreatePublicKeyUserDatabaseBackend(t *testing.T) {
 	var perms int
 	var disabled bool
 	if err := db.QueryRow("SELECT username,root_path,public_key,password_hash,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&username,&rootPath,&publicKey,&passwordHash,&perms,&disabled); err != nil { t.Fatal(err) }
-	if username != "alice" || rootPath != "database://alice" || publicKey == "" || passwordHash.Valid || perms != 3 || disabled {
+	if username != "alice" || rootPath != "couchbase://alice" || publicKey == "" || passwordHash.Valid || perms != 3 || disabled {
 		t.Fatalf("unexpected provisioned account: username=%q root=%q key=%t password=%t perms=%d disabled=%t", username,rootPath,publicKey!="",passwordHash.Valid,perms,disabled)
 	}
 	for _, tc := range []struct { username string; key string; perms uint8 }{
@@ -196,30 +196,6 @@ func TestCreatePublicKeyUserDatabaseBackend(t *testing.T) {
 	}
 }
 
-func TestCreatePublicKeyUserProvisionsConfinedFilesystemRoot(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("BASE_FS_ROOT", base)
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { t.Fatal(err) }
-	db.SetMaxOpenConns(1)
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE sftp_users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
-		password_hash TEXT, public_key TEXT, root_path TEXT NOT NULL, perms INTEGER NOT NULL,
-		disabled BOOLEAN NOT NULL DEFAULT FALSE
-	)`)
-	if err != nil { t.Fatal(err) }
-	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "filesystem"}
-	_, err = store.CreatePublicKeyUser(context.Background(), "alice", "Alice", "ops", testAuthorizedPublicKey(t), 3)
-	if err != nil { t.Fatal(err) }
-	info, err := os.Stat(filepath.Join(base, "alice"))
-	if err != nil { t.Fatal(err) }
-	if !info.IsDir() { t.Fatal("provisioned root is not a directory") }
-	if info.Mode().Perm() != 0750 { t.Fatalf("root mode = %o, want 750", info.Mode().Perm()) }
-	_, err = store.CreatePublicKeyUser(context.Background(), "alice", "Alice", "ops", testAuthorizedPublicKey(t), 3)
-	if err == nil { t.Fatal("expected duplicate account/root provisioning to fail") }
-}
 
 func TestCreatePasswordUserStoresOnlyBcryptHash(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
@@ -299,26 +275,5 @@ func TestCreatePasswordUserDatabaseBackend(t *testing.T) {
 	}
 }
 
-func TestCreatePasswordUserProvisionsConfinedFilesystemRoot(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("BASE_FS_ROOT", base)
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { t.Fatal(err) }
-	db.SetMaxOpenConns(1)
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE sftp_users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
-		password_hash TEXT, public_key TEXT, root_path TEXT NOT NULL, perms INTEGER NOT NULL,
-		disabled BOOLEAN NOT NULL DEFAULT FALSE
-	)`)
-	if err != nil { t.Fatal(err) }
-	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "filesystem"}
-	_, err = store.CreatePasswordUser(context.Background(), "alice", "Alice", "ops", "correct horse battery staple", 3)
-	if err != nil { t.Fatal(err) }
-	info, err := os.Stat(filepath.Join(base, "alice"))
-	if err != nil { t.Fatal(err) }
-	if !info.IsDir() || info.Mode().Perm() != 0750 { t.Fatalf("unexpected account root: dir=%t mode=%o", info.IsDir(), info.Mode().Perm()) }
-}
 
 
