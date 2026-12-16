@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"io"
 	"syscall"
 	"testing"
 
@@ -24,13 +23,18 @@ func TestCouchbaseFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
 
 	user := &User{ID:71, Username:"shared-adapter", Perms:PermRead|PermList|PermWrite|PermDelete}
 	sftpHandler := &SftpHandler{user:user, fs:filesystem}
-	fuseRoot := &couchbaseFuseNode{store:filesystem, name:"", perms:user.Perms}
 
-	// Publish through the FUSE adapter, then read through the SFTP handler.
+	// Seed a database node, then exercise FUSE's actual random-access writer.
+	seed, err := filesystem.BeginWrite(ctx, "from-fuse.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := seed.WriteAt([]byte("seed"), 0); err != nil { t.Fatal(err) }
+	if err := seed.Close(); err != nil { t.Fatal(err) }
+
+	fuseFile := &couchbaseFuseNode{store:filesystem, name:"from-fuse.bin", perms:user.Perms}
+	fh, _, errno := fuseFile.Open(ctx, uint32(syscall.O_RDWR))
+	if errno != 0 { t.Fatalf("FUSE Open for write: %v", errno) }
+	fuseHandle := fh.(*couchbaseFuseHandle)
 	fusePayload := []byte("written through FUSE adapter")
-	_, handle, _, errno := fuseRoot.Create(ctx, "from-fuse.bin", uint32(syscall.O_EXCL), 0600, &fuse.EntryOut{})
-	if errno != 0 { t.Fatalf("FUSE Create: %v", errno) }
-	fuseHandle := handle.(*couchbaseFuseHandle)
 	if n, errno := fuseHandle.Write(ctx, fusePayload, 0); errno != 0 || int(n) != len(fusePayload) {
 		t.Fatalf("FUSE Write: n=%d errno=%v", n, errno)
 	}
@@ -38,26 +42,27 @@ func TestCouchbaseFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
 	if errno := fuseHandle.Release(ctx); errno != 0 { t.Fatalf("FUSE Release: %v", errno) }
 
 	sftpReader, err := sftpHandler.Fileread(&sftp.Request{Filepath:"from-fuse.bin"})
-	if err != nil { t.Fatalf("SFTP read FUSE-created file: %v", err) }
+	if err != nil { t.Fatalf("SFTP read FUSE-written file: %v", err) }
 	got := make([]byte, len(fusePayload))
 	if n, err := sftpReader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("SFTP read: n=%d err=%v", n, err) }
 	if !bytes.Equal(got, fusePayload) { t.Fatalf("SFTP observed %q, want %q", got, fusePayload) }
-	if closer, ok := sftpReader.(io.Closer); ok { _ = closer.Close() }
+	if closer, ok := sftpReader.(interface{ Close() error }); ok { _ = closer.Close() }
 
-	// Publish through the SFTP handler, then open the same document through FUSE.
+	// Publish through SFTP and open the same document through FUSE.
 	sftpPayload := []byte("written through SFTP handler")
 	writer, err := sftpHandler.openWriter(&sftp.Request{Filepath:"from-sftp.bin"}, sftp.FileOpenFlags{Write:true, Creat:true})
 	if err != nil { t.Fatalf("SFTP open writer: %v", err) }
 	if n, err := writer.WriteAt(sftpPayload, 0); err != nil || n != len(sftpPayload) { t.Fatalf("SFTP write: n=%d err=%v", n, err) }
 	if err := writer.Close(); err != nil { t.Fatalf("SFTP close: %v", err) }
 
-	fuseFile := &couchbaseFuseNode{store:filesystem, name:"from-sftp.bin", perms:user.Perms}
-	fh, _, errno := fuseFile.Open(ctx, uint32(syscall.O_RDONLY))
+	fuseReaderNode := &couchbaseFuseNode{store:filesystem, name:"from-sftp.bin", perms:user.Perms}
+	fh, _, errno = fuseReaderNode.Open(ctx, uint32(syscall.O_RDONLY))
 	if errno != 0 { t.Fatalf("FUSE Open SFTP-created file: %v", errno) }
-	opened := fh.(*couchbaseFuseHandle)
-	defer opened.reader.Close()
+	readerHandle := fh.(*couchbaseFuseHandle)
+	defer readerHandle.reader.Close()
 	got = make([]byte, len(sftpPayload))
-	if n, err := opened.reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("FUSE reader: n=%d err=%v", n, err) }
-	if !bytes.Equal(got, sftpPayload) { t.Fatalf("FUSE observed %q, want %q", got, sftpPayload) }
-
+	result, errno := readerHandle.Read(ctx, got, 0)
+	if errno != 0 { t.Fatalf("FUSE Read: %v", errno) }
+	if !bytes.Equal(result.Bytes(nil), sftpPayload) { t.Fatalf("FUSE observed %q, want %q", result.Bytes(nil), sftpPayload) }
+	_ = fuse.AttrOut{}
 }
