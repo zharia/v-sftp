@@ -52,7 +52,7 @@ However, `Reader.ReadAt`, writer read paths, and native reader close currently c
 
 ### 5. Redundant stage-document writes
 
-`Writer.Close` unconditionally calls `syncLocked`, even when the writer has already successfully synced the exact current snapshot. That rewrites the stage document and renews the lease immediately before publication. A stage-validity guard has now been added so an unchanged successful Sync is reused rather than written again.
+`Writer.Close` unconditionally calls `syncLocked`, even when the writer has already successfully synced the exact current snapshot. That rewrites the stage document and renews the lease immediately before publication. A stage-validity guard reuses an unchanged successful Sync. Ordinary Close now coalesces dirty chunks and publishes the file directly in one transaction, avoiding a staging-document write and a second fullSync commit. Explicit Sync still persists a stage document for its durability/recovery semantics.
 
 ### 6. Reader and writer error handling can conceal damaged data
 
