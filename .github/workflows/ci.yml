@@ -5,7 +5,6 @@ on:
     branches:
       - main
       - development
-      - workstream/sqlite-vfs
       - workstream/admin-tui
       - workstream/storage-adapter
   workflow_dispatch: {}
@@ -14,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: core-ci-${{ github.ref }}
+  group: core-ci-v2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -34,7 +33,6 @@ jobs:
           cache-dependency-path: go.sum
 
       - uses: ./.github/actions/setup-couchbase-lite
-
 
       - name: Download modules
         run: go mod download
