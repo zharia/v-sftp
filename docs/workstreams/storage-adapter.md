@@ -50,7 +50,7 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Implement Couchbase Lite document/blob filesystem adapter.
 - [x] Route SFTP and Linux FUSE through the storage contract.
 - [x] Remove SQL filesystem schema, runtime implementation, staging tables and migration machinery.
-- [x] Add focused sparse extension, truncate/re-extend, stable-reader-after-unlink, and expired replacement-writer recovery tests (CI verification pending).
+- [x] Add focused sparse extension, truncate/re-extend, stable-reader-after-unlink, and expired replacement-writer recovery tests; core CI #1166 passed on 2728bc61dac9.
 - [ ] Complete remaining storage-contract conformance and concurrency tests.
 - [ ] Verify crash recovery, durability and reader lifecycle.
 - [ ] Verify SFTP and FUSE interoperability against the same Couchbase database.
