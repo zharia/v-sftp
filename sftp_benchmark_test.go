@@ -228,7 +228,7 @@ func BenchmarkSFTPAppend(b *testing.B) {
 func BenchmarkSFTPConcurrentUpload(b *testing.B) {
 	server:=startSFTPBenchmarkServer(b)
 	payload:=benchmarkPayload(64<<10)
-	if err:=func()error{_,client:=server.client(b);defer client.Close();return client.Mkdir("parallel")}();err!=nil{b.Fatal(err)}
+	if err:=func()error{sshClient,client:=server.client(b);defer sshClient.Close();defer client.Close();return client.Mkdir("parallel")}();err!=nil{b.Fatal(err)}
 	var sequence atomic.Uint64
 	b.SetBytes(int64(len(payload)));b.ReportAllocs();b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB){
