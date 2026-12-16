@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	"github.com/hanwen/go-fuse/v2/fuse"
 	"github.com/pkg/sftp"
 )
 
