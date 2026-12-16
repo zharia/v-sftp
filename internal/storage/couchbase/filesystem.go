@@ -406,6 +406,7 @@ type Writer struct{
 
 func(w *Writer) readChunk(index int64)([]byte,error){
 	chunk:=make([]byte,chunkSize)
+	if _,present:=w.chunks[uint64(index)];!present{return chunk,nil}
 	if w.stageReader!=nil {_,err:=w.stageReader.ReadChunk(uint64(index),0,chunk);if err==nil{return chunk,nil}}
 	if w.baseReader!=nil {_,err:=w.baseReader.ReadChunk(uint64(index),0,chunk);if err!=nil{return nil,err}}
 	return chunk,nil
@@ -433,7 +434,7 @@ func(w *Writer) ReadAt(p []byte,off int64)(int,error){
 	w.mu.Lock();defer w.mu.Unlock();if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=w.size{return 0,io.EOF}
 	want:=int64(len(p));if rem:=w.size-off;want>rem{want=rem};clear(p[:want]);done:=int64(0)
 	for done<want{absolute:=off+done;idx:=absolute/chunkSize;within:=int(absolute%chunkSize);amount:=int64(chunkSize-within);if amount>want-done{amount=want-done}
-		if dirty:=w.dirty[idx];dirty!=nil{copy(p[done:done+amount],dirty[within:within+int(amount)])}else if w.stageReader!=nil{_,err:=w.stageReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount]);if err!=nil{return int(done),err}}else if w.baseReader!=nil{_,err:=w.baseReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount]);if err!=nil{return int(done),err}}
+		if dirty:=w.dirty[idx];dirty!=nil{copy(p[done:done+amount],dirty[within:within+int(amount)])}else if _,present:=w.chunks[uint64(idx)];present{if w.stageReader!=nil{_,err:=w.stageReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount]);if err!=nil{return int(done),err}}else if w.baseReader!=nil{_,err:=w.baseReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount]);if err!=nil{return int(done),err}}}
 		done+=amount
 	}
 	if done<int64(len(p)){return int(done),io.EOF};return int(done),nil
