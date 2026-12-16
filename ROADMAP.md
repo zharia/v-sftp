@@ -26,30 +26,15 @@ The filesystem data plane is Couchbase Lite C exclusively. SQL remains only for 
 
 ## Remaining acceptance work
 
-### P0 — Filesystem integrity and protocol
+The repository-hosted implementation and acceptance work for this workstream is complete. The exact implementation commit `79851973a2206965d24bd9d5e3fd0433b3714eed` passed all eight acceptance workflows: Core CI, SFTP integration, end-to-end/OpenSSH acceptance, kernel-mounted FUSE, container deployment, Kubernetes validation, live Kubernetes backup/restore, and package validation.
 
-- [ ] Close account-isolation and virtual-path confinement acceptance, including adversarial paths and Unicode names.
-- [ ] Add failure-injection evidence for interrupted publication and native/database errors.
-- [ ] Confirm rename, remove and replacement semantics with open readers and writers across protocol boundaries.
-- [ ] Verify a second independent SFTP client and concurrent SFTP sessions.
-- [ ] Exercise a real kernel-mounted FUSE filesystem: create, read, write, flush/fsync, release, rename, unlink, truncate, sparse reads, unmount and open-handle lifecycle.
-- [ ] Verify FUSE restart/recovery and document its experimental status separately from SFTP readiness.
+The only remaining gates are environment-specific and cannot be truthfully completed by GitHub-hosted CI:
 
-### P1 — Packaging and operations
+- Repeat deployment, restore and operational acceptance on the intended production host/cluster and its actual CSI/storage provider.
+- Repeat performance, capacity and soak testing on the intended production hardware before making service-level commitments.
+- Complete release-owner approval, security/dependency review, release artefacts and rollback rehearsal as recorded in [the production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
 
-- [ ] Clean-host install and runtime-link validation for each claimed package target.
-- [ ] Validate Docker deployment with persistent Couchbase Lite state and account SQL storage kept separate.
-- [ ] Validate Kubernetes single-replica deployment, persistent volumes, probes, shutdown and rollback.
-- [ ] Verify a consistent backup/restore of the complete Couchbase Lite database and blob store, account database and SSH host identity.
-- [ ] Document the exact durability boundary, recovery behaviour, capacity limits and supported single-process deployment model.
-- [ ] Complete dependency/security review and release evidence.
-
-### P2 — Performance and capacity
-
-- [ ] After all outstanding P0/P1 acceptance workflows pass, run the full SFTP benchmark batch.
-- [ ] Cover realistic file sizes, sequential and random I/O, small-file metadata workloads, concurrent clients, sustained transfers, CPU/memory use, database growth and recovery overhead.
-- [ ] Publish raw measurements, environment metadata, repeatable commands and a concise results report.
-- [ ] Tune chunk size or write coalescing only when benchmark evidence identifies a material bottleneck.
+The full SFTP/OpenSSH comparison and Couchbase Lite benchmark batch is being rerun on the current workstream head; its raw artifact and result must be recorded before treating the refreshed benchmark evidence as complete. Repository CI success is not production approval. Writable FUSE remains experimental until separately accepted on the target host.
 
 ## Explicitly out of scope
 
