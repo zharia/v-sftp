@@ -324,7 +324,7 @@ func (s *UserStore) CreatePublicKeyUser(ctx context.Context, username, displayNa
 		err = s.db.QueryRowContext(ctx, query, displayName, groupName, username, storedKey, perms).Scan(&id)
 	} else {
 		var result sql.Result
-		result, err = s.db.ExecContext(ctx, query, displayName, groupName, username, storedKey, rootPath, perms)
+		result, err = s.db.ExecContext(ctx, query, displayName, groupName, username, storedKey, perms)
 		if err == nil {
 			var lastID int64
 			lastID, err = result.LastInsertId()
@@ -365,8 +365,6 @@ func (s *UserStore) CreatePasswordUser(ctx context.Context, username, displayNam
 		return 0, fmt.Errorf("hash account password: %w", err)
 	}
 
-	rootPath := "couchbase://" + username
-
 	var id int
 	query := `INSERT INTO sftp_users
 		(display_name, group_name, username, password_hash, public_key, perms, disabled)
@@ -378,7 +376,7 @@ func (s *UserStore) CreatePasswordUser(ctx context.Context, username, displayNam
 		err = s.db.QueryRowContext(ctx, query, displayName, groupName, username, string(hash), perms).Scan(&id)
 	} else {
 		var result sql.Result
-		result, err = s.db.ExecContext(ctx, query, displayName, groupName, username, string(hash), rootPath, perms)
+		result, err = s.db.ExecContext(ctx, query, displayName, groupName, username, string(hash), perms)
 		if err == nil {
 			var lastID int64
 			lastID, err = result.LastInsertId()
