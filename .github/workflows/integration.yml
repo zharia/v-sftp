@@ -2,7 +2,7 @@ name: Integration tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, workstream/storage-adapter]
   schedule:
     - cron: "17 3 * * 2"
   workflow_dispatch: {}
