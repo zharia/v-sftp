@@ -88,7 +88,7 @@ type abortOnDisconnectConn struct {
 
 func (c *abortOnDisconnectConn) Read(p []byte) (int, error) {
 	n, err := c.ReadWriteCloser.Read(p)
-	if err != nil { c.once.Do(c.handler.abortOpenWriters) }
+	if err != nil && n == 0 { c.once.Do(c.handler.abortOpenWriters) }
 	return n, err
 }
 
