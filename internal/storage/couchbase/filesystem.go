@@ -27,6 +27,20 @@ const chunkSize = 32 * 1024
 const maxBlobRunSize = 16 * 1024 * 1024
 const maxBlobRunChunks = maxBlobRunSize / chunkSize
 const blobStreamBufferSize = 1024 * 1024
+
+var chunkBufferPool = sync.Pool{New:func()any{return make([]byte,chunkSize)}}
+var blobStreamBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamBufferSize)}}
+
+func acquireChunkBuffer()[]byte{
+	buffer:=chunkBufferPool.Get().([]byte)[:chunkSize]
+	clear(buffer)
+	return buffer
+}
+func releaseChunkBuffer(buffer []byte){
+	if cap(buffer)!=chunkSize{return}
+	clear(buffer)
+	chunkBufferPool.Put(buffer[:chunkSize])
+}
 const writerLease = 24 * time.Hour
 
 const writerDBPoolSize = 4
@@ -683,16 +697,19 @@ func(w *Writer) setPath(parentID,name,key string) {
 }
 
 func(w *Writer) readChunk(index int64)([]byte,error){
-	chunk:=make([]byte,chunkSize)
+	chunk:=acquireChunkBuffer()
 	if !hasStoredChunk(w.chunks,w.extents,uint64(index)){return chunk,nil}
 	if w.stageReader!=nil{
-		n,err:=w.stageReader.ReadChunk(uint64(index),0,chunk);if err!=nil{return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
-		if n!=len(chunk){return nil,io.ErrUnexpectedEOF};return chunk,nil
+		n,err:=w.stageReader.ReadChunk(uint64(index),0,chunk)
+		if err!=nil{releaseChunkBuffer(chunk);return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
+		if n!=len(chunk){releaseChunkBuffer(chunk);return nil,io.ErrUnexpectedEOF};return chunk,nil
 	}
 	if w.baseReader!=nil{
-		n,err:=w.baseReader.ReadChunk(uint64(index),0,chunk);if err!=nil{return nil,fmt.Errorf("read base chunk %d: %w",index,err)}
-		if n!=len(chunk){return nil,io.ErrUnexpectedEOF};return chunk,nil
+		n,err:=w.baseReader.ReadChunk(uint64(index),0,chunk)
+		if err!=nil{releaseChunkBuffer(chunk);return nil,fmt.Errorf("read base chunk %d: %w",index,err)}
+		if n!=len(chunk){releaseChunkBuffer(chunk);return nil,io.ErrUnexpectedEOF};return chunk,nil
 	}
+	releaseChunkBuffer(chunk)
 	return nil,fmt.Errorf("chunk %d is referenced but no backing reader is available",index)
 }
 
@@ -815,7 +832,10 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database)error{
 	}
 	return nil
 }
-func(w *Writer) clearDirtyChunksLocked(){w.dirty=make(map[int64][]byte)}
+func(w *Writer) clearDirtyChunksLocked(){
+	for _,chunk:=range w.dirty{releaseChunkBuffer(chunk)}
+	w.dirty=make(map[int64][]byte)
+}
 
 func(w *Writer) syncLocked()error{
 	if w.closed{return os.ErrClosed}
