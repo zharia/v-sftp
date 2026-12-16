@@ -9,6 +9,14 @@ runs:
         set -euo pipefail
         curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb
         sudo dpkg -i couchbase-release-1.0-noarch.deb
+        # GitHub-hosted Ubuntu images may carry the Microsoft feed, which can
+        # return transient 403s unrelated to this build. It is not required
+        # for Couchbase Lite or this project; isolate it from apt resolution.
+        for source in /etc/apt/sources.list.d/*; do
+          if [ -f "$source" ] && grep -q 'packages.microsoft.com' "$source"; then
+            sudo mv "$source" "$source.disabled"
+          fi
+        done
         sudo apt-get update
         sudo apt-get install -y libcblite-community=4.1.3-2 libcblite-dev-community=4.1.3-2
         rm -f couchbase-release-1.0-noarch.deb
