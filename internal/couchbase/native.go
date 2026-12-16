@@ -24,6 +24,11 @@ type Reader struct {
 	handle *C.vs_cbl_reader
 }
 
+type BlobWriter struct {
+	db *Database
+	handle *C.vs_cbl_blob_writer
+}
+
 func nativeError(buf *[1024]C.char) error {
 	message := C.GoString(&buf[0])
 	if message == "" {
@@ -138,6 +143,43 @@ func (db *Database) CreateBlob(data []byte) ([]byte, error) {
 	defer C.vs_cbl_free(unsafe.Pointer(output))
 	runtime.KeepAlive(data)
 	return C.GoBytes(unsafe.Pointer(output), C.int(outputLen)), nil
+}
+
+func (db *Database) NewBlobWriter() (*BlobWriter, error) {
+	var handle *C.vs_cbl_blob_writer
+	var message [1024]C.char
+	if C.vs_cbl_blob_writer_open(db.handle, &handle, &message[0], C.size_t(len(message))) != 0 {
+		return nil, nativeError(&message)
+	}
+	return &BlobWriter{db:db,handle:handle},nil
+}
+
+func (w *BlobWriter) Write(data []byte) error {
+	if w==nil||w.handle==nil{return errors.New("Couchbase Lite blob writer is closed")}
+	var ptr unsafe.Pointer
+	if len(data)>0{ptr=unsafe.Pointer(&data[0])}
+	var message [1024]C.char
+	if C.vs_cbl_blob_writer_write(w.handle,ptr,C.size_t(len(data)),&message[0],C.size_t(len(message)))!=0{return nativeError(&message)}
+	runtime.KeepAlive(data)
+	return nil
+}
+
+func (w *BlobWriter) Finish() ([]byte,error) {
+	if w==nil||w.handle==nil||w.db==nil{return nil,errors.New("Couchbase Lite blob writer is closed")}
+	var output *C.char
+	var outputLen C.size_t
+	var message [1024]C.char
+	handle:=w.handle
+	w.handle=nil
+	if C.vs_cbl_blob_writer_finish(w.db.handle,handle,&output,&outputLen,&message[0],C.size_t(len(message)))!=0{return nil,nativeError(&message)}
+	defer C.vs_cbl_free(unsafe.Pointer(output))
+	return C.GoBytes(unsafe.Pointer(output),C.int(outputLen)),nil
+}
+
+func (w *BlobWriter) Close() {
+	if w==nil||w.handle==nil{return}
+	C.vs_cbl_blob_writer_close(w.handle)
+	w.handle=nil
 }
 
 func (db *Database) OpenReader(id string) (*Reader, []byte, bool, error) {
