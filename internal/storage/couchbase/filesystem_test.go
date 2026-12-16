@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -420,5 +422,41 @@ func TestActiveWriterLeaseRefreshProtectsNewAndReplacementStages(t *testing.T) {
 	replacement,err:=fs.BeginWrite(ctx,"existing-stage.bin",storage.WriteOptions{PreserveExisting:true})
 	if err!=nil{t.Fatal(err)}
 	assertRenewed(t,replacement.(*Writer))
+}
+
+func TestConcurrentAppendPublishesEveryRecordExactlyOnce(t *testing.T) {
+	engine,err:=Open(t.TempDir(),"concurrent-append")
+	if err!=nil{t.Fatal(err)}
+	defer engine.Close()
+	ctx:=context.Background()
+	fs:=engine.ForUser(93)
+	if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
+	writer,err:=fs.BeginWrite(ctx,"append.log",storage.WriteOptions{Mode:0600})
+	if err!=nil{t.Fatal(err)}
+	const count=48
+	var wg sync.WaitGroup
+	errs:=make(chan error,count)
+	for i:=0;i<count;i++{
+		wg.Add(1)
+		go func(value int){
+			defer wg.Done()
+			record:=[]byte(fmt.Sprintf("%02d|",value))
+			n,err:=writer.Append(record)
+			if err!=nil{errs<-err;return}
+			if n!=len(record){errs<-io.ErrShortWrite}
+		}(i)
+	}
+	wg.Wait();close(errs)
+	for err:=range errs{t.Fatal(err)}
+	if err:=writer.Close();err!=nil{t.Fatal(err)}
+	reader,err:=fs.Read(ctx,"append.log")
+	if err!=nil{t.Fatal(err)}
+	defer reader.Close()
+	got:=make([]byte,count*3)
+	if n,err:=reader.ReadAt(got,0);err!=nil||n!=len(got){t.Fatalf("read append log: n=%d err=%v",n,err)}
+	seen:=map[string]int{}
+	for _,record:=range bytes.Split(got,[]byte("|")){if len(record)>0{seen[string(record)]++}}
+	if len(seen)!=count{t.Fatalf("got %d distinct records, want %d: %q",len(seen),count,got)}
+	for i:=0;i<count;i++{key:=fmt.Sprintf("%02d",i);if seen[key]!=1{t.Fatalf("record %s occurred %d times",key,seen[key])}}
 }
 
