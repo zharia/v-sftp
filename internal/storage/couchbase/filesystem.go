@@ -56,10 +56,89 @@ type node struct {
 	ChangeTime int64 `json:"changeTime"`
 	Revision uint64 `json:"revision"`
 	Chunks map[uint64]json.RawMessage `json:"chunks,omitempty"`
+	Extents []blobExtent `json:"extents,omitempty"`
 	Children map[string]string `json:"children,omitempty"`
 	Reservations map[string]writerReservation `json:"reservations,omitempty"`
 	Writer *writerReservation `json:"writer,omitempty"`
 }
+type blobExtent struct {
+	Start uint64 `json:"start"`
+	Count uint64 `json:"count"`
+	Blob json.RawMessage `json:"blob"`
+	Offset int64 `json:"offset,omitempty"`
+}
+
+func findBlobExtent(extents []blobExtent, index uint64) (blobExtent, bool) {
+	i := sort.Search(len(extents), func(i int) bool { return extents[i].Start+extents[i].Count > index })
+	if i < len(extents) && extents[i].Start <= index { return extents[i], true }
+	return blobExtent{}, false
+}
+
+func hasStoredChunk(chunks map[uint64]json.RawMessage, extents []blobExtent, index uint64) bool {
+	if _, ok := chunks[index]; ok { return true }
+	_, ok := findBlobExtent(extents, index)
+	return ok
+}
+
+func storedChunkSpan(extents []blobExtent, index, within uint64) int64 {
+	if extent, ok := findBlobExtent(extents, index); ok {
+		remaining := extent.Count - (index - extent.Start)
+		return int64(remaining)*chunkSize - int64(within)
+	}
+	return int64(chunkSize) - int64(within)
+}
+
+func nextStoredChunk(chunks map[uint64]json.RawMessage, extents []blobExtent, dirty map[int64][]byte, index uint64) (uint64, bool) {
+	next := ^uint64(0)
+	found := false
+	for candidate := range chunks {
+		if candidate > index && (!found || candidate < next) { next, found = candidate, true }
+	}
+	for candidate := range dirty {
+		if candidate >= 0 && uint64(candidate) > index && (!found || uint64(candidate) < next) { next, found = uint64(candidate), true }
+	}
+	i := sort.Search(len(extents), func(i int) bool { return extents[i].Start > index })
+	if i < len(extents) && (!found || extents[i].Start < next) { next, found = extents[i].Start, true }
+	return next, found
+}
+
+func truncateExtents(extents []blobExtent, keep uint64) []blobExtent {
+	out := make([]blobExtent, 0, len(extents))
+	for _, extent := range extents {
+		if extent.Start >= keep { continue }
+		end := extent.Start + extent.Count
+		if end > keep { extent.Count = keep - extent.Start }
+		if extent.Count > 0 { out = append(out, extent) }
+	}
+	return out
+}
+
+func replaceExtentRange(extents []blobExtent, start, count uint64, replacement blobExtent) []blobExtent {
+	if count == 0 { return extents }
+	end := start + count
+	out := make([]blobExtent, 0, len(extents)+1)
+	for _, extent := range extents {
+		extentEnd := extent.Start + extent.Count
+		if extentEnd <= start || extent.Start >= end { out = append(out, extent); continue }
+		if extent.Start < start {
+			left := extent
+			left.Count = start - extent.Start
+			out = append(out, left)
+		}
+		if extentEnd > end {
+			right := extent
+			delta := end - extent.Start
+			right.Start = end
+			right.Count = extentEnd - end
+			right.Offset += int64(delta) * chunkSize
+			out = append(out, right)
+		}
+	}
+	out = append(out, replacement)
+	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
+	return out
+}
+
 
 type writerReservation struct {
 	ID string `json:"id"`
@@ -358,29 +437,34 @@ func (f *Filesystem) Read(ctx context.Context,name string)(storage.Reader,error)
 		n,e:=f.resolve(name);if e!=nil{return e};if n.Directory{return errors.New("is a directory")}
 		nativeReader,body,ok,e:=f.engine.db.OpenReader(f.docID(n.ID));if e!=nil{return e};if !ok{return os.ErrNotExist}
 		var snapshot node;if e=json.Unmarshal(body,&snapshot);e!=nil{nativeReader.Close();return e}
-		reader=&Reader{engine:f.engine,reader:nativeReader,meta:metadata(&snapshot),chunks:snapshot.Chunks}
+		reader=&Reader{engine:f.engine,reader:nativeReader,meta:metadata(&snapshot),chunks:snapshot.Chunks,extents:snapshot.Extents}
 		return nil
 	})
 	return reader,err
 }
 
-type Reader struct{mu sync.Mutex;engine *Engine;reader *native.Reader;meta storage.Metadata;chunks map[uint64]json.RawMessage}
+type Reader struct{mu sync.Mutex;engine *Engine;reader *native.Reader;meta storage.Metadata;chunks map[uint64]json.RawMessage;extents []blobExtent}
 func(r *Reader)Metadata()storage.Metadata{return r.meta}
 func(r *Reader)Close()error{r.mu.Lock();defer r.mu.Unlock();if r.reader!=nil{r.engine.closeReader(r.reader);r.reader=nil};return nil}
 func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 	r.mu.Lock();defer r.mu.Unlock()
 	if r.reader==nil{return 0,os.ErrClosed}
 	if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=r.meta.Size{return 0,io.EOF}
-	want:=int64(len(p));if rem:=r.meta.Size-off;want>rem{want=rem}
-	clear(p[:want]);done:=int64(0)
-	for done<want{absolute:=off+done;index:=uint64(absolute/chunkSize);within:=uint64(absolute%chunkSize);amount:=int64(chunkSize)-int64(within);if amount>want-done{amount=want-done}
+	want:=int64(len(p));if rem:=r.meta.Size-off;want>rem{want=rem};clear(p[:want]);done:=int64(0)
+	for done<want{
+		absolute:=off+done;index:=uint64(absolute/chunkSize);within:=uint64(absolute%chunkSize)
+		if !hasStoredChunk(r.chunks,r.extents,index){
+			next,found:=nextStoredChunk(r.chunks,r.extents,nil,index)
+			skip:=want-done
+			if found{distance:=int64(next-index)*chunkSize-int64(within);if distance<skip{skip=distance}}
+			if skip<=0{return int(done),io.ErrUnexpectedEOF}
+			done+=skip;continue
+		}
+		amount:=storedChunkSpan(r.extents,index,within);if amount>want-done{amount=want-done}
 		var n int
 		err:=r.engine.read(func()error{var readErr error;n,readErr=r.reader.ReadChunk(index,within,p[done:done+amount]);return readErr})
 		if err!=nil{return int(done),err}
-		// Sparse holes are represented by absent chunk references and remain
-		// zero-filled by clear above. A short read from a present blob is not
-		// silently treated as a complete chunk.
-		if int64(n)<amount { if _,present:=r.chunks[index];present{return int(done+int64(n)),io.ErrUnexpectedEOF} }
+		if int64(n)<amount{return int(done+int64(n)),io.ErrUnexpectedEOF}
 		done+=amount
 	}
 	if done<int64(len(p)){return int(done),io.EOF};return int(done),nil
@@ -401,13 +485,14 @@ func (f *Filesystem) BeginWrite(ctx context.Context,name string,options storage.
 		stageID:=f.stageID(writerID);expires:=time.Now().Add(writerLease).UnixNano()
 		var baseReader *native.Reader
 		var chunks map[uint64]json.RawMessage
+		var extents []blobExtent
 		var size int64
 		var revision uint64
 		var mode, uid, gid uint32
 		var nodeID string
 		if current!=nil {
 			nodeID=current.ID;revision=current.Revision;mode=current.Mode;uid=current.UID;gid=current.GID
-			if options.PreserveExisting {chunks=make(map[uint64]json.RawMessage,len(current.Chunks));for index,ref:=range current.Chunks{chunks[index]=append(json.RawMessage(nil),ref...)};size=current.Size
+			if options.PreserveExisting {chunks=make(map[uint64]json.RawMessage,len(current.Chunks));for index,ref:=range current.Chunks{chunks[index]=append(json.RawMessage(nil),ref...)};extents=append([]blobExtent(nil),current.Extents...);size=current.Size
 				baseReader,_,_,e=f.engine.db.OpenReader(nodeDocID);if e!=nil{return e}
 			} else {chunks=map[uint64]json.RawMessage{}}
 			current.Writer=&writerReservation{ID:writerID,Expires:expires,StageID:stageID}
@@ -418,7 +503,7 @@ func (f *Filesystem) BeginWrite(ctx context.Context,name string,options storage.
 			parent.Reservations[base]=writerReservation{ID:writerID,Expires:expires,StageID:stageID}
 			if e=f.put(f.docID(parent.ID),parent);e!=nil{return e}
 		}
-		w=&Writer{fs:f,id:writerID,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:revision,mode:mode,size:size,chunks:chunks,dirty:map[int64][]byte{},baseReader:baseReader,appendOnly:options.Append,newFile:current==nil,uid:uid,gid:gid}
+		w=&Writer{fs:f,id:writerID,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:revision,mode:mode,size:size,chunks:chunks,extents:extents,dirty:map[int64][]byte{},baseReader:baseReader,appendOnly:options.Append,newFile:current==nil,uid:uid,gid:gid}
 		return nil
 	})
 	if err!=nil{return nil,err}
@@ -434,6 +519,7 @@ type Writer struct{
 	mode,uid,gid uint32
 	size int64
 	chunks map[uint64]json.RawMessage
+	extents []blobExtent
 	dirty map[int64][]byte
 	baseReader,stageReader *native.Reader
 	appendOnly,newFile,closed bool
@@ -485,7 +571,7 @@ func(w *Writer) refreshLease() error {
 
 func(w *Writer) readChunk(index int64)([]byte,error){
 	chunk:=make([]byte,chunkSize)
-	if _,present:=w.chunks[uint64(index)];!present{return chunk,nil}
+	if !hasStoredChunk(w.chunks,w.extents,uint64(index)){return chunk,nil}
 	if w.stageReader!=nil {
 		var n int
 		if err:=w.fs.engine.read(func()error{var readErr error;n,readErr=w.stageReader.ReadChunk(uint64(index),0,chunk);return readErr});err!=nil{return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
@@ -521,14 +607,24 @@ func(w *Writer) writeAtLocked(p []byte,off int64)(int,error){
 }
 func(w *Writer) Append(p []byte)(int,error){w.mu.Lock();defer w.mu.Unlock();return w.writeAtLocked(p,w.size)}
 func(w *Writer) ReadAt(p []byte,off int64)(int,error){
-	w.mu.Lock();defer w.mu.Unlock();if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=w.size{return 0,io.EOF}
+	w.mu.Lock();defer w.mu.Unlock()
+	if w.closed{return 0,os.ErrClosed}
+	if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=w.size{return 0,io.EOF}
 	want:=int64(len(p));if rem:=w.size-off;want>rem{want=rem};clear(p[:want]);done:=int64(0)
-	for done<want{absolute:=off+done;idx:=absolute/chunkSize;within:=int(absolute%chunkSize);amount:=int64(chunkSize-within);if amount>want-done{amount=want-done}
-		if dirty:=w.dirty[idx];dirty!=nil{copy(p[done:done+amount],dirty[within:within+int(amount)])}else if _,present:=w.chunks[uint64(idx)];present{
-			var readErr error
-			var n int
+	for done<want{
+		absolute:=off+done;idx:=absolute/chunkSize;within:=int(absolute%chunkSize);amount:=int64(chunkSize-within);if amount>want-done{amount=want-done}
+		if dirty:=w.dirty[idx];dirty!=nil{
+			copy(p[done:done+amount],dirty[within:within+int(amount)])
+		}else if hasStoredChunk(w.chunks,w.extents,uint64(idx)){
+			var readErr error;var n int
 			if err:=w.fs.engine.read(func()error{if w.stageReader!=nil{n,readErr=w.stageReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount])}else if w.baseReader!=nil{n,readErr=w.baseReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount])}else{return fmt.Errorf("chunk %d has no backing reader",idx)};return readErr});err!=nil{return int(done),err}
 			if int64(n)<amount{return int(done+int64(n)),io.ErrUnexpectedEOF}
+		}else{
+			next,found:=nextStoredChunk(w.chunks,w.extents,w.dirty,uint64(idx))
+			skip:=want-done
+			if found{distance:=int64(next-uint64(idx))*chunkSize-int64(within);if distance<skip{skip=distance}}
+			if skip<=0{return int(done),io.ErrUnexpectedEOF}
+			done+=skip;continue
 		}
 		done+=amount
 	}
@@ -537,9 +633,10 @@ func(w *Writer) ReadAt(p []byte,off int64)(int,error){
 func(w *Writer) Truncate(size int64)error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed};if size<0{return os.ErrInvalid};if size==w.size{return nil}
 	if size<w.size{
-		last:=size/chunkSize;within:=size%chunkSize
-		keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++}
-		for idx:=range w.chunks{if idx>=uint64(keep){delete(w.chunks,idx)}}
+		last:=uint64(size/chunkSize);within:=size%chunkSize;keep:=last
+		if within>0{buf,err:=w.readChunk(int64(last));if err!=nil{return err};clear(buf[within:]);w.dirty[int64(last)]=buf;keep++}
+		for idx:=range w.chunks{if idx>=keep{delete(w.chunks,idx)}}
+		w.extents=truncateExtents(w.extents,keep)
 		for idx:=range w.dirty{if idx>=int64(keep){delete(w.dirty,idx)}}
 	}
 	w.size=size;w.stageValid=false;return nil
@@ -553,7 +650,7 @@ func(w *Writer) SetMetadata(u storage.MetadataUpdate)error{
 }
 func(w *Writer) truncateLocked(size int64)error{
 	if size<0{return os.ErrInvalid};if size==w.size{return nil}
-	if size<w.size{last:=size/chunkSize;within:=size%chunkSize;keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++};for idx:=range w.chunks{if idx>=uint64(keep){delete(w.chunks,idx)}};for i:=range w.dirty{if i>=int64(keep){delete(w.dirty,i)}}}
+	if size<w.size{last:=uint64(size/chunkSize);within:=size%chunkSize;keep:=last;if within>0{buf,err:=w.readChunk(int64(last));if err!=nil{return err};clear(buf[within:]);w.dirty[int64(last)]=buf;keep++};for idx:=range w.chunks{if idx>=keep{delete(w.chunks,idx)}};w.extents=truncateExtents(w.extents,keep);for i:=range w.dirty{if i>=int64(keep){delete(w.dirty,i)}}}
 	w.size=size;w.stageValid=false;return nil
 }
 func(w *Writer) State()storage.WriterState{
@@ -599,14 +696,13 @@ func(w *Writer) flushDirtyChunksLocked()error{
 			}
 			blob,err:=w.fs.engine.db.CreateBlob(payload);if err!=nil{return err}
 			for i:=first;i<last;i++{
-				ref,err:=json.Marshal(struct{
-					Blob json.RawMessage `json:"blob"`
-					Offset int64 `json:"offset"`
-				}{Blob:json.RawMessage(blob),Offset:int64(i-first)*chunkSize})
-				if err!=nil{return err}
-				w.chunks[uint64(indices[i])]=ref
+				// New writes are stored as compact extents rather than one document
+			// entry per 32 KiB chunk.
+			_ = i
 			}
-			for i:=first;i<last;i++{delete(w.dirty,indices[i])}
+			start:=uint64(indices[first])
+			w.extents=replaceExtentRange(w.extents,start,uint64(runChunks),blobExtent{Start:start,Count:uint64(runChunks),Blob:json.RawMessage(blob)})
+			for i:=first;i<last;i++{delete(w.chunks,uint64(indices[i]));delete(w.dirty,indices[i])}
 			first=last
 		}
 	return nil
@@ -631,7 +727,7 @@ func(w *Writer) syncLocked()error{
 			if err := w.fs.put(w.fs.nodeID(current.ID), current); err != nil { return err }
 		}
 				if err:=w.flushDirtyChunksLocked();err!=nil{return err}
-		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks}
+		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks,Extents:w.extents}
 		body,err:=json.Marshal(stage);if err!=nil{return err};return w.fs.engine.db.PutJSON(w.stageID,body)
 	})
 	if err!=nil{return err}
@@ -670,7 +766,7 @@ func(w *Writer) publishInTransaction(flushDirty bool)error{
 	// and one document write from the normal upload path.
 	if flushDirty{if err:=w.flushDirtyChunksLocked();err!=nil{return err}}
 	now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
-	n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:targetParentID,Name:targetName,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks}
+	n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:targetParentID,Name:targetName,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks,Extents:w.extents}
 	if current!=nil{n.Directory=false;if w.modTime.IsZero(){n.ModTime=current.ModTime};if w.accessTime.IsZero(){n.AccessTime=current.AccessTime}}
 	if !w.modTime.IsZero(){n.ModTime=w.modTime.UnixNano()}
 	if !w.accessTime.IsZero(){n.AccessTime=w.accessTime.UnixNano()}
