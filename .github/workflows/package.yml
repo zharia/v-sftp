@@ -9,6 +9,7 @@ on:
       - "man/**"
       - "docs/PACKAGING.md"
       - ".github/workflows/package.yml"
+      - ".github/actions/setup-couchbase-lite/**"
   workflow_dispatch:
 
 permissions:
