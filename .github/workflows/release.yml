@@ -35,7 +35,6 @@ jobs:
           cache-dependency-path: go.sum
 
       - uses: ./.github/actions/setup-couchbase-lite
-      - uses: ./.github/actions/setup-couchbase-lite
       - name: Verify source
         run: |
           go test -short ./...
