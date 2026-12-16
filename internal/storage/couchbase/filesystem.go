@@ -76,36 +76,6 @@ func (e *Engine) ForUser(userID int) *Filesystem {
 	return &Filesystem{engine:e, account:fmt.Sprintf("%d", userID)}
 }
 
-type SQLMigrationMarker struct {
-	UserID int
-	SourceFingerprint string
-	Files int64
-	Directories int64
-	Bytes int64
-	CompletedAt time.Time
-}
-
-func (e *Engine) SQLMigrationStatus(userID int) (*SQLMigrationMarker, bool, error) {
-	var marker *SQLMigrationMarker
-	var found bool
-	err := e.read(func() error {
-		body, ok, err := e.db.GetJSON(fmt.Sprintf("migration::sql::%d", userID))
-		if err != nil || !ok { return err }
-		var value SQLMigrationMarker
-		if err := json.Unmarshal(body, &value); err != nil { return err }
-		marker, found = &value, true
-		return nil
-	})
-	return marker, found, err
-}
-
-func (e *Engine) CompleteSQLMigration(marker SQLMigrationMarker) error {
-	marker.CompletedAt = time.Now().UTC()
-	body, err := json.Marshal(marker)
-	if err != nil { return err }
-	return e.transact(func() error { return e.db.PutJSON(fmt.Sprintf("migration::sql::%d", marker.UserID), body) })
-}
-
 func (e *Engine) Ping() error {
 	return e.read(func() error { _, _, err := e.db.GetJSON("v-sftp:health"); return err })
 }
