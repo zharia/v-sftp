@@ -123,9 +123,9 @@ type dbReadSnapshot struct {
 }
 
 // readSnapshot obtains the file identity and metadata from the same
-// UPDATE..RETURNING statement that establishes the reader's immutable row ID.
-// Subsequent reads address chunks by that ID, so a concurrent rename or
-// replacement cannot pair bytes from one file with metadata from another.
+// UPDATE..RETURNING statement. The row ID prevents a pathname race, but it is
+// not a content snapshot: dbBlobReaderAt still reads mutable chunks by file ID.
+// A replacement can therefore change bytes observed by an already-open reader.
 func (fs *databaseFileSystem) readSnapshot(name string) (*dbReadSnapshot, error) {
 	name, err := fs.clean(name)
 	if err != nil { return nil, err }
