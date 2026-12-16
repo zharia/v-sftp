@@ -71,6 +71,11 @@ jobs:
 
           pod="$(kubectl get pods -l app.kubernetes.io/name=v-sftp -o jsonpath='{.items[0].metadata.name}')"
           test -n "$pod"
+          diagnostics() {
+            if [[ -n "${pod:-}" ]]; then kubectl logs "$pod" --tail=200 || true; fi
+            if [[ -f "$RUNNER_TEMP/port-forward.log" ]]; then cat "$RUNNER_TEMP/port-forward.log" || true; fi
+          }
+          trap diagnostics ERR
           kubectl exec "$pod" -- sh -ec '
             test "$(id -u)" = 10001
             test -s /var/lib/v-sftp/host_key
@@ -91,14 +96,13 @@ jobs:
           port_forward_pid=$!
           for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
           nc -z 127.0.0.1 12022
-          printf 'put %s backup-restore.txt\n' "$RUNNER_TEMP/original.txt" | sshpass -p "$password" sftp -q -b - \
+          sshpass -p "$password" sftp -q \
             -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o PubkeyAuthentication=no -o PreferredAuthentications=password \
-            -P 12022 restorecheck@127.0.0.1
-          printf 'get backup-restore.txt %s\n' "$RUNNER_TEMP/initial-download.txt" | sshpass -p "$password" sftp -q -b - \
-            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
-            -P 12022 restorecheck@127.0.0.1
+            -P 12022 restorecheck@127.0.0.1 <<EOF
+          put $RUNNER_TEMP/original.txt backup-restore.txt
+          get backup-restore.txt $RUNNER_TEMP/initial-download.txt
+          EOF
           cmp "$RUNNER_TEMP/original.txt" "$RUNNER_TEMP/initial-download.txt"
           kill "$port_forward_pid" || true
           wait "$port_forward_pid" 2>/dev/null || true
@@ -157,14 +161,13 @@ jobs:
           kubectl port-forward service/v-sftp 12022:2022 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
           port_forward_pid=$!
           for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
-          printf 'put %s backup-restore.txt\n' "$RUNNER_TEMP/changed.txt" | sshpass -p "$password" sftp -q -b - \
+          sshpass -p "$password" sftp -q \
             -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o PubkeyAuthentication=no -o PreferredAuthentications=password \
-            -P 12022 restorecheck@127.0.0.1
-          printf 'get backup-restore.txt %s\n' "$RUNNER_TEMP/changed-download.txt" | sshpass -p "$password" sftp -q -b - \
-            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
-            -P 12022 restorecheck@127.0.0.1
+            -P 12022 restorecheck@127.0.0.1 <<EOF
+          put $RUNNER_TEMP/changed.txt backup-restore.txt
+          get backup-restore.txt $RUNNER_TEMP/changed-download.txt
+          EOF
           cmp "$RUNNER_TEMP/changed.txt" "$RUNNER_TEMP/changed-download.txt"
           kill "$port_forward_pid" || true
           wait "$port_forward_pid" 2>/dev/null || true
@@ -229,16 +232,19 @@ jobs:
           kubectl port-forward service/v-sftp 12022:2022 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
           port_forward_pid=$!
           for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
-          printf 'get backup-restore.txt %s\n' "$RUNNER_TEMP/restored-download.txt" | sshpass -p "$password" sftp -q -b - \
+          sshpass -p "$password" sftp -q \
             -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             -o PubkeyAuthentication=no -o PreferredAuthentications=password \
-            -P 12022 restorecheck@127.0.0.1
+            -P 12022 restorecheck@127.0.0.1 <<EOF
+          get backup-restore.txt $RUNNER_TEMP/restored-download.txt
+          EOF
           cmp "$RUNNER_TEMP/original.txt" "$RUNNER_TEMP/restored-download.txt"
           kill "$port_forward_pid" || true
           wait "$port_forward_pid" 2>/dev/null || true
 
           kubectl get deployment,pods,svc,pvc,endpointslice -o wide
           echo "Kubernetes deployment, SFTP, cold PVC backup/restore, readiness and persistent identity passed."
+          trap - ERR
 
       - name: Delete disposable cluster
         if: always()
