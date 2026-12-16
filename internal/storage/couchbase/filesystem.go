@@ -586,17 +586,13 @@ func(w *Writer) setPath(parentID,name,key string) {
 func(w *Writer) readChunk(index int64)([]byte,error){
 	chunk:=make([]byte,chunkSize)
 	if !hasStoredChunk(w.chunks,w.extents,uint64(index)){return chunk,nil}
-	if w.stageReader!=nil {
-		var n int
-		if err:=w.fs.engine.read(func()error{var readErr error;n,readErr=w.stageReader.ReadChunk(uint64(index),0,chunk);return readErr});err!=nil{return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
-		if n!=len(chunk){return nil,io.ErrUnexpectedEOF}
-		return chunk,nil
+	if w.stageReader!=nil{
+		n,err:=w.stageReader.ReadChunk(uint64(index),0,chunk);if err!=nil{return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
+		if n!=len(chunk){return nil,io.ErrUnexpectedEOF};return chunk,nil
 	}
-	if w.baseReader!=nil {
-		var n int
-		if err:=w.fs.engine.read(func()error{var readErr error;n,readErr=w.baseReader.ReadChunk(uint64(index),0,chunk);return readErr});err!=nil{return nil,fmt.Errorf("read base chunk %d: %w",index,err)}
-		if n!=len(chunk){return nil,io.ErrUnexpectedEOF}
-		return chunk,nil
+	if w.baseReader!=nil{
+		n,err:=w.baseReader.ReadChunk(uint64(index),0,chunk);if err!=nil{return nil,fmt.Errorf("read base chunk %d: %w",index,err)}
+		if n!=len(chunk){return nil,io.ErrUnexpectedEOF};return chunk,nil
 	}
 	return nil,fmt.Errorf("chunk %d is referenced but no backing reader is available",index)
 }
