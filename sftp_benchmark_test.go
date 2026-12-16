@@ -33,6 +33,23 @@ type sftpBenchmarkServer struct {
 
 func startSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 	b.Helper()
+	// Setting SFTP_BENCH_TARGET switches the identical client workload to an
+	// externally managed SFTP server (the benchmark workflow uses OpenSSH).
+	// The benchmark client, payloads and operation sequence remain unchanged.
+	if target := os.Getenv("SFTP_BENCH_TARGET"); target != "" {
+		keyPath := os.Getenv("SFTP_BENCH_KEY")
+		user := os.Getenv("SFTP_BENCH_USER")
+		if keyPath == "" || user == "" { b.Fatal("SFTP_BENCH_KEY and SFTP_BENCH_USER are required with SFTP_BENCH_TARGET") }
+		keyBytes, err := os.ReadFile(keyPath)
+		if err != nil { b.Fatal(err) }
+		privateKey, err := ssh.ParsePrivateKey(keyBytes)
+		if err != nil { b.Fatal(err) }
+		return &sftpBenchmarkServer{
+			address: target,
+			config: &ssh.ClientConfig{User:user, Auth:[]ssh.AuthMethod{ssh.PublicKeys(privateKey)}, HostKeyCallback:ssh.InsecureIgnoreHostKey(), Timeout:5*time.Second},
+			close: func(){},
+		}
+	}
 	root := b.TempDir()
 	engine, err := cblstorage.Open(root+"/storage", "sftp-benchmark")
 	if err != nil { b.Fatal(err) }
