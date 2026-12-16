@@ -18,7 +18,7 @@ Run as root, writing to a separate protected filesystem or backup target:
 
 ```sh
 systemctl stop v-sftp.service
-scripts/v-sftp-backup.sh /secure-backups/v-sftp-$(date -u +%Y%m%dT%H%M%SZ).tar.gz
+bash scripts/v-sftp-backup.sh /secure-backups/v-sftp-$(date -u +%Y%m%dT%H%M%SZ).tar.gz
 systemctl start v-sftp.service
 systemctl is-active --quiet v-sftp.service
 ```
@@ -30,7 +30,7 @@ The backup script itself takes the Couchbase Lite process lock for the complete 
 Restore is destructive to the current data directory. The script stops an active systemd service, validates the checksum and archive paths, extracts to a staging directory, verifies the Couchbase Lite database directory and host key, and swaps the restored tree into place. It retains the pre-restore tree beside the restored directory for rollback.
 
 ```sh
-scripts/v-sftp-restore.sh /secure-backups/v-sftp-YYYYMMDDTHHMMSSZ.tar.gz
+bash scripts/v-sftp-restore.sh /secure-backups/v-sftp-YYYYMMDDTHHMMSSZ.tar.gz
 systemctl start v-sftp.service
 v-sftp service readiness
 v-sftp doctor
