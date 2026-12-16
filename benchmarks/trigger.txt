@@ -2,3 +2,4 @@ Full SFTP performance benchmark batch requested. Run the complete SSH, SFTP, sto
 
 Performance architecture audit and reader-safety optimisation batch: 2026-12-17.
 Corrected reader slice arithmetic; rerun full benchmark and acceptance suite.
+Bounded 4 MiB contiguous blob coalescing implementation; run full comparative benchmark.
