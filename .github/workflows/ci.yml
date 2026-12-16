@@ -40,6 +40,9 @@ jobs:
       - name: Unit tests (Couchbase Lite filesystem and SQL account fixtures)
         run: go test -short ./...
 
+      - name: Race-check Couchbase storage contract
+        run: go test -race ./internal/storage/couchbase
+
       - name: Vet
         run: go vet ./...
 
