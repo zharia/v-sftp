@@ -391,3 +391,40 @@ Instrument the transaction boundary more finely without `strace`:
 4. Keep the production DELETE journal mode and 1 MiB buffer unchanged; compare any proposed transaction design against the same untraced workload with repeated runs.
 
 The next experiment should test a narrowly scoped transaction/write-path hypothesis, not another buffer-size or journal-mode permutation.
+
+
+## Untraced Go CPU profile — run #49
+
+Run [#49](https://github.com/zharia/v-sftp/actions/runs/49768222394), commit `077a493d420b4d43cc90efe3704e3675519a7ed0`, completed successfully on 2026-12-16. This run captured a Go CPU profile during the ordinary, untraced SFTP benchmark and explicitly stopped v-sftp with SIGTERM before copying the profile into the artifact. The profile is valid (123 KiB; 116.34 s capture duration; 73.49 s of sampled CPU time). This corrects the earlier run #47 artifact, whose profile was zero bytes because the server was terminated only after artifact staging.
+
+All 80 fresh-session downloads, 20 persistent-session batch downloads and 60 concurrent downloads passed SHA-256 verification. The 360 write-diagnostic samples cover 3,869,614,080 uploaded bytes. SQLite used DELETE journal mode; `PRAGMA integrity_check` returned `ok`. No SQLite busy/locked errors, database-locked messages, panics or application ERROR records were found in the server logs. The run's untraced throughput medians were:
+
+| Concurrent workers | Backend | Upload MiB/s | Download MiB/s |
+|---:|---|---:|---:|
+| 1 | v-sftp / SQLite | 101.17 | 140.39 |
+| 1 | OpenSSH / filesystem | 132.70 | 176.00 |
+| 2 | v-sftp / SQLite | 104.18 | 181.72 |
+| 2 | OpenSSH / filesystem | 231.83 | 269.54 |
+| 4 | v-sftp / SQLite | 119.25 | 203.09 |
+| 4 | OpenSSH / filesystem | 327.19 | 385.84 |
+
+### CPU profile observations
+
+The profile's largest flat sample buckets were:
+
+| Function | Flat samples | Share of sampled CPU |
+|---|---:|---:|
+| `internal/runtime/syscall.Syscall6` | 18.18 s | 24.74% |
+| `golang.org/x/crypto/chacha20.quarterRound` | 11.86 s | 16.14% |
+| `modernc.org/libc.Xmemcpy` | 4.42 s | 6.01% |
+| `runtime.memmove` | 3.34 s | 4.54% |
+| `golang.org/x/crypto/internal/poly1305.update` | 2.70 s | 3.67% |
+| `modernc.org/sqlite/lib._sqlite3VdbeExec` | 0.39 s flat; 23.22 s cumulative | 0.53% flat; 31.60% cumulative |
+
+The cumulative stack view attributes 31.60% of sampled CPU to SQLite VDBE execution, 21.57% to `dbBlobReaderAt.ReadAt`, and 17.74% to `dbWriter.flushStagedLocked`. These stack totals overlap and must not be added together. SQLite B-tree page allocation accounts for 8.23% cumulative. The profile also exposes a material SSH transport cost: ChaCha20 stream encryption accounts for approximately 20.0% cumulative (including its quarter-round core), with Poly1305 authentication adding another visible flat cost. The negotiated cipher should be confirmed before treating this as a general property of all SSH sessions.
+
+The 18.18 s `Syscall6` flat bucket is not a measurement of idle lock wait. Its sampled stacks include socket writes in SSH packet transmission, SQLite `pwrite` during commit, and memory mapping/unmapping in the modernc allocator. A CPU profile cannot distinguish storage-device latency or lock waiting from all time spent at a syscall boundary; use a separate low-overhead blocking/trace measurement if that distinction becomes necessary. In particular, the profile does not establish that SQLite lock contention is the root cause.
+
+The profile supports two concrete avenues for the next investigation: reduce SQL/VDBE work and write amplification in the database-backed path, and quantify the SSH cipher cost separately from storage work. The current trace shows both read-side chunk retrieval and staged write/publication paths are significant. It does not by itself justify changing chunk size, journal mode, transaction boundaries, SSH cipher policy or the 1 MiB staging buffer. Keep DELETE mode and the 1 MiB production buffer unchanged pending a controlled change and repeated end-to-end evidence.
+
+Artifact `openssh-sftp-storage-comparison-49` contains `v-sftp-cpu.pprof`, the raw benchmark samples, concurrency summary, storage footprint, write-path diagnostics and server logs. The profile can be inspected with `go tool pprof -top v-sftp-cpu.pprof`.
