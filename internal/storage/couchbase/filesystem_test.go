@@ -827,14 +827,15 @@ func TestConcurrentRenameHasSingleDestinationWinner(t *testing.T) {
 	defer reader.Close()
 	content := make([]byte, len("second source"))
 	n, readErr := reader.ReadAt(content, 0)
-	if readErr != nil || n == 0 {
+	if readErr != nil && readErr != io.EOF {
 		t.Fatalf("read winning rename: n=%d err=%v", n, readErr)
 	}
-	if string(content) != "first source" && string(content) != "second source" {
-		t.Fatalf("destination contains unexpected source content: %q", content)
+	winningContent := string(content[:n])
+	if winningContent != "first source" && winningContent != "second source" {
+		t.Fatalf("destination contains unexpected source content: %q", winningContent)
 	}
-	firstErr := fs.Stat(ctx, "source/first")
-	secondErr := fs.Stat(ctx, "source/second")
+	_, firstErr := fs.Stat(ctx, "source/first")
+	_, secondErr := fs.Stat(ctx, "source/second")
 	if (firstErr == nil) == (secondErr == nil) {
 		t.Fatalf("expected exactly one source path to remain; first=%v second=%v", firstErr, secondErr)
 	}
