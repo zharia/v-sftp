@@ -210,7 +210,7 @@ jobs:
                       report.write(f"| {key} | {item['median']:.3f} | {item['max']:.3f} | {item['sum']:.3f} |\n")
           PY
       - name: Capture storage footprint
-        if: always()
+        if: success()
         env:
           SQLITE_DATABASE: ${{ runner.temp }}/v-sftp-benchmark.db
           OPENSSH_ROOT: /tmp/v-sftp-openssh-root
