@@ -219,7 +219,7 @@ Couchbase Lite is the sole filesystem persistence engine. The SFTP service and L
 
 ## Container and Kubernetes deployment
 
-A non-root OCI image and Kustomize deployment are provided. The supported initial profile is a single replica with persistent storage for the SSH host key and SQLite database. PostgreSQL is supported through a separate overlay, but horizontal scaling remains disabled pending multi-process storage and host-key acceptance. See the [Kubernetes deployment guide](deploy/kubernetes/README.md).
+A non-root OCI image and Kustomize deployment are provided. The supported initial profile is a single replica with persistent storage for the Couchbase Lite filesystem database (including blobs), SQL account database and SSH host key. PostgreSQL is supported for account records through a separate overlay, but horizontal scaling remains disabled pending multi-process storage and host-key acceptance. See the [Kubernetes deployment guide](deploy/kubernetes/README.md).
 
 ## User accounts and permissions
 
@@ -310,7 +310,7 @@ go vet ./...
 go build ./...
 ```
 
-The core GitHub Actions workflow is intentionally lean: isolated unit tests, vet and compilation only. PostgreSQL-backed tests, SFTP protocol/FUSE adapter integration, real OpenSSH interoperability, and mounted-kernel FUSE acceptance live in separate workflows. See [the test strategy](docs/TESTING.md) for exact tiers and local commands.
+The core GitHub Actions workflow is intentionally lean: isolated unit tests, vet and compilation only. Couchbase Lite storage-contract tests, SFTP protocol/FUSE adapter integration, real OpenSSH interoperability, and mounted-kernel FUSE acceptance live in separate workflows. See [the test strategy](docs/TESTING.md) for exact tiers and local commands.
 
 ### Storage benchmarks
 
@@ -322,7 +322,7 @@ Run the Go storage benchmark suite locally:
 go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5
 ```
 
-The benchmark workflow also builds and runs lwext4: a real ext4 filesystem implementation operating on a RAM-backed block device through sector callbacks. It is not tmpfs, an in-process map, or SQLite :memory:.
+The benchmark workflow also builds and runs lwext4: a real ext4 filesystem implementation operating on a RAM-backed block device through sector callbacks. It is not tmpfs or an in-process map.
 
 See **[BENCHMARKS.md](BENCHMARKS.md)** for methodology, caveats, reproducible commands, and measured results.
 
