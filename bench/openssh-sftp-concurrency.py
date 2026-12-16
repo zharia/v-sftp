@@ -202,6 +202,7 @@ report = {
     "payload_sizes_bytes": sizes,
     "payload_bytes_per_worker_per_direction": total_bytes,
     "backend_order": "alternated per paired repetition",
+    "sqlite_journal_mode": os.environ.get("SQLITE_JOURNAL_MODE", "DELETE (SQLite default)"),
     "samples": samples,
     "summary": summary,
     "notes": [
