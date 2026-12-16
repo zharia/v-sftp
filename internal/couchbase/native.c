@@ -33,7 +33,7 @@ static void set_error(char *out, size_t cap, const CBLError *error) {
     FLSliceResult_Release(message);
 }
 
-static int copy_slice(FLSlice slice, char **out, size_t *out_len) {
+static int copy_slice(FLSliceResult slice, char **out, size_t *out_len) {
     char *copy = (char *)malloc(slice.size + 1);
     if (!copy) return -1;
     if (slice.size) memcpy(copy, slice.buf, slice.size);
