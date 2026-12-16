@@ -208,7 +208,7 @@ Global `--json` (or `--output json`) may appear before or after the command. JSO
 
 This initial CLI is read-only. User mutations and agent-facing management tools will follow once the daemon owns a shared management service and versioned control protocol; the CLI will not independently update SQL records.
 
-Storage diagnostics are exposed through `v-sftp storage status`, `v-sftp storage inspect`, `doctor`, and the MCP read-only tools `storage_status` / `storage_inspect`. Database-backed reports include virtual-file counts, logical payload bytes, staged chunk counts, writer-lease counts, expired leases, schema version, and SQLite integrity status. Filesystem-backed reports state whether the configured root is available; payload capacity is not guessed from host filesystem metadata. These operations do not clean up staging or expired leases.
+Storage diagnostics are exposed through `v-sftp storage status`, `v-sftp storage inspect`, `doctor`, and the MCP read-only tools `storage_status` / `storage_inspect`. Filesystem reports include virtual-node counts, logical payload bytes, staged blob counts and writer-stage recovery status. Account-database diagnostics remain separate from filesystem persistence. These operations do not clean up staging or expired leases.
 
 The default listener is 0.0.0.0:2022. Choose an address appropriate to your network and firewall configuration.
 
@@ -239,12 +239,12 @@ Illustrative SQLite account:
 
 ```sql
 INSERT INTO sftp_users
-  (display_name, group_name, username, password_hash, public_key, root_path, perms, disabled)
+  (display_name, group_name, username, password_hash, public_key, perms, disabled)
 VALUES
   ('Alice Doe', 'default', 'alice', '$2y$...bcrypt-hash...', NULL, '', 7, 0);
 ```
 
-Use a real bcrypt hash and an appropriately provisioned account. Public keys should be supplied in the standard single-line OpenSSH authorized-key format. The account `root_path` is retained as an account metadata field; virtual filesystem roots are keyed by account ID in Couchbase Lite.
+Use a real bcrypt hash and an appropriately provisioned account. Public keys should be supplied in the standard single-line OpenSSH authorized-key format. Virtual filesystem roots are keyed by account ID in Couchbase Lite.
 
 ## Configuration reference
 
@@ -263,7 +263,7 @@ The server creates required data, Couchbase Lite, and log directories as needed.
 
 ## Linux FUSE database mount
 
-On Linux, v-sftp can expose one database-backed user's virtual root as a local filesystem mount backed by Couchbase Lite. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, staged writes, basic directory/file removal, and transactional file/directory rename.
+On Linux, v-sftp can expose one Couchbase Lite-backed user's virtual root as a local filesystem mount backed by Couchbase Lite. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, staged writes, basic directory/file removal, and transactional file/directory rename.
 
 Requirements:
 - Linux with kernel FUSE support.
@@ -341,7 +341,7 @@ See **[ROADMAP.md](ROADMAP.md)** for current priorities and acceptance criteria.
 - Restrict network exposure with firewall rules and an appropriate listen address.
 - Use PostgreSQL TLS verification appropriate to your deployment; do not disable certificate verification in production.
 - Back up the database consistently. Database mode places user file content in that database.
-- Review the roadmap before treating database-backed storage as production-ready for multi-instance deployments; lease/reclamation and broader concurrency verification remain active foundation work.
+- Review the roadmap before treating Couchbase Lite storage as production-ready for multi-instance deployments; lease/reclamation and broader concurrency verification remain active foundation work.
 
 ## Project structure
 
