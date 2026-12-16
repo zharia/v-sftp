@@ -254,3 +254,44 @@ These are accumulated per-upload phase durations, not wall-clock elapsed time. F
 After the workload, WAL mode left a 216,979,832-byte `-wal` file and a 425,984-byte `-shm` file alongside the 3,969,146,880-byte database. The total SQLite footprint was 4,186,552,696 bytes. The WAL had not been checkpointed/truncated at the point of measurement. The live table pages were 1.0169× the OpenSSH payload size, the same ratio as DELETE; the extra footprint was principally the retained WAL.
 
 **Decision:** reject WAL as the default for this workload. Keep production on DELETE mode. This is a workload-specific result, not a claim that WAL is universally slower; WAL's reader/writer concurrency benefit does not create multiple simultaneous SQLite writers, and this upload-heavy path is commit-sensitive. Any later reconsideration should include explicit checkpoint policy and checkpointed-footprint measurement.
+
+
+## Controlled 4 MiB SQLite write-buffer experiment — run #40
+
+Run [#40](https://github.com/zharia/v-sftp/actions/runs/49698803124), commit `5411ac07f6ada00bfb020f60081d2faee65c31f8`, completed successfully on `experiment/sqlite-buffer-4m`. The only application change from the 1 MiB DELETE-mode baseline [#38](https://github.com/zharia/v-sftp/actions/runs/49694333220) was increasing the SQLite staging write-buffer limit to 4 MiB. Journal mode remained DELETE. The experiment is isolated; production remains at 1 MiB.
+
+All 80 fresh-session downloads and 60 concurrent downloads passed SHA-256 verification. The artifact contains 360 diagnostic upload samples; SQLite integrity_check returned `ok`; no `SQLITE_BUSY`, `SQLITE_LOCKED`, database-locked, panic, or error strings appeared in the v-sftp stdout log. Storage remained 3,969,056,768 logical/allocated SQLite bytes versus 3,869,614,080 bytes for OpenSSH filesystem payloads.
+
+### Throughput
+
+Median aggregate concurrency throughput (MiB/s):
+
+| Workers | Backend | 1 MiB upload | 4 MiB upload | 1 MiB download | 4 MiB download |
+|---:|---|---:|---:|---:|---:|
+| 1 | v-sftp / SQLite | 100.70 | 99.56 | 138.24 | 139.09 |
+| 2 | v-sftp / SQLite | 109.31 | 110.78 | 179.72 | 177.50 |
+| 4 | v-sftp / SQLite | 112.55 | 113.35 | 190.86 | 190.96 |
+| 1 | OpenSSH / filesystem | 130.30 | 131.94 | 173.65 | 174.11 |
+| 2 | OpenSSH / filesystem | 227.21 | 232.09 | 273.94 | 274.80 |
+| 4 | OpenSSH / filesystem | 327.12 | 327.25 | 378.44 | 384.20 |
+
+Persistent-session SQLite throughput was 100.22 MiB/s upload and 141.01 MiB/s download, compared with 105.44 and 138.53 MiB/s in run #38. Fresh-session 32 MiB SQLite upload was 96.51 MiB/s versus 100.22 MiB/s in #38. The concurrency results are effectively flat; they do not demonstrate a material end-to-end throughput gain.
+
+### Write-path effect
+
+The 4 MiB threshold reduced staging flushes from 3,690 to 900 (75.6% fewer). Per-upload median flush counts were 0 for 1 MiB files, 2 for 8 MiB files, and 8 for 32 MiB files, versus 1, 8, and 32 respectively under the 1 MiB setting.
+
+Accumulated phase times across 360 diagnostic uploads:
+
+| Phase | 1 MiB #38 | 4 MiB #40 |
+|---|---:|---:|
+| Staging flush lease fence | 22.42 s | 20.37 s |
+| Staging upsert execution | 9.59 s | 10.01 s |
+| Staging transaction commits | 6.75 s | 3.80 s |
+| Final publication SQL | 7.82 s | 8.05 s |
+| Final publication commits | 2.63 s | 3.64 s |
+| Total WriteAt duration | 40.16 s | 35.82 s |
+
+These are accumulated per-upload phase durations, not wall-clock elapsed time; `flush_fence_ms` includes lock acquisition delay plus the lease-fencing UPDATE. Aggregate sums alone obscure payload-level tails: for 32 MiB uploads, median `WriteAt` rose from 146.92 ms to 191.99 ms and median accumulated fence time per upload rose from 8.36 ms to 78.44 ms in this single run. This is a reason to require a repeat before drawing conclusions.
+
+**Provisional decision:** do not change the production 1 MiB default. The 4 MiB threshold materially reduces flush/commit count and accumulated staging commit time, but did not improve end-to-end throughput in run #40 and showed an adverse 32 MiB diagnostic median. A second same-configuration run is being used to test repeatability before accepting or rejecting the buffer change.
