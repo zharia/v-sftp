@@ -87,17 +87,25 @@ The paired OpenSSH results in the latter run were 0.34 ms metadata, 0.16 ms rand
 
 ### 5. Independent Couchbase Lite writer connections
 
-**Implemented in the current revision:** Engine.Open now creates a bounded pool of four independent Couchbase Lite database handles for writers. Each active Writer exclusively owns one handle for its lifetime. Its blob creation, base/stage reads, Sync, publication and Abort no longer pass through the primary Engine mutex. The primary handle remains responsible for namespace operations and ordinary filesystem readers. Engine.Close aborts outstanding writers, waits for checked-out handles to return, then closes the pool and primary handle.
+**Implemented:** Engine.Open creates a bounded pool of four independent Couchbase Lite database handles for writers. Each active Writer exclusively owns one handle for its lifetime. Base/stage reads, explicit Sync and Abort no longer pass through the primary Engine mutex. The primary handle remains responsible for namespace operations and ordinary filesystem readers. Engine.Close aborts outstanding writers, waits for checked-out handles to return, then closes the pool and primary handle.
 
-This design uses Couchbase Lite's documented multiple-instance model: independent handles can open the same database file and must be closed separately. The important correctness constraint is that a transaction's changes become visible to other handles only after commit. Concurrent independent commits are now covered by tests that verify all directory entries and payloads survive, as well as a shutdown test for active writers.
+The independent-handle benchmark (run 49924660905) showed only a modest concurrency gain: concurrent upload moved from 49.9 to 54.6 MB/s, while OpenSSH achieved 213 MB/s in the paired run. 16 MiB upload was 222 MB/s versus OpenSSH's 190 MB/s; download was 568 MB/s versus 859 MB/s. Metadata, random-write and append latency remained approximately 4–6 times slower. Allocations remained high. Independent handles are therefore useful for isolation and concurrency, but do not by themselves remove the dominant commit cost.
 
-Core unit tests, race-check, integration tests, SFTP protocol tests, end-to-end acceptance, FUSE acceptance and container deployment acceptance passed for this revision. The comparative performance benchmark is now being run against OpenSSH.
+The design uses Couchbase Lite's documented multiple-instance model: independent handles can open the same database file and must be closed separately. Tests verify cross-handle visibility after commit, four independent writers committing concurrently without losing directory entries, and shutdown of active writers.
 
-### 6. Durability
+### 6. Batched durable publication
+
+**Implemented in the current revision:** Writer.Close now submits publication to a dedicated commit coordinator. The coordinator gathers simultaneously ready writers for up to 1 ms (only when multiple writers are active), up to a batch of 16, then creates their blobs and publishes their node/parent documents inside one Couchbase Lite transaction. Full Sync remains enabled: a batch is one durable transaction rather than many separate durable transactions. This amortises transaction and fsync overhead without weakening the configured durability guarantee.
+
+A dedicated commit database handle performs the batch. A database-wide write mutex serializes writes across the independent CBL handles and the primary handle, preventing overlapping transaction races; namespace operations and batched commits use the same lock order. Dirty buffers are cleared only after the batch transaction commits, so failed commits remain retryable. Expected per-file conflicts are isolated; a fatal storage error rolls back the batch and is returned to the affected waiters.
+
+The concurrent-writer test synchronizes four Close calls and asserts that the coordinator actually commits more than one writer in a batch, then verifies every file's content. Core unit tests, race-check, integration tests, SFTP protocol tests, end-to-end acceptance and FUSE acceptance passed for this revision. The next paired benchmark measures whether batching closes the remaining concurrent-upload gap.
+
+### 7. Durability
 
 Couchbase Lite C Full Sync remains enabled. The native configuration currently requests full synchronous durability. Couchbase documentation warns that Full Sync can materially reduce performance; however, weakening it without a defined crash-consistency contract would be reckless. The current changes preserve the durability policy. Any change must distinguish intermediate staging from final publication and be validated with crash/power-loss recovery tests.
 
-### 7. Remaining architectural bottlenecks
+### 8. Remaining architectural bottlenecks
 
 - **Namespace and reader serialization:** the primary engine handle still serializes metadata operations and ordinary filesystem reads. Writer commits now use independent handles, but Couchbase Lite/SQLite may still serialize physical database writes internally. The new benchmark will show whether the remaining concurrency deficit is in the adapter lock, CBL transaction coordination, blob storage or Full Sync.
 - **Go/C/JSON copies:** GetJSON and PutJSON still copy and marshal whole documents across the cgo boundary. Typed Fleece access for node metadata and blob extents should reduce metadata allocations and avoid decoding content references for Stat/Lookup operations.
@@ -111,7 +119,7 @@ The account/authentication store still uses the legacy `database/sql` subsystem,
 
 ## Next optimisation sequence
 
-1. Benchmark the independent writer-handle pool against the same OpenSSH baseline.
+1. Benchmark the batched publication coordinator against the same OpenSSH baseline.
 2. Add fixed-iteration write-amplification instrumentation and transaction/blob counters.
 3. Replace hot-path whole-document JSON round-trips with typed Fleece reads/writes.
 4. Add a native streaming blob writer and benchmark allocation/copy reductions.
