@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Couchbase Lite is a native library. Build on the target architecture rather
 # than cross-compiling a Go binary against the wrong architecture's C library.
-FROM --platform=$TARGETPLATFORM golang:1.25-bookworm AS build
+FROM golang:1.25-bookworm AS build
 WORKDIR /src
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl build-essential \
@@ -15,7 +15,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp .
 
-FROM --platform=$TARGETPLATFORM debian:bookworm-slim
+FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb \
