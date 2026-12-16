@@ -23,6 +23,8 @@ import (
 )
 
 const chunkSize = 32 * 1024
+const maxBlobRunSize = 4 * 1024 * 1024
+const maxBlobRunChunks = maxBlobRunSize / chunkSize
 const writerLease = 24 * time.Hour
 
 type Engine struct {
@@ -581,7 +583,34 @@ func(w *Writer) syncLocked()error{
 			current.Writer.Expires = expires
 			if err := w.fs.put(w.fs.nodeID(current.ID), current); err != nil { return err }
 		}
-		for idx,data:=range w.dirty{blob,err:=w.fs.engine.db.CreateBlob(data);if err!=nil{return err};if w.chunks==nil{w.chunks=map[uint64]json.RawMessage{}};w.chunks[uint64(idx)]=json.RawMessage(blob)}
+		// Coalesce adjacent dirty chunks into bounded blobs. This preserves the
+		// 32 KiB sparse/random-write granularity while avoiding one CBL blob
+		// creation (and durable blob-store operation) for every sequential chunk.
+		indices:=make([]int64,0,len(w.dirty))
+		for idx:=range w.dirty{indices=append(indices,idx)}
+		sort.Slice(indices,func(i,j int)bool{return indices[i]<indices[j]})
+		if w.chunks==nil{w.chunks=map[uint64]json.RawMessage{}}
+		for first:=0;first<len(indices);{
+			last:=first+1
+			for last<len(indices)&&indices[last]==indices[last-1]+1&&last-first<maxBlobRunChunks{last++}
+			runChunks:=last-first
+			payload:=make([]byte,runChunks*chunkSize)
+			for i:=first;i<last;i++{
+				chunk:=w.dirty[indices[i]]
+				if len(chunk)!=chunkSize{return fmt.Errorf("dirty chunk %d has length %d, expected %d",indices[i],len(chunk),chunkSize)}
+				copy(payload[(i-first)*chunkSize:],chunk)
+			}
+			blob,err:=w.fs.engine.db.CreateBlob(payload);if err!=nil{return err}
+			for i:=first;i<last;i++{
+				ref,err:=json.Marshal(struct{
+					Blob json.RawMessage `json:"blob"`
+					Offset int64 `json:"offset"`
+				}{Blob:json.RawMessage(blob),Offset:int64(i-first)*chunkSize})
+				if err!=nil{return err}
+				w.chunks[uint64(indices[i])]=ref
+			}
+			first=last
+		}
 		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks}
 		body,err:=json.Marshal(stage);if err!=nil{return err};return w.fs.engine.db.PutJSON(w.stageID,body)
 	})
