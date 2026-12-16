@@ -464,15 +464,21 @@ func(w *Writer) State()storage.WriterState{
 }
 func(w *Writer) Sync()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed}
-	return w.fs.engine.transact(func()error{
+	err:=w.fs.engine.transact(func()error{
 		for idx,data:=range w.dirty{blob,err:=w.fs.engine.db.CreateBlob(data);if err!=nil{return err};for int64(len(w.chunks))<=idx{w.chunks=append(w.chunks,nil)};w.chunks[idx]=json.RawMessage(blob)}
 		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Chunks:w.chunks}
-		body,err:=json.Marshal(stage);if err!=nil{return err};if err=w.fs.engine.db.PutJSON(w.stageID,body);err!=nil{return err}
-		for idx:=range w.dirty{delete(w.dirty,idx)}
-		if w.stageReader!=nil{w.stageReader.Close();w.stageReader=nil}
-		reader,_,ok,err:=w.fs.engine.db.OpenReader(w.stageID);if err!=nil{return err};if ok{w.stageReader=reader}
-		return nil
+		body,err:=json.Marshal(stage);if err!=nil{return err};return w.fs.engine.db.PutJSON(w.stageID,body)
 	})
+	if err!=nil{return err}
+	for idx:=range w.dirty{delete(w.dirty,idx)}
+	var nextReader *native.Reader
+	err=w.fs.engine.read(func()error{
+		reader,_,ok,err:=w.fs.engine.db.OpenReader(w.stageID);if err!=nil{return err};if !ok{return os.ErrNotExist};nextReader=reader;return nil
+	})
+	if err!=nil{return err}
+	if w.stageReader!=nil{w.stageReader.Close()}
+	w.stageReader=nextReader
+	return nil
 }
 func(w *Writer) Close()error{
 	if err:=w.Sync();err!=nil{return err}
