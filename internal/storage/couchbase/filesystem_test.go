@@ -3,6 +3,7 @@ package couchbase
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"testing"
@@ -93,4 +94,19 @@ func TestRecoverReclaimsExpiredWriterStage(t *testing.T) {
 	if _,err=replacement.WriteAt([]byte("fresh"),0);err!=nil{t.Fatal(err)}
 	if err=replacement.Close();err!=nil{t.Fatal(err)}
 	if err=old.Close();err==nil{t.Fatal("expired writer unexpectedly published")}
+}
+
+func TestUnsupportedUIDGIDUpdatesFailExplicitly(t *testing.T) {
+	engine,err:=Open(t.TempDir(),"unsupported-metadata-test");if err!=nil{t.Fatal(err)};defer engine.Close()
+	ctx:=context.Background();fs:=engine.ForUser(19);if err=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
+	w,err:=fs.BeginWrite(ctx,"file",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
+	if _,err=w.WriteAt([]byte("content"),0);err!=nil{t.Fatal(err)}
+	uid:=uint32(1000)
+	if err=w.SetMetadata(storage.MetadataUpdate{UID:&uid});!errors.Is(err,storage.ErrUnsupportedMetadata){t.Fatalf("writer UID update error=%v",err)}
+	if err=w.Abort();err!=nil{t.Fatal(err)}
+	w,err=fs.BeginWrite(ctx,"file",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
+	if _,err=w.WriteAt([]byte("content"),0);err!=nil{t.Fatal(err)}
+	if err=w.Close();err!=nil{t.Fatal(err)}
+	gid:=uint32(1000)
+	if err=fs.SetMetadata(ctx,"file",storage.MetadataUpdate{GID:&gid});!errors.Is(err,storage.ErrUnsupportedMetadata){t.Fatalf("filesystem GID update error=%v",err)}
 }
