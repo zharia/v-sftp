@@ -8,8 +8,6 @@ import (
 	"log"
 	"os"
 	"regexp"
-	"path"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -391,7 +389,6 @@ func (s *UserStore) CreatePasswordUser(ctx context.Context, username, displayNam
 		}
 	}
 	if err != nil {
-		cleanupRoot()
 		return 0, fmt.Errorf("create password account: %w", err)
 	}
 	if s.logger != nil {
