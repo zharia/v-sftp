@@ -9,3 +9,4 @@ Avoid scratch-buffer allocation for isolated random chunks; benchmark direct-clo
 Corrected flush helper; run full CI and benchmark on the final direct-publish implementation.
 Compact sparse extents and native multi-chunk reads; run full SFTP benchmark and acceptance batch.
 Benchmark process-local writer ownership and lease-transaction removal against the OpenSSH baseline.
+Benchmark the independent Couchbase Lite writer-handle pool against the OpenSSH baseline.

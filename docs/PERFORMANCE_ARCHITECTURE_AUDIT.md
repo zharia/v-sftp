@@ -68,21 +68,38 @@ File-content updates no longer rewrite the parent directory document. POSIX dire
 
 ### 4. Writer ownership and durable lease overhead
 
-**Original defect:** BeginWrite performed a durable writer-lease or name-reservation transaction, with periodic heartbeat transactions, before the final publication transaction. This added durable metadata work to every file open and created contention for small and concurrent writes.
+**Original defect:** BeginWrite performed a durable writer-lease or name-reservation transaction, with periodic heartbeat transactions, before final publication. This added durable metadata work to every file open and created contention for small and concurrent writes.
 
-**Implemented in the current revision:** the engine uses an in-process writer registry for ownership of existing nodes and pending names. The engine already acquires an exclusive process lock for the database, so a second process cannot legitimately own the same database concurrently. Ordinary BeginWrite now reads the current revision and acquires the in-memory ownership key without a database write. Publication validates the base revision.
+**Implemented:** the engine uses an in-process writer registry for existing nodes and pending names. The exclusive database process lock prevents a second process from legitimately owning the same database. Ordinary BeginWrite now reads the current revision and acquires an in-memory ownership key without a database write. Publication validates the base revision. Explicit Sync still persists a recoverable stage and lease. Recovery preserves stages owned by active in-process writers and reclaims expired stages after process restart. Pending new-file writers remain attached to their path across rename operations.
 
-Explicit Sync continues to persist the writer lease and stage document for crash recovery. Recovery does not reclaim a stage whose ownership key is active in the current process. After a process restart, the in-memory registry is empty and expired persisted stages can be reclaimed. Pending new-file writers remain attached to their path across rename operations.
+**Measured effect (benchmark run 49922388809, before the connection-pool change):**
 
-Core tests, race-check, integration tests, SFTP interrupted-transfer tests, end-to-end acceptance and FUSE acceptance passed for this revision. The comparative benchmark is being rerun to measure the effect of removing the BeginWrite and heartbeat transactions.
+| Workload | Durable-lease implementation | Process-local ownership |
+|---|---:|---:|
+| Metadata lifecycle | 7.41 ms | 1.31 ms |
+| Random-offset write | 4.99 ms | 0.94 ms |
+| Append | 4.88 ms | 0.65 ms |
+| Concurrent upload | 10.4 MB/s | 49.9 MB/s |
+| Storage 4 KiB write | ~2.8 MB/s | ~10.4 MB/s |
+| Storage 1 MiB write | ~124 MB/s | ~278 MB/s |
 
-### 5. Durability
+The paired OpenSSH results in the latter run were 0.34 ms metadata, 0.16 ms random write, 0.16 ms append and 227 MB/s concurrent upload. Thus the transaction reduction is material, but concurrent upload still lagged by about 4.5x and small metadata/write operations remained 4–6x slower. The per-operation allocation counts did not materially improve.
+
+### 5. Independent Couchbase Lite writer connections
+
+**Implemented in the current revision:** Engine.Open now creates a bounded pool of four independent Couchbase Lite database handles for writers. Each active Writer exclusively owns one handle for its lifetime. Its blob creation, base/stage reads, Sync, publication and Abort no longer pass through the primary Engine mutex. The primary handle remains responsible for namespace operations and ordinary filesystem readers. Engine.Close aborts outstanding writers, waits for checked-out handles to return, then closes the pool and primary handle.
+
+This design uses Couchbase Lite's documented multiple-instance model: independent handles can open the same database file and must be closed separately. The important correctness constraint is that a transaction's changes become visible to other handles only after commit. Concurrent independent commits are now covered by tests that verify all directory entries and payloads survive, as well as a shutdown test for active writers.
+
+Core unit tests, race-check, integration tests, SFTP protocol tests, end-to-end acceptance, FUSE acceptance and container deployment acceptance passed for this revision. The comparative performance benchmark is now being run against OpenSSH.
+
+### 6. Durability
 
 Couchbase Lite C Full Sync remains enabled. The native configuration currently requests full synchronous durability. Couchbase documentation warns that Full Sync can materially reduce performance; however, weakening it without a defined crash-consistency contract would be reckless. The current changes preserve the durability policy. Any change must distinguish intermediate staging from final publication and be validated with crash/power-loss recovery tests.
 
-### 6. Remaining architectural bottlenecks
+### 7. Remaining architectural bottlenecks
 
-- **Global engine mutex:** storage reads and transactions still serialize through one engine lock. This is the leading suspect for the concurrent-upload deficit. The next candidate is a bounded set of independent Couchbase Lite database handles, with per-writer transaction ownership; this requires a dedicated concurrency and recovery test pass.
+- **Namespace and reader serialization:** the primary engine handle still serializes metadata operations and ordinary filesystem reads. Writer commits now use independent handles, but Couchbase Lite/SQLite may still serialize physical database writes internally. The new benchmark will show whether the remaining concurrency deficit is in the adapter lock, CBL transaction coordination, blob storage or Full Sync.
 - **Go/C/JSON copies:** GetJSON and PutJSON still copy and marshal whole documents across the cgo boundary. Typed Fleece access for node metadata and blob extents should reduce metadata allocations and avoid decoding content references for Stat/Lookup operations.
 - **Blob staging allocations:** dirty chunks still require assembly into bounded contiguous buffers before blob creation. A native streaming blob-writer path should reduce peak allocations and copies.
 - **Durability cost:** Full Sync and transaction commit cost remain. Do not disable Full Sync by default merely to improve a benchmark.
@@ -94,10 +111,9 @@ The account/authentication store still uses the legacy `database/sql` subsystem,
 
 ## Next optimisation sequence
 
-1. Benchmark the process-local writer ownership change against the same OpenSSH baseline.
-2. If concurrent throughput remains poor, introduce independent CBL handles for writer operations and remove global-lock serialization from blob creation while preserving transaction safety.
-3. Add fixed-iteration write-amplification instrumentation and transaction/blob counters.
-4. Replace hot-path whole-document JSON round-trips with typed Fleece reads/writes.
-5. Add a native streaming blob writer and benchmark allocation/copy reductions.
-6. Revisit Full Sync only after the durability model and crash tests are explicit.
-7. Complete the separate account/authentication migration to Couchbase Lite.
+1. Benchmark the independent writer-handle pool against the same OpenSSH baseline.
+2. Add fixed-iteration write-amplification instrumentation and transaction/blob counters.
+3. Replace hot-path whole-document JSON round-trips with typed Fleece reads/writes.
+4. Add a native streaming blob writer and benchmark allocation/copy reductions.
+5. Profile remaining transaction and Full Sync costs before changing durability.
+6. Complete the separate account/authentication migration to Couchbase Lite.
