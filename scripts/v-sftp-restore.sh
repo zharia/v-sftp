@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+DATA_DIR=${V_SFTP_DATA_DIR:-/var/lib/v-sftp}
+STORAGE_DB_DIR=${STORAGE_DB_DIR:-$DATA_DIR/storage}
+ARCHIVE=${1:-}
+
+if [[ -z "$ARCHIVE" ]]; then
+  echo "usage: v-sftp-restore.sh /secure/backup/path/v-sftp-<timestamp>.tar.gz" >&2
+  exit 2
+fi
+if [[ $EUID -ne 0 ]]; then
+  echo "restore must run as root to preserve database and host-key ownership" >&2
+  exit 1
+fi
+for command in flock tar sha256sum realpath; do
+  command -v "$command" >/dev/null || { echo "required command not found: $command" >&2; exit 1; }
+done
+[[ -f "$ARCHIVE" && -f "$ARCHIVE.sha256" ]] || { echo "archive and checksum sidecar are both required" >&2; exit 1; }
+sha256sum --check "$ARCHIVE.sha256"
+
+DATA_PARENT=$(dirname "$DATA_DIR")
+mkdir -p "$DATA_PARENT"
+DATA_PARENT=$(realpath -e "$DATA_PARENT")
+DATA_DIR="$DATA_PARENT/$(basename "$DATA_DIR")"
+STORAGE_REL=${STORAGE_DB_DIR#"$DATA_DIR"/}
+if [[ "$STORAGE_DB_DIR" == "$DATA_DIR" || "$STORAGE_REL" == "$STORAGE_DB_DIR" || "$STORAGE_REL" == ../* || "$STORAGE_REL" == *"/../"* ]]; then
+  echo "STORAGE_DB_DIR must be a child of V_SFTP_DATA_DIR" >&2
+  exit 1
+fi
+[[ -d "$DATA_DIR" ]] || { echo "existing data directory is required: $DATA_DIR" >&2; exit 1; }
+
+# Refuse to restore over a live service. systemd is stopped before the process
+# lock is acquired; non-systemd/container operators must stop all owners first.
+systemd_was_active=false
+if command -v systemctl >/dev/null && systemctl is-active --quiet v-sftp.service; then
+  systemd_was_active=true
+  systemctl stop v-sftp.service
+fi
+
+LOCK_FILE="$STORAGE_DB_DIR/.v-sftp-process.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  echo "v-sftp or a FUSE mount still owns the Couchbase Lite directory; restore aborted" >&2
+  exit 1
+fi
+
+# Reject path traversal and absolute paths before extraction.
+if tar --list --gzip --file="$ARCHIVE" | awk '
+  /^\// { bad=1 }
+  /(^|\/)\.\.(\/|$)/ { bad=1 }
+  END { exit bad ? 0 : 1 }
+'; then
+  echo "backup contains an unsafe archive path" >&2
+  exit 1
+fi
+
+stage=$(mktemp -d "$DATA_PARENT/.v-sftp-restore.XXXXXX")
+old="$DATA_DIR.pre-restore.$(date -u +%Y%m%dT%H%M%SZ)"
+cleanup() {
+  [[ -z "${stage:-}" ]] || rm -rf "$stage"
+  if [[ "$systemd_was_active" == true ]]; then systemctl start v-sftp.service || true; fi
+}
+trap cleanup EXIT
+
+tar --extract --gzip --file="$ARCHIVE" --directory="$stage" --numeric-owner --same-owner --acls --xattrs
+[[ -d "$stage/$STORAGE_REL" ]] || { echo "archive is missing Couchbase Lite storage directory: $STORAGE_REL" >&2; exit 1; }
+DB_NAME=${STORAGE_DB_NAME:-v-sftp}
+[[ -d "$stage/$STORAGE_REL/$DB_NAME.cblite2" ]] || { echo "archive is missing Couchbase Lite database $DB_NAME.cblite2" >&2; exit 1; }
+[[ -s "$stage/host_key" ]] || { echo "archive is missing the SSH host key" >&2; exit 1; }
+
+# Keep the pre-restore tree for rollback; the restored tree is swapped into place.
+mv "$DATA_DIR" "$old"
+if ! mv "$stage" "$DATA_DIR"; then
+  mv "$old" "$DATA_DIR"
+  echo "could not install restored data directory; original data was rolled back" >&2
+  exit 1
+fi
+stage=""
+echo "Restore completed: $DATA_DIR"
+echo "Previous data retained at: $old"
+echo "Start v-sftp only after verifying service readiness."
