@@ -177,7 +177,7 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 			for name,reservation:=range n.Reservations{if reservation.Expires<=now{_,_ = f.engine.db.Delete(reservation.StageID);delete(n.Reservations,name);changed=true}}
 			for _,childID:=range n.Children{
 				child,found,e:=f.get(childID);if e!=nil{return e};if !found{return fmt.Errorf("directory references missing node %q",childID)}
-				if child.Directory{if e=walk(child);e!=nil{return e}}
+				if e=walk(child);e!=nil{return e}
 			}
 			if changed{return f.put(f.nodeID(n.ID),n)}
 			return nil

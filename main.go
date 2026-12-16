@@ -149,7 +149,7 @@ func main() {
 		logger.Fatalf("Failed to create data directory: %v", err)
 	}
 	// Ensure base users root exists (where user root dirs will be created)
-	storageBackend := strings.ToLower(getEnvOrDefault("STORAGE_BACKEND", "filesystem"))
+	storageBackend := strings.ToLower(getEnvOrDefault("STORAGE_BACKEND", "couchbase"))
 	if storageBackend != "filesystem" && storageBackend != "database" && storageBackend != "couchbase" { logger.Fatalf("Invalid STORAGE_BACKEND %q: expected filesystem, database (legacy), or couchbase", storageBackend) }
 	storageRoot := ""
 	if storageBackend == "filesystem" {
@@ -173,6 +173,9 @@ func main() {
 		storageEngine, err = couchbasestorage.Open(storageDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 		if err != nil { logger.Fatalf("Failed to open Couchbase Lite storage engine: %v", err) }
 		defer storageEngine.Close()
+		if err := migrateLegacySQLFilesystem(context.Background(), store, storageEngine, logger); err != nil {
+			logger.Fatalf("Legacy SQL filesystem migration failed; Couchbase storage was not enabled: %v", err)
+		}
 	}
 
 	hostSigner, err := loadOrCreateHostKey(hostKeyPath)

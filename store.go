@@ -94,8 +94,11 @@ func NewUserStore(dsn string) *UserStore {
 		logger.Fatalf("Failed to apply DDL: %v", err)
 	}
 
-	if err := ensureFilesystemSchema(db, dbType); err != nil { logger.Fatalf("Failed to initialise filesystem schema: %v", err) }
-	return &UserStore{db: db, logger: logger, dbType: dbType, storageBackend: strings.ToLower(getEnvOrDefault("STORAGE_BACKEND", "filesystem")) }
+	backend := strings.ToLower(getEnvOrDefault("STORAGE_BACKEND", "couchbase"))
+	if backend == "database" {
+		if err := ensureFilesystemSchema(db, dbType); err != nil { logger.Fatalf("Failed to initialise legacy SQL filesystem schema: %v", err) }
+	}
+	return &UserStore{db: db, logger: logger, dbType: dbType, storageBackend: backend }
 }
 
 func applyDDLIfNeeded(dbType string, db *sql.DB, logger *zap.SugaredLogger) error {
