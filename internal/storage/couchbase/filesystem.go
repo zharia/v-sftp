@@ -480,7 +480,8 @@ func (f *Filesystem) Remove(ctx context.Context,name string,directory bool)error
 		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
 		if child.Directory!=directory {if child.Directory{return errors.New("is a directory")};return errors.New("not a directory")}
 		if child.Directory&&(len(child.Children)>0||len(child.Reservations)>0){return errors.New("directory not empty")}
-		if child.Writer!=nil&&child.Writer.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")}
+		if child.Writer!=nil&&child.Writer.Expires>time.Now().UnixNano(){return errConcurrentWriteConflict}
+		if _,active:=f.engine.writers[writerNodeKey(f.account,child.ID)];active{return errConcurrentWriteConflict}
 		delete(parent.Children,base);parent.Revision++;parent.ChangeTime=time.Now().UnixNano()
 		if e=f.put(f.docID(parent.ID),parent);e!=nil{return e}
 		_,e=f.engine.db.Delete(id);return e
@@ -627,7 +628,7 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 	if currentID:=parent.Children[base];currentID!=""{var found bool;current,found,err=f.get(currentID);if err!=nil{return fail(err)};if !found{return fail(os.ErrNotExist)};if current.Directory{return fail(errors.New("cannot open a directory for writing"))}}
 	if options.Exclusive&&current!=nil{return fail(os.ErrExist)}
 	newFile:=current==nil;leaseKey:=writerNameKey(f.account,parent.ID,base);if current!=nil{leaseKey=writerNodeKey(f.account,current.ID)}
-	if _,exists:=e.writers[leaseKey];exists{return fail(errors.New("concurrent write conflict"))}
+	if _,exists:=e.writers[leaseKey];exists{return fail(errConcurrentWriteConflict)}
 	nodeID:="";mode,uid,gid:=uint32(options.Mode.Perm()),uint32(0),uint32(0);var size int64;baseRevision:=uint64(0)
 	chunks:=make(map[uint64]json.RawMessage);var extents []blobExtent;var baseReader *native.Reader
 	if current!=nil{nodeID=current.ID;baseRevision=current.Revision;mode,uid,gid=current.Mode,current.UID,current.GID;if options.PreserveExisting{size=current.Size;for index,ref:=range current.Chunks{chunks[index]=append(json.RawMessage(nil),ref...)};extents=append([]blobExtent(nil),current.Extents...);reader,_,exists,openErr:=writerDB.OpenReader(f.nodeID(current.ID));if openErr!=nil{return fail(openErr)};if !exists{return fail(os.ErrNotExist)};baseReader=reader}}else{nodeID=id}
