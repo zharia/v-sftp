@@ -242,7 +242,7 @@ func TestCreatePasswordUserAccount(t *testing.T) {
 	_, err = db.Exec(`CREATE TABLE sftp_users (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
-		password_hash TEXT, public_key TEXT, root_path TEXT NOT NULL, perms INTEGER NOT NULL,
+		password_hash TEXT, public_key TEXT, perms INTEGER NOT NULL,
 		disabled BOOLEAN NOT NULL DEFAULT FALSE
 	)`)
 	if err != nil { t.Fatal(err) }
