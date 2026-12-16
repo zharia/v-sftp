@@ -590,11 +590,14 @@ func(w *Writer) syncLocked()error{
 		for idx:=range w.dirty{indices=append(indices,idx)}
 		sort.Slice(indices,func(i,j int)bool{return indices[i]<indices[j]})
 		if w.chunks==nil{w.chunks=map[uint64]json.RawMessage{}}
+		bufferChunks:=len(indices)
+		if bufferChunks>maxBlobRunChunks{bufferChunks=maxBlobRunChunks}
+		payloadBuffer:=make([]byte,bufferChunks*chunkSize)
 		for first:=0;first<len(indices);{
 			last:=first+1
 			for last<len(indices)&&indices[last]==indices[last-1]+1&&last-first<maxBlobRunChunks{last++}
 			runChunks:=last-first
-			payload:=make([]byte,runChunks*chunkSize)
+			payload:=payloadBuffer[:runChunks*chunkSize]
 			for i:=first;i<last;i++{
 				chunk:=w.dirty[indices[i]]
 				if len(chunk)!=chunkSize{return fmt.Errorf("dirty chunk %d has length %d, expected %d",indices[i],len(chunk),chunkSize)}
