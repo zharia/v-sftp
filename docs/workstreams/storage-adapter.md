@@ -64,7 +64,8 @@ The contract intentionally has no `database/sql`, SQL statement, transaction, ro
 - [ ] Extend stable identity to `Stat`/`List`, and make blocking SQL operations context-aware before treating the bridge as conformant.
 - [ ] Make SFTP handlers depend on the contract rather than `*databaseFileSystem` / `*dbWriter`.
 - [ ] Make FUSE depend on the same contract.
-- [x] Add a SQL-adapter regression test proving an open reader retains the original content and metadata across replacement.
+- [x] Add a SQL-adapter regression test for metadata/content consistency on each newly opened reader and revision advancement.
+- [ ] Add a regression test proving an already-open reader retains its original bytes and metadata across replacement; the current backend is known to fail this contract.
 - [ ] Add reusable backend contract tests for namespace, read/write, random offsets, truncation, append, conflicts, sync/close, abort, rename and recovery.
 - [ ] Separate SQL account/authentication storage lifecycle from filesystem storage lifecycle.
 - [ ] Document configuration, migration and durability behaviour.
@@ -150,3 +151,21 @@ The row ID is exposed as an opaque decimal string in `Reader.Metadata().ID`. Thi
 Added `storage_adapter_test.go` to verify read metadata, content on open, stable SQL node identity across in-place replacement, and revision advancement. This exposed an important remaining limitation: chunks are keyed only by file ID, and replacement overwrites those chunks in place. An already-open lazy reader therefore does not have true revision-level content isolation if the file is concurrently replaced. The current adapter does not claim otherwise. The contract's stable-reader guarantee remains unmet until the SQL data model can preserve old chunk views or the reader lifecycle can safely pin a consistent database snapshot.
 
 The Core CI workflow now includes `workstream/storage-adapter` in its push branch filter. The workflow update itself did not produce a run because the preceding workflow revision did not yet include this branch. Subsequent commits have also not yielded a discoverable run through the commit-run query. No passing test result is claimed.
+
+
+### Reader-isolation design investigation (16 December 2026)
+
+The current SQL schema stores one mutable row per chunk, keyed by `(user_id,file_id,chunk_index)`. In-place publication updates those rows, while readers lazily fetch them by file ID. The `revision` on `sftp_files` is metadata only; it is not part of the chunk key or read predicate. Thus the row ID and metadata captured by `readSnapshot` prevent a path lookup race but do not freeze the content revision. The implementation comment has been corrected to state this distinction.
+
+A long-lived SQL transaction per reader is not accepted as the default remedy: it pins a pooled connection for the reader lifetime, and SQLite's DELETE journal can make long-lived readers obstruct writer commits. Eagerly copying a whole file into process memory is also rejected because it makes memory proportional to file size and defeats bounded random access.
+
+The next data-model investigation is therefore revision-aware chunk persistence. It must account for more than simple replacement:
+
+- An unchanged chunk must remain readable by an older revision without being copied on every small update.
+- A modified chunk must be written as a new immutable version.
+- Truncation and sparse extension must prevent a newer reader from seeing bytes from an older tail.
+- Unlink/replacement must not invalidate readers already opened against the prior node/revision.
+- Old versions need a safe reclamation rule. Deleting them merely because the current metadata revision advanced is incorrect while readers remain open; retaining every historical version forever is not an acceptable production policy.
+- SQLite and PostgreSQL must share the same observable contract without relying on backend-specific transaction lifetimes.
+
+No schema migration or versioned-chunk implementation is claimed in this milestone. Before implementation, the design must settle the reader-lifetime pin/reclamation mechanism and the compatibility migration for existing chunk rows. The adapter remains provisional and SFTP/FUSE call-site migration remains blocked on this guarantee.
