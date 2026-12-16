@@ -61,7 +61,7 @@ do not put database credentials in the Nix store.
 
 ## Manual pages
 
-man v-sftp documents the server and configuration. man v-sftp-mount-couchbase-fuse
+man v-sftp documents the server and configuration. man v-sftp-mount-couchbase-fuse.1
 documents the Linux Couchbase Lite-backed FUSE mount. Both are shipped in release
 archives and native Linux packages.
 
