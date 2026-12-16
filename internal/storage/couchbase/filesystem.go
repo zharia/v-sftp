@@ -27,6 +27,7 @@ const writerLease = 24 * time.Hour
 
 type Engine struct {
 	db *native.Database
+	processLock func() error
 	mu sync.Mutex
 	closed bool
 }
@@ -68,9 +69,14 @@ type writerReservation struct {
 
 func Open(directory, databaseName string) (*Engine, error) {
 	if err := os.MkdirAll(directory, 0700); err != nil { return nil, fmt.Errorf("create Couchbase Lite directory: %w", err) }
-	db, err := native.Open(directory, databaseName)
+	release, err := acquireProcessLock(directory)
 	if err != nil { return nil, err }
-	return &Engine{db: db}, nil
+	db, err := native.Open(directory, databaseName)
+	if err != nil {
+		_ = release()
+		return nil, err
+	}
+	return &Engine{db: db, processLock: release}, nil
 }
 
 func (e *Engine) ForUser(userID int) *Filesystem {
@@ -86,7 +92,15 @@ func (e *Engine) Close() error {
 	defer e.mu.Unlock()
 	if e.closed { return nil }
 	e.closed = true
-	return e.db.Close()
+	dbErr := e.db.Close()
+	var lockErr error
+	if e.processLock != nil {
+		lockErr = e.processLock()
+		e.processLock = nil
+	}
+	if dbErr != nil && lockErr != nil { return fmt.Errorf("close Couchbase Lite: %v; release process lock: %w", dbErr, lockErr) }
+	if dbErr != nil { return dbErr }
+	return lockErr
 }
 
 func (e *Engine) transact(fn func() error) (err error) {
