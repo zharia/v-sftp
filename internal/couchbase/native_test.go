@@ -124,3 +124,34 @@ func mustJSON(t *testing.T, value any) json.RawMessage {
 	if err != nil { t.Fatal(err) }
 	return encoded
 }
+
+
+func TestDatabaseReadsAcrossBlobExtentBoundaries(t *testing.T) {
+	db, err := Open(t.TempDir(), "blob-extent-read-test")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+
+	const chunkSize = 32 * 1024
+	payload := make([]byte, chunkSize+4)
+	copy(payload[chunkSize-4:], []byte("edgetail"))
+	blob, err := db.CreateBlob(payload)
+	if err != nil { t.Fatal(err) }
+	body, err := json.Marshal(map[string]any{
+		"type":"file", "size":chunkSize+4,
+		"extents":[]any{map[string]any{"start":0,"count":2,"blob":json.RawMessage(blob),"offset":0}},
+	})
+	if err != nil { t.Fatal(err) }
+	if err := db.PutJSON("extent-node", body); err != nil { t.Fatal(err) }
+	reader, _, exists, err := db.OpenReader("extent-node")
+	if err != nil || !exists { t.Fatalf("open extent reader: exists=%t err=%v", exists, err) }
+	defer reader.Close()
+
+	across := make([]byte, 8)
+	if n, err := reader.ReadChunk(0, chunkSize-4, across); err != nil || n != 8 || !bytes.Equal(across, []byte("edgetail")) {
+		t.Fatalf("cross-extent-range read: n=%d data=%q err=%v", n, across, err)
+	}
+	last := make([]byte, 4)
+	if n, err := reader.ReadChunk(1, 0, last); err != nil || n != 4 || !bytes.Equal(last, []byte("tail")) {
+		t.Fatalf("second logical chunk read: n=%d data=%q err=%v", n, last, err)
+	}
+}

@@ -994,29 +994,41 @@ func TestSequentialWriteCoalescesAdjacentChunksIntoOneBlob(t *testing.T) {
 	if err := engine.read(func() error { var getErr error; stored, _, getErr = fs.get(fs.nodeID(mustResolveID(t, fs, "sequential.bin"))); return getErr }); err != nil {
 		t.Fatal(err)
 	}
-	type chunkReference struct {
-		Blob struct { Digest string `json:"digest"` } `json:"blob"`
-		Offset int64 `json:"offset"`
-	}
-	if len(stored.Chunks) != len(payload)/chunkSize { t.Fatalf("stored chunks=%d, want %d", len(stored.Chunks), len(payload)/chunkSize) }
-	digests := map[string]struct{}{}
-	for index := 0; index < len(payload)/chunkSize; index++ {
-		raw, ok := stored.Chunks[uint64(index)]
-		if !ok { t.Fatalf("missing chunk reference %d", index) }
-		var ref chunkReference
-		if err := json.Unmarshal(raw, &ref); err != nil { t.Fatalf("decode chunk %d reference: %v", index, err) }
-		if ref.Blob.Digest == "" { t.Fatalf("chunk %d has no shared blob digest", index) }
-		if ref.Offset != int64(index*chunkSize) { t.Fatalf("chunk %d offset=%d", index, ref.Offset) }
-		digests[ref.Blob.Digest] = struct{}{}
-	}
-	if len(digests) != 1 { t.Fatalf("sequential upload created %d distinct blobs, want 1", len(digests)) }
+	if len(stored.Chunks) != 0 { t.Fatalf("new file still has %d legacy chunk entries", len(stored.Chunks)) }
+	if len(stored.Extents) != 1 { t.Fatalf("stored extents=%d, want 1", len(stored.Extents)) }
+	extent := stored.Extents[0]
+	if extent.Start != 0 || extent.Count != uint64(len(payload)/chunkSize) || extent.Offset != 0 { t.Fatalf("unexpected extent: %+v", extent) }
+	var blobRef struct { Digest string `json:"digest"` }
+	if err := json.Unmarshal(extent.Blob, &blobRef); err != nil { t.Fatal(err) }
+	if blobRef.Digest == "" { t.Fatal("extent has no blob digest") }
 
 	reader, err := fs.Read(ctx, "sequential.bin")
 	if err != nil { t.Fatal(err) }
-	defer reader.Close()
 	got := make([]byte, len(payload))
 	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read coalesced file: n=%d err=%v", n, err) }
 	if !bytes.Equal(got, payload) { t.Fatal("coalesced file contents differ from uploaded payload") }
+	if err := reader.Close(); err != nil { t.Fatal(err) }
+
+	// Replacing one chunk in the middle must split the old extent without
+	// losing the blob offsets for the unchanged left and right regions.
+	patch := []byte("extent-patch")
+	patchOffset := int64(16*chunkSize + 100)
+	replacement, err := fs.BeginWrite(ctx, "sequential.bin", storage.WriteOptions{PreserveExisting:true})
+	if err != nil { t.Fatal(err) }
+	if n, err := replacement.WriteAt(patch, patchOffset); err != nil || n != len(patch) { t.Fatalf("patch write: n=%d err=%v", n, err) }
+	if err := replacement.Close(); err != nil { t.Fatal(err) }
+
+	var patched *node
+	if err := engine.read(func() error { var getErr error; patched, _, getErr = fs.get(fs.nodeID(mustResolveID(t, fs, "sequential.bin"))); return getErr }); err != nil { t.Fatal(err) }
+	if len(patched.Extents) != 3 { t.Fatalf("patched extent count=%d, want 3", len(patched.Extents)) }
+	expected := append([]byte(nil), payload...)
+	copy(expected[patchOffset:], patch)
+	reader, err = fs.Read(ctx, "sequential.bin")
+	if err != nil { t.Fatal(err) }
+	got = make([]byte, len(expected))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read patched file: n=%d err=%v", n, err) }
+	if !bytes.Equal(got, expected) { t.Fatal("extent split changed bytes outside the patched range") }
+	_ = reader.Close()
 }
 
 func mustResolveID(t *testing.T, fs *Filesystem, name string) string {
