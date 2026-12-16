@@ -24,7 +24,7 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 ## Data model
 
 - One Couchbase Lite document per filesystem node, with stable opaque ID, account ID, parent ID, name, node type, mode, size, timestamps and revision.
-- File contents are stored as ordered Couchbase Lite blob references. Payload bytes remain in Couchbase Lite's own blob store, not ordinary payload files.
+- File contents are stored as a sparse map from chunk index to Couchbase Lite blob reference. Missing chunk indices represent zero-filled holes, so large sparse files do not allocate a dense array of empty chunk references. Payload bytes remain in Couchbase Lite's own blob store, not ordinary payload files.
 - Unchanged chunk references are reused when content changes; changed chunks become new blobs.
 - Directories are documents with parent-child relationships.
 - Writer staging state is represented in Couchbase Lite documents and blobs.
@@ -50,7 +50,7 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Implement Couchbase Lite document/blob filesystem adapter.
 - [x] Route SFTP and Linux FUSE through the storage contract.
 - [x] Remove SQL filesystem schema, runtime implementation, staging tables and migration machinery.
-- [ ] Complete storage-contract conformance and concurrency tests.
+- [x] Add focused sparse extension, truncate/re-extend, stable-reader-after-unlink, and expired replacement-writer recovery tests (pending CI verification).\n- [ ] Complete remaining storage-contract conformance and concurrency tests.
 - [ ] Verify crash recovery, durability and reader lifecycle.
 - [ ] Verify SFTP and FUSE interoperability against the same Couchbase database.
 - [ ] Complete packaging, release and deployment validation.
