@@ -63,5 +63,6 @@ func TestCouchbaseFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
 	got = make([]byte, len(sftpPayload))
 	result, errno := readerHandle.Read(ctx, got, 0)
 	if errno != 0 { t.Fatalf("FUSE Read: %v", errno) }
-	if !bytes.Equal(result.Bytes(nil), sftpPayload) { t.Fatalf("FUSE observed %q, want %q", result.Bytes(nil), sftpPayload) }
+	data, _ := result.Bytes(nil)
+	if !bytes.Equal(data, sftpPayload) { t.Fatalf("FUSE observed %q, want %q", data, sftpPayload) }
 }
