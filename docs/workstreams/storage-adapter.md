@@ -1,7 +1,7 @@
 # Workstream: Application storage adapter
 
 **Branch:** `workstream/storage-adapter`  
-**Status:** Active — contract foundation committed; SQL adaptation and call-site migration in progress  
+**Status:** Active — domain contract and SQL compatibility adapter committed; protocol call-site migration and contract tests in progress  
 **Predecessor:** `workstream/admin-tui`
 
 ## Objective
@@ -59,7 +59,7 @@ The contract intentionally has no `database/sql`, SQL statement, transaction, ro
 
 - [x] Audit SQL coupling and identify application persistence operations.
 - [x] Add the initial engine-neutral domain types and interface contract.
-- [ ] Adapt the existing SQLite/PostgreSQL filesystem behind the contract.
+- [x] Add an initial SQLite/PostgreSQL compatibility adapter behind the contract (delegating to the existing implementation; not yet wired into protocol call sites).
 - [ ] Make SFTP handlers depend on the contract rather than `*databaseFileSystem` / `*dbWriter`.
 - [ ] Make FUSE depend on the same contract.
 - [ ] Add reusable backend contract tests for namespace, read/write, random offsets, truncation, append, conflicts, sync/close, abort, rename and recovery.
