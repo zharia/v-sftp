@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/hanwen/go-fuse/v2/fuse"
+	"codelabs.co.zm/v-sftp/internal/storage"
 )
 
 func validFuseName(name string) bool {
@@ -26,6 +27,7 @@ func fuseErr(err error) syscall.Errno {
 	case errors.Is(err, os.ErrPermission): return syscall.EACCES
 	case errors.Is(err, os.ErrExist): return syscall.EEXIST
 	case errors.Is(err, os.ErrInvalid): return syscall.EINVAL
+	case errors.Is(err, storage.ErrUnsupportedMetadata): return syscall.EOPNOTSUPP
 	case err.Error() == "directory not empty": return syscall.ENOTEMPTY
 	case err.Error() == "is a directory": return syscall.EISDIR
 	case err.Error() == "not a directory": return syscall.ENOTDIR
