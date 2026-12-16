@@ -124,7 +124,6 @@ func main() {
 		engine, err := couchbasestorage.Open(getEnvOrDefault("STORAGE_DB_DIR", "./data/storage"), getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 		if err != nil { log.Fatalf("Couchbase Lite open failed: %v", err) }
 		defer engine.Close()
-		if err := migrateLegacySQLFilesystem(context.Background(), store, engine, store.logger); err != nil { log.Fatalf("Legacy SQL filesystem migration failed: %v", err) }
 		if err := runCouchbaseFuse(store, engine, os.Args[2], os.Args[3]); err != nil { log.Fatalf("FUSE mount failed: %v", err) }
 		return
 	}
@@ -142,8 +141,6 @@ func main() {
 		logger.Fatalf("Failed to create data directory: %v", err)
 	}
 	// Ensure base users root exists (where user root dirs will be created)
-	storageBackend := strings.ToLower(getEnvOrDefault("STORAGE_BACKEND", "couchbase"))
-	if storageBackend != "couchbase" { logger.Fatalf("Unsupported STORAGE_BACKEND %q: v-sftp filesystem storage is standardised on couchbase", storageBackend) }
 
 	logger.Infof("Starting SFTP server on %s", listenAddr)
 	store := NewUserStore(dsn)
@@ -153,15 +150,10 @@ func main() {
 	defer store.db.Close()
 
 	var storageEngine *couchbasestorage.Engine
-	if storageBackend == "couchbase" {
-		storageDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
-		storageEngine, err = couchbasestorage.Open(storageDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
-		if err != nil { logger.Fatalf("Failed to open Couchbase Lite storage engine: %v", err) }
-		defer storageEngine.Close()
-		if err := migrateLegacySQLFilesystem(context.Background(), store, storageEngine, logger); err != nil {
-			logger.Fatalf("Legacy SQL filesystem migration failed; Couchbase storage was not enabled: %v", err)
-		}
-	}
+	storageDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
+	storageEngine, err = couchbasestorage.Open(storageDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
+	if err != nil { logger.Fatalf("Failed to open Couchbase Lite storage engine: %v", err) }
+	defer storageEngine.Close()
 
 	hostSigner, err := loadOrCreateHostKey(hostKeyPath)
 	if err != nil {
@@ -190,7 +182,7 @@ func main() {
 	healthState, healthHandler := newHealthHandler(store.db)
 	healthState.setReadinessCheck(func(ctx context.Context) error {
 		if err := store.db.PingContext(ctx); err != nil { return err }
-		if storageBackend == "couchbase" { if storageEngine == nil { return errors.New("Couchbase storage engine is not initialised") }; if err := storageEngine.Ping(); err != nil { return err } }
+		if storageEngine == nil { return errors.New("Couchbase storage engine is not initialised") }; if err := storageEngine.Ping(); err != nil { return err }
 		return nil
 	})
 	healthListener, err := net.Listen("tcp", healthAddr)
