@@ -71,5 +71,7 @@ jobs:
             test -f /usr/lib/v-sftp/v-sftp-restore.sh
             bash -n /usr/lib/v-sftp/v-sftp-backup.sh
             bash -n /usr/lib/v-sftp/v-sftp-restore.sh
-            test -f /usr/share/doc/v-sftp/BACKUP_RESTORE.md
+            dpkg -L v-sftp | grep -Eq '/BACKUP_RESTORE\\.md(\\.gz)?
+          '
+
           '

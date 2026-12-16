@@ -27,7 +27,7 @@ sudo apt-get install ./v-sftp_VERSION_amd64.deb
 
 The package declares `libcblite-community` as a runtime dependency. The development package is required only when building from source.
 
-The package installs `/usr/bin/v-sftp`, the systemd unit, an example environment file and the manual pages. Review `/etc/v-sftp/v-sftp.env`, then:
+The package installs `/usr/bin/v-sftp`, the systemd unit, an example environment file, manual pages, cold backup/restore utilities under `/usr/lib/v-sftp/`, and the recovery runbook under `/usr/share/doc/v-sftp/`. Invoke the utilities with `sudo bash /usr/lib/v-sftp/v-sftp-backup.sh ...` and `sudo bash /usr/lib/v-sftp/v-sftp-restore.sh ...`; they require a stopped server and a cold Couchbase Lite database. Review `/etc/v-sftp/v-sftp.env`, then:
 
 ```sh
 sudo systemctl enable --now v-sftp

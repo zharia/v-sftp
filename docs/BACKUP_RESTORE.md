@@ -23,7 +23,7 @@ sudo systemctl start v-sftp.service
 systemctl is-active --quiet v-sftp.service
 ```
 
-The packaged utilities are installed at `/usr/lib/v-sftp/v-sftp-backup.sh` and `/usr/lib/v-sftp/v-sftp-restore.sh`; from a source checkout, invoke the corresponding `scripts/` file with `bash`. Both utilities require root. The backup utility takes the Couchbase Lite process lock for the complete archive operation. It includes the whole data directory, preserves numeric ownership, ACLs and extended attributes, verifies the tar stream, and writes a SHA-256 sidecar. Keep backups encrypted at rest and restrict access: they contain user data, account records (for SQLite deployments), and the SSH host private key.
+The packaged utilities are installed at `/usr/lib/v-sftp/v-sftp-backup.sh` and `/usr/lib/v-sftp/v-sftp-restore.sh`; the runbook is installed under `/usr/share/doc/v-sftp/` (Debian may compress documentation files). From a source checkout, invoke the corresponding `scripts/` file with `bash`. Both utilities require root. The backup utility takes the Couchbase Lite process lock for the complete archive operation. It includes the whole data directory, preserves numeric ownership, ACLs and extended attributes, verifies the tar stream, and writes a SHA-256 sidecar. Keep backups encrypted at rest and restrict access: they contain user data, account records (for SQLite deployments), and the SSH host private key.
 
 ## Linux host restore
 
