@@ -828,38 +828,39 @@ func(w *Writer) syncLocked()error{
 	w.stageValid=true
 	return nil
 }
-func(w *Writer) publishInTransaction(flushDirty bool)error{
+func(w *Writer) publishInTransaction(db *native.Database)error{
+	w.pathMu.RLock();defer w.pathMu.RUnlock()
+	parentID,name:=w.parentID,w.name
 	var current *node
 	var ok bool
-	var e error
+	var err error
 	nodeDocID:=w.fs.nodeID(w.nodeID)
-	parentID,name,_:=w.pathSnapshot()
 	targetParentID,targetName:=parentID,name
 	if !w.newFile{
-		current,ok,e=w.fs.getFrom(w.db,nodeDocID);if e!=nil{return e};if !ok{return os.ErrNotExist}
-		if current.Revision!=w.baseRevision{return errors.New("concurrent write conflict")}
-		if w.stagePersisted&&(current.Writer==nil||current.Writer.ID!=w.id){return errors.New("writer stage lease lost")}
+		current,ok,err=w.fs.getFrom(db,nodeDocID);if err!=nil{return err};if !ok{return os.ErrNotExist}
+		if current.Revision!=w.baseRevision{return errConcurrentWriteConflict}
+		if w.stagePersisted&&(current.Writer==nil||current.Writer.ID!=w.id){return errWriterStageLeaseLost}
 		targetParentID,targetName=current.ParentID,current.Name
 	}
-	parent,ok,e:=w.fs.getFrom(w.db,w.fs.docID(targetParentID));if e!=nil{return e};if !ok{return os.ErrNotExist}
+	parent,ok,err:=w.fs.getFrom(db,w.fs.docID(targetParentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
 	if w.newFile{
 		if parent.Children[targetName]!=""{return os.ErrExist}
-		if w.stagePersisted{reservation,found:=parent.Reservations[name];if !found||reservation.ID!=w.id{return errors.New("writer stage lease lost")}}
+		if w.stagePersisted{reservation,found:=parent.Reservations[name];if !found||reservation.ID!=w.id{return errWriterStageLeaseLost}}
 	}
-	if flushDirty{if err:=w.flushDirtyChunksLocked();err!=nil{return err}}
+	if err:=w.flushDirtyChunksWithDB(db);err!=nil{return err}
 	now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
 	n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:targetParentID,Name:targetName,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks,Extents:w.extents}
 	if current!=nil{n.Directory=false;if w.modTime.IsZero(){n.ModTime=current.ModTime};if w.accessTime.IsZero(){n.AccessTime=current.AccessTime}}
 	if !w.modTime.IsZero(){n.ModTime=w.modTime.UnixNano()}
 	if !w.accessTime.IsZero(){n.AccessTime=w.accessTime.UnixNano()}
-	if e=w.fs.putTo(w.db,nodeDocID,n);e!=nil{return e}
+	if err=w.fs.putTo(db,nodeDocID,n);err!=nil{return err}
 	if w.newFile{
 		delete(parent.Reservations,name)
 		parent.Children[targetName]=nodeDocID
 		parent.Revision++;parent.ChangeTime=now
-		if e=w.fs.putTo(w.db,w.fs.docID(parent.ID),parent);e!=nil{return e}
+		if err=w.fs.putTo(db,w.fs.docID(parent.ID),parent);err!=nil{return err}
 	}
-	_,e=w.db.Delete(w.stageID);return e
+	_,err=db.Delete(w.stageID);return err
 }
 func(w *Writer) Close()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
