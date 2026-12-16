@@ -34,7 +34,7 @@ if ! flock -n 9; then
 fi
 
 tmp=$(mktemp "$ARCHIVE.tmp.XXXXXX")
-sum_tmp="$ARCHIVE.sha256.tmp.$"
+sum_tmp=$(mktemp "$ARCHIVE.sha256.tmp.XXXXXX")
 cleanup() { rm -f "$tmp" "$sum_tmp"; }
 trap cleanup EXIT
 
