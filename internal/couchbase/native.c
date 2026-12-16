@@ -13,6 +13,10 @@ struct vs_cbl_db {
 
 struct vs_cbl_reader {
     const CBLDocument *document;
+    FLValue blob_value;
+    CBLBlobReadStream *stream;
+    uint64_t stream_offset;
+    int stream_position_valid;
 };
 
 struct vs_cbl_blob_writer {
@@ -305,6 +309,7 @@ int vs_cbl_reader_open(vs_cbl_db *db, const char *document_id, vs_cbl_reader **o
 int vs_cbl_reader_read(vs_cbl_reader *reader, uint64_t chunk_index, uint64_t offset, void *dst, size_t length, char *error, size_t error_cap) {
     FLDict properties = CBLDocument_Properties(reader->document);
     const CBLBlob *blob = NULL;
+    FLValue blob_value = NULL;
     uint64_t blob_offset = 0;
     int extent_found = 0;
 
@@ -336,7 +341,8 @@ int vs_cbl_reader_read(vs_cbl_reader *reader, uint64_t chunk_index, uint64_t off
             } else if (chunk_index >= extent_end) {
                 low = mid + 1;
             } else {
-                blob = FLValue_GetBlob(FLDict_Get(extent, FLSTR("blob")));
+                blob_value = FLDict_Get(extent, FLSTR("blob"));
+                blob = FLValue_GetBlob(blob_value);
                 if (!blob) {
                     snprintf(error, error_cap, "file blob extent has no valid blob");
                     return -1;
@@ -368,13 +374,15 @@ int vs_cbl_reader_read(vs_cbl_reader *reader, uint64_t chunk_index, uint64_t off
         FLSlice key = { index_key, (size_t)key_length };
         FLValue chunk_value = FLDict_Get(chunks, key);
         if (!chunk_value) return 0;
+        blob_value = chunk_value;
         blob = FLValue_GetBlob(chunk_value);
         if (!blob) {
             // Transitional shared-blob chunk references from the first
             // coalescing format remain readable as well.
             FLDict chunk_dict = FLValue_AsDict(chunk_value);
             if (!chunk_dict) return 0;
-            blob = FLValue_GetBlob(FLDict_Get(chunk_dict, FLSTR("blob")));
+            blob_value = FLDict_Get(chunk_dict, FLSTR("blob"));
+            blob = FLValue_GetBlob(blob_value);
             int64_t signed_offset = FLValue_AsInt(FLDict_Get(chunk_dict, FLSTR("offset")));
             if (signed_offset < 0) {
                 snprintf(error, error_cap, "invalid negative blob offset");
@@ -389,28 +397,44 @@ int vs_cbl_reader_read(vs_cbl_reader *reader, uint64_t chunk_index, uint64_t off
         snprintf(error, error_cap, "blob read offset exceeds supported range");
         return -1;
     }
+    uint64_t read_offset = blob_offset + offset;
     CBLError cbl_error = {0};
-    CBLBlobReadStream *stream = CBLBlob_OpenContentStream(blob, &cbl_error);
-    if (!stream) {
-        set_error(error, error_cap, &cbl_error);
-        return -1;
+    if (!reader->stream || reader->blob_value != blob_value) {
+        if (reader->stream) CBLBlobReader_Close(reader->stream);
+        reader->stream = NULL;
+        reader->blob_value = NULL;
+        reader->stream_position_valid = 0;
+        reader->stream = CBLBlob_OpenContentStream(blob, &cbl_error);
+        if (!reader->stream) {
+            set_error(error, error_cap, &cbl_error);
+            return -1;
+        }
+        reader->blob_value = blob_value;
+        reader->stream_offset = 0;
+        reader->stream_position_valid = 1;
     }
-    if (CBLBlobReader_Seek(stream, (int64_t)(blob_offset + offset), kCBLSeekModeFromStart, &cbl_error) < 0) {
-        set_error(error, error_cap, &cbl_error);
-        CBLBlobReader_Close(stream);
-        return -1;
+    if (!reader->stream_position_valid || reader->stream_offset != read_offset) {
+        if (CBLBlobReader_Seek(reader->stream, (int64_t)read_offset, kCBLSeekModeFromStart, &cbl_error) < 0) {
+            set_error(error, error_cap, &cbl_error);
+            reader->stream_position_valid = 0;
+            return -1;
+        }
+        reader->stream_offset = read_offset;
+        reader->stream_position_valid = 1;
     }
-    int n = CBLBlobReader_Read(stream, dst, length, &cbl_error);
-    CBLBlobReader_Close(stream);
+    int n = CBLBlobReader_Read(reader->stream, dst, length, &cbl_error);
     if (n < 0) {
         set_error(error, error_cap, &cbl_error);
+        reader->stream_position_valid = 0;
         return -1;
     }
+    reader->stream_offset = read_offset + (uint64_t)n;
     return n;
 }
 
 void vs_cbl_reader_close(vs_cbl_reader *reader) {
     if (!reader) return;
+    if (reader->stream) CBLBlobReader_Close(reader->stream);
     CBLDocument_Release(reader->document);
     free(reader);
 }
