@@ -75,7 +75,7 @@ jobs:
       - name: Start v-sftp with SQLite storage
         env:
           DB_TYPE: sqlite
-          SQLITE_JOURNAL_MODE: ${{ inputs.sqlite_journal_mode || 'DELETE' }}
+          SQLITE_JOURNAL_MODE: ${{ inputs.sqlite_journal_mode == 'WAL' && 'WAL' || '' }}
           DB_DSN: ${{ runner.temp }}/v-sftp-benchmark.db
           STORAGE_BACKEND: database
           LISTEN_ADDR: 127.0.0.1:2022
@@ -135,7 +135,7 @@ jobs:
           BENCH_RESULTS: ${{ runner.temp }}/sftp-storage-comparison
           CONCURRENCY_REPEATS: "10"
           SFTP_CONCURRENCY_LEVELS: "1,2,4"
-          SQLITE_JOURNAL_MODE: ${{ inputs.sqlite_journal_mode || 'DELETE' }}
+          SQLITE_JOURNAL_MODE: ${{ inputs.sqlite_journal_mode == 'WAL' && 'WAL' || '' }}
           SFTP_BUFFER: "32768"
           SFTP_REQUESTS: "64"
         run: |
