@@ -331,8 +331,8 @@ jobs:
           names = ("fcntl", "fcntl64", "fsync", "fdatasync", "nanosleep",
                    "clock_nanosleep", "select", "pselect6", "poll", "ppoll",
                    "pwrite64", "pread64")
-          pattern = re.compile(r"\\b(" + "|".join(names) + r")\\(.*<([0-9.]+)>\\s*$")
-          lock_op = re.compile(r",\\s*(F_SETLK|F_SETLKW|F_OFD_SETLK|F_OFD_SETLKW)\\s*,")
+          pattern = re.compile(r"\b(" + "|".join(names) + r")\(.*<([0-9.]+)>\s*$")
+          lock_op = re.compile(r",\s*(F_SETLK|F_SETLKW|F_OFD_SETLK|F_OFD_SETLKW)\s*,")
           samples = collections.defaultdict(list)
           lock_attempts = collections.Counter()
           traced_lines = 0
@@ -370,16 +370,16 @@ jobs:
                   "throughput": "Do not compare this traced run with untraced runs; strace perturbs syscall-heavy workloads."
               }
           }
-          (output / "sqlite-syscall-summary.json").write_text(json.dumps(report, indent=2) + "\\n")
+          (output / "sqlite-syscall-summary.json").write_text(json.dumps(report, indent=2) + "\n")
           print(json.dumps(report, indent=2))
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              summary.write("## SQLite syscall trace\\n\\n")
-              summary.write("Diagnostic-only traced run; throughput is not comparable.\\n\\n")
-              summary.write("| Syscall | Count | Total ms | Median ms | p95 ms | Max ms |\\n")
-              summary.write("|---|---:|---:|---:|---:|---:|\\n")
+              summary.write("## SQLite syscall trace\n\n")
+              summary.write("Diagnostic-only traced run; throughput is not comparable.\n\n")
+              summary.write("| Syscall | Count | Total ms | Median ms | p95 ms | Max ms |\n")
+              summary.write("|---|---:|---:|---:|---:|---:|\n")
               for name, item in sorted(report["syscalls"].items()):
-                  summary.write(f"| {name} | {item['count']} | {item['sum_ms']:.3f} | {item['median_ms']:.6f} | {item['p95_ms']:.6f} | {item['max_ms']:.6f} |\\n")
-              summary.write("\\nFile-lock operations: `" + json.dumps(report["file_lock_operations"], sort_keys=True) + "`\\n")
+                  summary.write(f"| {name} | {item['count']} | {item['sum_ms']:.3f} | {item['median_ms']:.6f} | {item['p95_ms']:.6f} | {item['max_ms']:.6f} |\n")
+              summary.write("\nFile-lock operations: `" + json.dumps(report["file_lock_operations"], sort_keys=True) + "`\n")
           PY
       - name: Make diagnostics readable for artifact upload
         if: always()
