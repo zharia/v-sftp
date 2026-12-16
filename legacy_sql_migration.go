@@ -32,7 +32,7 @@ func sqlTableExists(db *sql.DB, dbType, table string) (bool,error) {
 	var exists bool
 	var err error
 	if strings.EqualFold(dbType,"postgres") {
-		err=db.QueryRow("SELECT to_regclass(?) IS NOT NULL",table).Scan(&exists)
+		err=db.QueryRow(rebindMigrationQuery("SELECT to_regclass(?) IS NOT NULL",true),table).Scan(&exists)
 	} else {
 		err=db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)",table).Scan(&exists)
 	}
@@ -55,9 +55,8 @@ func hashReaderAt(reader io.ReaderAt,size int64) ([]byte,error) {
 func migrateLegacySQLFilesystem(ctx context.Context,store *UserStore,engine *cblstorage.Engine,logger interface{ Infof(string,...any) }) error {
 	hasFiles,err:=sqlTableExists(store.db,store.dbType,"sftp_files")
 	if err!=nil{return fmt.Errorf("inspect legacy filesystem table: %w",err)}
-	if !hasFiles{return nil}
-	hasChunks,err:=sqlTableExists(store.db,store.dbType,"sftp_file_chunks")
-	if err!=nil{return fmt.Errorf("inspect legacy file chunks: %w",err)}
+	hasChunks:=false
+	if hasFiles { hasChunks,err=sqlTableExists(store.db,store.dbType,"sftp_file_chunks"); if err!=nil{return fmt.Errorf("inspect legacy file chunks: %w",err)} }
 	users,err:=store.db.Query("SELECT id,username FROM sftp_users ORDER BY id")
 	if err!=nil{return fmt.Errorf("enumerate accounts for storage migration: %w",err)}
 	type account struct{id int;username string}
@@ -67,13 +66,14 @@ func migrateLegacySQLFilesystem(ctx context.Context,store *UserStore,engine *cbl
 
 	for _,user:=range accounts {
 		if err:=ctx.Err();err!=nil{return err}
+		target:=engine.ForUser(user.id)
+		if err:=target.EnsureRoot(ctx);err!=nil{return fmt.Errorf("initialise Couchbase root for %s: %w",user.username,err)}
+		if err:=target.Recover(ctx);err!=nil{return fmt.Errorf("recover Couchbase staging for %s: %w",user.username,err)}
+		if !hasFiles { continue }
 		if marker,ok,err:=engine.SQLMigrationStatus(user.id);err!=nil{return err}else if ok {
 			logger.Infof("Couchbase migration already verified for %s (%d files, %d bytes, fingerprint %s)",user.username,marker.Files,marker.Bytes,marker.SourceFingerprint)
 			continue
 		}
-		target:=engine.ForUser(user.id)
-		if err:=target.EnsureRoot(ctx);err!=nil{return fmt.Errorf("initialise Couchbase root for %s: %w",user.username,err)}
-		if err:=target.Recover(ctx);err!=nil{return fmt.Errorf("recover Couchbase staging for %s: %w",user.username,err)}
 		legacy:=&databaseFileSystem{db:store.db,dbType:store.dbType,userID:user.id}
 		query:="SELECT id,path,is_directory,content,mode,size,mod_time,access_time FROM sftp_files WHERE user_id=? ORDER BY LENGTH(path),path"
 		rows,err:=store.db.Query(legacy.q(query),user.id)
@@ -84,7 +84,10 @@ func migrateLegacySQLFilesystem(ctx context.Context,store *UserStore,engine *cbl
 			if err:=ctx.Err();err!=nil{rows.Close();return err}
 			var row legacyFilesystemRow
 			if err:=rows.Scan(&row.id,&row.name,&row.directory,&row.content,&row.mode,&row.size,&row.modTime,&row.accessTime);err!=nil{rows.Close();return fmt.Errorf("read legacy node for %s: %w",user.username,err)}
-			if row.name=="" { continue }
+			if row.name=="" {
+				if row.directory { mode:=os.FileMode(row.mode); update:=storage.MetadataUpdate{Mode:&mode}; if !row.modTime.IsZero(){mtime:=row.modTime;update.ModTime=&mtime};if !row.accessTime.IsZero(){atime:=row.accessTime;update.AccessTime=&atime};if err:=target.SetMetadata(ctx,"",update);err!=nil{rows.Close();return err} }
+				continue
+			}
 			_,_=fmt.Fprintf(fingerprint,"%s\x00%t\x00%d\x00%d\x00%d\x00%d\n",row.name,row.directory,row.mode,row.size,row.modTime.UnixNano(),row.accessTime.UnixNano())
 			if row.directory {
 				meta,statErr:=target.Stat(ctx,row.name)

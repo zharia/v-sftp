@@ -23,7 +23,7 @@ import (
 )
 
 const chunkSize = 32 * 1024
-const writerLease = 2 * time.Minute
+const writerLease = 24 * time.Hour
 
 type Engine struct {
 	db *native.Database
@@ -181,8 +181,8 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 		var walk func(*node)error
 		walk=func(n *node)error{
 			changed:=false
-			if n.Writer!=nil&&n.Writer.Expires<=now{_,_ = f.engine.db.Delete(n.Writer.StageID);n.Writer=nil;changed=true}
-			for name,reservation:=range n.Reservations{if reservation.Expires<=now{_,_ = f.engine.db.Delete(reservation.StageID);delete(n.Reservations,name);changed=true}}
+			if n.Writer!=nil{_,_ = f.engine.db.Delete(n.Writer.StageID);n.Writer=nil;changed=true}
+			for name,reservation:=range n.Reservations{_,_ = f.engine.db.Delete(reservation.StageID);delete(n.Reservations,name);changed=true}
 			for _,childID:=range n.Children{
 				child,found,e:=f.get(childID);if e!=nil{return e};if !found{return fmt.Errorf("directory references missing node %q",childID)}
 				if e=walk(child);e!=nil{return e}
