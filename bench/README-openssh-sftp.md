@@ -1,6 +1,6 @@
 OpenSSH SFTP storage comparison
 
-Compares v-sftp + SQLite with OpenSSH internal-sftp + ordinary filesystem files. Both are exercised by the same OpenSSH sftp client on the same Linux runner. Client buffer, outstanding request count, key type, payload, directions and repetitions are held constant; compression is disabled.
+Compares v-sftp + SQLite with OpenSSH internal-sftp + ordinary filesystem files. SQLite connections use a 10-second busy timeout configured in the DSN, so the setting applies to every physical pooled connection. Both are exercised by the same OpenSSH sftp client on the same Linux runner. Client buffer, outstanding request count, key type, payload, directions and repetitions are held constant; compression is disabled.
 
 Workloads: 4 KiB, 1 MiB, 8 MiB and 32 MiB; ten upload and ten download samples per backend and size by default (configurable with BENCH_REPEATS). Every download is SHA-256 verified. raw.csv contains individual samples and summary.json contains medians.
 
@@ -75,6 +75,19 @@ Median aggregate throughput in MiB/s:
 The distinction between aggregate and per-worker throughput is consequential. From one to four workers, SQLite aggregate upload throughput rises only about 6.6% and download throughput about 24.5%. OpenSSH aggregate upload rises about 146% and download about 107%. At four workers, OpenSSH's median aggregate throughput is about 3.31× SQLite on upload and 2.00× on download.
 
 This is evidence of a concurrency-scaling weakness in the current SQLite-backed write path, despite the corrected initialisation race. The 10-second SQLite busy timeout prevents transient lock acquisition from immediately aborting session setup; it does not make SQLite a multi-writer database. The benchmark does not yet isolate lock-wait time from SQL execution, chunk staging, or filesystem/cache effects, so those remain hypotheses to profile rather than asserted root causes.
+
+Median per-worker session durations (seconds), aggregated across repetitions:
+
+| Workers | Backend | Upload session | Download session |
+|---:|---|---:|---:|
+| 1 | v-sftp / SQLite | 0.645 | 0.421 |
+| 1 | OpenSSH / filesystem | 0.450 | 0.348 |
+| 2 | v-sftp / SQLite | 1.114 | 0.695 |
+| 2 | OpenSSH / filesystem | 0.504 | 0.436 |
+| 4 | v-sftp / SQLite | 1.779 | 1.307 |
+| 4 | OpenSSH / filesystem | 0.688 | 0.653 |
+
+The growth in SQLite worker session duration as other writers are added is consistent with contention in its write path. These are whole-session durations, however, not direct measurements of SQLite lock-wait time.
 
 The reported p95 uses the nearest-rank definition. With only ten run-level samples, p95 resolves to the maximum observation; it is not a per-request latency percentile. The raw worker durations are retained, but no individual SFTP request latency histogram is produced.
 
