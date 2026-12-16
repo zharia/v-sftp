@@ -417,6 +417,7 @@ type Writer struct{
 	dirty map[int64][]byte
 	baseReader,stageReader *native.Reader
 	appendOnly,newFile,closed bool
+	stageValid bool
 	leaseStop chan struct{}
 	leaseDone chan struct{}
 	modTime,accessTime time.Time
@@ -465,9 +466,15 @@ func(w *Writer) refreshLease() error {
 func(w *Writer) readChunk(index int64)([]byte,error){
 	chunk:=make([]byte,chunkSize)
 	if _,present:=w.chunks[uint64(index)];!present{return chunk,nil}
-	if w.stageReader!=nil {_,err:=w.stageReader.ReadChunk(uint64(index),0,chunk);if err==nil{return chunk,nil}}
-	if w.baseReader!=nil {_,err:=w.baseReader.ReadChunk(uint64(index),0,chunk);if err!=nil{return nil,err}}
-	return chunk,nil
+	if w.stageReader!=nil {
+		if _,err:=w.stageReader.ReadChunk(uint64(index),0,chunk);err!=nil{return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
+		return chunk,nil
+	}
+	if w.baseReader!=nil {
+		if _,err:=w.baseReader.ReadChunk(uint64(index),0,chunk);err!=nil{return nil,fmt.Errorf("read base chunk %d: %w",index,err)}
+		return chunk,nil
+	}
+	return nil,fmt.Errorf("chunk %d is referenced but no backing reader is available",index)
 }
 
 func(w *Writer) WriteAt(p []byte,off int64)(int,error){
@@ -485,6 +492,7 @@ func(w *Writer) writeAtLocked(p []byte,off int64)(int,error){
 		copy(buf[within:within+n],p[done:done+n]);done+=n
 	}
 	if end:=off+int64(done);end>w.size{w.size=end}
+	if done>0{w.stageValid=false}
 	return done,nil
 }
 func(w *Writer) Append(p []byte)(int,error){w.mu.Lock();defer w.mu.Unlock();return w.writeAtLocked(p,w.size)}
@@ -505,19 +513,19 @@ func(w *Writer) Truncate(size int64)error{
 		for idx:=range w.chunks{if idx>=uint64(keep){delete(w.chunks,idx)}}
 		for idx:=range w.dirty{if idx>=int64(keep){delete(w.dirty,idx)}}
 	}
-	w.size=size;return nil
+	w.size=size;w.stageValid=false;return nil
 }
 func(w *Writer) SetMetadata(u storage.MetadataUpdate)error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed}
 	if u.UID!=nil || u.GID!=nil { return storage.ErrUnsupportedMetadata }
-	if u.Mode!=nil{w.mode=uint32(u.Mode.Perm())};if u.UID!=nil{w.uid=*u.UID};if u.GID!=nil{w.gid=*u.GID}
-	if u.ModTime!=nil{w.modTime=*u.ModTime};if u.AccessTime!=nil{w.accessTime=*u.AccessTime}
+	if u.Mode!=nil{w.mode=uint32(u.Mode.Perm());w.stageValid=false};if u.UID!=nil{w.uid=*u.UID;w.stageValid=false};if u.GID!=nil{w.gid=*u.GID;w.stageValid=false}
+	if u.ModTime!=nil{w.modTime=*u.ModTime;w.stageValid=false};if u.AccessTime!=nil{w.accessTime=*u.AccessTime;w.stageValid=false}
 	if u.Size!=nil{return w.truncateLocked(*u.Size)};return nil
 }
 func(w *Writer) truncateLocked(size int64)error{
 	if size<0{return os.ErrInvalid};if size==w.size{return nil}
 	if size<w.size{last:=size/chunkSize;within:=size%chunkSize;keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++};for idx:=range w.chunks{if idx>=uint64(keep){delete(w.chunks,idx)}};for i:=range w.dirty{if i>=int64(keep){delete(w.dirty,i)}}}
-	w.size=size;return nil
+	w.size=size;w.stageValid=false;return nil
 }
 func(w *Writer) State()storage.WriterState{
 	w.mu.Lock();defer w.mu.Unlock()
@@ -530,6 +538,9 @@ func(w *Writer) Sync()error{
 }
 func(w *Writer) syncLocked()error{
 	if w.closed{return os.ErrClosed}
+	// A successful Sync already persisted the exact current writer snapshot.
+	// Close must not rewrite the stage document (or renew its lease) a second time.
+	if w.stageValid{return nil}
 	expires := time.Now().Add(writerLease).UnixNano()
 	err:=w.fs.engine.transact(func()error{
 		if w.newFile {
@@ -556,6 +567,7 @@ func(w *Writer) syncLocked()error{
 	if err!=nil{return err}
 	if w.stageReader!=nil{w.stageReader.Close()}
 	w.stageReader=nextReader
+	w.stageValid=true
 	return nil
 }
 func(w *Writer) Close()error{
