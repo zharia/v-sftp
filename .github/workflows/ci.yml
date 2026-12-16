@@ -48,3 +48,7 @@ jobs:
 
       - name: Compile all packages
         run: go build ./...
+
+      - name: Compile full SFTP benchmark harness
+        run: go test -tags=sftpbench -run '^
+ ./...
