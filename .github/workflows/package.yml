@@ -52,3 +52,21 @@ jobs:
           find dist -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name 'checksums.txt' \) -print
           test -n "$(find dist -name '*.deb' -print -quit)"
           test -n "$(find dist -name '*.tar.gz' -print -quit)"
+
+      - name: Install Debian package in a clean Bookworm container
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" debian:bookworm-slim bash -euxc '
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates curl
+            curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb
+            dpkg -i couchbase-release-1.0-noarch.deb
+            apt-get update
+            package="$(find /dist -maxdepth 1 -name "*.deb" -print -quit)"
+            test -n "$package"
+            apt-get install -y "$package"
+            /usr/bin/v-sftp version
+            ldd /usr/bin/v-sftp | tee /tmp/v-sftp-ldd.txt
+            grep -q "libcblite" /tmp/v-sftp-ldd.txt
+            test -d /var/lib/v-sftp
+            test -d /var/log/v-sftp
+          '
