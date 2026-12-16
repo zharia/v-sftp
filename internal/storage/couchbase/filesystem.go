@@ -605,7 +605,7 @@ func(w *Writer) flushDirtyChunksLocked()error{
 func(w *Writer) syncLocked()error{
 	if w.closed{return os.ErrClosed}
 	// A successful Sync already persisted the exact current writer snapshot.
-	// Close must not rewrite the stage document (or renew its lease) a second time.
+	// Repeated explicit Sync calls therefore need no additional stage write.
 	if w.stageValid{return nil}
 	expires := time.Now().Add(writerLease).UnixNano()
 	err:=w.fs.engine.transact(func()error{
