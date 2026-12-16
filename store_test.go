@@ -320,3 +320,39 @@ func TestCreatePasswordUserProvisionsConfinedFilesystemRoot(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if !info.IsDir() || info.Mode().Perm() != 0750 { t.Fatalf("unexpected account root: dir=%t mode=%o", info.IsDir(), info.Mode().Perm()) }
 }
+
+
+func TestEnsureRevisionedChunkSchemaIsIdempotent(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+
+	if err := ensureRevisionedChunkSchema(db, "sqlite"); err != nil {
+		t.Fatalf("first schema installation: %v", err)
+	}
+	if err := ensureRevisionedChunkSchema(db, "sqlite"); err != nil {
+		t.Fatalf("second schema installation: %v", err)
+	}
+
+	for _, table := range []string{
+		"sftp_file_chunk_blobs",
+		"sftp_file_revisions",
+		"sftp_file_revision_chunks",
+		"sftp_file_reader_leases",
+	} {
+		var name string
+		if err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&name); err != nil {
+			t.Errorf("table %q missing after schema installation: %v", table, err)
+		}
+	}
+	for _, index := range []string{
+		"idx_sftp_revision_chunks_blob",
+		"idx_sftp_reader_leases_revision",
+		"idx_sftp_reader_leases_expiry",
+	} {
+		var name string
+		if err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='index' AND name=?", index).Scan(&name); err != nil {
+			t.Errorf("index %q missing after schema installation: %v", index, err)
+		}
+	}
+}
