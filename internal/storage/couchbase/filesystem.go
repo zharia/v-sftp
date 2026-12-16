@@ -609,7 +609,6 @@ func(w *Writer) flushDirtyChunksLocked()error{
 			for i:=first;i<last;i++{delete(w.dirty,indices[i])}
 			first=last
 		}
-	}
 	return nil
 }
 
