@@ -5,6 +5,8 @@ resources:
   - pvc.yaml
   - deployment.yaml
   - service.yaml
-commonLabels:
-  app.kubernetes.io/name: v-sftp
-  app.kubernetes.io/part-of: v-sftp
+labels:
+  - pairs:
+      app.kubernetes.io/name: v-sftp
+      app.kubernetes.io/part-of: v-sftp
+    includeSelectors: true
