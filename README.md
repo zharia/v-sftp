@@ -310,7 +310,7 @@ go vet ./...
 go build ./...
 ```
 
-The core GitHub Actions workflow is intentionally lean: isolated unit tests, vet and compilation only. Couchbase Lite storage-contract tests, SFTP protocol/FUSE adapter integration, real OpenSSH interoperability, and mounted-kernel FUSE acceptance live in separate workflows. See [the test strategy](docs/TESTING.md) for exact tiers and local commands.
+The core GitHub Actions workflow is intentionally lean: isolated unit tests, vet and compilation only. Couchbase Lite storage-contract tests and SFTP protocol/OpenSSH interoperability live in separate workflows. The FUSE adapter currently compile-checks; automated mount lifecycle acceptance remains outstanding. See [the test strategy](docs/TESTING.md) for exact tiers and local commands.
 
 ### Storage benchmarks
 
