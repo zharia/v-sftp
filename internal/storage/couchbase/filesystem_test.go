@@ -110,3 +110,59 @@ func TestUnsupportedUIDGIDUpdatesFailExplicitly(t *testing.T) {
 	gid:=uint32(1000)
 	if err=fs.SetMetadata(ctx,"file",storage.MetadataUpdate{GID:&gid});!errors.Is(err,storage.ErrUnsupportedMetadata){t.Fatalf("filesystem GID update error=%v",err)}
 }
+
+func TestSparseExtensionAndTruncatePreserveZeroSemantics(t *testing.T) {
+	engine, err := Open(t.TempDir(), "sparse-truncate-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(31)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	w, err := fs.BeginWrite(ctx, "sparse.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if n, err := w.WriteAt([]byte("abc"), 2); err != nil || n != 3 { t.Fatalf("WriteAt=%d err=%v", n, err) }
+	if err := w.Truncate(9); err != nil { t.Fatal(err) }
+	if err := w.Close(); err != nil { t.Fatal(err) }
+
+	assertBytes := func(label string, want []byte) {
+		t.Helper()
+		reader, err := fs.Read(ctx, "sparse.bin")
+		if err != nil { t.Fatal(err) }
+		defer reader.Close()
+		got := make([]byte, len(want))
+		n, err := reader.ReadAt(got, 0)
+		if err != nil && err != io.EOF { t.Fatalf("%s ReadAt: %v", label, err) }
+		if n != len(want) || !bytes.Equal(got, want) { t.Fatalf("%s content=%v n=%d want=%v", label, got, n, want) }
+	}
+	assertBytes("sparse extension", []byte{0, 0, 'a', 'b', 'c', 0, 0, 0, 0})
+
+	w, err = fs.BeginWrite(ctx, "sparse.bin", storage.WriteOptions{PreserveExisting:true})
+	if err != nil { t.Fatal(err) }
+	if err := w.Truncate(3); err != nil { t.Fatal(err) }
+	if err := w.Truncate(7); err != nil { t.Fatal(err) }
+	if err := w.Close(); err != nil { t.Fatal(err) }
+	assertBytes("shrink then re-extend", []byte{0, 0, 'a', 'b', 'c', 0, 0})
+}
+
+func TestOpenReaderSurvivesUnlink(t *testing.T) {
+	engine, err := Open(t.TempDir(), "reader-unlink-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(32)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	w, err := fs.BeginWrite(ctx, "unlink.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := w.WriteAt([]byte("reader survives unlink"), 0); err != nil { t.Fatal(err) }
+	if err := w.Close(); err != nil { t.Fatal(err) }
+	reader, err := fs.Read(ctx, "unlink.bin")
+	if err != nil { t.Fatal(err) }
+	defer reader.Close()
+	if err := fs.Remove(ctx, "unlink.bin", false); err != nil { t.Fatal(err) }
+	if _, err := fs.Stat(ctx, "unlink.bin"); !os.IsNotExist(err) { t.Fatalf("unlinked path still exists: %v", err) }
+	got := make([]byte, len("reader survives unlink"))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("open reader after unlink: n=%d err=%v", n, err) }
+	if string(got) != "reader survives unlink" { t.Fatalf("reader content after unlink=%q", got) }
+}
+
