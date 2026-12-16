@@ -2,7 +2,7 @@ name: Kubernetes deployment validation
 
 on:
   push:
-    branches: [main, development]
+    branches: [main, development, workstream/storage-adapter]
     paths:
       - "Dockerfile"
       - "main.go"
