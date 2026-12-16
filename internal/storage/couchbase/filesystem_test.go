@@ -100,7 +100,7 @@ func TestRecoverReclaimsExpiredWriterStage(t *testing.T) {
 	// running Writer.Abort, leaving the durable stage for startup recovery.
 	writerDB:=concrete.db;concrete.db=nil
 	if writerDB!=nil{if err=writerDB.Close();err!=nil{t.Fatal(err)}}
-	if err=engine.Close();err!=nil{t.Fatal(err)}
+	if err=engine.Close();err==nil{t.Fatal("engine close did not report the simulated lost writer handle")}
 
 	reopened,err:=Open(dir,"recover-expired-test");if err!=nil{t.Fatal(err)};defer reopened.Close()
 	recovered:=reopened.ForUser(12)
