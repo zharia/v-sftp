@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path"
 	"strings"
@@ -252,6 +253,18 @@ type dbWriter struct {
 	exclusive bool
 	appendOnly bool
 	closed bool
+	writeBytes int64
+	writeAtDuration time.Duration
+	flushCount int64
+	flushedChunks int64
+	flushBeginDuration time.Duration
+	flushFenceDuration time.Duration
+	flushExecDuration time.Duration
+	flushCommitDuration time.Duration
+	publishBeginDuration time.Duration
+	publishFenceDuration time.Duration
+	publishSQLDuration time.Duration
+	publishCommitDuration time.Duration
 	leaseStop chan struct{}
 	leaseDone chan struct{}
 }
@@ -389,10 +402,15 @@ func (w *dbWriter) abortLocked() error {
 func (w *dbWriter) flushStagedLocked() error {
 	if err := w.checkLease(); err != nil { return err }
 	if len(w.chunks) == 0 { return nil }
+	started := time.Now()
+	beginStarted := time.Now()
 	tx, err := w.fs.db.Begin()
+	w.flushBeginDuration += time.Since(beginStarted)
 	if err != nil { return err }
 	defer tx.Rollback()
-	if err := w.fenceLeaseTx(tx); err != nil { return err }
+	fenceStarted := time.Now()
+	if err := w.fenceLeaseTx(tx); err != nil { w.flushFenceDuration += time.Since(fenceStarted); return err }
+	w.flushFenceDuration += time.Since(fenceStarted)
 	indexes := make([]int64, 0, len(w.chunks))
 	for index := range w.chunks { indexes = append(indexes, index) }
 	for first := 0; first < len(indexes); first += 128 {
@@ -408,9 +426,14 @@ func (w *dbWriter) flushStagedLocked() error {
 		query := "INSERT INTO sftp_file_write_staging(user_id,stage_id,chunk_index,content) VALUES " +
 			strings.Join(values, ",") +
 			" ON CONFLICT(user_id,stage_id,chunk_index) DO UPDATE SET content=excluded.content,updated_at=CURRENT_TIMESTAMP"
-		if _, err := tx.Exec(w.fs.q(query), args...); err != nil { return err }
+		if _, err := tx.Exec(w.fs.q(query), args...); err != nil { w.flushExecDuration += time.Since(started); return err }
 	}
-	if err := tx.Commit(); err != nil { return err }
+	w.flushExecDuration += time.Since(started)
+	commitStarted := time.Now()
+	if err := tx.Commit(); err != nil { w.flushCommitDuration += time.Since(commitStarted); return err }
+	w.flushCommitDuration += time.Since(commitStarted)
+	w.flushCount++
+	w.flushedChunks += int64(len(indexes))
 	w.chunks = make(map[int64][]byte)
 	w.bufferedBytes = 0
 	return nil
@@ -492,6 +515,8 @@ func (w *dbWriter) Append(p []byte) (int, error) {
 }
 
 func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
+	writeStarted := time.Now()
+	defer func() { w.writeAtDuration += time.Since(writeStarted) }()
 	if w.closed { return 0, os.ErrClosed }
 	if err := w.checkLease(); err != nil { return 0, err }
 	if off < 0 || off > int64(^uint64(0)>>1)-int64(len(p)) { return 0, os.ErrInvalid }
@@ -535,6 +560,7 @@ func (w *dbWriter) writeAtLocked(p []byte, off int64) (int, error) {
 	}
 	end := off + int64(len(p))
 	if end > w.size { w.size = end }
+	w.writeBytes += int64(len(p))
 	return len(p), nil
 }
 
@@ -655,10 +681,16 @@ func (w *dbWriter) Close() error {
 		if cleanupErr != nil { return fmt.Errorf("%w (staging cleanup failed: %v)", err, cleanupErr) }
 		return err
 	}
+	beginStarted := time.Now()
 	tx, err := w.fs.db.Begin()
+	w.publishBeginDuration += time.Since(beginStarted)
 	if err != nil { return err }
 	defer tx.Rollback()
-	if err := w.fenceLeaseTx(tx); err != nil { return fmt.Errorf("refusing publication without a valid writer lease: %w", err) }
+	fenceStarted := time.Now()
+	if err := w.fenceLeaseTx(tx); err != nil { w.publishFenceDuration += time.Since(fenceStarted); return fmt.Errorf("refusing publication without a valid writer lease: %w", err) }
+	w.publishFenceDuration += time.Since(fenceStarted)
+	publishSQLStarted := time.Now()
+	defer func() { w.publishSQLDuration += time.Since(publishSQLStarted) }()
 	parent := w.fs.parent(w.name)
 	var parentOK int
 	if err = tx.QueryRow(w.fs.q("SELECT 1 FROM sftp_files WHERE user_id=? AND path=? AND is_directory=TRUE"), w.fs.userID, parent).Scan(&parentOK); err != nil {
@@ -728,11 +760,24 @@ func (w *dbWriter) Close() error {
 	}
 	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_write_staging WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
 	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
-	if err = tx.Commit(); err != nil { return err }
+	// Stop SQL-phase accounting before measuring commit latency.
+	w.publishSQLDuration += time.Since(publishSQLStarted)
+	publishSQLStarted = time.Now()
+	commitStarted := time.Now()
+	if err = tx.Commit(); err != nil { w.publishCommitDuration += time.Since(commitStarted); return err }
+	w.publishCommitDuration += time.Since(commitStarted)
 	w.chunks = nil
 	w.bufferedBytes = 0
 	w.closed = true
 	w.fs.unregisterWriter(w)
+	if os.Getenv("SFTP_DB_WRITE_DIAGNOSTICS") == "1" {
+		log.Printf("DB_WRITE_DIAGNOSTICS bytes=%d write_at_ms=%.3f flushes=%d flushed_chunks=%d flush_begin_ms=%.3f flush_fence_ms=%.3f flush_exec_ms=%.3f flush_commit_ms=%.3f publish_begin_ms=%.3f publish_fence_ms=%.3f publish_sql_ms=%.3f publish_commit_ms=%.3f final_chunks=%d",
+			w.writeBytes, float64(w.writeAtDuration)/float64(time.Millisecond), w.flushCount, w.flushedChunks,
+			float64(w.flushBeginDuration)/float64(time.Millisecond), float64(w.flushFenceDuration)/float64(time.Millisecond),
+			float64(w.flushExecDuration)/float64(time.Millisecond), float64(w.flushCommitDuration)/float64(time.Millisecond),
+			float64(w.publishBeginDuration)/float64(time.Millisecond), float64(w.publishFenceDuration)/float64(time.Millisecond),
+			float64(w.publishSQLDuration)/float64(time.Millisecond), float64(w.publishCommitDuration)/float64(time.Millisecond), len(w.chunks))
+	}
 	return nil
 }
 func (fs *databaseFileSystem) write(name string) (io.WriterAt, error) {
