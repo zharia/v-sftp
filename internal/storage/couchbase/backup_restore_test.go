@@ -67,8 +67,8 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	}
 	run := func(script string, args ...string) error {
 		t.Helper()
-		cmdArgs := append([]string{script}, args...)
-		cmd := exec.Command("bash", cmdArgs...)
+		cmdArgs := append([]string{"-E", "bash", script}, args...)
+		cmd := exec.Command("sudo", cmdArgs...)
 		cmd.Env = append(os.Environ(), env...)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
