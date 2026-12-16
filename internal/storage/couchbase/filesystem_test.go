@@ -951,6 +951,21 @@ func TestConcurrentReaderAccessAndClosedReaderError(t *testing.T) {
 }
 
 
+func TestEngineCloseAbortsActiveWriterConnections(t *testing.T) {
+	dir:=t.TempDir()
+	engine,err:=Open(dir,"close-active-writer-test");if err!=nil{t.Fatal(err)}
+	ctx:=context.Background();fs:=engine.ForUser(71);if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
+	writer,err:=fs.BeginWrite(ctx,"unfinished.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
+	if _,err:=writer.WriteAt([]byte("must-not-publish"),0);err!=nil{t.Fatal(err)}
+	if err:=engine.Close();err!=nil{t.Fatal(err)}
+	if err:=writer.Close();err!=nil{t.Fatalf("closed writer handle should be inert after engine shutdown: %v",err)}
+
+	reopened,err:=Open(dir,"close-active-writer-test");if err!=nil{t.Fatal(err)}
+	recovered:=reopened.ForUser(71)
+	if _,err:=recovered.Stat(ctx,"unfinished.bin");!os.IsNotExist(err){t.Fatalf("engine shutdown published an unfinished writer: %v",err)}
+	if err:=reopened.Close();err!=nil{t.Fatal(err)}
+}
+
 func TestSequentialWriteCoalescesAdjacentChunksIntoOneBlob(t *testing.T) {
 	engine, err := Open(t.TempDir(), "coalesced-write-test")
 	if err != nil { t.Fatal(err) }
