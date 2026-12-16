@@ -1,7 +1,7 @@
 // Package storage defines the application-facing contract for v-sftp's
-// database-resident virtual filesystem. Implementations own all persistence
-// and engine-specific semantics; SFTP and FUSE code should depend only on
-// these interfaces and domain types.
+// database-resident virtual filesystem. Implementations own persistence and
+// engine-specific semantics; protocol and mount adapters depend on these
+// domain types rather than SQL rows or database-specific handles.
 package storage
 
 import (
@@ -11,21 +11,21 @@ import (
 	"time"
 )
 
-// Metadata is the application-level description of a filesystem node.
-// It deliberately contains no SQL rows, database IDs, or engine-specific types.
+// Metadata describes a filesystem node. ID and ParentID are opaque, stable
+// identities within the account-scoped filesystem; they are not paths.
 type Metadata struct {
-	ID        string
-	ParentID  string
-	Name      string
-	Directory bool
-	Mode      os.FileMode
-	UID       uint32
-	GID       uint32
-	Size      int64
-	ModTime   time.Time
+	ID         string
+	ParentID   string
+	Name       string
+	Directory  bool
+	Mode       os.FileMode
+	UID        uint32
+	GID        uint32
+	Size       int64
+	ModTime    time.Time
 	AccessTime time.Time
 	ChangeTime time.Time
-	Revision  uint64
+	Revision   uint64
 }
 
 // Entry is one direct child of a directory.
@@ -34,10 +34,8 @@ type Entry struct {
 	Metadata Metadata
 }
 
-// WriteOptions describes filesystem intent, not a database transaction.
-// PreserveExisting retains untouched ranges of an existing file;
-// Exclusive rejects an existing destination; Append serialises append
-// semantics for this writer.
+// WriteOptions expresses filesystem intent. Exclusive is an atomic namespace
+// reservation, not a check-then-create performed by the caller.
 type WriteOptions struct {
 	Mode             os.FileMode
 	PreserveExisting bool
@@ -46,6 +44,8 @@ type WriteOptions struct {
 }
 
 // MetadataUpdate contains only attributes explicitly requested by the caller.
+// A backend must reject attributes it cannot persist; silently ignoring them
+// would make SFTP/FUSE report false success.
 type MetadataUpdate struct {
 	Mode       *os.FileMode
 	UID        *uint32
@@ -55,16 +55,23 @@ type MetadataUpdate struct {
 	AccessTime *time.Time
 }
 
-// Reader is a stable random-access view of a committed file.
+// Reader is a stable random-access view of one committed file. Metadata and
+// bytes must describe the same committed revision.
 type Reader interface {
 	io.ReaderAt
 	Metadata() Metadata
 	Close() error
 }
 
+// WriterState describes the current uncommitted view of an open writer.
+type WriterState struct {
+	Metadata Metadata
+	Active   bool
+}
+
 // Writer represents one logical file update. Implementations may buffer and
 // stage data internally, but must not expose an incomplete replacement as the
-// committed file.
+// committed file. Close is the commit boundary; Abort never publishes.
 type Writer interface {
 	io.WriterAt
 	io.ReaderAt
@@ -72,20 +79,15 @@ type Writer interface {
 	Truncate(int64) error
 	Sync() error
 	SetMetadata(MetadataUpdate) error
-	SetName(string) error
-	Snapshot() (size int64, mode os.FileMode, active bool)
-	ReserveExclusive() error
-	TransferError(error)
+	State() WriterState
 	Abort() error
-	// Close commits content and metadata atomically and returns only after the
-	// implementation's documented durability boundary has been satisfied.
 	Close() error
 }
 
-// Filesystem is the complete persistence surface required by the virtual
-// filesystem. Implementations are scoped to one account/root. Path cleaning,
-// permissions enforcement and protocol error mapping remain application
-// responsibilities; storage enforces namespace integrity and concurrency.
+// Filesystem is the persistence surface required by the virtual filesystem.
+// It is scoped to one account/root. Path cleaning, protocol error mapping and
+// permission policy remain application responsibilities; namespace integrity,
+// exclusive creation and concurrent-writer rules belong to the backend.
 type Filesystem interface {
 	EnsureRoot(context.Context) error
 	Stat(context.Context, string) (Metadata, error)
@@ -99,21 +101,12 @@ type Filesystem interface {
 	Close() error
 }
 
-// Durability documents the minimum guarantees expected from an implementation:
-//
-//   - A successful Sync makes all bytes accepted before the call durable in
-//     recoverable staging, without making the replacement visible.
-//   - A successful Writer.Close makes the complete file contents and metadata
-//     visible together and durable according to the configured backend's
-//     advertised durability policy.
-//   - A failed Close must not expose a partial replacement. The previous
-//     committed file remains readable unless the operation was a new create.
-//   - Abort never publishes the writer's staged content.
-//   - A process restart must recover committed data and safely reclaim or
-//     retain abandoned staging without mistaking it for a completed file.
-//
-// Backends must document whether durability means local stable media, a
-// replicated quorum, or completion of remote object-store persistence.
+// Durability describes the configured backend guarantee. Sync must make all
+// accepted bytes durable in recoverable staging without publishing the new
+// file. Writer.Close must atomically publish complete content and metadata and
+// satisfy the backend's configured durability policy. A failed Close must not
+// expose a partial replacement. Backends must state whether durability means
+// local stable media, a replicated quorum, or remote object-store persistence.
 type Durability interface {
 	DurabilityPolicy() string
 }
