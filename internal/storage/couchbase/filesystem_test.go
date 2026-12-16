@@ -203,3 +203,27 @@ func TestRecoverReclaimsExpiredReplacementWithoutLosingPublishedFile(t *testing.
 	if err := replacement.Close(); err == nil { t.Fatal("expired replacement unexpectedly published") }
 }
 
+func TestLargeSparseFileDoesNotAllocateIntermediateChunks(t *testing.T) {
+	engine, err := Open(t.TempDir(), "large-sparse-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(34)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	const logicalSize int64 = 1 << 40 // 1 TiB, represented by sparse chunk references.
+	w, err := fs.BeginWrite(ctx, "large-sparse.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if err := w.Truncate(logicalSize); err != nil { t.Fatal(err) }
+	if n, err := w.WriteAt([]byte("Z"), logicalSize-1); err != nil || n != 1 { t.Fatalf("tail WriteAt=%d err=%v", n, err) }
+	if err := w.Close(); err != nil { t.Fatal(err) }
+
+	reader, err := fs.Read(ctx, "large-sparse.bin")
+	if err != nil { t.Fatal(err) }
+	defer reader.Close()
+	got := make([]byte, 8)
+	if n, err := reader.ReadAt(got, logicalSize-8); err != nil || n != len(got) { t.Fatalf("tail read: n=%d err=%v", n, err) }
+	want := []byte{0, 0, 0, 0, 0, 0, 0, 'Z'}
+	if !bytes.Equal(got, want) { t.Fatalf("sparse tail=%v want=%v", got, want) }
+}
+
