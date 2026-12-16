@@ -3,14 +3,6 @@ name: Kubernetes deployment validation
 on:
   push:
     branches: [main, development, workstream/storage-adapter]
-    paths:
-      - "Dockerfile"
-      - "main.go"
-      - "go.mod"
-      - "go.sum"
-      - ".dockerignore"
-      - "deploy/kubernetes/**"
-      - ".github/workflows/kubernetes.yml"
   workflow_dispatch: {}
 
 permissions:
