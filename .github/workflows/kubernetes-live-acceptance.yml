@@ -149,7 +149,7 @@ jobs:
                   sizeLimit: 64Mi
           POD
           kubectl wait --for=condition=Ready pod/v-sftp-maintenance --timeout=120s
-          kubectl exec v-sftp-maintenance -- tar -czf - -C /data . > "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
+          kubectl exec v-sftp-maintenance -- sh -ec 'cd /data && find . -mindepth 1 -maxdepth 1 -print0 | tar --null --files-from=- --create --gzip --file=-' > "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
           tar -tzf "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz" >/dev/null
           sha256sum "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz" > "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz.sha256"
           kubectl delete pod v-sftp-maintenance --wait=true
@@ -213,7 +213,7 @@ jobs:
           kubectl wait --for=condition=Ready pod/v-sftp-maintenance --timeout=120s
           (cd "$RUNNER_TEMP" && sha256sum --check v-sftp-cold-backup.tar.gz.sha256)
           kubectl exec v-sftp-maintenance -- sh -ec 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +'
-          kubectl exec -i v-sftp-maintenance -- tar --extract --gzip --file=- --no-overwrite-dir --directory=/data < "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
+          kubectl exec -i v-sftp-maintenance -- tar --extract --gzip --file=- --directory=/data < "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
           kubectl delete pod v-sftp-maintenance --wait=true
 
           # Bring the application back and verify the original payload and identity.
