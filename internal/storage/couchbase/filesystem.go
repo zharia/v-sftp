@@ -52,7 +52,7 @@ type node struct {
 	AccessTime int64 `json:"accessTime"`
 	ChangeTime int64 `json:"changeTime"`
 	Revision uint64 `json:"revision"`
-	Chunks []json.RawMessage `json:"chunks,omitempty"`
+	Chunks map[uint64]json.RawMessage `json:"chunks,omitempty"`
 	Children map[string]string `json:"children,omitempty"`
 	Reservations map[string]writerReservation `json:"reservations,omitempty"`
 	Writer *writerReservation `json:"writer,omitempty"`
@@ -366,20 +366,20 @@ func (f *Filesystem) BeginWrite(ctx context.Context,name string,options storage.
 		if current!=nil&&current.Writer!=nil{if current.Writer.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")};_,_=f.engine.db.Delete(current.Writer.StageID);current.Writer=nil}
 		stageID:=f.stageID(writerID);expires:=time.Now().Add(writerLease).UnixNano()
 		var baseReader *native.Reader
-		var chunks []json.RawMessage
+		var chunks map[uint64]json.RawMessage
 		var size int64
 		var revision uint64
 		var mode, uid, gid uint32
 		var nodeID string
 		if current!=nil {
 			nodeID=current.ID;revision=current.Revision;mode=current.Mode;uid=current.UID;gid=current.GID
-			if options.PreserveExisting {chunks=append([]json.RawMessage(nil),current.Chunks...);size=current.Size
+			if options.PreserveExisting {chunks=make(map[uint64]json.RawMessage,len(current.Chunks));for index,ref:=range current.Chunks{chunks[index]=append(json.RawMessage(nil),ref...)};size=current.Size
 				baseReader,_,_,e=f.engine.db.OpenReader(nodeDocID);if e!=nil{return e}
-			} else {chunks=[]json.RawMessage{}}
+			} else {chunks=map[uint64]json.RawMessage{}}
 			current.Writer=&writerReservation{ID:writerID,Expires:expires,StageID:stageID}
 			if e=f.put(nodeDocID,current);e!=nil{if baseReader!=nil{baseReader.Close()};return e}
 		}else{
-			nodeID,e=newID();if e!=nil{return e};mode=uint32(options.Mode.Perm());chunks=[]json.RawMessage{}
+			nodeID,e=newID();if e!=nil{return e};mode=uint32(options.Mode.Perm());chunks=map[uint64]json.RawMessage{}
 			if parent.Reservations==nil{parent.Reservations=map[string]writerReservation{}}
 			parent.Reservations[base]=writerReservation{ID:writerID,Expires:expires,StageID:stageID}
 			if e=f.put(f.docID(parent.ID),parent);e!=nil{return e}
@@ -397,7 +397,7 @@ type Writer struct{
 	baseRevision uint64
 	mode,uid,gid uint32
 	size int64
-	chunks []json.RawMessage
+	chunks map[uint64]json.RawMessage
 	dirty map[int64][]byte
 	baseReader,stageReader *native.Reader
 	appendOnly,newFile,closed bool
@@ -443,9 +443,9 @@ func(w *Writer) Truncate(size int64)error{
 	if size<w.size{
 		last:=size/chunkSize;within:=size%chunkSize
 		keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++}
-		if keep<len(w.chunks){w.chunks=w.chunks[:keep]}
+		for idx:=range w.chunks{if idx>=uint64(keep){delete(w.chunks,idx)}}
 		for idx:=range w.dirty{if idx>=int64(keep){delete(w.dirty,idx)}}
-	}else if need:=int((size+chunkSize-1)/chunkSize);need>len(w.chunks){w.chunks=append(w.chunks,make([]json.RawMessage,need-len(w.chunks))...)}
+	}
 	w.size=size;return nil
 }
 func(w *Writer) SetMetadata(u storage.MetadataUpdate)error{
@@ -457,7 +457,7 @@ func(w *Writer) SetMetadata(u storage.MetadataUpdate)error{
 }
 func(w *Writer) truncateLocked(size int64)error{
 	if size<0{return os.ErrInvalid};if size==w.size{return nil}
-	if size<w.size{last:=size/chunkSize;within:=size%chunkSize;keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++};if keep<len(w.chunks){w.chunks=w.chunks[:keep]};for i:=range w.dirty{if i>=int64(keep){delete(w.dirty,i)}}}else if need:=int((size+chunkSize-1)/chunkSize);need>len(w.chunks){w.chunks=append(w.chunks,make([]json.RawMessage,need-len(w.chunks))...)}
+	if size<w.size{last:=size/chunkSize;within:=size%chunkSize;keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++};for idx:=range w.chunks{if idx>=uint64(keep){delete(w.chunks,idx)}};for i:=range w.dirty{if i>=int64(keep){delete(w.dirty,i)}}}
 	w.size=size;return nil
 }
 func(w *Writer) State()storage.WriterState{
@@ -484,7 +484,7 @@ func(w *Writer) syncLocked()error{
 			current.Writer.Expires = expires
 			if err := w.fs.put(w.fs.nodeID(current.ID), current); err != nil { return err }
 		}
-		for idx,data:=range w.dirty{blob,err:=w.fs.engine.db.CreateBlob(data);if err!=nil{return err};for int64(len(w.chunks))<=idx{w.chunks=append(w.chunks,nil)};w.chunks[idx]=json.RawMessage(blob)}
+		for idx,data:=range w.dirty{blob,err:=w.fs.engine.db.CreateBlob(data);if err!=nil{return err};if w.chunks==nil{w.chunks=map[uint64]json.RawMessage{}};w.chunks[uint64(idx)]=json.RawMessage(blob)}
 		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks}
 		body,err:=json.Marshal(stage);if err!=nil{return err};return w.fs.engine.db.PutJSON(w.stageID,body)
 	})
