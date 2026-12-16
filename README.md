@@ -72,15 +72,15 @@ That is a modest ambition, but a consequential one: **more control over data, fe
                           |
                  Per-user virtual root
                           |
-                 Storage backend choice
-                    /             \
-             filesystem         database
-                  |             /       \
-             host paths      SQLite   PostgreSQL
-                                |
-                     chunked file payloads
-                     bounded range reads
-                     staged atomic writes
+                 Storage contract
+                          |
+                Couchbase Lite adapter
+                    /           \\
+             node documents   blob store
+                    \\           /
+                  atomic transactions
+
+       SQL account/authentication database (separate)
 ```
 
 Couchbase Lite is the sole filesystem persistence engine. There is no backend selector, SQL filesystem implementation, migration path, or host-directory fallback.
