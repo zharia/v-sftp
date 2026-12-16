@@ -1,168 +1,114 @@
 # Production Go-Live Checklist
 
-**Current release posture: NOT APPROVED FOR PRODUCTION.** This is the operational release gate, not a feature wish-list. A checkbox is complete only when the implementation, regression/acceptance test, and passing CI evidence exist for the exact commit being promoted.
+**Current release posture: NOT APPROVED FOR PRODUCTION.** A checkbox is complete only when implementation, regression/acceptance evidence, and passing CI exist for the exact commit being promoted.
 
 ## Release decision
 
-- [ ] Release owner and operational owner identified.
-- [ ] Supported deployment profile selected: filesystem, SQLite, or PostgreSQL.
-- [ ] Supported and unsupported combinations documented.
+- [ ] Release and operational owners identified.
+- [ ] Supported deployment profile documented: Linux, one v-sftp process, Couchbase Lite filesystem database, and SQLite or PostgreSQL account database.
 - [ ] Every P0 gate below closed with reproducible evidence.
-- [ ] Applicable P1 gates closed, or an explicit exception approved and documented.
-- [ ] Release candidate installed from clean state and upgraded from the previous supported version.
-- [ ] Backup and restore rehearsal completed using representative data.
-- [ ] Security and dependency reviews completed.
-- [ ] Release notes, checksums, signatures, SBOM, and rollback instructions published.
+- [ ] Applicable P1 gates closed or an explicit exception approved.
+- [ ] Clean installation, upgrade, backup and restore rehearsals completed.
+- [ ] Security/dependency review completed; release notes, checksums, SBOM and rollback instructions published.
 - [ ] Go-live approval recorded.
 
-## P0 — Security and data integrity
+## P0 — Filesystem integrity and confinement
 
-### Filesystem confinement
+- [ ] All virtual paths are confined to the authenticated account root. Traversal, absolute-path tricks, malformed names and cross-account access are rejected.
+- [ ] Namespace mutations are atomic: exclusive create, mkdir, rename, unlink and rmdir.
+- [ ] Stable node identity survives rename.
+- [ ] Open readers retain a stable document/blob snapshot across replacement and unlink.
+- [ ] Random-offset writes, append, sparse extension, truncate and read-your-writes behave consistently.
+- [ ] Sparse files use chunk-indexed references; logical holes do not allocate dense chunk-reference arrays.
+- [ ] Unsupported UID/GID ownership changes fail explicitly.
+- [ ] Tests cover adversarial paths, Unicode names, large logical sparse files, concurrent directory operations and account isolation.
+- [ ] No filesystem payload bytes or host root paths are stored in SQL account records or ordinary payload files.
 
-- [ ] Every filesystem operation is rooted beneath the configured base directory. No operation can escape through traversal, absolute paths, symlinks, rename races, or cross-account roots.
-- [ ] Symlink behaviour is documented, including contained relative links and rejected escapes.
-- [ ] Tests cover read, write, append, truncate, stat, list, mkdir, rename, remove, chmod, and timestamp operations through adversarial paths.
-- [ ] Race tests exercise symlink replacement and directory rename during operations.
-- [ ] Confinement tests run on every supported OS and architecture.
-- [ ] Filesystem acceptance is reviewed separately from database and FUSE acceptance.
+## P0 — Staged writes, durability and recovery
 
-### SSH host identity and authentication
+- [ ] Successful close atomically publishes complete file content and metadata.
+- [ ] Sync persists recoverable staged state without publishing it.
+- [ ] Abort never publishes.
+- [ ] Failed close, process crash or disconnect never exposes a partial replacement.
+- [ ] Recovery removes expired abandoned stages and reservations while preserving unexpired writers.
+- [ ] Lease ownership is checked at every stage update and publication.
+- [ ] Tests cover lease expiry for both new-file creation and replacement of an existing file.
+- [ ] Cross-process lease fencing and recovery are proven before multiple server processes or replicas are supported.
+- [ ] Couchbase Lite full-sync durability is retained unless measured results and documented guarantees justify a deliberate change.
+- [ ] The exact durability boundary of Couchbase Lite transaction commit is documented and verified.
 
-- [ ] Host keys are created atomically, reject symlinks, are regular files, and have restrictive permissions.
-- [ ] Concurrent starts cannot replace or diverge the host identity.
-- [ ] Existing host keys survive restart, upgrade, package reinstall, and service restart.
-- [ ] Host-key backup, recovery, replacement, and planned rotation are documented and tested.
-- [ ] Password and public-key authentication cover valid, invalid, disabled, malformed, and boundary cases.
-- [ ] Authentication failures do not disclose whether a username exists or which credential check failed.
-- [ ] Connection, authentication-attempt, and concurrent-session limits are configured and tested.
-- [ ] Per-source and per-account throttling, or an explicitly documented upstream control, is in place.
-- [ ] Passwords, private keys, credentials, connection strings, and file contents never enter logs.
+## P0 — Native dependency and persistence
 
-### Database writer leases and staging
+- [ ] Couchbase Lite C version is pinned and installed by CI/package build.
+- [ ] Release binaries are built with CGo enabled and linked against the supported native library.
+- [ ] Runtime library availability is verified on a clean target host; package metadata or installation instructions provision it.
+- [ ] The Couchbase Lite database directory and blob store are persisted together.
+- [ ] Account SQL storage is configured and backed up separately from filesystem persistence.
+- [ ] No SQL filesystem schema, backend selector, migration importer, host-directory fallback or legacy filesystem adapter remains.
+- [ ] Backup/restore preserves Couchbase Lite documents and blobs as one consistent database state.
+- [ ] Restore is tested together with the account database and SSH host identity.
 
-- [ ] A live writer cannot silently lose its lease after a transient database error.
-- [ ] Lease renewal verifies exactly one expected row was renewed; zero affected rows means lease loss.
-- [ ] A writer that loses ownership cannot flush, publish, or delete another writer's staging data.
-- [ ] Lease expiry and staging reclamation are atomic and race-safe across independent processes and database connections.
-- [ ] Lease ownership is fenced at publication time inside the publication transaction.
-- [ ] Tests cover renewal versus reaping, reaper versus flush, lease loss during database outage, process pause beyond expiry, and restart.
-- [ ] Tests prove active writer staging data is never reclaimed.
-- [ ] Abandoned staging is eventually reclaimed without deleting live writer data.
-- [ ] Multi-instance support is not advertised until PostgreSQL tests pass with independent processes.
+## P0 — SFTP protocol and FUSE acceptance
 
-### Atomic publication and recovery
+- [ ] OpenSSH SFTP client acceptance covers upload, download, overwrite, append, random-offset writes, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps.
+- [ ] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths and large files.
+- [ ] A second independent SFTP client is tested.
+- [ ] SFTP and Linux FUSE use the same Couchbase Lite database and storage contract.
+- [ ] FUSE tests cover create, read, write, flush/fsync, release, rename, unlink, truncate, sparse reads and restart recovery.
+- [ ] FUSE ownership presentation and unsupported operations are documented.
+- [ ] Writable FUSE receives separate approval; SFTP production readiness does not imply FUSE production readiness.
 
-- [ ] Successful close publishes a complete file atomically.
-- [ ] Disconnect or failed close never exposes an incomplete replacement as complete.
-- [ ] Failure injection covers chunk flush, metadata update, chunk copy, cleanup, commit, and connection loss.
-- [ ] Crash recovery leaves either the previous complete file or the new complete file, never a hybrid.
-- [ ] Simultaneous overwrite, append, random-offset write, truncate, rename, and delete have deterministic documented conflict semantics.
-- [ ] Open readers retain the documented file identity across replacement and rename.
-- [ ] SQLite and PostgreSQL pass the same storage contract suite.
+## P0 — SSH identity and authentication
 
-### Schema and migration safety
+- [ ] Host keys are created atomically, reject symlinks, are regular files and have restrictive permissions.
+- [ ] Existing host identity survives restart, upgrade, package reinstall and Pod replacement.
+- [ ] Host-key backup, restore, replacement and rotation are documented and tested.
+- [ ] Password and public-key authentication cover valid, invalid, disabled and malformed credentials.
+- [ ] Authentication failures do not reveal whether a username exists or which credential check failed.
+- [ ] Connection, authentication-attempt and concurrent-session limits are tested.
+- [ ] Passwords, private keys, credentials, connection strings and file contents never enter logs.
 
-- [ ] Schema version is explicit; migrations are ordered, observable, and repeatable where appropriate.
-- [ ] Upgrade tests cover every supported prior schema, including legacy inline-BLOB data.
-- [ ] Concurrent startup cannot corrupt or partially apply migrations.
-- [ ] Migration failure leaves the database recoverable and does not start against a partial schema.
-- [ ] Migration runtime and temporary storage growth are measured on representative data.
-- [ ] Downgrade policy is explicit; destructive reverse migrations are not implied.
+## P0 — Deployment
 
-## P0 — Container and Kubernetes deployment
-
-- [ ] Container image builds reproducibly for every supported architecture and is published with immutable tags, provenance, and an SBOM.\n- [ ] Published GHCR package visibility is intentional; private-package deployments have a tested least-privilege imagePullSecret or equivalent workload identity.
-- [ ] Runtime image runs non-root with a read-only root filesystem, dropped capabilities, and no service-account token.
-- [ ] SSH host identity and all selected storage state survive Pod replacement and node rescheduling.
-- [ ] SIGTERM stops new sessions and gives active SFTP handlers a bounded shutdown window; forced termination behaviour is tested.
-- [ ] Startup, liveness, and readiness probes are verified against the actual Pod network namespace and dependency failure modes.
-- [ ] PVC restore and host-key recovery are rehearsed; storage class, access mode, capacity, and expansion policy are documented.
-- [ ] Network exposure and NetworkPolicies restrict SFTP and database paths; the health listener is not externally exposed.
-- [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback acceptance run.\n- [ ] A clean namespace can pull the intended immutable image and start without relying on a developer's cached image.
-- [ ] Horizontal scaling remains disabled until cross-process PostgreSQL lease/reaper/recovery and shared SSH host-key coordination pass acceptance.
-
-## P0 — SFTP protocol acceptance
-
-- [ ] OpenSSH sftp acceptance suite passes against the release candidate.
-- [ ] At least one widely used GUI client (WinSCP or FileZilla) is tested.
-- [ ] An independent library client, such as Paramiko, passes the protocol contract suite.
-- [ ] Tests cover upload, download, overwrite, append, random-offset writes, truncation, rename, remove, mkdir, rmdir, stat, list, permissions, and timestamps.
-- [ ] Tests cover Unicode names, spaces, long names, unusual valid characters, and large files.
-- [ ] Tests cover interrupted transfer, reconnect, concurrent sessions, and disconnect during upload.
-- [ ] Unsupported protocol extensions and permission semantics are documented.
+- [ ] OCI image builds reproducibly for every claimed architecture and is published with immutable tags, provenance and an SBOM.
+- [ ] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
+- [ ] Couchbase Lite state, SQL account database, host key and logs persist across container/Pod replacement.
+- [ ] SIGTERM stops new sessions and gives active handlers a bounded shutdown window.
+- [ ] Startup, liveness and readiness probes are tested against dependency failures.
+- [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
+- [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
+- [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback rehearsal.
+- [ ] Single-process/single-replica deployment remains the supported profile until cross-process CBL coordination is proven.
 
 ## P1 — Operations and recoverability
 
-### Service lifecycle
-
 - [ ] Startup validates configuration and fails with actionable errors before accepting connections.
-- [ ] Graceful shutdown stops accepting sessions, drains or terminates sessions within a bounded deadline, and handles active writers safely.
-- [ ] systemd start, stop, restart, upgrade, and failure-restart behaviour are tested.
-- [ ] Service runs as a dedicated unprivileged account with least-privilege access.
-- [ ] File descriptor, memory, connection, upload-size, and staging limits are defined and tested.
-
-### Health, logs, and observability
-
-- [x] Liveness and readiness distinguish process health from database/storage readiness; endpoints are covered by unit tests and exercised in CI.
-- [ ] Structured logs provide useful correlation context without credentials or private data.
-- [ ] Metrics cover active sessions, authentication failures, transfer bytes/errors, active writers, staging age/volume, lease renewal failures, database pool health, and publication latency.
-- [ ] Alerts cover service unavailability, database errors, staging growth, lease loss, and disk exhaustion.
+- [ ] systemd start, stop, restart, upgrade and failure-restart behaviour are tested.
+- [x] Liveness and readiness distinguish process health from database/storage readiness.
+- [ ] Structured logs provide useful correlation without credentials or private data.
+- [ ] Metrics cover active sessions, authentication failures, transfer bytes/errors, active/expired writer stages, flush/publish latency and database errors.
+- [ ] Alerts cover service unavailability, database errors, staging growth and disk exhaustion.
 - [ ] Operators can inspect effective configuration without exposing secrets.
+- [ ] Backup retention, encryption, off-host storage, access control, RPO and RTO are defined and demonstrated.
+- [ ] Restore is tested into a clean environment, including users, permissions, filesystem metadata, blobs and host identity.
 
-### Backup, restore, and disaster recovery
+## P1 — Packaging and upgrades
 
-- [ ] SQLite backup uses a consistent mechanism and accounts for WAL files.
-- [ ] PostgreSQL backup and recovery procedures are documented.
-- [ ] Restore is tested into a clean environment, including users, permissions, metadata, chunks, and host identity.
-- [ ] Backup retention, encryption, off-host storage, and access control are defined.
-- [ ] Recovery point objective and recovery time objective are stated and demonstrated.
-- [ ] In-progress upload recovery and expiry behaviour are documented.
-
-### Packaging and upgrades
-
-- [ ] Debian clean install, upgrade, service restart, and removal are tested.
-- [ ] RPM clean install, upgrade, service restart, and removal are tested.
-- [ ] Uninstall preserves user data, configuration, databases, and host keys unless explicit purge is requested.
-- [ ] Nix package builds on supported architectures.
-- [ ] NixOS module is tested in a VM, including service start, secret handling, restart, and persistent state.
+- [ ] Debian clean install, upgrade, service restart and removal are tested.
+- [ ] RPM support is not advertised until Couchbase Lite runtime provisioning is validated for the target distribution.
+- [ ] Nix package and NixOS module build with the native Couchbase Lite dependency on each claimed architecture.
 - [ ] Release archives run on every claimed OS and architecture.
-- [ ] Package ownership, permissions, service hardening, and directory creation are verified.
+- [ ] Package ownership, permissions, service hardening, runtime library resolution and directory creation are verified.
+- [ ] Uninstall preserves user data, configuration, databases and host keys unless explicit purge is requested.
 - [ ] Upgrade and rollback instructions are tested from the preceding supported release.
-
-## P1 — FUSE readiness (separate approval)
-
-SFTP production readiness does not automatically approve writable FUSE.
-
-The adapter now implements staged reads/writes, append, truncate/extend, metadata updates, atomic rename/replacement, exclusive-create reservations, account/mode checks, and orderly unmount. Automated tests cover the database contract and node operations on SQLite and PostgreSQL. The remaining checks below are deployment-level acceptance; writable FUSE is not yet approved for production.
-
-- [ ] Append serialization and stale-writer conflicts are defined across processes.
-- [ ] Crash, forced unmount, unmount with open writers, and failed release/publication are tested.
-- [ ] SFTP and FUSE concurrent access is tested.
-- [ ] Lease expiry and recovery are tested while a FUSE writer is active.
-- [ ] Permission and ownership presentation is documented and tested.
-- [ ] Large files, sparse writes, random-offset writes, and mount restart are accepted.
-- [ ] Writable FUSE remains explicitly experimental until every item is closed.
 
 ## P2 — Performance and capacity
 
-- [ ] Performance targets are stated for throughput, latency, concurrency, memory, and database growth.
-- [ ] Benchmarks cover small and large files, concurrent transfers, directory listings, mixed read/write load, and sustained operation.
-- [ ] SQLite durability settings are measured and documented; durability is not weakened to improve benchmark scores.
-- [ ] PostgreSQL pool sizing and contention are measured.
-- [ ] Capacity guidance covers database size, chunk count, staging volume, disk growth, and retention.
-- [ ] Soak testing demonstrates no leaks, unbounded growth, or degraded correctness.
-
-## Release candidate and go-live
-
-- [ ] Required CI workflows pass on the exact release-candidate commit.
-- [ ] Security and dependency scans have no unresolved release-blocking findings.
-- [ ] SBOM is generated and attached to the release.
-- [ ] Release artifacts have SHA-256 checksums and verifiable signatures/provenance.
-- [ ] Clean-install and upgrade acceptance pass on the release candidate.
-- [ ] Backup/restore rehearsal passes.
-- [ ] Operator runbook covers configuration, deployment, monitoring, backup, restore, incident response, upgrade, rollback, and host-key recovery.
-- [ ] Support window, security reporting channel, and vulnerability response process are published.
-- [ ] Release owner signs off on the supported deployment matrix.
+- [ ] Performance targets are stated for throughput, latency, concurrency, memory and database growth.
+- [ ] Benchmarks cover small and large files, sequential and random I/O, sparse files, concurrent clients and sustained operation.
+- [ ] Chunk size and write coalescing are tuned only from benchmark evidence.
+- [ ] Capacity guidance covers database size, blob growth, staging volume and disk exhaustion.
+- [ ] Soak testing demonstrates no leaks, unbounded growth or degraded correctness.
 
 ## Proposed supported deployment matrix
 
@@ -170,38 +116,28 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 | Deployment mode | Intended status | Required gate |
 |---|---|---|
-| Linux + host filesystem | GA target | Confinement and SFTP acceptance |
-| Linux + SQLite | GA target | Lease, recovery, migration, SQLite contract |
-| Linux + PostgreSQL, single instance | GA target | PostgreSQL contract and recovery |
-| PostgreSQL, multiple instances | Deferred | Cross-process lease fencing and concurrency proof |
-| Writable database FUSE | Experimental | Separate FUSE acceptance checklist |
-| Debian / RPM | GA target | Install, upgrade, service, removal |
-| Nix package | GA target | Reproducible package builds |
-| OCI container | Target | Image, security, upgrade, provenance and SBOM acceptance |
-| Kubernetes, single replica | Target | Pod lifecycle, persistent-volume, probe, network and restore acceptance |
-| Kubernetes, multiple replicas | Deferred | Cross-process PostgreSQL fencing and shared host-key coordination |
-| NixOS module | GA target | VM integration acceptance |
-| macOS / Windows archives | Distribution target only | Platform-specific protocol and filesystem acceptance |
+| Linux, one process, Couchbase Lite filesystem + SQLite accounts | Initial GA target | Storage, SFTP, recovery, backup/restore and package acceptance |
+| Linux, one process, Couchbase Lite filesystem + PostgreSQL accounts | Target | Account database and recovery acceptance |
+| Multiple server processes / replicas sharing storage | Deferred | Cross-process CBL transaction, lease and host-key coordination proof |
+| Writable Linux FUSE | Experimental | Separate mounted-kernel and lifecycle acceptance |
+| OCI container / Kubernetes single replica | Target | Image, persistence, probes, network and restore acceptance |
+| Debian / RPM / Nix packages | Target by platform | Native dependency provisioning and clean-host install acceptance |
 
 ## Evidence ledger
 
-Record commit, workflow run, test name, platform/database version, and result. A checkbox without reproducible evidence is not complete.
+Record commit, workflow run, test name, platform and result. A checkbox without reproducible evidence is not complete.
 
 | Gate | Commit | CI run / test | Environment | Result |
 |---|---|---|---|---|
-| Filesystem confinement | — | — | — | Open |
-| Host-key lifecycle | — | — | — | Implemented; exact-head CI pending |
-| Writer lease fencing | — | — | — | Open |
+| Virtual path confinement | — | — | — | Open |
+| Stable reader and namespace semantics | — | — | — | Open |
+| Writer lease fencing and recovery | — | — | — | Open |
 | Atomic publication / crash recovery | — | — | — | Open |
-| SQLite contract | — | — | — | Open |
-| PostgreSQL contract | — | — | — | Open |
-| OpenSSH acceptance | — | — | — | Open |
-| GUI / independent client acceptance | — | — | — | Open |
-| Packaging / upgrade acceptance | — | — | — | Open |
+| Native dependency / package install | — | — | — | Open |
+| SFTP interoperability | — | — | — | Open |
+| FUSE lifecycle acceptance | — | — | — | Open |
 | Backup / restore rehearsal | — | — | — | Open |
 
 ## Change-control rule
 
-Do not mark a gate complete because code exists or a unit test passes. Require a stated invariant and failure model, a regression test that would fail if the invariant broke, a passing CI run on the exact commit being promoted, and documentation of remaining limitations.
-
-Promote development to main only after applicable gates pass. A release tag is not a substitute for acceptance evidence.
+Do not mark a gate complete because code exists or a unit test passes. Require a stated invariant and failure model, a regression test that would fail if the invariant broke, passing CI on the exact commit, and documentation of remaining limitations. A release tag is not a substitute for acceptance evidence.
