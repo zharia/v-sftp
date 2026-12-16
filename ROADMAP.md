@@ -31,8 +31,8 @@ The filesystem data plane is Couchbase Lite C exclusively. SQL remains only for 
 
 ### P0 — Protocol and adapter integration
 
-- [x] Exercise SFTP create, append, random-offset write, truncate, rename, unlink, exclusive create, upload/download, and abrupt-disconnect rollback (Integration CI #... passed).
-- [x] Verify FUSE and SFTP adapters read and write the same Couchbase Lite database through their real file handles (Core CI passed; kernel-mounted FUSE acceptance remains outstanding).
+- [x] Exercise SFTP create, append, random-offset write, truncate, rename, unlink, exclusive create, upload/download, and abrupt-disconnect rollback (Integration CI run 49861881673 passed; OpenSSH acceptance run 49861881680 passed).
+- [x] Verify FUSE and SFTP adapters read and write the same Couchbase Lite database through their real file handles (Core CI run 49861881542 passed; kernel-mounted FUSE acceptance remains outstanding).
 - [ ] Verify SFTP and FUSE concurrent access, restart recovery, and kernel unmount with open handles.
 - [ ] Verify account isolation and path confinement at both protocol boundaries.
 
