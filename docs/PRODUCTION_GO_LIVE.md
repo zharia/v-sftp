@@ -125,7 +125,7 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 ## Evidence ledger
 
-Record commit, workflow run, test name, platform and result. A checkbox is complete only when the evidence covers the stated invariant on the exact commit being promoted. The current repository acceptance baseline is commit `3dd99970f322ff74a23183e316d713cfa5d10484` on `workstream/storage-adapter`.
+Record commit, workflow run, test name, platform and result. A checkbox is complete only when the evidence covers the stated invariant on the exact commit being promoted. The latest implementation acceptance baseline is commit `79851973a2206965d24bd9d5e3fd0433b3714eed` on `workstream/storage-adapter`. The eight repository-hosted acceptance workflows below passed on that exact implementation commit.
 
 | Gate | Commit | CI run / test | Environment | Result |
 |---|---|---|---|---|
@@ -138,10 +138,19 @@ Record commit, workflow run, test name, platform and result. A checkbox is compl
 | Kubernetes manifests and deployment configuration | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Kubernetes deployment validation #49903326048](https://github.com/zharia/v-sftp/actions/runs/49903326048) | Kubernetes schema and deployment validation | Passed. |
 | Live Kubernetes PVC backup and restore | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Kubernetes live deployment and backup/restore #49903326003](https://github.com/zharia/v-sftp/actions/runs/49903326003) | Disposable kind cluster | Passed. Validates the repository's single-PVC recovery workflow; it does not validate the production CSI driver, storage class, backup target or cluster policy. |
 | Full SFTP and Couchbase Lite performance benchmark batch | `67abcd51774974393a3c09a97f1866338daae495` | [Benchmark batch #49900919453](https://github.com/zharia/v-sftp/actions/runs/49900919453) | Controlled GitHub-hosted benchmark runner | Passed on the recorded benchmark commit. Raw samples and environment metadata are retained in the workflow artifact. This is a baseline, not a production-hardware SLO or capacity certification. |
+| Core CI (unit tests, vet, compile) | `79851973a2206965d24bd9d5e3fd0433b3714eed` | [Core CI #49905816812](https://github.com/zharia/v-sftp/actions/runs/49905816812) | GitHub-hosted Linux | Passed. |
+| SFTP integration | `79851973a2206965d24bd9d5e3fd0433b3714eed` | [Integration tests #49905816840](https://github.com/zharia/v-sftp/actions/runs/49905816840) | GitHub-hosted Linux | Passed. |
+| End-to-end / OpenSSH interoperability | `79851973a2206965d24bd9d5e3fd0433b3714eed` | [End-to-end acceptance #49905817168](https://github.com/zharia/v-sftp/actions/runs/49905817168) | GitHub-hosted Linux | Passed. |
+| Kernel-mounted FUSE lifecycle | `79851973a2206965d24bd9d5e3fd0433b3714eed` | [FUSE acceptance #49905816781](https://github.com/zharia/v-sftp/actions/runs/49905816781) | GitHub-hosted Linux with kernel FUSE | Passed. |
+| Container deployment and persistent-state restart | `79851973a2206965d24bd9d5e3fd0433b3714eed` | [Container acceptance #49905816868](https://github.com/zharia/v-sftp/actions/runs/49905816868) | GitHub-hosted Docker runner | Passed. |
+| Kubernetes manifest/deployment validation | `79851973a2206965d24bd9d5e3fd0433b3714eed` | [Kubernetes validation #49905816907](https://github.com/zharia/v-sftp/actions/runs/49905816907) | Kubernetes schema and deployment validation | Passed. |
+| Live Kubernetes PVC backup/restore | `79851973a2206965d24bd9d5e3fd0433b3714eed` | [Live Kubernetes acceptance #49905816843](https://github.com/zharia/v-sftp/actions/runs/49905816843) | Disposable kind cluster | Passed; production CSI/storage-class acceptance remains external. |
+| Debian/package validation | `79851973a2206965d24bd9d5e3fd0433b3714eed` | [Package validation #49905816836](https://github.com/zharia/v-sftp/actions/runs/49905816836) | Clean package-validation runner | Passed. |
+| Refreshed full SFTP/Couchbase Lite benchmark batch | `c523f4d30a0c091f4690cc96cbed3c5968e36edc` | [Benchmark batch #49907044061](https://github.com/zharia/v-sftp/actions/runs/49907044061) | GitHub-hosted Ubuntu 24.04 | Triggered after the eight acceptance workflows passed; result pending. Do not treat as passed until the run completes and its artifact is verified. |
 | Production host / production Kubernetes CSI restore rehearsal | — | Not run | Intended production environment not connected to this workstream | Outstanding external acceptance; do not infer completion from kind. |
 | Production-hardware performance, capacity and soak validation | — | Not run | Intended production hardware not available to CI | Outstanding external acceptance; no production SLO is asserted. |
 
-The eight automated workflows above all passed on the stated current repository acceptance commit. The benchmark batch passed on its separately stated commit; it is deliberately not represented as having run on `3dd99970`.
+The eight automated workflows listed above passed on implementation commit `79851973a2206965d24bd9d5e3fd0433b3714eed`. The refreshed benchmark batch was separately triggered on `c523f4d30a0c091f4690cc96cbed3c5968e36edc`; its result remains pending until the workflow and artifact are verified.
 
 ## Change-control rule
 
