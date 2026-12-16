@@ -58,8 +58,9 @@ The contract intentionally has no `database/sql`, SQL statement, transaction, ro
 ## Implementation plan
 
 - [x] Audit SQL coupling and identify application persistence operations.
-- [x] Add the initial engine-neutral domain types and interface contract.
-- [x] Add an initial SQLite/PostgreSQL compatibility adapter behind the contract (delegating to the existing implementation; not yet wired into protocol call sites).
+- [x] Refine the engine-neutral contract: remove SFTP transfer-error hooks and writer-side rename/exclusive-reservation methods; expose writer state as a domain value; make exclusive creation a BeginWrite option; reject unsupported ownership updates.
+- [x] Adapt the provisional SQLite/PostgreSQL bridge to the refined interface (still not wired into protocol call sites and not yet contract-conformant in identity/snapshot consistency).
+- [ ] Make the SQL backend provide stable node IDs, atomic reader+metadata snapshots and context-aware operations before treating the bridge as conformant.
 - [ ] Make SFTP handlers depend on the contract rather than `*databaseFileSystem` / `*dbWriter`.
 - [ ] Make FUSE depend on the same contract.
 - [ ] Add reusable backend contract tests for namespace, read/write, random offsets, truncation, append, conflicts, sync/close, abort, rename and recovery.
@@ -120,6 +121,12 @@ These are filesystem application semantics, not SQLite semantics. The eventual a
 - Exclusive creation must be atomic with namespace reservation. A prior stat followed by create is not sufficient.
 - Context cancellation must be propagated to blocking backend operations where supported, not merely checked once before a non-context operation.
 - Account identity remains a scope supplied by the application; account/authentication SQL stays outside the filesystem data-plane adapter for the initial implementation.
+
+### Contract refinement completed (16 December 2026)
+
+The interface has now been narrowed to filesystem-domain operations. `Writer` no longer exposes `TransferError` (an SFTP transport concern), `ReserveExclusive` (exclusive reservation is part of `BeginWrite`), or `SetName` (open-writer rebinding is a filesystem namespace concern). FUSE-facing pending state is represented as `WriterState`, not a backend writer snapshot tuple. Metadata updates now explicitly reject unsupported UID/GID changes instead of silently reporting success. The SQL bridge's rename operation rebinds registered writers after the namespace move.
+
+This is a contract refinement, not completion of the adapter. The current bridge still derives IDs from paths, performs `Read` and `Stat` separately, returns a no-op reader `Close`, and only checks context before invoking non-context SQL methods. Those are known conformance defects; protocol and FUSE callers remain on the concrete SQL implementation. No CI run was associated with either contract-refinement commit, and no test result is claimed.
 
 ### Revised implementation order
 
