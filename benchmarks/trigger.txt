@@ -5,3 +5,4 @@ Retry benchmark batch after correcting locked OpenSSH benchmark account authenti
 
 Run the full benchmark batch after all acceptance workflows passed on 3d2e639488eb40dc0a42c9102c87de21ee844763. The OpenSSH internal-sftp ForceCommand and Subsystem now explicitly start in the writable benchmark home; verify every workload and artifact before reporting comparisons.
 
+benchmark rerun after explicit workspace path fix
