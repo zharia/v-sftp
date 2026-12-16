@@ -805,8 +805,9 @@ func(w *Writer) syncLocked()error{
 	if w.closed{return os.ErrClosed}
 	if w.stageValid{return nil}
 	expires:=time.Now().Add(writerLease).UnixNano()
-	w.pathMu.RLock();parentID,name:=w.parentID,w.name
 	err:=w.transact(func()error{
+		w.pathMu.RLock();defer w.pathMu.RUnlock()
+		parentID,name:=w.parentID,w.name
 		if w.newFile{
 			parent,ok,err:=w.fs.getFrom(w.db,w.fs.docID(parentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
 			if parent.Children[name]!=""{return os.ErrExist}
@@ -824,7 +825,6 @@ func(w *Writer) syncLocked()error{
 		body,err:=json.Marshal(stage);if err!=nil{return err}
 		return w.db.PutJSON(w.stageID,body)
 	})
-	w.pathMu.RUnlock()
 	if err!=nil{return err}
 	w.clearDirtyChunksLocked()
 	w.stagePersisted=true
@@ -882,8 +882,9 @@ func(w *Writer) Close()error{
 func(w *Writer) Abort()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
 	if w.stagePersisted{
-			w.pathMu.RLock();parentID,name:=w.parentID,w.name
-			err:=w.transact(func()error{
+		err:=w.transact(func()error{
+			w.pathMu.RLock();defer w.pathMu.RUnlock()
+			parentID,name:=w.parentID,w.name
 			if w.newFile{
 				parent,ok,e:=w.fs.getFrom(w.db,w.fs.docID(parentID));if e!=nil{return e}
 				if ok{if reservation,found:=parent.Reservations[name];found&&reservation.ID==w.id{delete(parent.Reservations,name);if e=w.fs.putTo(w.db,w.fs.docID(parent.ID),parent);e!=nil{return e}}}
@@ -893,7 +894,6 @@ func(w *Writer) Abort()error{
 			}
 			_,e:=w.db.Delete(w.stageID);return e
 		})
-		w.pathMu.RUnlock()
 		if err!=nil{return err}
 	}
 	w.closed=true
