@@ -215,11 +215,10 @@ func ensureFilesystemSchema(db *sql.DB, dbType string) error {
 	if err := ensureFilesystemParentPath(db, dbType); err != nil { return err }
 	if err := ensureFilesystemRevision(db, dbType); err != nil { return err }
 	if err := ensureFileChunkSchema(db, dbType); err != nil { return err }
-	if err := ensureRevisionedChunkSchema(db, dbType); err != nil { return err }
 	return recordFilesystemSchemaVersion(db, dbType)
 }
 
-const filesystemSchemaVersion = 5
+const filesystemSchemaVersion = 4
 
 // recordFilesystemSchemaVersion is written only after all idempotent schema
 // ensure/migration steps complete successfully. A failed migration therefore

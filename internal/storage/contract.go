@@ -105,8 +105,8 @@ type Filesystem interface {
 // accepted bytes durable in recoverable staging without publishing the new
 // file. Writer.Close must atomically publish complete content and metadata and
 // satisfy the backend's configured durability policy. A failed Close must not
-// expose a partial replacement. Backends must state whether durability means
-// local stable media, a replicated quorum, or remote object-store persistence.
+// expose a partial replacement. Backends must state the exact durability boundary they provide, including
+// whether a successful commit has reached stable local media.
 type Durability interface {
 	DurabilityPolicy() string
 }
