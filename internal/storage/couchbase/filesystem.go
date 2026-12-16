@@ -49,6 +49,7 @@ type Engine struct {
 	writerPool chan *native.Database
 	writerWG sync.WaitGroup
 	dbWriteMu sync.Mutex
+	maxCommitBatchSize int
 	processLock func() error
 	mu sync.Mutex
 	closed bool
@@ -278,6 +279,7 @@ func(e *Engine) runWriterCommitter(){
 
 func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 	e.mu.Lock();defer e.mu.Unlock()
+	if len(batch)>e.maxCommitBatchSize{e.maxCommitBatchSize=len(batch)}
 	e.dbWriteMu.Lock();defer e.dbWriteMu.Unlock()
 	if err:=e.commitDB.Begin();err!=nil{for _,request:=range batch{request.result<-err};return}
 	finished:=false
