@@ -462,7 +462,11 @@ func(w *Writer) State()storage.WriterState{
 	if meta.ModTime.IsZero(){meta.ModTime=now};return storage.WriterState{Metadata:meta,Active:!w.closed}
 }
 func(w *Writer) Sync()error{
-	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed}
+	w.mu.Lock();defer w.mu.Unlock()
+	return w.syncLocked()
+}
+func(w *Writer) syncLocked()error{
+	if w.closed{return os.ErrClosed}
 	expires := time.Now().Add(writerLease).UnixNano()
 	err:=w.fs.engine.transact(func()error{
 		if w.newFile {
@@ -492,8 +496,8 @@ func(w *Writer) Sync()error{
 	return nil
 }
 func(w *Writer) Close()error{
-	if err:=w.Sync();err!=nil{return err}
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
+	if err:=w.syncLocked();err!=nil{return err}
 	err:=w.fs.engine.transact(func()error{
 		var current *node
 		var ok bool
