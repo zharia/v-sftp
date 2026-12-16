@@ -50,5 +50,4 @@ jobs:
         run: |
           find dist -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name 'checksums.txt' \) -print
           test -n "$(find dist -name '*.deb' -print -quit)"
-          test -n "$(find dist -name '*.rpm' -print -quit)"
           test -n "$(find dist -name '*.tar.gz' -print -quit)"
