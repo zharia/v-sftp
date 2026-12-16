@@ -1,0 +1,141 @@
+package couchbase
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"codelabs.co.zm/v-sftp/internal/storage"
+)
+
+func TestColdBackupRestoreRoundTrip(t *testing.T) {
+	dataDir := t.TempDir()
+	storageDir := filepath.Join(dataDir, "storage")
+	if err := os.MkdirAll(storageDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	hostKey := []byte("test-ssh-host-private-key")
+	accountDB := []byte("test-sql-account-database")
+	if err := os.WriteFile(filepath.Join(dataDir, "host_key"), hostKey, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "sftp.db"), accountDB, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	engine, err := Open(storageDir, "backup-restore-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	fs := engine.ForUser(73)
+	if err := fs.EnsureRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := fs.BeginWrite(ctx, "recovery/record.bin", storage.WriteOptions{Mode: 0600})
+	if err != nil {
+		if err := fs.Mkdir(ctx, "recovery", 0700); err != nil {
+			t.Fatal(err)
+		}
+		writer, err = fs.BeginWrite(ctx, "recovery/record.bin", storage.WriteOptions{Mode: 0600})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := []byte("the database-resident payload at the backup point")
+	if n, err := writer.WriteAt(original, 0); err != nil || n != len(original) {
+		t.Fatalf("write original payload: n=%d err=%v", n, err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	backupScript, err := filepath.Abs("../../../scripts/v-sftp-backup.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restoreScript, err := filepath.Abs("../../../scripts/v-sftp-restore.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(filepath.Dir(dataDir), "v-sftp-backup-restore-test.tar.gz")
+	env := []string{
+		"V_SFTP_DATA_DIR=" + dataDir,
+		"STORAGE_DB_DIR=" + storageDir,
+		"STORAGE_DB_NAME=backup-restore-test",
+	}
+	run := func(script string, args ...string) error {
+		t.Helper()
+		cmdArgs := append([]string{script}, args...)
+		cmd := exec.Command("bash", cmdArgs...)
+		cmd.Env = append(os.Environ(), env...)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("bash %s: %w\n%s", script, err, output)
+		}
+		return nil
+	}
+
+	// A live Couchbase Lite owner must prevent a cold backup.
+	if err := run(backupScript, archive); err == nil {
+		t.Fatal("backup unexpectedly succeeded while the database process lock was held")
+	}
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(backupScript, archive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(archive + ".sha256"); err != nil {
+		t.Fatalf("backup checksum missing: %v", err)
+	}
+
+	// Mutate the live database after the backup so restore has to rewind it.
+	engine, err = Open(storageDir, "backup-restore-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs = engine.ForUser(73)
+	writer, err = fs.BeginWrite(ctx, "recovery/record.bin", storage.WriteOptions{PreserveExisting: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := []byte("post-backup mutation")
+	if n, err := writer.WriteAt(changed, 0); err != nil || n != len(changed) {
+		t.Fatalf("write post-backup mutation: n=%d err=%v", n, err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := run(restoreScript, archive); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dataDir, "host_key")); err != nil || !bytes.Equal(got, hostKey) {
+		t.Fatalf("restored host key=%q err=%v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dataDir, "sftp.db")); err != nil || !bytes.Equal(got, accountDB) {
+		t.Fatalf("restored account database=%q err=%v", got, err)
+	}
+
+	engine, err = Open(storageDir, "backup-restore-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	reader, err := engine.ForUser(73).Read(ctx, "recovery/record.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	got := make([]byte, len(original))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) || !bytes.Equal(got, original) {
+		t.Fatalf("restored Couchbase payload=%q n=%d err=%v want=%q", got, n, err, original)
+	}
+}
