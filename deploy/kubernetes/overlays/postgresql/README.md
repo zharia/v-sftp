@@ -1,6 +1,6 @@
 # PostgreSQL overlay
 
-This overlay selects PostgreSQL while retaining the persistent volume for the SSH host identity and any filesystem-mode data. It does not install or manage PostgreSQL; provision a separately operated PostgreSQL service with TLS verification, backups, monitoring and a dedicated least-privilege database role.
+This overlay selects PostgreSQL while retaining the persistent volume for the SSH host identity and the Couchbase Lite filesystem database. It does not install or manage PostgreSQL; provision a separately operated PostgreSQL service with TLS verification, backups, monitoring and a dedicated least-privilege database role.
 
 Create a Kubernetes Secret named v-sftp-secrets containing DB_DSN. Do not commit credentials. The Secret's DB_DSN value takes precedence over the ConfigMap value.
 
