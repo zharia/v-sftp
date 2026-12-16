@@ -80,12 +80,14 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 	if err != nil { t.Fatalf("database list after kernel create/write: %v", err) }
 	if len(entries) != 1 || entries[0].Name != "payload.bin" { t.Fatalf("database directory entries after kernel create/write: %+v", entries) }
 
-	beforeUpdate, err := store.Stat(ctx, "資料/payload.bin")\n\tif err != nil { t.Fatal(err) }\n\tfile, err := os.OpenFile(name, os.O_RDWR, 0)
+	beforeUpdate, err := store.Stat(ctx, "資料/payload.bin")
+	if err != nil { t.Fatal(err) }
+	file, err := os.OpenFile(name, os.O_RDWR, 0)
 	if err != nil { t.Fatalf("kernel open: %v", err) }
 	if _, err := file.WriteAt([]byte("updated"), 7); err != nil { t.Fatalf("kernel random-offset write: %v", err) }
 	if err := file.Sync(); err != nil { t.Fatalf("kernel fsync: %v", err) }
 	if err := file.Close(); err != nil { t.Fatalf("kernel close/release: %v", err) }
-	waitForCommittedFile(t, store, "資料/payload.bin", int64(len(payload)))
+	waitForCommittedFile(t, store, "資料/payload.bin", int64(len(payload)), beforeUpdate.Revision+1)
 
 	want := append([]byte(nil), payload...)
 	copy(want[7:], []byte("updated"))
@@ -95,7 +97,9 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 
 	// Sparse extension and truncate must retain zero-fill semantics through
 	// the actual kernel mount, not merely through adapter handles.
-	beforeSparse, err := store.Stat(ctx, "資料/payload.bin")\n\tif err != nil { t.Fatal(err) }\n\tsparse, err := os.OpenFile(name, os.O_RDWR, 0)
+	beforeSparse, err := store.Stat(ctx, "資料/payload.bin")
+	if err != nil { t.Fatal(err) }
+	sparse, err := os.OpenFile(name, os.O_RDWR, 0)
 	if err != nil { t.Fatal(err) }
 	if _, err := sparse.WriteAt([]byte("tail"), 1<<20); err != nil { t.Fatalf("sparse write: %v", err) }
 	if err := sparse.Sync(); err != nil { t.Fatalf("sparse fsync: %v", err) }
