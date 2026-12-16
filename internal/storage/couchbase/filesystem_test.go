@@ -85,7 +85,8 @@ func TestRecoverPreservesUnexpiredWriterStage(t *testing.T) {
 }
 
 func TestRecoverReclaimsExpiredWriterStage(t *testing.T) {
-	engine,err:=Open(t.TempDir(),"recover-expired-test");if err!=nil{t.Fatal(err)};defer engine.Close()
+	dir:=t.TempDir()
+	engine,err:=Open(dir,"recover-expired-test");if err!=nil{t.Fatal(err)}
 	ctx:=context.Background();fs:=engine.ForUser(12);if err=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
 	old,err:=fs.BeginWrite(ctx,"expired.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
 	if _,err=old.WriteAt([]byte("abandoned"),0);err!=nil{t.Fatal(err)}
@@ -93,14 +94,19 @@ func TestRecoverReclaimsExpiredWriterStage(t *testing.T) {
 	parent,ok,err:=fs.get(fs.rootID());if err!=nil||!ok{t.Fatalf("load root: found=%v err=%v",ok,err)}
 	reservation:=parent.Reservations["expired.bin"];reservation.Expires=time.Now().Add(-time.Minute).UnixNano();parent.Reservations["expired.bin"]=reservation
 	if err=fs.put(fs.rootID(),parent);err!=nil{t.Fatal(err)}
-	if err=fs.Recover(ctx);err!=nil{t.Fatal(err)}
-	if _,err=fs.Stat(ctx,"expired.bin");!os.IsNotExist(err){t.Fatalf("abandoned stage became visible: %v",err)}
-	replacement,err:=fs.BeginWrite(ctx,"expired.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatalf("expired reservation not reclaimed: %v",err)}
+	concrete:=old.(*Writer)
+	if concrete.stageReader!=nil{engine.closeReader(concrete.stageReader);concrete.stageReader=nil}
+	if err=engine.Close();err!=nil{t.Fatal(err)}
+
+	reopened,err:=Open(dir,"recover-expired-test");if err!=nil{t.Fatal(err)};defer reopened.Close()
+	recovered:=reopened.ForUser(12)
+	if err=recovered.Recover(ctx);err!=nil{t.Fatal(err)}
+	if _,err=recovered.Stat(ctx,"expired.bin");!os.IsNotExist(err){t.Fatalf("abandoned stage became visible: %v",err)}
+	replacement,err:=recovered.BeginWrite(ctx,"expired.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatalf("expired reservation not reclaimed: %v",err)}
 	if _,err=replacement.WriteAt([]byte("fresh"),0);err!=nil{t.Fatal(err)}
 	if err=replacement.Close();err!=nil{t.Fatal(err)}
-	if err=old.Close();err==nil{t.Fatal("expired writer unexpectedly published")}
+	if err=old.Close();err==nil{t.Fatal("writer from closed engine unexpectedly published")}
 }
-
 func TestUnsupportedUIDGIDUpdatesFailExplicitly(t *testing.T) {
 	engine,err:=Open(t.TempDir(),"unsupported-metadata-test");if err!=nil{t.Fatal(err)};defer engine.Close()
 	ctx:=context.Background();fs:=engine.ForUser(19);if err=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
@@ -172,42 +178,28 @@ func TestOpenReaderSurvivesUnlink(t *testing.T) {
 }
 
 func TestRecoverReclaimsExpiredReplacementWithoutLosingPublishedFile(t *testing.T) {
-	engine, err := Open(t.TempDir(), "recover-replacement-test")
-	if err != nil { t.Fatal(err) }
-	defer engine.Close()
-	ctx := context.Background()
-	fs := engine.ForUser(33)
-	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	engine,err:=Open(t.TempDir(),"recover-replacement-test");if err!=nil{t.Fatal(err)};defer engine.Close()
+	ctx:=context.Background();fs:=engine.ForUser(33);if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
+	initial,err:=fs.BeginWrite(ctx,"existing.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
+	if _,err:=initial.WriteAt([]byte("published"),0);err!=nil{t.Fatal(err)}
+	if err:=initial.Close();err!=nil{t.Fatal(err)}
+	replacement,err:=fs.BeginWrite(ctx,"existing.bin",storage.WriteOptions{PreserveExisting:true});if err!=nil{t.Fatal(err)}
+	if _,err:=replacement.WriteAt([]byte("unpublished"),0);err!=nil{t.Fatal(err)}
+	if err:=replacement.Sync();err!=nil{t.Fatal(err)}
+	nodeID,err:=fs.resolve("existing.bin");if err!=nil{t.Fatal(err)}
+	nodeID.Writer.Expires=time.Now().Add(-time.Minute).UnixNano()
+	if err:=fs.put(fs.docID(nodeID.ID),nodeID);err!=nil{t.Fatal(err)}
+	if err:=fs.Recover(ctx);err!=nil{t.Fatal(err)}
 
-	initial, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{Mode:0600})
-	if err != nil { t.Fatal(err) }
-	if _, err := initial.WriteAt([]byte("published"), 0); err != nil { t.Fatal(err) }
-	if err := initial.Close(); err != nil { t.Fatal(err) }
-
-	replacement, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{PreserveExisting:true})
-	if err != nil { t.Fatal(err) }
-	if _, err := replacement.WriteAt([]byte("unpublished"), 0); err != nil { t.Fatal(err) }
-	if err := replacement.Sync(); err != nil { t.Fatal(err) }
-
-	nodeID, err := fs.resolve("existing.bin")
-	if err != nil { t.Fatal(err) }
-	nodeID.Writer.Expires = time.Now().Add(-time.Minute).UnixNano()
-	if err := fs.put(fs.docID(nodeID.ID), nodeID); err != nil { t.Fatal(err) }
-	if err := fs.Recover(ctx); err != nil { t.Fatal(err) }
-
-	reader, err := fs.Read(ctx, "existing.bin")
-	if err != nil { t.Fatal(err) }
-	got := make([]byte, len("published"))
-	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read published version: n=%d err=%v", n, err) }
-	_ = reader.Close()
-	if string(got) != "published" { t.Fatalf("recovery changed published content: %q", got) }
-
-	next, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{PreserveExisting:true})
-	if err != nil { t.Fatalf("expired replacement lease was not reclaimed: %v", err) }
-	if err := next.Abort(); err != nil { t.Fatal(err) }
-	if err := replacement.Close(); err == nil { t.Fatal("expired replacement unexpectedly published") }
+	reader,err:=fs.Read(ctx,"existing.bin");if err!=nil{t.Fatal(err)}
+	got:=make([]byte,len("published"));if n,err:=reader.ReadAt(got,0);err!=nil||n!=len(got){t.Fatalf("read published version: n=%d err=%v",n,err)};_ = reader.Close()
+	if string(got)!="published"{t.Fatalf("recovery exposed staged bytes before Close: %q",got)}
+	if _,err:=fs.BeginWrite(ctx,"existing.bin",storage.WriteOptions{PreserveExisting:true});err==nil{t.Fatal("Recover released an active in-process writer")}
+	if err:=replacement.Close();err!=nil{t.Fatalf("active writer was reclaimed: %v",err)}
+	reader,err=fs.Read(ctx,"existing.bin");if err!=nil{t.Fatal(err)};defer reader.Close()
+	got=make([]byte,len("unpublished"));if n,err:=reader.ReadAt(got,0);err!=nil||n!=len(got){t.Fatalf("read published replacement: n=%d err=%v",n,err)}
+	if string(got)!="unpublished"{t.Fatalf("replacement content=%q",got)}
 }
-
 func TestLargeSparseFileDoesNotAllocateIntermediateChunks(t *testing.T) {
 	engine, err := Open(t.TempDir(), "large-sparse-test")
 	if err != nil { t.Fatal(err) }
@@ -382,51 +374,35 @@ func TestFailedPublicationConflictKeepsPreviousRevision(t *testing.T) {
 	if err := writer.Abort(); err != nil { t.Fatal(err) }
 }
 
-func TestActiveWriterLeaseRefreshProtectsNewAndReplacementStages(t *testing.T) {
-	engine,err:=Open(t.TempDir(),"writer-lease-refresh")
-	if err!=nil{t.Fatal(err)}
-	defer engine.Close()
-	ctx:=context.Background()
-	fs:=engine.ForUser(92)
-	if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
+func TestWriterOwnershipIsProcessLocalUntilExplicitSync(t *testing.T) {
+	engine,err:=Open(t.TempDir(),"writer-process-ownership");if err!=nil{t.Fatal(err)};defer engine.Close()
+	ctx:=context.Background();fs:=engine.ForUser(92);if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
 
-	assertRenewed:=func(t *testing.T,w *Writer){
-		t.Helper()
-		if err:=engine.transact(func()error{
-			if w.newFile {
-				parent,ok,err:=fs.get(fs.docID(w.parentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
-				reservation:=parent.Reservations[w.name]
-				reservation.Expires=1
-				parent.Reservations[w.name]=reservation
-				return fs.put(fs.docID(parent.ID),parent)
-			}
-			current,ok,err:=fs.get(fs.nodeID(w.nodeID));if err!=nil{return err};if !ok{return os.ErrNotExist}
-			current.Writer.Expires=1
-			return fs.put(fs.nodeID(current.ID),current)
-		});err!=nil{t.Fatal(err)}
-		if err:=w.refreshLease();err!=nil{t.Fatalf("refresh lease: %v",err)}
-		var expires int64
-		if err:=engine.read(func()error{
-			if w.newFile{parent,ok,err:=fs.get(fs.docID(w.parentID));if err!=nil{return err};if !ok{return os.ErrNotExist};expires=parent.Reservations[w.name].Expires;return nil}
-			current,ok,err:=fs.get(fs.nodeID(w.nodeID));if err!=nil{return err};if !ok{return os.ErrNotExist};expires=current.Writer.Expires;return nil
-		});err!=nil{t.Fatal(err)}
-		if expires<=time.Now().UnixNano(){t.Fatalf("lease was not renewed: expiry=%d",expires)}
-		if err:=w.Abort();err!=nil{t.Fatal(err)}
-	}
+	newWriter,err:=fs.BeginWrite(ctx,"new-stage.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
+	parent,ok,err:=fs.get(fs.rootID());if err!=nil||!ok{t.Fatalf("load root: found=%v err=%v",ok,err)}
+	if _,exists:=parent.Reservations["new-stage.bin"];exists{t.Fatal("BeginWrite persisted a reservation before Sync")}
+	if _,err:=fs.BeginWrite(ctx,"new-stage.bin",storage.WriteOptions{Mode:0600});err==nil{t.Fatal("second in-process create was not rejected")}
+	if err:=newWriter.Sync();err!=nil{t.Fatal(err)}
+	parent,ok,err=fs.get(fs.rootID());if err!=nil||!ok{t.Fatalf("reload root: found=%v err=%v",ok,err)}
+	if reservation,exists:=parent.Reservations["new-stage.bin"];!exists||reservation.ID!=newWriter.(*Writer).id{t.Fatal("explicit Sync did not persist the recoverable stage lease")}
+	if err:=newWriter.Abort();err!=nil{t.Fatal(err)}
+	parent,ok,err=fs.get(fs.rootID());if err!=nil||!ok{t.Fatalf("reload root after abort: found=%v err=%v",ok,err)}
+	if _,exists:=parent.Reservations["new-stage.bin"];exists{t.Fatal("Abort did not clear the staged reservation")}
 
-	newWriter,err:=fs.BeginWrite(ctx,"new-stage.bin",storage.WriteOptions{Mode:0600})
-	if err!=nil{t.Fatal(err)}
-	assertRenewed(t,newWriter.(*Writer))
-
-	seed,err:=fs.BeginWrite(ctx,"existing-stage.bin",storage.WriteOptions{Mode:0600})
-	if err!=nil{t.Fatal(err)}
+	seed,err:=fs.BeginWrite(ctx,"existing-stage.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
 	if _,err:=seed.WriteAt([]byte("committed"),0);err!=nil{t.Fatal(err)}
 	if err:=seed.Close();err!=nil{t.Fatal(err)}
-	replacement,err:=fs.BeginWrite(ctx,"existing-stage.bin",storage.WriteOptions{PreserveExisting:true})
-	if err!=nil{t.Fatal(err)}
-	assertRenewed(t,replacement.(*Writer))
+	replacement,err:=fs.BeginWrite(ctx,"existing-stage.bin",storage.WriteOptions{PreserveExisting:true});if err!=nil{t.Fatal(err)}
+	current,err:=fs.resolve("existing-stage.bin");if err!=nil{t.Fatal(err)}
+	if current.Writer!=nil{t.Fatal("BeginWrite persisted a writer lease before Sync")}
+	if _,err:=fs.BeginWrite(ctx,"existing-stage.bin",storage.WriteOptions{PreserveExisting:true});err==nil{t.Fatal("second replacement writer was not rejected")}
+	if err:=replacement.Sync();err!=nil{t.Fatal(err)}
+	current,err=fs.resolve("existing-stage.bin");if err!=nil{t.Fatal(err)}
+	if current.Writer==nil||current.Writer.ID!=replacement.(*Writer).id{t.Fatal("explicit Sync did not persist the replacement stage lease")}
+	if err:=replacement.Abort();err!=nil{t.Fatal(err)}
+	current,err=fs.resolve("existing-stage.bin");if err!=nil{t.Fatal(err)}
+	if current.Writer!=nil{t.Fatal("Abort did not clear the replacement stage lease")}
 }
-
 func TestConcurrentAppendPublishesEveryRecordExactlyOnce(t *testing.T) {
 	engine,err:=Open(t.TempDir(),"concurrent-append")
 	if err!=nil{t.Fatal(err)}
