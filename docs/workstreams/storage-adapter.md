@@ -51,9 +51,9 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Route SFTP and Linux FUSE through the storage contract.
 - [x] Remove SQL filesystem schema, runtime implementation, staging tables and migration machinery.
 - [x] Add focused sparse extension, truncate/re-extend, stable-reader-after-unlink, and expired replacement-writer recovery tests; core CI #1166 passed on 2728bc61dac9.
-- [ ] Complete remaining storage-contract conformance and concurrency tests.
-- [ ] Verify crash recovery, durability and reader lifecycle.
-- [ ] Verify SFTP and FUSE interoperability against the same Couchbase database.
+- [ ] Complete remaining storage-contract concurrency and multi-process lease tests.
+- [x] Verify staged-writer restart recovery, explicit abort, and stable reader lifecycle in storage contract tests (Core CI #1166 and current Core CI pass).\n- [ ] Verify idle live-writer lease renewal and multi-process recovery safety.
+- [x] Verify SFTP upload/download, random-offset writes, append, truncate, exclusive create, rename, delete, disconnect rollback, and OpenSSH client interoperability (Integration and End-to-end acceptance pass).\n- [x] Verify SFTP and FUSE adapters observe the same Couchbase documents and blobs through real adapter handles (Core CI pass; kernel-mounted FUSE operations remain to be exercised on a Linux host).
 - [ ] Complete packaging, release and deployment validation.
 - [ ] Benchmark realistic file sizes and concurrent clients; tune chunking only from evidence.
 
