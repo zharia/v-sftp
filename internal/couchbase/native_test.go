@@ -24,7 +24,7 @@ func TestDatabaseDocumentsAndBlobChunks(t *testing.T) {
 		}
 	}()
 
-	if err := db.PutJSON("node-1", []byte(`{"type":"file","size":7,"chunks":[]}`)); err != nil {
+	if err := db.PutJSON("node-1", []byte(`{"type":"file","size":7,"chunks":{}}`)); err != nil {
 		t.Fatalf("save document: %v", err)
 	}
 	blob, err := db.CreateBlob([]byte("payload"))
@@ -38,7 +38,7 @@ func TestDatabaseDocumentsAndBlobChunks(t *testing.T) {
 	if blobValue["@type"] != "blob" {
 		t.Fatalf("blob marker = %v, want blob", blobValue["@type"])
 	}
-	body, err := json.Marshal(map[string]any{"type":"file","size":7,"chunks":[]json.RawMessage{blob}})
+	body, err := json.Marshal(map[string]any{"type":"file","size":7,"chunks":map[string]json.RawMessage{"0":blob}})
 	if err != nil {
 		t.Fatal(err)
 	}
