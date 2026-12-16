@@ -325,3 +325,69 @@ The 4 MiB buffer did retain its mechanical effect: 900 staging flushes across th
 **Decision: retain the production 1 MiB buffer and DELETE journal mode. Do not promote the 4 MiB experiment or start a 2 MiB tuning experiment on this evidence.** The next performance investigation should target the SQLite writer/fencing/commit path under concurrent uploads, with measurements designed to separate lock acquisition, SQL execution and commit latency. Keep the current production defaults until a controlled change demonstrates repeatable gains without regressions.
 
 Core CI [#968](https://github.com/zharia/v-sftp/actions/runs/49699855453) passed tests, vet and compilation for the benchmark documentation update. Earlier Core CI [#967](https://github.com/zharia/v-sftp/actions/runs/49699847717) was cancelled and superseded by #968.
+
+
+## SQLite lock and connection-pool investigation — run #44
+
+Run [#44](https://github.com/zharia/v-sftp/actions/runs/49709370696), commit `a829dc23b37538c7ffd70807ed8d6aaffc9748dc`, completed successfully on `workstream/admin-tui`. This was a diagnostic-only run: v-sftp was launched under `strace -f -ttT -yy` to observe SQLite file-lock, sleep, sync and file-I/O syscalls. It also recorded Go `database/sql.DB.Stats()` when each upload writer closed. **Do not compare this traced run's throughput or phase timings with untraced runs #38–#41**; syscall tracing materially perturbs this workload.
+
+All 80 fresh-session downloads, 20 persistent-session batch downloads and 60 concurrent downloads passed SHA-256 verification. The 360 write-diagnostic records cover 3,869,614,080 uploaded bytes. SQLite used DELETE journal mode and `PRAGMA integrity_check` returned `ok`. No `SQLITE_BUSY`, `SQLITE_LOCKED`, `database is locked`, panic or `ERROR` strings appeared in the v-sftp stdout log.
+
+### Connection-pool result
+
+The pool counters are cumulative Go `database/sql` statistics sampled at writer close. Across all 360 samples:
+
+| Metric | Observed |
+|---|---:|
+| Pool wait count | **0** |
+| Pool wait duration | **0 ms** |
+| Maximum open connections observed | 4 |
+| Maximum in-use connections observed | 3 |
+| Configured maximum open connections | 0 (unlimited) |
+
+Every writer-close sample reported zero pool waits and zero accumulated pool-wait duration. The pool opened at most four connections during this workload. This rules out `database/sql` connection-pool queuing as the explanation for the measured upload delays in this run. It does not rule out SQLite's own single-writer serialization or time spent executing the lease-fencing UPDATE.
+
+### Syscall observations
+
+The corrected parser processed 4,426,515 completed selected-syscall records from the trace:
+
+| Syscall | Calls | Accumulated duration |
+|---|---:|---:|
+| `fcntl` | 57,301 | 570.921 ms |
+| `fsync` | 13,112 | 2.379 s |
+| `nanosleep` | 143,789 | 13.197 s |
+| `pread64` | 2,238,585 | 19.551 s |
+| `pwrite64` | 1,973,728 | 22.614 s |
+
+The raw trace contains 47,271 completed SQLite `F_SETLK` operations; no `EAGAIN` or `EACCES` file-lock failures were found. The trace also contains unfinished/resumed syscall records, so the parser's completed-call totals are not a count of every syscall entry. The sleep calls should not be attributed to SQLite's busy handler without stronger correlation: their requested intervals are commonly only tens of microseconds, and no failed SQLite file-lock attempts were observed.
+
+These observations do not establish that SQLite lock acquisition is free of all contention. They do weaken the specific hypothesis that repeated failed POSIX file-lock attempts and busy-handler retries explain the long fence measurements. `fsync` accumulated time is also far smaller than the aggregate transaction-commit timing recorded by the application, so raw sync syscall duration alone does not explain commit latency.
+
+### Write-path measurements and interpretation
+
+Across the 360 uploads, accumulated per-writer phase durations were:
+
+| Phase | Sum across uploads |
+|---|---:|
+| Staging lease-fence phase | 97.139 s |
+| Staging upsert execution phase | 21.549 s |
+| Staging transaction commits | 40.298 s |
+| Final publication lease-fence phase | 16.496 s |
+| Final publication SQL phase | 86.195 s |
+| Final publication commits | 5.185 s |
+| `WriteAt` duration | 161.067 s |
+
+These are sums of per-upload durations, not wall-clock elapsed time. The staging fence phase times the first lease-fencing UPDATE inside the transaction; it includes SQLite lock acquisition and UPDATE execution, not a pure lock-wait measurement. The final publication SQL phase similarly includes the application SQL work measured before commit. Because this run was traced, these absolute timings are diagnostic clues only and are not suitable for comparison with untraced baseline timings.
+
+**Conclusion:** connection-pool waiting is not the bottleneck. The trace found no failed SQLite POSIX lock attempts, so the evidence does not support treating OS file-lock retry loops as the dominant cause either. The remaining likely area is the SQLite write transaction itself: the lease-fencing UPDATE, staging upsert work, and transaction commit path under concurrent writers. Do not change pool limits, journal mode, durability settings or the production 1 MiB staging buffer on this evidence.
+
+### Next investigation
+
+Instrument the transaction boundary more finely without `strace`:
+
+1. Separate time to acquire a dedicated SQL connection from transaction begin, and retain the pool counters as a control.
+2. Measure the first write/lease-fence UPDATE separately from its `RowsAffected` check and subsequent staging upsert execution.
+3. Record commit latency independently and correlate each phase with concurrent active writers.
+4. Keep the production DELETE journal mode and 1 MiB buffer unchanged; compare any proposed transaction design against the same untraced workload with repeated runs.
+
+The next experiment should test a narrowly scoped transaction/write-path hypothesis, not another buffer-size or journal-mode permutation.
