@@ -356,13 +356,13 @@ func (f *Filesystem) Read(ctx context.Context,name string)(storage.Reader,error)
 		n,e:=f.resolve(name);if e!=nil{return e};if n.Directory{return errors.New("is a directory")}
 		nativeReader,body,ok,e:=f.engine.db.OpenReader(f.docID(n.ID));if e!=nil{return e};if !ok{return os.ErrNotExist}
 		var snapshot node;if e=json.Unmarshal(body,&snapshot);e!=nil{nativeReader.Close();return e}
-		reader=&Reader{engine:f.engine,reader:nativeReader,meta:metadata(&snapshot)}
+		reader=&Reader{engine:f.engine,reader:nativeReader,meta:metadata(&snapshot),chunks:snapshot.Chunks}
 		return nil
 	})
 	return reader,err
 }
 
-type Reader struct{mu sync.Mutex;engine *Engine;reader *native.Reader;meta storage.Metadata}
+type Reader struct{mu sync.Mutex;engine *Engine;reader *native.Reader;meta storage.Metadata;chunks map[uint64]json.RawMessage}
 func(r *Reader)Metadata()storage.Metadata{return r.meta}
 func(r *Reader)Close()error{r.mu.Lock();defer r.mu.Unlock();if r.reader!=nil{r.engine.closeReader(r.reader);r.reader=nil};return nil}
 func(r *Reader)ReadAt(p []byte,off int64)(int,error){
@@ -378,7 +378,7 @@ func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 		// Sparse holes are represented by absent chunk references and remain
 		// zero-filled by clear above. A short read from a present blob is not
 		// silently treated as a complete chunk.
-		if n>0&&int64(n)<amount{return int(done+n),io.ErrUnexpectedEOF}
+		if int64(n)<amount { if _,present:=r.chunks[index];present{return int(done+n),io.ErrUnexpectedEOF} }
 		done+=amount
 	}
 	if done<int64(len(p)){return int(done),io.EOF};return int(done),nil
@@ -485,11 +485,15 @@ func(w *Writer) readChunk(index int64)([]byte,error){
 	chunk:=make([]byte,chunkSize)
 	if _,present:=w.chunks[uint64(index)];!present{return chunk,nil}
 	if w.stageReader!=nil {
-		if err:=w.fs.engine.read(func()error{_,readErr:=w.stageReader.ReadChunk(uint64(index),0,chunk);return readErr});err!=nil{return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
+		var n int
+		if err:=w.fs.engine.read(func()error{var readErr error;n,readErr=w.stageReader.ReadChunk(uint64(index),0,chunk);return readErr});err!=nil{return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
+		if n!=len(chunk){return nil,io.ErrUnexpectedEOF}
 		return chunk,nil
 	}
 	if w.baseReader!=nil {
-		if err:=w.fs.engine.read(func()error{_,readErr:=w.baseReader.ReadChunk(uint64(index),0,chunk);return readErr});err!=nil{return nil,fmt.Errorf("read base chunk %d: %w",index,err)}
+		var n int
+		if err:=w.fs.engine.read(func()error{var readErr error;n,readErr=w.baseReader.ReadChunk(uint64(index),0,chunk);return readErr});err!=nil{return nil,fmt.Errorf("read base chunk %d: %w",index,err)}
+		if n!=len(chunk){return nil,io.ErrUnexpectedEOF}
 		return chunk,nil
 	}
 	return nil,fmt.Errorf("chunk %d is referenced but no backing reader is available",index)
@@ -520,7 +524,9 @@ func(w *Writer) ReadAt(p []byte,off int64)(int,error){
 	for done<want{absolute:=off+done;idx:=absolute/chunkSize;within:=int(absolute%chunkSize);amount:=int64(chunkSize-within);if amount>want-done{amount=want-done}
 		if dirty:=w.dirty[idx];dirty!=nil{copy(p[done:done+amount],dirty[within:within+int(amount)])}else if _,present:=w.chunks[uint64(idx)];present{
 			var readErr error
-			if err:=w.fs.engine.read(func()error{if w.stageReader!=nil{_,readErr=w.stageReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount])}else if w.baseReader!=nil{_,readErr=w.baseReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount])}else{return fmt.Errorf("chunk %d has no backing reader",idx)};return readErr});err!=nil{return int(done),err}
+			var n int
+			if err:=w.fs.engine.read(func()error{if w.stageReader!=nil{n,readErr=w.stageReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount])}else if w.baseReader!=nil{n,readErr=w.baseReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount])}else{return fmt.Errorf("chunk %d has no backing reader",idx)};return readErr});err!=nil{return int(done),err}
+			if int64(n)<amount{return int(done+n),io.ErrUnexpectedEOF}
 		}
 		done+=amount
 	}
