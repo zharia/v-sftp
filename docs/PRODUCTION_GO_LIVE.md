@@ -129,14 +129,16 @@ Record commit, workflow run, test name, platform and result. A checkbox without 
 
 | Gate | Commit | CI run / test | Environment | Result |
 |---|---|---|---|---|
-| Virtual path confinement | — | — | — | Open |
-| Stable reader and namespace semantics | — | — | — | Open |
-| Writer lease fencing and recovery | — | — | — | Open |
-| Atomic publication / crash recovery | — | — | — | Open |
-| Native dependency / package install | — | — | — | Open |
-| SFTP interoperability | — | — | — | Open |
-| FUSE lifecycle acceptance | — | — | — | Open |
-| Backup / restore rehearsal | — | — | — | Open |
+| Virtual path confinement and account isolation | ce58d61e26f6a6d050f472a5ff167d8927ef2617 | Core CI #49870598398; `TestFilesystemAccountIsolation`, `TestFilesystemRejectsTraversalAndPreservesUnicodeNames` | Ubuntu 24.04; Couchbase Lite C 4.1.3 | Unit acceptance passed; broader protocol-level adversarial path coverage remains open |
+| Stable reader and namespace semantics | ce58d61e26f6a6d050f472a5ff167d8927ef2617 | Core CI #49870598398; storage contract suite | Ubuntu 24.04; Couchbase Lite C 4.1.3 | Passed in storage contract tests; concurrency/operational soak remains open |
+| Single-process database ownership | f3f6e771d1813fdde76b14fd63a659e64e6e9659 | Separate-process lock test in Core CI #49870510861 (earlier identical native setup) | Ubuntu 24.04 | Passed; multiple server processes sharing one DB remain explicitly unsupported |
+| Atomic publication / staged recovery / backup copy | ce58d61e26f6a6d050f472a5ff167d8927ef2617 | Integration #49870598469 and Core #49870598398; database-directory backup/restore test | Ubuntu 24.04; Couchbase Lite C 4.1.3 | Storage recovery and document/blob copy-restore passed; full account DB + host-key + off-host restore rehearsal remains open |
+| Native dependency / clean package install | ce58d61e26f6a6d050f472a5ff167d8927ef2617 | Package validation #49870598416 | Ubuntu 24.04 builder; clean Debian Bookworm container | Passed; RPM/Nix and other target distributions remain unvalidated |
+| SFTP protocol and OpenSSH interoperability | ce58d61e26f6a6d050f472a5ff167d8927ef2617 | Integration #49870598469; End-to-end #49870598435 | Ubuntu 24.04; OpenSSH client | Passed; broader multi-client/concurrency soak remains open |
+| Kernel-mounted FUSE lifecycle | 5959a04e4d1a99f7e68ebe4fa67e220858020e94 | Kernel FUSE acceptance #49868677574 | Ubuntu 24.04 with /dev/fuse | Passed: mount, file operations, fsync, sparse/truncate, rename/unlink, recovery and remount persistence |
+| Container persistence and restart | 750308d2b5b42db08c2d27cf19e569fafb13bc72 | Container acceptance #49868527085 | Ubuntu 24.04 Docker runner | Passed: hardened non-root image and persistent host-key/database state across restart |
+| Kubernetes manifest and image validation | 3f880428469f027f404aebe0d80b6bc0184b0924 | Kubernetes validation #49868914881 | Kustomize and Kubernetes schema validation | Passed; live-cluster install/upgrade/rollback rehearsal remains open |
+| Full SFTP performance baseline | — | Deferred manual benchmark workflow | Controlled runner/environment to be recorded | Not run; run only after outstanding correctness and operational gates close |
 
 ## Change-control rule
 
