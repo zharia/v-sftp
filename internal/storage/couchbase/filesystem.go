@@ -23,8 +23,9 @@ import (
 )
 
 const chunkSize = 32 * 1024
-const maxBlobRunSize = 4 * 1024 * 1024
+const maxBlobRunSize = 16 * 1024 * 1024
 const maxBlobRunChunks = maxBlobRunSize / chunkSize
+const blobStreamBufferSize = 1024 * 1024
 const writerLease = 24 * time.Hour
 
 const writerDBPoolSize = 4
@@ -776,25 +777,35 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database)error{
 	for idx:=range w.dirty{indices=append(indices,idx)}
 	sort.Slice(indices,func(i,j int)bool{return indices[i]<indices[j]})
 	if w.chunks==nil{w.chunks=map[uint64]json.RawMessage{}}
-	maxRunChunks:=0
-	for first:=0;first<len(indices);{
-		last:=first+1
-		for last<len(indices)&&indices[last]==indices[last-1]+1&&last-first<maxBlobRunChunks{last++}
-		if last-first>maxRunChunks{maxRunChunks=last-first}
-		first=last
-	}
-	var payloadBuffer []byte
-	if maxRunChunks>1{payloadBuffer=make([]byte,maxRunChunks*chunkSize)}
+	var streamBuffer []byte
 	for first:=0;first<len(indices);{
 		last:=first+1
 		for last<len(indices)&&indices[last]==indices[last-1]+1&&last-first<maxBlobRunChunks{last++}
 		runChunks:=last-first
-		var payload []byte
-		if runChunks==1{payload=w.dirty[indices[first]]}else{
-			payload=payloadBuffer[:runChunks*chunkSize]
-			for i:=first;i<last;i++{chunk:=w.dirty[indices[i]];if len(chunk)!=chunkSize{return fmt.Errorf("dirty chunk %d has length %d, expected %d",indices[i],len(chunk),chunkSize)};copy(payload[(i-first)*chunkSize:],chunk)}
+		blobWriter,err:=db.NewBlobWriter();if err!=nil{return err}
+		writeErr:=error(nil)
+		if runChunks==1{
+			chunk:=w.dirty[indices[first]]
+			if len(chunk)!=chunkSize{blobWriter.Close();return fmt.Errorf("dirty chunk %d has length %d, expected %d",indices[first],len(chunk),chunkSize)}
+			writeErr=blobWriter.Write(chunk)
+		}else{
+			bufferCap:=runChunks*chunkSize;if bufferCap>blobStreamBufferSize{bufferCap=blobStreamBufferSize}
+			if cap(streamBuffer)<bufferCap{streamBuffer=make([]byte,0,bufferCap)}
+			buffer:=streamBuffer[:0]
+			for i:=first;i<last;i++{
+				chunk:=w.dirty[indices[i]]
+				if len(chunk)!=chunkSize{writeErr=fmt.Errorf("dirty chunk %d has length %d, expected %d",indices[i],len(chunk),chunkSize);break}
+				if len(buffer)+len(chunk)>cap(buffer){
+					if writeErr=blobWriter.Write(buffer);writeErr!=nil{break}
+					buffer=buffer[:0]
+				}
+				buffer=append(buffer,chunk...)
+			}
+			if writeErr==nil&&len(buffer)>0{writeErr=blobWriter.Write(buffer)}
+			streamBuffer=buffer[:0]
 		}
-		blob,err:=db.CreateBlob(payload);if err!=nil{return err}
+		if writeErr!=nil{blobWriter.Close();return writeErr}
+		blob,err:=blobWriter.Finish();if err!=nil{return err}
 		start:=uint64(indices[first])
 		w.extents=replaceExtentRange(w.extents,start,uint64(runChunks),blobExtent{Start:start,Count:uint64(runChunks),Blob:json.RawMessage(blob)})
 		for i:=first;i<last;i++{delete(w.chunks,uint64(indices[i]))}
