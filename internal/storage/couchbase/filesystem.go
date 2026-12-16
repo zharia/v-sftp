@@ -61,6 +61,8 @@ type writerReservation struct {
 	ID string `json:"id"`
 	Expires int64 `json:"expires"`
 	StageID string `json:"stageId"`
+	TargetParentID string `json:"targetParentId,omitempty"`
+	TargetName string `json:"targetName,omitempty"`
 }
 
 func Open(directory, databaseName string) (*Engine, error) {
@@ -288,7 +290,20 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 	return f.engine.transact(func()error{
 		oldParent,oldBase,e:=f.parent(oldName);if e!=nil{return e}
 		newParent,newBase,e:=f.parent(newName);if e!=nil{return e}
-		id:=oldParent.Children[oldBase];if id==""{return os.ErrNotExist}
+		id:=oldParent.Children[oldBase]
+		if id=="" {
+			reservation,exists:=oldParent.Reservations[oldBase]
+			if !exists||reservation.Expires<=time.Now().UnixNano(){return os.ErrNotExist}
+			if newParent.Children[newBase]!="" {return os.ErrExist}
+			if other,exists:=newParent.Reservations[newBase];exists&&other.Expires>time.Now().UnixNano(){return os.ErrExist}
+			reservation.TargetParentID=newParent.ID
+			reservation.TargetName=newBase
+			oldParent.Reservations[oldBase]=reservation
+			now:=time.Now().UnixNano();oldParent.Revision++;oldParent.ChangeTime=now
+			if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
+			if oldParent.ID!=newParent.ID {newParent.Revision++;newParent.ChangeTime=now;return f.put(f.docID(newParent.ID),newParent)}
+			return nil
+		}
 		if newParent.Children[newBase]!=""{return os.ErrExist}
 		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
 		if child.Directory {
@@ -497,16 +512,30 @@ func(w *Writer) Close()error{
 			targetParentID,targetName=current.ParentID,current.Name
 		}
 		parent,ok,e:=w.fs.get(w.fs.docID(targetParentID));if e!=nil{return e};if !ok{return os.ErrNotExist}
-		if w.newFile{reservation,ok:=parent.Reservations[targetName];if !ok||reservation.ID!=w.id{return errors.New("concurrent write conflict")};if parent.Children[targetName]!=""{return os.ErrExist}}
+		if w.newFile {
+			reservation,found:=parent.Reservations[w.name]
+			if !found||reservation.ID!=w.id{return errors.New("concurrent write conflict")}
+			if reservation.TargetParentID!="" {targetParentID=reservation.TargetParentID;targetName=reservation.TargetName;parent,ok,e=w.fs.get(w.fs.docID(targetParentID));if e!=nil{return e};if !ok{return os.ErrNotExist}}
+			if parent.Children[targetName]!=""{return os.ErrExist}
+			if other,exists:=parent.Reservations[targetName];exists&&other.ID!=w.id&&other.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")}
+		}
 		now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
 		n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:targetParentID,Name:targetName,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks}
 		if current!=nil{n.Directory=false;if w.modTime.IsZero(){n.ModTime=current.ModTime};if w.accessTime.IsZero(){n.AccessTime=current.AccessTime}}
 		if !w.modTime.IsZero(){n.ModTime=w.modTime.UnixNano()}
 		if !w.accessTime.IsZero(){n.AccessTime=w.accessTime.UnixNano()}
 		if e=w.fs.put(nodeDocID,n);e!=nil{return e}
-		if w.newFile{parent.Children[targetName]=nodeDocID;delete(parent.Reservations,targetName)}
-		parent.Revision++;parent.ChangeTime=now
-		if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}
+		if w.newFile {
+			originalParent,found,lookupErr:=w.fs.get(w.fs.docID(w.parentID));if lookupErr!=nil{return lookupErr};if !found{return os.ErrNotExist}
+			delete(originalParent.Reservations,w.name)
+			parent.Children[targetName]=nodeDocID
+			parent.Revision++;parent.ChangeTime=now
+			if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}
+			if originalParent.ID!=parent.ID {originalParent.Revision++;originalParent.ChangeTime=now;if e=w.fs.put(w.fs.docID(originalParent.ID),originalParent);e!=nil{return e}}
+		} else {
+			parent.Revision++;parent.ChangeTime=now
+			if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}
+		}
 		_,e=w.fs.engine.db.Delete(w.stageID);return e
 	})
 	if err!=nil{return err}
