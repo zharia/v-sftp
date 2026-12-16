@@ -387,7 +387,9 @@ func (f *Filesystem) BeginWrite(ctx context.Context,name string,options storage.
 		w=&Writer{fs:f,id:writerID,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:revision,mode:mode,size:size,chunks:chunks,dirty:map[int64][]byte{},baseReader:baseReader,appendOnly:options.Append,newFile:current==nil,uid:uid,gid:gid}
 		return nil
 	})
-	if err!=nil{return nil,err};return w,nil
+	if err!=nil{return nil,err}
+	w.startLeaseHeartbeat()
+	return w,nil
 }
 
 type Writer struct{
@@ -401,7 +403,49 @@ type Writer struct{
 	dirty map[int64][]byte
 	baseReader,stageReader *native.Reader
 	appendOnly,newFile,closed bool
+	leaseStop chan struct{}
+	leaseDone chan struct{}
 	modTime,accessTime time.Time
+}
+
+func(w *Writer) startLeaseHeartbeat() {
+	w.leaseStop=make(chan struct{})
+	w.leaseDone=make(chan struct{})
+	go func() {
+		defer close(w.leaseDone)
+		ticker:=time.NewTicker(writerLease/3)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-w.leaseStop: return
+			case <-ticker.C: _ = w.refreshLease()
+			}
+		}
+	}()
+}
+
+func(w *Writer) stopLeaseHeartbeat() {
+	if w.leaseStop==nil { return }
+	close(w.leaseStop)
+	<-w.leaseDone
+	w.leaseStop=nil
+	w.leaseDone=nil
+}
+
+func(w *Writer) refreshLease() error {
+	expires:=time.Now().Add(writerLease).UnixNano()
+	return w.fs.engine.transact(func() error {
+		if w.newFile {
+			parent,ok,err:=w.fs.get(w.fs.docID(w.parentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
+			reservation,found:=parent.Reservations[w.name];if !found||reservation.ID!=w.id{return errors.New("writer lease lost")}
+			reservation.Expires=expires;parent.Reservations[w.name]=reservation
+			return w.fs.put(w.fs.docID(parent.ID),parent)
+		}
+		current,ok,err:=w.fs.get(w.fs.nodeID(w.nodeID));if err!=nil{return err};if !ok{return os.ErrNotExist}
+		if current.Writer==nil||current.Writer.ID!=w.id{return errors.New("writer lease lost")}
+		current.Writer.Expires=expires
+		return w.fs.put(w.fs.nodeID(current.ID),current)
+	})
 }
 
 func(w *Writer) readChunk(index int64)([]byte,error){
@@ -544,7 +588,7 @@ func(w *Writer) Close()error{
 		_,e=w.fs.engine.db.Delete(w.stageID);return e
 	})
 	if err!=nil{return err}
-	w.closed=true;if w.baseReader!=nil{w.baseReader.Close()};if w.stageReader!=nil{w.stageReader.Close()};return nil
+	w.closed=true;w.stopLeaseHeartbeat();if w.baseReader!=nil{w.baseReader.Close()};if w.stageReader!=nil{w.stageReader.Close()};return nil
 }
 func(w *Writer) Abort()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
@@ -552,7 +596,7 @@ func(w *Writer) Abort()error{
 		if w.newFile{parent,ok,e:=w.fs.get(w.fs.docID(w.parentID));if e!=nil{return e};if ok{if reservation,found:=parent.Reservations[w.name];found&&reservation.ID==w.id{delete(parent.Reservations,w.name);if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}}}}else{n,ok,e:=w.fs.get(w.fs.nodeID(w.nodeID));if e!=nil{return e};if ok&&n.Writer!=nil&&n.Writer.ID==w.id{n.Writer=nil;if e=w.fs.put(w.fs.nodeID(n.ID),n);e!=nil{return e}}}
 		_,e:=w.fs.engine.db.Delete(w.stageID);return e
 	})
-	if err!=nil{return err};w.closed=true;if w.baseReader!=nil{w.baseReader.Close()};if w.stageReader!=nil{w.stageReader.Close()};return nil
+	if err!=nil{return err};w.closed=true;w.stopLeaseHeartbeat();if w.baseReader!=nil{w.baseReader.Close()};if w.stageReader!=nil{w.stageReader.Close()};return nil
 }
 func(*Filesystem) DurabilityPolicy()string{return "Couchbase Lite C fullSync=true; transaction commit uses full synchronous durability on local stable media"}
 func(f *Filesystem) Close()error{return nil}
