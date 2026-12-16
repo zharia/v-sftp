@@ -770,12 +770,15 @@ func (w *dbWriter) Close() error {
 	w.closed = true
 	w.fs.unregisterWriter(w)
 	if os.Getenv("SFTP_DB_WRITE_DIAGNOSTICS") == "1" {
-		log.Printf("DB_WRITE_DIAGNOSTICS bytes=%d write_at_ms=%.3f flushes=%d flushed_chunks=%d flush_begin_ms=%.3f flush_fence_ms=%.3f flush_exec_ms=%.3f flush_commit_ms=%.3f publish_begin_ms=%.3f publish_fence_ms=%.3f publish_sql_ms=%.3f publish_commit_ms=%.3f final_chunks=%d",
+		poolStats := w.fs.db.Stats()
+		log.Printf("DB_WRITE_DIAGNOSTICS bytes=%d write_at_ms=%.3f flushes=%d flushed_chunks=%d flush_begin_ms=%.3f flush_fence_ms=%.3f flush_exec_ms=%.3f flush_commit_ms=%.3f publish_begin_ms=%.3f publish_fence_ms=%.3f publish_sql_ms=%.3f publish_commit_ms=%.3f final_chunks=%d pool_open=%d pool_in_use=%d pool_idle=%d pool_max_open=%d pool_wait_count=%d pool_wait_duration_ms=%.3f",
 			w.writeBytes, float64(w.writeAtDuration)/float64(time.Millisecond), w.flushCount, w.flushedChunks,
 			float64(w.flushBeginDuration)/float64(time.Millisecond), float64(w.flushFenceDuration)/float64(time.Millisecond),
 			float64(w.flushExecDuration)/float64(time.Millisecond), float64(w.flushCommitDuration)/float64(time.Millisecond),
 			float64(w.publishBeginDuration)/float64(time.Millisecond), float64(w.publishFenceDuration)/float64(time.Millisecond),
-			float64(w.publishSQLDuration)/float64(time.Millisecond), float64(w.publishCommitDuration)/float64(time.Millisecond), finalChunks)
+			float64(w.publishSQLDuration)/float64(time.Millisecond), float64(w.publishCommitDuration)/float64(time.Millisecond), finalChunks,
+			poolStats.OpenConnections, poolStats.InUse, poolStats.Idle, poolStats.MaxOpenConnections, poolStats.WaitCount,
+			float64(poolStats.WaitDuration)/float64(time.Millisecond))
 	}
 	return nil
 }
