@@ -108,21 +108,13 @@ func main() {
 	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
 		log.Fatalf("Error loading .env file: %v", err)
 	}
-	if len(os.Args) > 1 && os.Args[1] != "tui" && os.Args[1] != "mount-db-fuse" && os.Args[1] != "mount-couchbase-fuse" {
+	if len(os.Args) > 1 && os.Args[1] != "tui" && os.Args[1] != "mount-couchbase-fuse" {
 		os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if len(os.Args) == 2 && os.Args[1] == "tui" {
 		client := admincontrol.NewClient(getEnvOrDefault("ADMIN_SOCKET_PATH", "./data/admin.sock"))
 		if err := adminui.Run(client); err != nil {
 			log.Fatalf("Administrative TUI failed: %v", err)
-		}
-		return
-	}
-	if len(os.Args) == 4 && os.Args[1] == "mount-db-fuse" {
-		store := NewUserStore(getEnvOrDefault("DB_DSN", "./data/sftp.db"))
-		defer store.db.Close()
-		if err := runDatabaseFuse(store, os.Args[2], os.Args[3]); err != nil {
-			log.Fatalf("FUSE mount failed: %v", err)
 		}
 		return
 	}
@@ -151,15 +143,7 @@ func main() {
 	}
 	// Ensure base users root exists (where user root dirs will be created)
 	storageBackend := strings.ToLower(getEnvOrDefault("STORAGE_BACKEND", "couchbase"))
-	if storageBackend != "filesystem" && storageBackend != "database" && storageBackend != "couchbase" { logger.Fatalf("Invalid STORAGE_BACKEND %q: expected filesystem, database (legacy), or couchbase", storageBackend) }
-	storageRoot := ""
-	if storageBackend == "filesystem" {
-		storageRoot = getEnvOrDefault("BASE_FS_ROOT", "./data/fs")
-		if err := os.MkdirAll(storageRoot, 0755); err != nil { logger.Fatalf("Failed to create USERS_ROOT (%s): %v", storageRoot, err) }
-		info, err := os.Stat(storageRoot)
-		if err != nil { logger.Fatalf("Failed to inspect USERS_ROOT (%s): %v", storageRoot, err) }
-		if !info.IsDir() { logger.Fatalf("USERS_ROOT (%s) is not a directory", storageRoot) }
-	}
+	if storageBackend != "couchbase" { logger.Fatalf("Unsupported STORAGE_BACKEND %q: v-sftp filesystem storage is standardised on couchbase", storageBackend) }
 
 	logger.Infof("Starting SFTP server on %s", listenAddr)
 	store := NewUserStore(dsn)
@@ -206,11 +190,6 @@ func main() {
 	healthState, healthHandler := newHealthHandler(store.db)
 	healthState.setReadinessCheck(func(ctx context.Context) error {
 		if err := store.db.PingContext(ctx); err != nil { return err }
-		if storageBackend == "filesystem" {
-			info, err := os.Stat(storageRoot)
-			if err != nil { return err }
-			if !info.IsDir() { return os.ErrInvalid }
-		}
 		if storageBackend == "couchbase" { if storageEngine == nil { return errors.New("Couchbase storage engine is not initialised") }; if err := storageEngine.Ping(); err != nil { return err } }
 		return nil
 	})
@@ -350,19 +329,9 @@ func main() {
 								channel.Close()
 								return
 							}
-							handler := &SftpHandler{user: user, logger: logger, storageBackend: storageBackend}
-							if storageBackend == "couchbase" {
-								handler.fs = storageEngine.ForUser(user.ID)
-								if err := handler.fs.EnsureRoot(context.Background()); err != nil { logger.Errorf("Failed to initialise Couchbase virtual root for %s: %v", username, err); channel.Close(); return }
-							} else if storageBackend == "database" {
-								handler.dbFS = &databaseFileSystem{db: store.db, dbType: store.dbType, userID: user.ID}
-								defer handler.dbFS.close()
-								if err := handler.dbFS.ensureRoot(); err != nil { logger.Errorf("Failed to initialise legacy SQL virtual root for %s: %v", username, err); channel.Close(); return }
-							} else {
-								handler.root, err = openUserFilesystemRoot(user)
-								if err != nil { logger.Errorf("Failed to open confined filesystem root for %s: %v", username, err); channel.Close(); return }
-								defer handler.root.Close()
-							}
+							handler := &SftpHandler{user: user, logger: logger, storageBackend: "couchbase"}
+							handler.fs = storageEngine.ForUser(user.ID)
+							if err := handler.fs.EnsureRoot(context.Background()); err != nil { logger.Errorf("Failed to initialise Couchbase virtual root for %s: %v", username, err); channel.Close(); return }
 							handlers := sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler}
 							server := sftp.NewRequestServer(channel, handlers)
 							if err := server.Serve(); err == io.EOF {
