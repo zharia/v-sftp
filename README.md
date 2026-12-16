@@ -9,7 +9,7 @@
 <p align="center">
   <strong>A practical, self-hosted SFTP service — with a database at its heart.</strong>
 </p>
-<p align="center">Secure file transfer, isolated user spaces, and storage choices from familiar directories to a SQL-backed virtual filesystem.</p>
+<p align="center">Secure file transfer, isolated user spaces, and a Couchbase Lite document-and-blob filesystem.</p>
 <p align="center">
   <a href="https://github.com/zharia/v-sftp/actions/workflows/ci.yml"><img alt="Core CI" src="https://github.com/zharia/v-sftp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml"><img alt="Storage benchmarks" src="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml/badge.svg?branch=main"></a>
@@ -23,12 +23,7 @@
 
 **v-sftp is a lightweight, self-hosted SFTP server written in Go.** It gives teams and applications a straightforward way to exchange files over the established SSH File Transfer Protocol, while retaining control over identity, permissions, and data storage.
 
-It supports password and SSH public-key authentication, isolated per-user virtual roots, and two storage modes:
-
-- **Filesystem storage** for conventional directory-backed deployments.
-- **Database storage** for a SQL-backed virtual filesystem using SQLite or PostgreSQL.
-
-The database backend goes beyond placing entire files in BLOB columns. It stores payloads in independently addressable chunks, supports bounded range reads, and stages writes before atomically publishing completed files. File metadata and content can therefore live in a database you already operate.
+It supports password and SSH public-key authentication, isolated per-user virtual roots, and a single persistence model: filesystem metadata is stored as Couchbase Lite documents and file contents as Couchbase Lite blobs. SQL is used only for account and authentication records; it is not a filesystem backend.
 
 v-sftp is deliberately focused: a dependable SFTP boundary and a sound storage foundation, without requiring a sprawling platform or proprietary storage service.
 
@@ -39,14 +34,14 @@ File transfer is infrastructure, but infrastructure should not become a tax on e
 - **Your infrastructure, your rules.** Self-host the service and retain control over the database, host keys, network exposure, and operational policies.
 - **A familiar protocol.** Use the broad ecosystem of SFTP clients and automation already deployed in production.
 - **Clear user boundaries.** Each account receives an isolated virtual root and an explicit permission set.
-- **Storage flexibility.** Start with ordinary directories, or keep file metadata and content in SQLite or PostgreSQL.
+- **Database-resident files.** Keep filesystem metadata and file contents together inside the embedded Couchbase Lite database.
 - **Measured engineering.** Storage performance is benchmarked independently, with methodology and trade-offs documented.
 
 ## A small contribution to a better world
 
 The world does not need another opaque file-transfer platform that turns a simple exchange of data into a dependency on somebody else's cloud.
 
-Useful infrastructure is infrastructure people can inspect, host, repair, and improve. By making secure file exchange easier to self-host, and by supporting open database engines alongside ordinary filesystem storage, v-sftp can help organisations retain custody of their information, reduce unnecessary platform dependence, and make better use of systems they already understand.
+Useful infrastructure is infrastructure people can inspect, host, repair, and improve. By making secure file exchange easier to self-host, and by keeping file metadata and payloads together in an embedded document database, v-sftp can help organisations retain custody of their information, reduce unnecessary platform dependence, and make better use of systems they already understand.
 
 That is a modest ambition, but a consequential one: **more control over data, fewer needless dependencies, and dependable tools operated close to the people and services that need them.**
 
@@ -58,13 +53,13 @@ That is a modest ambition, but a consequential one: **more control over data, fe
 | Authentication | Password (bcrypt) and SSH public key |
 | User isolation | Per-user virtual filesystem root |
 | Permissions | Read, list, write, and delete permission bits |
-| Filesystem storage | Host filesystem, rooted beneath the configured base directory |
-| Database storage | SQLite and PostgreSQL |
-| Database file layout | Chunked payloads, metadata-oriented operations, bounded range reads |
-| Database writes | Bounded staging and atomic publication when the write handle closes |
+| Filesystem persistence | Couchbase Lite C documents and database-resident blobs |
+| Account persistence | SQLite or PostgreSQL |
+| File layout | Chunked Couchbase Lite blobs with document metadata |
+| Writes | Staged writes and atomic publication on successful close |
 | Operations | Environment-based configuration, rotating logs, liveness and readiness probes |
 | Container / Kubernetes | Non-root OCI image, Kustomize deployment, persistent state, probes and graceful shutdown |
-| Linux FUSE | Database-backed mount with staged writes, permissions and lease fencing |
+| Linux FUSE | Couchbase Lite-backed mount with staged writes and permissions |
 
 ### Storage at a glance
 
@@ -96,7 +91,8 @@ The selected storage backend applies to the server as a whole; users do not inde
 
 - Go **1.25.0** or later.
 - An optional `.env` configuration file, or equivalent process environment variables.
-- SQLite (default) or a reachable PostgreSQL instance.
+- Couchbase Lite C native runtime (installed by the build/package workflow).
+- SQLite (default) or a reachable PostgreSQL instance for account records.
 - A host key path writable by the service.
 
 ### 1. Configure
@@ -109,8 +105,6 @@ DB_DSN=./data/sftp.db
 LISTEN_ADDR=0.0.0.0:2022
 HEALTH_ADDR=127.0.0.1:8081
 HOST_KEY_PATH=./data/host_key
-STORAGE_BACKEND=filesystem
-BASE_FS_ROOT=./data/fs
 LOG_PATH=./logs/sftp.log
 LOG_LEVEL=info
 ```
@@ -218,36 +212,9 @@ Storage diagnostics are exposed through `v-sftp storage status`, `v-sftp storage
 
 The default listener is 0.0.0.0:2022. Choose an address appropriate to your network and firewall configuration.
 
-### 3. Choose a storage backend
+### 3. Filesystem persistence
 
-**Filesystem (default)**
-
-```dotenv
-STORAGE_BACKEND=filesystem
-BASE_FS_ROOT=./data/fs
-```
-
-Each user's root is maintained beneath BASE_FS_ROOT.
-
-**Database**
-
-```dotenv
-STORAGE_BACKEND=database
-DB_TYPE=sqlite
-DB_DSN=./data/sftp.db
-```
-
-For PostgreSQL:
-
-```dotenv
-STORAGE_BACKEND=database
-DB_TYPE=postgres
-DB_DSN=postgres://user:password@db-host:5432/sftp?sslmode=require
-```
-
-Database mode stores virtual directories, metadata, and file content in the configured SQL database. SQLite uses BLOB storage; PostgreSQL uses BYTEA. The host SSH key and application logs remain ordinary files. Each authenticated user receives a database-backed virtual root; BASE_FS_ROOT is not used.
-
-Uploads are staged and become visible as completed files when the SFTP write handle closes successfully. Existing files are not automatically migrated when changing storage backends.
+Couchbase Lite is the sole filesystem persistence engine. The SFTP service and Linux FUSE mount share the same database, configured with `STORAGE_DB_DIR` (default `./data/storage`) and `STORAGE_DB_NAME` (default `v-sftp`). File payload bytes are stored in Couchbase Lite's blob store; ordinary filesystem files are used only for operational assets such as the SSH host key and logs. There is no filesystem backend selector or SQL filesystem fallback.
 
 ## Container and Kubernetes deployment
 
@@ -277,7 +244,7 @@ VALUES
   ('Alice Doe', 'default', 'alice', '$2y$...bcrypt-hash...', NULL, '', 7, 0);
 ```
 
-Use a real bcrypt hash and an appropriately provisioned account. Public keys should be supplied in the standard single-line OpenSSH authorized-key format. An empty filesystem root_path defaults to BASE_FS_ROOT/username.
+Use a real bcrypt hash and an appropriately provisioned account. Public keys should be supplied in the standard single-line OpenSSH authorized-key format. The account `root_path` is retained as an account metadata field; virtual filesystem roots are keyed by account ID in Couchbase Lite.
 
 ## Configuration reference
 
@@ -287,16 +254,16 @@ Use a real bcrypt hash and an appropriately provisioned account. Public keys sho
 | DB_DSN | ./data/sftp.db | Database path or connection string |
 | LISTEN_ADDR | 0.0.0.0:2022 | SSH/SFTP listen address |
 | HOST_KEY_PATH | ./data/host_key | SSH host private-key path |
-| STORAGE_BACKEND | filesystem | filesystem or database |
-| BASE_FS_ROOT | ./data/fs | Filesystem backend's user-root directory |
+| STORAGE_DB_DIR | ./data/storage | Couchbase Lite database directory |
+| STORAGE_DB_NAME | v-sftp | Couchbase Lite database name |
 | LOG_PATH | ./logs/sftp.log | Rotating log file |
 | LOG_LEVEL | info | info or debug |\n| ADMIN_SOCKET_PATH | ./data/admin.sock | Local administrative control socket (Unix domain socket) |
 
-The server creates required data and log directories as needed. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
+The server creates required data, Couchbase Lite, and log directories as needed. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
 
 ## Linux FUSE database mount
 
-On Linux, v-sftp can expose one database-backed user's virtual root as a local filesystem mount backed directly by SQLite or PostgreSQL. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, staged writes, basic directory/file removal, and transactional file/directory rename.
+On Linux, v-sftp can expose one database-backed user's virtual root as a local filesystem mount backed by Couchbase Lite. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, staged writes, basic directory/file removal, and transactional file/directory rename.
 
 Requirements:
 - Linux with kernel FUSE support.
@@ -310,10 +277,10 @@ Build and mount:
 ```sh
 go build -o v-sftp .
 mkdir -p /mnt/v-sftp/alice
-./v-sftp mount-db-fuse alice /mnt/v-sftp/alice
+./v-sftp mount-couchbase-fuse alice /mnt/v-sftp/alice
 ```
 
-The command loads the same `.env`, `DB_TYPE`, and `DB_DSN` configuration as the SFTP service. It mounts only the named account's virtual root. Writes use the database's bounded staging writer: flush/fsync persists staging data, while successful file-handle release atomically publishes the completed file. A failed publication is returned as a FUSE release error and does not expose a partially written replacement.
+The command loads the same `.env`, `STORAGE_DB_DIR`, and `STORAGE_DB_NAME` configuration as the SFTP service. It mounts only the named account's virtual root. Writes use the database's bounded staging writer: flush/fsync persists staging data, while successful file-handle release atomically publishes the completed file. A failed publication is returned as a FUSE release error and does not expose a partially written replacement.
 
 The current writable contract is deliberately explicit:
 - New files can be created and written at arbitrary offsets.
