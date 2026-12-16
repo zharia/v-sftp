@@ -5,7 +5,7 @@ v-sftp \- self-hosted SSH File Transfer Protocol server
 .B v-sftp
 .SH DESCRIPTION
 .B v-sftp
-starts an SSH server exposing the SFTP subsystem. It authenticates users with passwords or SSH public keys and confines each account to its configured virtual root. Storage may use the host filesystem or the SQLite/PostgreSQL-backed virtual filesystem.
+starts an SSH server exposing the SFTP subsystem. It authenticates users with passwords or SSH public keys and confines each account to its isolated Couchbase Lite virtual filesystem. File metadata and payload blobs reside in the same embedded database; SQL is used only for account records.
 .PP
 A
 .B .env
@@ -24,10 +24,10 @@ TCP listener. Default: 0.0.0.0:2022.
 .B HOST_KEY_PATH
 SSH host private-key path. Generated on first start when absent; preserve it to retain server identity.
 .TP
-.B STORAGE_BACKEND
+.B STORAGE_DB_DIR
 filesystem (default) or database.
 .TP
-.B BASE_FS_ROOT
+.B STORAGE_DB_NAME
 Base directory for filesystem-backed user roots. Default: ./data/fs.
 .TP
 .B LOG_PATH
@@ -41,5 +41,5 @@ is the optional environment file used by packaged Linux services.
 .SH SECURITY
 Use public-key authentication where practical. Restrict network exposure, protect the host key and database, and configure PostgreSQL TLS verification for remote connections. The default listener binds all interfaces.
 .SH SEE ALSO
-.BR v-sftp-mount-db-fuse (1)
+.BR v-sftp-mount-couchbase-fuse (1)
 \n.\\\" Distribution artifacts are produced by the release workflow.\n
