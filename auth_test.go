@@ -31,7 +31,7 @@ func newAuthTestStore(t *testing.T) (*UserStore, []byte, ssh.Signer) {
 	if err != nil { t.Fatal(err) }
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	_, err = db.Exec(`CREATE TABLE sftp_users (id INTEGER PRIMARY KEY, display_name TEXT, group_name TEXT, username TEXT UNIQUE, password_hash TEXT, public_key TEXT, root_path TEXT, perms INTEGER, disabled BOOLEAN)`)
+	_, err = db.Exec(`CREATE TABLE sftp_users (id INTEGER PRIMARY KEY, display_name TEXT, group_name TEXT, username TEXT UNIQUE, password_hash TEXT, public_key TEXT, perms INTEGER, disabled BOOLEAN)`)
 	if err != nil { t.Fatal(err) }
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("correct horse"), bcrypt.DefaultCost)
 	if err != nil { t.Fatal(err) }
@@ -42,7 +42,7 @@ func newAuthTestStore(t *testing.T) (*UserStore, []byte, ssh.Signer) {
 	signer, err := ssh.NewSignerFromKey(privateKey)
 	if err != nil { t.Fatal(err) }
 	authorized := string(ssh.MarshalAuthorizedKey(publicKey))
-	_, err = db.Exec(`INSERT INTO sftp_users(id,display_name,group_name,username,password_hash,public_key,root_path,perms,disabled) VALUES
+	_, err = db.Exec(`INSERT INTO sftp_users(id,display_name,group_name,username,password_hash,public_key,perms,disabled) VALUES
 		(1,'Alice','users','alice',?,?, '/srv/alice',15,FALSE),
 		(2,'Disabled','users','disabled',?,?, '/srv/disabled',15,TRUE),
 		(3,'Key Only','users','key-only',NULL,?, '/srv/key-only',15,FALSE),
