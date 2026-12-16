@@ -99,13 +99,28 @@ The design uses Couchbase Lite's documented multiple-instance model: independent
 
 A dedicated commit database handle performs the batch. A database-wide write mutex serializes writes across the independent CBL handles and the primary handle, preventing overlapping transaction races; namespace operations and batched commits use the same lock order. Dirty buffers are cleared only after the batch transaction commits, so failed commits remain retryable. Expected per-file conflicts are isolated; a fatal storage error rolls back the batch and is returned to the affected waiters.
 
-The concurrent-writer test synchronizes four Close calls and asserts that the coordinator actually commits more than one writer in a batch, then verifies every file's content. Core unit tests, race-check, integration tests, SFTP protocol tests, end-to-end acceptance and FUSE acceptance passed for this revision. The next paired benchmark measures whether batching closes the remaining concurrent-upload gap.
+The concurrent-writer test synchronizes four Close calls and asserts that the coordinator actually commits more than one writer in a batch, then verifies every file's content.
 
-### 7. Durability
+**Measured effect (benchmark run 49926543344):** batching did not close the throughput gap. Concurrent upload was 43.3 MB/s against OpenSSH's 227 MB/s; 16 MiB upload was 191 MB/s against 290 MB/s; 16 MiB download was 685 MB/s against 989 MB/s. Metadata was 1.41 ms against 0.32 ms, random-offset write 1.03 ms against 0.17 ms, and append 0.70 ms against 0.17 ms. Concurrent upload allocations fell from about 478 KiB/2,384 allocations per operation in the independent-handle run to about 443 KiB/1,932 allocations, but throughput did not improve. The commit coordinator is retained for transaction amortisation and correctness, not claimed as the performance fix.
+
+Core unit tests, race-check, integration tests, SFTP protocol tests, end-to-end acceptance, FUSE acceptance, container acceptance and Kubernetes PVC cold-backup/restore passed for the current revision.
+
+### 8. Streaming blob writes and reader-stream reuse
+
+**Implemented in the current revision:**
+
+- Replaced the filesystem's one-shot CBLBlob_CreateWithData path with CBLBlobWriter_Create / CBLBlobWriter_Write and CBLBlob_CreateWithStream.
+- Dirty contiguous chunks are streamed through a reusable 1 MiB buffer. The maximum contiguous blob run is now 16 MiB rather than 4 MiB, so a 16 MiB sequential upload becomes one blob instead of four, without allocating a 16 MiB coalescing buffer.
+- Native readers now retain the current CBLBlobReadStream across ReadAt calls and avoid redundant seeks for sequential reads.
+- Reader.ReadAt no longer takes the engine-wide mutex for each native read; it uses the reader's own lock and its retained document/stream. Writer reads already use their own reader handles.
+
+The 32 KiB logical chunk map and sparse extents remain intact, so random writes, truncation, sparse files and legacy chunk references retain their existing representation. The new paired benchmark will measure the combined effect on allocations, sequential throughput and downloads.
+
+### 9. Durability
 
 Couchbase Lite C Full Sync remains enabled. The native configuration currently requests full synchronous durability. Couchbase documentation warns that Full Sync can materially reduce performance; however, weakening it without a defined crash-consistency contract would be reckless. The current changes preserve the durability policy. Any change must distinguish intermediate staging from final publication and be validated with crash/power-loss recovery tests.
 
-### 8. Remaining architectural bottlenecks
+### 10. Remaining architectural bottlenecks
 
 - **Namespace and reader serialization:** the primary engine handle still serializes metadata operations and ordinary filesystem reads. Writer commits now use independent handles, but Couchbase Lite/SQLite may still serialize physical database writes internally. The new benchmark will show whether the remaining concurrency deficit is in the adapter lock, CBL transaction coordination, blob storage or Full Sync.
 - **Go/C/JSON copies:** GetJSON and PutJSON still copy and marshal whole documents across the cgo boundary. Typed Fleece access for node metadata and blob extents should reduce metadata allocations and avoid decoding content references for Stat/Lookup operations.
@@ -119,9 +134,8 @@ The account/authentication store still uses the legacy `database/sql` subsystem,
 
 ## Next optimisation sequence
 
-1. Benchmark the batched publication coordinator against the same OpenSSH baseline.
+1. Benchmark the streaming blob writer, 16 MiB extents and cached native reader streams against the same OpenSSH baseline.
 2. Add fixed-iteration write-amplification instrumentation and transaction/blob counters.
-3. Replace hot-path whole-document JSON round-trips with typed Fleece reads/writes.
-4. Add a native streaming blob writer and benchmark allocation/copy reductions.
-5. Profile remaining transaction and Full Sync costs before changing durability.
-6. Complete the separate account/authentication migration to Couchbase Lite.
+3. Replace remaining hot-path whole-document JSON round-trips with typed Fleece reads/writes.
+4. Profile remaining blob-save and Full Sync costs before changing durability.
+5. Complete the separate account/authentication migration to Couchbase Lite.
