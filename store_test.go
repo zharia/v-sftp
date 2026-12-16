@@ -39,7 +39,7 @@ func TestSQLiteDSNWithOptions(t *testing.T) {
 		{name: "existing query default journal", dsn: "file:/tmp/sftp.db?mode=rwc", want: "file:/tmp/sftp.db?mode=rwc&_pragma=busy_timeout(10000)"},
 		{name: "WAL journal", dsn: "/tmp/sftp.db", journalMode: "WAL", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)"},
 		{name: "case insensitive WAL", dsn: "/tmp/sftp.db", journalMode: "wal", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)"},
-		{name: "DELETE journal", dsn: "/tmp/sftp.db", journalMode: "DELETE", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)&_pragma=journal_mode(DELETE)"},
+		{name: "DELETE journal default", dsn: "/tmp/sftp.db", journalMode: "DELETE", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)"},
 		{name: "reject unsupported journal", dsn: "/tmp/sftp.db", journalMode: "OFF", wantErr: true},
 	}
 	for _, test := range tests {
