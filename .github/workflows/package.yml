@@ -3,13 +3,6 @@ name: Package validation
 on:
   push:
     branches: [main, workstream/storage-adapter]
-    paths:
-      - ".goreleaser.yaml"
-      - "packaging/**"
-      - "man/**"
-      - "docs/PACKAGING.md"
-      - ".github/workflows/package.yml"
-      - ".github/actions/setup-couchbase-lite/**"
   workflow_dispatch:
 
 permissions:
