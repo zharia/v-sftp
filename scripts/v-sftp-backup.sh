@@ -19,6 +19,28 @@ done
 
 DATA_DIR=$(realpath -e "$DATA_DIR")
 STORAGE_DB_DIR=$(realpath -m "$STORAGE_DB_DIR")
+case "$STORAGE_DB_DIR/" in "$DATA_DIR/"*) ;; *) echo "Couchbase Lite directory must be inside V_SFTP_DATA_DIR for a complete backup" >&2; exit 1;; esac
+DB_NAME=${STORAGE_DB_NAME:-v-sftp}
+[[ -d "$STORAGE_DB_DIR/$DB_NAME.cblite2" ]] || { echo "Couchbase Lite database does not exist: $STORAGE_DB_DIR/$DB_NAME.cblite2" >&2; exit 1; }
+
+HOST_KEY_PATH=$(realpath -m "${HOST_KEY_PATH:-$DATA_DIR/host_key}")
+case "$HOST_KEY_PATH" in "$DATA_DIR"/*) ;; *) echo "HOST_KEY_PATH must be inside V_SFTP_DATA_DIR for a complete backup" >&2; exit 1;; esac
+[[ -s "$HOST_KEY_PATH" ]] || { echo "SSH host key does not exist: $HOST_KEY_PATH" >&2; exit 1; }
+
+DB_TYPE=${DB_TYPE:-sqlite}
+case "$DB_TYPE" in
+  sqlite)
+    ACCOUNT_DB_PATH=${DB_DSN:-$DATA_DIR/sftp.db}
+    ACCOUNT_DB_PATH=${ACCOUNT_DB_PATH#file:}
+    [[ "$ACCOUNT_DB_PATH" != *\?* ]] || { echo "SQLite URI options are not supported by the backup script; configure a plain database path" >&2; exit 1; }
+    ACCOUNT_DB_PATH=$(realpath -m "$ACCOUNT_DB_PATH")
+    case "$ACCOUNT_DB_PATH" in "$DATA_DIR"/*) ;; *) echo "SQLite DB_DSN must be inside V_SFTP_DATA_DIR for a complete backup" >&2; exit 1;; esac
+    [[ -f "$ACCOUNT_DB_PATH" ]] || { echo "SQLite account database does not exist: $ACCOUNT_DB_PATH" >&2; exit 1; }
+    ;;
+  postgres) ;;
+  *) echo "unsupported DB_TYPE for backup: $DB_TYPE" >&2; exit 1;;
+esac
+
 ARCHIVE_PARENT=$(dirname "$ARCHIVE")
 mkdir -p "$ARCHIVE_PARENT"
 ARCHIVE_PARENT=$(realpath -e "$ARCHIVE_PARENT")
