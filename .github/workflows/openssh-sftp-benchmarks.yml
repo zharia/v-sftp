@@ -15,6 +15,11 @@ on:
           - DELETE
           - WAL
         default: DELETE
+      trace_sqlite_syscalls:
+        description: Trace SQLite lock, sync and I/O syscalls; diagnostic only, throughput is not comparable
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -35,7 +40,7 @@ jobs:
       - name: Install OpenSSH and SQLite tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y openssh-client openssh-server sqlite3 curl python3
+          sudo apt-get install -y openssh-client openssh-server sqlite3 curl python3 ${{ (inputs.trace_sqlite_syscalls || contains(github.event.head_commit.message, '[sqlite-lock-trace]')) && 'strace' || '' }}
       - name: Build v-sftp
         run: |
           go mod download
@@ -88,7 +93,15 @@ jobs:
           ADMIN_SOCKET_PATH: ${{ runner.temp }}/v-sftp-admin.sock
         run: |
           set -euo pipefail
-          nohup "$RUNNER_TEMP/v-sftp" > "$RUNNER_TEMP/v-sftp.stdout.log" 2>&1 &
+          if [ "${{ inputs.trace_sqlite_syscalls || contains(github.event.head_commit.message, '[sqlite-lock-trace]') }}" = "true" ]; then
+            echo "Starting v-sftp under strace; this run is diagnostic and throughput is not comparable."
+            nohup strace -f -ttT -yy \
+              -e trace=fcntl,fcntl64,fsync,fdatasync,nanosleep,clock_nanosleep,select,pselect6,poll,ppoll,pwrite64,pread64 \
+              -o "$RUNNER_TEMP/sqlite-syscalls.log" \
+              "$RUNNER_TEMP/v-sftp" > "$RUNNER_TEMP/v-sftp.stdout.log" 2>&1 &
+          else
+            nohup "$RUNNER_TEMP/v-sftp" > "$RUNNER_TEMP/v-sftp.stdout.log" 2>&1 &
+          fi
           echo $! > "$RUNNER_TEMP/v-sftp.pid"
           ready=0
           for attempt in $(seq 1 60); do
@@ -303,6 +316,71 @@ jobs:
               for name, item in (("SQLite (DB + WAL + SHM)", report["sqlite_database"]), ("OpenSSH filesystem", report["openssh_filesystem"])):
                   summary.write(f"| {name} | {item['file_count']} | {item['logical_bytes']:,} | {item['allocated_bytes']:,} |\n")
           PY
+      - name: Summarise SQLite syscall trace
+        if: always()
+        env:
+          SQLITE_SYSCALL_TRACE: ${{ runner.temp }}/sqlite-syscalls.log
+          BENCH_RESULTS: ${{ runner.temp }}/sftp-storage-comparison
+        run: |
+          python3 - <<'PY'
+          import collections, json, os, pathlib, re, statistics
+
+          source = pathlib.Path(os.environ["SQLITE_SYSCALL_TRACE"])
+          output = pathlib.Path(os.environ["BENCH_RESULTS"])
+          output.mkdir(parents=True, exist_ok=True)
+          names = ("fcntl", "fcntl64", "fsync", "fdatasync", "nanosleep",
+                   "clock_nanosleep", "select", "pselect6", "poll", "ppoll",
+                   "pwrite64", "pread64")
+          pattern = re.compile(r"\\b(" + "|".join(names) + r")\\(.*<([0-9.]+)>\\s*$")
+          lock_op = re.compile(r",\\s*(F_SETLK|F_SETLKW|F_OFD_SETLK|F_OFD_SETLKW)\\s*,")
+          samples = collections.defaultdict(list)
+          lock_attempts = collections.Counter()
+          traced_lines = 0
+          if source.exists():
+              for line in source.read_text(errors="replace").splitlines():
+                  match = pattern.search(line)
+                  if not match:
+                      continue
+                  traced_lines += 1
+                  name, seconds = match.group(1), float(match.group(2))
+                  samples[name].append(seconds * 1000)
+                  operation = lock_op.search(line)
+                  if operation:
+                      result = "busy" if ("EAGAIN" in line or "EACCES" in line) else "other"
+                      lock_attempts[f"{operation.group(1)}_{result}"] += 1
+
+          def stats(values):
+              ordered = sorted(values)
+              def percentile(p):
+                  index = max(0, min(len(ordered)-1, int(p * len(ordered) + 0.999999) - 1))
+                  return ordered[index]
+              return {"count": len(ordered), "sum_ms": round(sum(ordered), 3),
+                      "median_ms": round(statistics.median(ordered), 6),
+                      "p95_ms": round(percentile(0.95), 6), "max_ms": round(max(ordered), 6)}
+
+          report = {
+              "trace_present": source.exists(),
+              "traced_syscall_count": traced_lines,
+              "syscalls": {name: stats(values) for name, values in sorted(samples.items())},
+              "file_lock_operations": dict(sorted(lock_attempts.items())),
+              "interpretation": {
+                  "fcntl_lock_failures": "Non-blocking SQLite lock attempts returning EAGAIN/EACCES; retries and sleeps indicate contention.",
+                  "sleep_syscalls": "Kernel sleep durations may include SQLite busy-handler backoff; inspect raw trace and correlate with fcntl attempts.",
+                  "sync_syscalls": "fsync/fdatasync durations expose journal/database durability costs.",
+                  "throughput": "Do not compare this traced run with untraced runs; strace perturbs syscall-heavy workloads."
+              }
+          }
+          (output / "sqlite-syscall-summary.json").write_text(json.dumps(report, indent=2) + "\\n")
+          print(json.dumps(report, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("## SQLite syscall trace\\n\\n")
+              summary.write("Diagnostic-only traced run; throughput is not comparable.\\n\\n")
+              summary.write("| Syscall | Count | Total ms | Median ms | p95 ms | Max ms |\\n")
+              summary.write("|---|---:|---:|---:|---:|---:|\\n")
+              for name, item in sorted(report["syscalls"].items()):
+                  summary.write(f"| {name} | {item['count']} | {item['sum_ms']:.3f} | {item['median_ms']:.6f} | {item['p95_ms']:.6f} | {item['max_ms']:.6f} |\\n")
+              summary.write("\\nFile-lock operations: `" + json.dumps(report["file_lock_operations"], sort_keys=True) + "`\\n")
+          PY
       - name: Make diagnostics readable for artifact upload
         if: always()
         run: |
@@ -310,6 +388,7 @@ jobs:
           sudo install -m 0644 "$RUNNER_TEMP/sshd/sshd.log" "$RUNNER_TEMP/sftp-storage-comparison/sshd.log" 2>/dev/null || true
           install -m 0644 "$RUNNER_TEMP/v-sftp-benchmark.log" "$RUNNER_TEMP/sftp-storage-comparison/v-sftp-benchmark.log" 2>/dev/null || true
           install -m 0644 "$RUNNER_TEMP/v-sftp.stdout.log" "$RUNNER_TEMP/sftp-storage-comparison/v-sftp.stdout.log" 2>/dev/null || true
+          install -m 0644 "$RUNNER_TEMP/sqlite-syscalls.log" "$RUNNER_TEMP/sftp-storage-comparison/sqlite-syscalls.log" 2>/dev/null || true
       - name: Upload raw results and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
