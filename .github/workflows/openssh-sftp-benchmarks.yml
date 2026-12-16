@@ -198,16 +198,16 @@ jobs:
               },
               "samples": rows,
           }
-          (output / "db-write-diagnostics.json").write_text(json.dumps(summary, indent=2) + "\\n")
+          (output / "db-write-diagnostics.json").write_text(json.dumps(summary, indent=2) + "\n")
           print(json.dumps({k: v for k, v in summary.items() if k != "samples"}, indent=2))
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as report:
-              report.write("## SQLite write-path diagnostics\\n\\n")
-              report.write(f"Instrumented successful uploads: **{len(rows)}**\\n\\n")
-              report.write("| Phase | Median ms | Max ms | Total ms |\\n|---|---:|---:|---:|\\n")
+              report.write("## SQLite write-path diagnostics\n\n")
+              report.write(f"Instrumented successful uploads: **{len(rows)}**\n\n")
+              report.write("| Phase | Median ms | Max ms | Total ms |\n|---|---:|---:|---:|\n")
               for key in ("flush_begin_ms", "flush_fence_ms", "flush_exec_ms", "flush_commit_ms", "publish_begin_ms", "publish_fence_ms", "publish_sql_ms", "publish_commit_ms"):
                   item = summary["metrics"].get(key)
                   if item:
-                      report.write(f"| {key} | {item['median']:.3f} | {item['max']:.3f} | {item['sum']:.3f} |\\n")
+                      report.write(f"| {key} | {item['median']:.3f} | {item['max']:.3f} | {item['sum']:.3f} |\n")
           PY
       - name: Capture storage footprint
         if: always()
