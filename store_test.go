@@ -74,7 +74,7 @@ func TestListUsersReturnsCredentialFreeSortedInventory(t *testing.T) {
 	)`)
 	if err != nil { t.Fatal(err) }
 	_, err = db.Exec(`INSERT INTO sftp_users
-		(id, display_name, group_name, username, password_hash, public_key, root_path, perms, disabled, created_at)
+		(id, display_name, group_name, username, password_hash, public_key, perms, disabled, created_at)
 		VALUES
 		(2, 'Zed', 'ops', 'zed', 'secret-hash', 'ssh-ed25519 SECRET', '/srv/private/zed', 15, 0, '2026-12-15 12:00:00'),
 		(1, 'Ada', 'finance', 'ada', 'another-hash', NULL, '/srv/private/ada', 3, 1, '2026-12-14 09:30:00')`)
