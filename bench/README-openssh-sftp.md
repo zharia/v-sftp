@@ -379,7 +379,7 @@ Across the 360 uploads, accumulated per-writer phase durations were:
 
 These are sums of per-upload durations, not wall-clock elapsed time. The staging fence phase times the first lease-fencing UPDATE inside the transaction; it includes SQLite lock acquisition and UPDATE execution, not a pure lock-wait measurement. The final publication SQL phase similarly includes the application SQL work measured before commit. Because this run was traced, these absolute timings are diagnostic clues only and are not suitable for comparison with untraced baseline timings.
 
-**Conclusion:** connection-pool waiting is not the bottleneck. The trace found no failed SQLite POSIX lock attempts, so the evidence does not support treating OS file-lock retry loops as the dominant cause either. The remaining likely area is the SQLite write transaction itself: the lease-fencing UPDATE, staging upsert work, and transaction commit path under concurrent writers. Do not change pool limits, journal mode, durability settings or the production 1 MiB staging buffer on this evidence.
+**Conclusion:** connection-pool waiting was not observed in this traced workload. The trace found no failed SQLite POSIX lock attempts, but tracer-induced scheduling changes mean this does not rule out lock contention in ordinary execution. The remaining likely area is the SQLite write transaction itself: the lease-fencing UPDATE, staging upsert work, and transaction commit path under concurrent writers. Do not change pool limits, journal mode, durability settings or the production 1 MiB staging buffer on this evidence.
 
 ### Next investigation
 
