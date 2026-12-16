@@ -169,3 +169,30 @@ The next data-model investigation is therefore revision-aware chunk persistence.
 - SQLite and PostgreSQL must share the same observable contract without relying on backend-specific transaction lifetimes.
 
 No schema migration or versioned-chunk implementation is claimed in this milestone. Before implementation, the design must settle the reader-lifetime pin/reclamation mechanism and the compatibility migration for existing chunk rows. The adapter remains provisional and SFTP/FUSE call-site migration remains blocked on this guarantee.
+
+
+### Proposed SQL revision storage model (16 December 2026)
+
+The implementation will use immutable chunk blobs plus revision-specific chunk maps, rather than copying chunk payloads on every file update or retaining a long-lived SQL transaction per reader.
+
+Logical schema:
+
+- `sftp_file_chunk_blobs(user_id, blob_id, content)`: immutable payload rows. Each changed chunk gets a fresh opaque blob ID; a payload row is never updated in place.
+- `sftp_file_revision_chunks(user_id, file_id, revision, chunk_index, blob_id)`: maps a file revision and chunk index to an immutable payload blob.
+- `sftp_file_reader_leases(user_id, reader_id, file_id, revision, lease_until)`: cross-process reader pins with database-clock expiry.
+
+A successful replacement transaction creates revision N+1 by copying only the prior revision's *mapping rows* when the writer preserves the base, inserting fresh blob rows for staged chunks, and overlaying the new mapping rows. Truncation removes mappings beyond the new end and replaces a partial final chunk with a newly written immutable blob. A truncating create starts with an empty map. Payload bytes for unchanged chunks are shared; they are not copied. This trades O(number of chunks) mapping-row work per preserved update for bounded payload writes and straightforward random access. It is a deliberate first implementation, not an assertion that mapping-copy cost is optimal.
+
+Reader open must atomically capture file metadata and insert its lease before a replacement or reclamation can pass the same file-row serialization point. Every read selects through the captured revision map. A process-wide lease manager renews active reader leases in batches; individual readers do not each own a heartbeat goroutine. Reader close deletes its lease. A crashed process leaves leases to expire. Lease renewal failure fails the reader closed rather than allowing reads from potentially reclaimed data.
+
+Reclamation removes revision maps only when they are neither the current revision of a live file nor protected by an unexpired reader lease. Blob rows are removed only after no revision map references them. Unlinked files retain their revision maps while pinned readers exist; a later collector removes their maps and payload blobs after the last lease expires. No foreign key from revision maps to the live namespace row is used, because unlink must not invalidate an already-open reader.
+
+Migration is additive and restartable: existing `sftp_file_chunks` rows are converted to blobs and revision-map rows for each file's current revision, in bounded per-file transactions. The legacy table is retained until all files are migrated and verified; only then may a later migration remove it. The schema version advances only after all required structures and data are present. Startup must not silently expose a mixed read path.
+
+Implementation gates:
+1. Add the new schema and idempotent migration with migration tests for SQLite and PostgreSQL-compatible SQL.
+2. Implement atomic reader lease acquisition, renewal, close and expiry.
+3. Switch reader queries to revision maps and prove replacement/truncate/unlink isolation.
+4. Switch all write publication and direct truncate/setstat mutation paths to immutable blobs/maps.
+5. Add bounded reclamation and failure/restart tests.
+6. Remove legacy chunk reads only after all mutation paths and migration are verified.
