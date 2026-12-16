@@ -129,6 +129,15 @@ func (e *Engine) read(fn func() error) error {
 	return fn()
 }
 
+// closeReader serializes release of CBL document handles with every other
+// operation on the shared database and its derived objects.
+func (e *Engine) closeReader(reader *native.Reader) {
+	if reader == nil { return }
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	reader.Close()
+}
+
 func (f *Filesystem) rootID() string { return "root::" + f.account }
 func (f *Filesystem) nodeID(id string) string { return "node::" + f.account + "::" + id }
 func (f *Filesystem) docID(id string) string { if id == f.rootID() { return f.rootID() }; return f.nodeID(id) }
@@ -347,21 +356,28 @@ func (f *Filesystem) Read(ctx context.Context,name string)(storage.Reader,error)
 		n,e:=f.resolve(name);if e!=nil{return e};if n.Directory{return errors.New("is a directory")}
 		nativeReader,body,ok,e:=f.engine.db.OpenReader(f.docID(n.ID));if e!=nil{return e};if !ok{return os.ErrNotExist}
 		var snapshot node;if e=json.Unmarshal(body,&snapshot);e!=nil{nativeReader.Close();return e}
-		reader=&Reader{reader:nativeReader,meta:metadata(&snapshot)}
+		reader=&Reader{engine:f.engine,reader:nativeReader,meta:metadata(&snapshot)}
 		return nil
 	})
 	return reader,err
 }
 
-type Reader struct{reader *native.Reader;meta storage.Metadata}
+type Reader struct{engine *Engine;reader *native.Reader;meta storage.Metadata}
 func(r *Reader)Metadata()storage.Metadata{return r.meta}
-func(r *Reader)Close()error{r.reader.Close();return nil}
+func(r *Reader)Close()error{r.engine.closeReader(r.reader);r.reader=nil;return nil}
 func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 	if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=r.meta.Size{return 0,io.EOF}
 	want:=int64(len(p));if rem:=r.meta.Size-off;want>rem{want=rem}
 	clear(p[:want]);done:=int64(0)
 	for done<want{absolute:=off+done;index:=uint64(absolute/chunkSize);within:=uint64(absolute%chunkSize);amount:=int64(chunkSize)-int64(within);if amount>want-done{amount=want-done}
-		n,err:=r.reader.ReadChunk(index,within,p[done:done+amount]);if err!=nil{return int(done),err};if n>0{done+=amount}else{done+=amount}
+		var n int
+		err:=r.engine.read(func()error{var readErr error;n,readErr=r.reader.ReadChunk(index,within,p[done:done+amount]);return readErr})
+		if err!=nil{return int(done),err}
+		// Sparse holes are represented by absent chunk references and remain
+		// zero-filled by clear above. A short read from a present blob is not
+		// silently treated as a complete chunk.
+		if n>0&&int64(n)<amount{return int(done+n),io.ErrUnexpectedEOF}
+		done+=amount
 	}
 	if done<int64(len(p)){return int(done),io.EOF};return int(done),nil
 }
@@ -467,11 +483,11 @@ func(w *Writer) readChunk(index int64)([]byte,error){
 	chunk:=make([]byte,chunkSize)
 	if _,present:=w.chunks[uint64(index)];!present{return chunk,nil}
 	if w.stageReader!=nil {
-		if _,err:=w.stageReader.ReadChunk(uint64(index),0,chunk);err!=nil{return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
+		if err:=w.fs.engine.read(func()error{_,readErr:=w.stageReader.ReadChunk(uint64(index),0,chunk);return readErr});err!=nil{return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
 		return chunk,nil
 	}
 	if w.baseReader!=nil {
-		if _,err:=w.baseReader.ReadChunk(uint64(index),0,chunk);err!=nil{return nil,fmt.Errorf("read base chunk %d: %w",index,err)}
+		if err:=w.fs.engine.read(func()error{_,readErr:=w.baseReader.ReadChunk(uint64(index),0,chunk);return readErr});err!=nil{return nil,fmt.Errorf("read base chunk %d: %w",index,err)}
 		return chunk,nil
 	}
 	return nil,fmt.Errorf("chunk %d is referenced but no backing reader is available",index)
@@ -500,7 +516,10 @@ func(w *Writer) ReadAt(p []byte,off int64)(int,error){
 	w.mu.Lock();defer w.mu.Unlock();if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=w.size{return 0,io.EOF}
 	want:=int64(len(p));if rem:=w.size-off;want>rem{want=rem};clear(p[:want]);done:=int64(0)
 	for done<want{absolute:=off+done;idx:=absolute/chunkSize;within:=int(absolute%chunkSize);amount:=int64(chunkSize-within);if amount>want-done{amount=want-done}
-		if dirty:=w.dirty[idx];dirty!=nil{copy(p[done:done+amount],dirty[within:within+int(amount)])}else if _,present:=w.chunks[uint64(idx)];present{if w.stageReader!=nil{_,err:=w.stageReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount]);if err!=nil{return int(done),err}}else if w.baseReader!=nil{_,err:=w.baseReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount]);if err!=nil{return int(done),err}}}
+		if dirty:=w.dirty[idx];dirty!=nil{copy(p[done:done+amount],dirty[within:within+int(amount)])}else if _,present:=w.chunks[uint64(idx)];present{
+			var readErr error
+			if err:=w.fs.engine.read(func()error{if w.stageReader!=nil{_,readErr=w.stageReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount])}else if w.baseReader!=nil{_,readErr=w.baseReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount])}else{return fmt.Errorf("chunk %d has no backing reader",idx)};return readErr});err!=nil{return int(done),err}
+		}
 		done+=amount
 	}
 	if done<int64(len(p)){return int(done),io.EOF};return int(done),nil
@@ -565,7 +584,7 @@ func(w *Writer) syncLocked()error{
 		reader,_,ok,err:=w.fs.engine.db.OpenReader(w.stageID);if err!=nil{return err};if !ok{return os.ErrNotExist};nextReader=reader;return nil
 	})
 	if err!=nil{return err}
-	if w.stageReader!=nil{w.stageReader.Close()}
+	if w.stageReader!=nil{w.fs.engine.closeReader(w.stageReader)}
 	w.stageReader=nextReader
 	w.stageValid=true
 	return nil
@@ -614,7 +633,7 @@ func(w *Writer) Close()error{
 		_,e=w.fs.engine.db.Delete(w.stageID);return e
 	})
 	if err!=nil{return err}
-	w.closed=true;w.stopLeaseHeartbeat();if w.baseReader!=nil{w.baseReader.Close()};if w.stageReader!=nil{w.stageReader.Close()};return nil
+	w.closed=true;w.stopLeaseHeartbeat();if w.baseReader!=nil{w.fs.engine.closeReader(w.baseReader)};if w.stageReader!=nil{w.fs.engine.closeReader(w.stageReader)};return nil
 }
 func(w *Writer) Abort()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
