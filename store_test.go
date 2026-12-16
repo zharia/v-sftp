@@ -169,20 +169,20 @@ func TestCreatePublicKeyUserDatabaseBackend(t *testing.T) {
 	_, err = db.Exec(`CREATE TABLE sftp_users (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
-		password_hash TEXT, public_key TEXT, root_path TEXT NOT NULL, perms INTEGER NOT NULL,
+		password_hash TEXT, public_key TEXT, perms INTEGER NOT NULL,
 		disabled BOOLEAN NOT NULL DEFAULT FALSE
 	)`)
 	if err != nil { t.Fatal(err) }
 	store := &UserStore{db: db, dbType: "sqlite"}
 	id, err := store.CreatePublicKeyUser(context.Background(), "alice", "Alice Example", "operators", testAuthorizedPublicKey(t), 3)
 	if err != nil { t.Fatal(err) }
-	var username, rootPath, publicKey string
+	var username, publicKey string
 	var passwordHash sql.NullString
 	var perms int
 	var disabled bool
-	if err := db.QueryRow("SELECT username,root_path,public_key,password_hash,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&username,&rootPath,&publicKey,&passwordHash,&perms,&disabled); err != nil { t.Fatal(err) }
-	if username != "alice" || rootPath != "couchbase://alice" || publicKey == "" || passwordHash.Valid || perms != 3 || disabled {
-		t.Fatalf("unexpected provisioned account: username=%q root=%q key=%t password=%t perms=%d disabled=%t", username,rootPath,publicKey!="",passwordHash.Valid,perms,disabled)
+	if err := db.QueryRow("SELECT username,public_key,password_hash,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&username,&publicKey,&passwordHash,&perms,&disabled); err != nil { t.Fatal(err) }
+	if username != "alice" || publicKey == "" || passwordHash.Valid || perms != 3 || disabled {
+		t.Fatalf("unexpected provisioned account: username=%q key=%t password=%t perms=%d disabled=%t", username,publicKey!="",passwordHash.Valid,perms,disabled)
 	}
 	for _, tc := range []struct { username string; key string; perms uint8 }{
 		{"../escape", testAuthorizedPublicKey(t), 3},
@@ -213,16 +213,16 @@ func TestCreatePasswordUserStoresOnlyBcryptHash(t *testing.T) {
 	const password = "correct horse battery staple"
 	id, err := store.CreatePasswordUser(context.Background(), "alice", "Alice Example", "operators", password, 3)
 	if err != nil { t.Fatal(err) }
-	var hash, rootPath string
+	var hash string
 	var publicKey sql.NullString
 	var perms int
 	var disabled bool
-	if err := db.QueryRow("SELECT password_hash,public_key,root_path,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&hash,&publicKey,&rootPath,&perms,&disabled); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT password_hash,public_key,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&hash,&publicKey,&perms,&disabled); err != nil { t.Fatal(err) }
 	if hash == password || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
 		t.Fatal("stored credential is not a valid bcrypt hash of the supplied password")
 	}
 	if publicKey.Valid || rootPath != "database://alice" || perms != 3 || disabled {
-		t.Fatalf("unexpected account fields: public_key=%t root=%q perms=%d disabled=%t",publicKey.Valid,rootPath,perms,disabled)
+		t.Fatalf("unexpected account fields: public_key=%t perms=%d disabled=%t",publicKey.Valid,perms,disabled)
 	}
 	for _, tc := range []struct { username, password string; perms uint8 }{
 		{"../escape", password, 3}, {"bad-short", "short", 3}, {"bad-long", strings.Repeat("x",73), 3},
@@ -251,14 +251,14 @@ func TestCreatePasswordUserDatabaseBackend(t *testing.T) {
 	password := "correct horse battery staple"
 	id, err := store.CreatePasswordUser(context.Background(), "alice", "Alice Example", "operators", password, 3)
 	if err != nil { t.Fatal(err) }
-	var username, rootPath string
+	var username string
 	var passwordHash sql.NullString
 	var publicKey sql.NullString
 	var perms int
 	var disabled bool
-	if err := db.QueryRow("SELECT username,root_path,password_hash,public_key,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&username,&rootPath,&passwordHash,&publicKey,&perms,&disabled); err != nil { t.Fatal(err) }
+	if err := db.QueryRow("SELECT username,password_hash,public_key,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&username,&passwordHash,&publicKey,&perms,&disabled); err != nil { t.Fatal(err) }
 	if username != "alice" || rootPath != "database://alice" || !passwordHash.Valid || publicKey.Valid || perms != 3 || disabled {
-		t.Fatalf("unexpected password account fields: username=%q root=%q hash=%t key=%t perms=%d disabled=%t", username,rootPath,passwordHash.Valid,publicKey.Valid,perms,disabled)
+		t.Fatalf("unexpected password account fields: username=%q hash=%t key=%t perms=%d disabled=%t", username,passwordHash.Valid,publicKey.Valid,perms,disabled)
 	}
 	if string(passwordHash.String) == password { t.Fatal("plaintext password was persisted") }
 	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash.String), []byte(password)); err != nil { t.Fatalf("stored bcrypt hash does not verify: %v", err) }
