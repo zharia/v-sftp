@@ -925,3 +925,50 @@ func TestConcurrentReplacementWriterReservationHasSingleWinner(t *testing.T) {
 		t.Fatalf("aborted competing replacement changed published data: %q", got)
 	}
 }
+
+
+func TestConcurrentReaderAccessAndClosedReaderError(t *testing.T) {
+	engine, err := Open(t.TempDir(), "concurrent-reader-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(91)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	payload := make([]byte, 256*1024)
+	for i := range payload { payload[i] = byte(i * 31) }
+	writer, err := fs.BeginWrite(ctx, "concurrent.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) { t.Fatalf("write: n=%d err=%v", n, err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+
+	const readers = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, readers)
+	for i := 0; i < readers; i++ {
+		wg.Add(1)
+		go func(seed int) {
+			defer wg.Done()
+			reader, err := fs.Read(ctx, "concurrent.bin")
+			if err != nil { errs <- err; return }
+			defer reader.Close()
+			for j := 0; j < 32; j++ {
+				offset := int64((seed*7919 + j*3571) % (len(payload)-4096))
+				got := make([]byte, 4096)
+				n, err := reader.ReadAt(got, offset)
+				if err != nil || n != len(got) { errs <- fmt.Errorf("reader %d iteration %d: n=%d err=%v", seed, j, n, err); return }
+				if !bytes.Equal(got, payload[offset:offset+int64(len(got))]) { errs <- fmt.Errorf("reader %d iteration %d returned incorrect bytes", seed, j); return }
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs { t.Error(err) }
+
+	reader, err := fs.Read(ctx, "concurrent.bin")
+	if err != nil { t.Fatal(err) }
+	if err := reader.Close(); err != nil { t.Fatal(err) }
+	if _, err := reader.ReadAt(make([]byte, 1), 0); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("ReadAt after Close error=%v, want os.ErrClosed", err)
+	}
+}
