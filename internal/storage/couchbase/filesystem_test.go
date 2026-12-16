@@ -989,6 +989,8 @@ func TestIndependentWriterConnectionsCommitConcurrently(t *testing.T) {
 		go func(i int,writer *Writer){defer wg.Done();if n,err:=writer.WriteAt(payloads[i],0);err!=nil{errs<-err;return}else if n!=len(payloads[i]){errs<-io.ErrShortWrite;return};if err:=writer.Close();err!=nil{errs<-err}}(i,writer)
 	}
 	wg.Wait();close(errs);for err:=range errs{t.Fatal(err)}
+	engine.mu.Lock();maxBatch:=engine.maxCommitBatchSize;engine.mu.Unlock()
+	if maxBatch<2{t.Fatalf("concurrent writers were not committed as a batch; maximum batch size=%d",maxBatch)}
 	for i,want:=range payloads{
 		reader,err:=fs.Read(ctx,fmt.Sprintf("parallel-%d.bin",i));if err!=nil{t.Fatal(err)}
 		got:=make([]byte,len(want));if n,err:=reader.ReadAt(got,0);err!=nil||n!=len(got){t.Fatalf("parallel file %d read: n=%d err=%v",i,n,err)}
