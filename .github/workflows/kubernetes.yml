@@ -3,6 +3,8 @@ name: Kubernetes deployment validation
 on:
   push:
     branches: [main, development, workstream/storage-adapter]
+    paths-ignore:
+      - "benchmarks/trigger.txt"
   workflow_dispatch: {}
 
 permissions:
