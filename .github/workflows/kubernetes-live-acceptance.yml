@@ -1,4 +1,4 @@
-name: Kubernetes live deployment acceptance
+name: Kubernetes live deployment and backup/restore acceptance
 
 on:
   push:
@@ -16,9 +16,9 @@ concurrency:
 
 jobs:
   kind-deployment:
-    name: Live Kubernetes PVC, readiness and restart acceptance
+    name: Live Kubernetes deploy, PVC and cold backup/restore
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -36,16 +36,18 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Install Kubernetes and SFTP test clients
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-client sshpass netcat-openbsd
+          curl -fsSLo /tmp/kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
+          sudo install /tmp/kind /usr/local/bin/kind
+          kind version
+        # kubectl v1.37 matches the pinned kind node Kubernetes v1.37.
       - name: Install kubectl
         uses: azure/setup-kubectl@v5
         with:
           version: "v1.37.0"
-
-      - name: Install kind
-        run: |
-          curl -fsSLo /tmp/kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
-          sudo install /tmp/kind /usr/local/bin/kind
-          kind version
 
       - name: Create disposable Kubernetes cluster
         run: |
@@ -53,7 +55,7 @@ jobs:
             --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 \
             --wait 180s
 
-      - name: Deploy manifests and exercise persistent workload
+      - name: Deploy, exercise SFTP, cold-backup and restore PVC
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -62,7 +64,6 @@ jobs:
           kubectl kustomize deploy/kubernetes/base \
             | sed 's#ghcr.io/zharia/v-sftp:latest#v-sftp:kind-acceptance#g' \
             | kubectl apply -f -
-
           kubectl wait --for=jsonpath='{.status.phase}'=Bound pvc/v-sftp-data --timeout=180s
           kubectl rollout status deployment/v-sftp --timeout=240s
 
@@ -74,12 +75,145 @@ jobs:
             test -d /var/lib/v-sftp/storage/v-sftp.cblite2
             curl --fail --silent http://127.0.0.1:8081/readyz | grep -q ready
           '
-          before="$(kubectl exec "$pod" -- sha256sum /var/lib/v-sftp/host_key | awk '{print $1}')"
-          test -n "$before"
-
+          host_key_before="$(kubectl exec "$pod" -- sha256sum /var/lib/v-sftp/host_key | awk '{print $1}')"
+          test -n "$host_key_before"
           kubectl get endpointslice -l kubernetes.io/service-name=v-sftp -o json | grep -q '"ready": true'
 
-          kubectl rollout restart deployment/v-sftp
+          # Provision a disposable SFTP account and a payload that must survive restore.
+          password='CI-Backup-Restore-Password-2026!'
+          printf '%s\n' "$password" | kubectl exec -i "$pod" -- v-sftp users create \
+            --username restorecheck --display-name "Restore Acceptance" --group acceptance \
+            --permissions r,l,w,x --password-stdin --yes
+          printf 'original content at backup point\n' > "$RUNNER_TEMP/original.txt"
+          kubectl port-forward service/v-sftp 12022:2022 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
+          port_forward_pid=$!
+          for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
+          nc -z 127.0.0.1 12022
+          printf 'put %s backup-restore.txt\n' "$RUNNER_TEMP/original.txt" | sshpass -p "$password" sftp -q -b - \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
+            -P 12022 restorecheck@127.0.0.1
+          printf 'get backup-restore.txt %s\n' "$RUNNER_TEMP/initial-download.txt" | sshpass -p "$password" sftp -q -b - \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
+            -P 12022 restorecheck@127.0.0.1
+          cmp "$RUNNER_TEMP/original.txt" "$RUNNER_TEMP/initial-download.txt"
+          kill "$port_forward_pid" || true
+          wait "$port_forward_pid" 2>/dev/null || true
+
+          # A cold backup requires the Couchbase Lite owner to be stopped.
+          kubectl scale deployment/v-sftp --replicas=0
+          kubectl wait --for=delete pod -l app.kubernetes.io/name=v-sftp --timeout=180s
+          cat <<'POD' | kubectl apply -f -
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: v-sftp-maintenance
+          spec:
+            restartPolicy: Never
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 10001
+              runAsGroup: 10001
+              fsGroup: 10001
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: maintenance
+                image: v-sftp:kind-acceptance
+                imagePullPolicy: Never
+                command: ["sh", "-c", "sleep 3600"]
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: ["ALL"]
+                volumeMounts:
+                  - name: data
+                    mountPath: /data
+                    readOnly: true
+                  - name: tmp
+                    mountPath: /tmp
+            volumes:
+              - name: data
+                persistentVolumeClaim:
+                  claimName: v-sftp-data
+              - name: tmp
+                emptyDir:
+                  sizeLimit: 64Mi
+          POD
+          kubectl wait --for=condition=Ready pod/v-sftp-maintenance --timeout=120s
+          kubectl exec v-sftp-maintenance -- tar -czf - -C /data . > "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
+          tar -tzf "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz" >/dev/null
+          sha256sum "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz" > "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz.sha256"
+          kubectl delete pod v-sftp-maintenance --wait=true
+
+          # Restart, change the SFTP payload, then quiesce again and restore the cold archive.
+          kubectl scale deployment/v-sftp --replicas=1
+          kubectl rollout status deployment/v-sftp --timeout=240s
+          printf 'post-backup mutation\n' > "$RUNNER_TEMP/changed.txt"
+          kubectl port-forward service/v-sftp 12022:2022 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
+          port_forward_pid=$!
+          for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
+          printf 'put %s backup-restore.txt\n' "$RUNNER_TEMP/changed.txt" | sshpass -p "$password" sftp -q -b - \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
+            -P 12022 restorecheck@127.0.0.1
+          printf 'get backup-restore.txt %s\n' "$RUNNER_TEMP/changed-download.txt" | sshpass -p "$password" sftp -q -b - \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
+            -P 12022 restorecheck@127.0.0.1
+          cmp "$RUNNER_TEMP/changed.txt" "$RUNNER_TEMP/changed-download.txt"
+          kill "$port_forward_pid" || true
+          wait "$port_forward_pid" 2>/dev/null || true
+
+          kubectl scale deployment/v-sftp --replicas=0
+          kubectl wait --for=delete pod -l app.kubernetes.io/name=v-sftp --timeout=180s
+          cat <<'POD' | kubectl apply -f -
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: v-sftp-maintenance
+          spec:
+            restartPolicy: Never
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 10001
+              runAsGroup: 10001
+              fsGroup: 10001
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: maintenance
+                image: v-sftp:kind-acceptance
+                imagePullPolicy: Never
+                command: ["sh", "-c", "sleep 3600"]
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: ["ALL"]
+                volumeMounts:
+                  - name: data
+                    mountPath: /data
+                  - name: tmp
+                    mountPath: /tmp
+            volumes:
+              - name: data
+                persistentVolumeClaim:
+                  claimName: v-sftp-data
+              - name: tmp
+                emptyDir:
+                  sizeLimit: 64Mi
+          POD
+          kubectl wait --for=condition=Ready pod/v-sftp-maintenance --timeout=120s
+          (cd "$RUNNER_TEMP" && sha256sum --check v-sftp-cold-backup.tar.gz.sha256)
+          kubectl exec v-sftp-maintenance -- sh -ec 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +'
+          kubectl exec -i v-sftp-maintenance -- tar -xzf - -C /data < "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
+          kubectl delete pod v-sftp-maintenance --wait=true
+
+          # Bring the application back and verify the original payload and identity.
+          kubectl scale deployment/v-sftp --replicas=1
           kubectl rollout status deployment/v-sftp --timeout=240s
           pod="$(kubectl get pods -l app.kubernetes.io/name=v-sftp -o jsonpath='{.items[0].metadata.name}')"
           kubectl exec "$pod" -- sh -ec '
@@ -87,11 +221,22 @@ jobs:
             test -d /var/lib/v-sftp/storage/v-sftp.cblite2
             curl --fail --silent http://127.0.0.1:8081/readyz | grep -q ready
           '
-          after="$(kubectl exec "$pod" -- sha256sum /var/lib/v-sftp/host_key | awk '{print $1}')"
-          test "$before" = "$after"
+          host_key_after="$(kubectl exec "$pod" -- sha256sum /var/lib/v-sftp/host_key | awk '{print $1}')"
+          test "$host_key_before" = "$host_key_after"
+
+          kubectl port-forward service/v-sftp 12022:2022 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
+          port_forward_pid=$!
+          for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
+          printf 'get backup-restore.txt %s\n' "$RUNNER_TEMP/restored-download.txt" | sshpass -p "$password" sftp -q -b - \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
+            -P 12022 restorecheck@127.0.0.1
+          cmp "$RUNNER_TEMP/original.txt" "$RUNNER_TEMP/restored-download.txt"
+          kill "$port_forward_pid" || true
+          wait "$port_forward_pid" 2>/dev/null || true
 
           kubectl get deployment,pods,svc,pvc,endpointslice -o wide
-          echo "Kubernetes live deployment, PVC binding, Couchbase readiness and persistent host identity passed."
+          echo "Kubernetes deployment, SFTP, cold PVC backup/restore, readiness and persistent identity passed."
 
       - name: Delete disposable cluster
         if: always()
