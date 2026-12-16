@@ -510,3 +510,64 @@ func TestProcessLockExcludesSeparateProcess(t *testing.T) {
 	if err := engine.Close(); err != nil { t.Fatal(err) }
 	runHelper(false)
 }
+
+
+func TestFilesystemAccountIsolation(t *testing.T) {
+	engine, err := Open(t.TempDir(), "account-isolation-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+
+	ctx := context.Background()
+	first := engine.ForUser(101)
+	second := engine.ForUser(202)
+	for _, fs := range []*Filesystem{first, second} {
+		if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	}
+
+	write := func(fs *Filesystem, value string) {
+		t.Helper()
+		w, err := fs.BeginWrite(ctx, "shared/name.txt", storage.WriteOptions{Mode:0600})
+		if err != nil { t.Fatal(err) }
+		if _, err := w.WriteAt([]byte(value), 0); err != nil { _ = w.Abort(); t.Fatal(err) }
+		if err := w.Close(); err != nil { t.Fatal(err) }
+	}
+	if err := first.Mkdir(ctx, "shared", 0700); err != nil { t.Fatal(err) }
+	if err := second.Mkdir(ctx, "shared", 0700); err != nil { t.Fatal(err) }
+	write(first, "account one")
+	write(second, "account two")
+
+	for _, check := range []struct{ fs *Filesystem; want string }{{first,"account one"},{second,"account two"}} {
+		reader, err := check.fs.Read(ctx, "shared/name.txt")
+		if err != nil { t.Fatal(err) }
+		got := make([]byte, len(check.want))
+		n, readErr := reader.ReadAt(got, 0)
+		_ = reader.Close()
+		if readErr != nil || n != len(got) || string(got) != check.want {
+			t.Fatalf("account read got=%q n=%d err=%v, want=%q", got, n, readErr, check.want)
+		}
+	}
+}
+
+func TestFilesystemRejectsTraversalAndPreservesUnicodeNames(t *testing.T) {
+	engine, err := Open(t.TempDir(), "path-confinement-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(303)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	for _, name := range []string{"../escape", "nested/../../escape", "..\\\\escape"} {
+		if _, err := fs.Stat(ctx, name); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("Stat(%q) error=%v, want permission denial", name, err)
+		}
+	}
+	if err := fs.Mkdir(ctx, "資料", 0700); err != nil { t.Fatal(err) }
+	w, err := fs.BeginWrite(ctx, "資料/naïve-Δ.txt", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	payload := []byte("unicode path")
+	if _, err := w.WriteAt(payload, 0); err != nil { _ = w.Abort(); t.Fatal(err) }
+	if err := w.Close(); err != nil { t.Fatal(err) }
+	if _, err := fs.Stat(ctx, "資料/naïve-Δ.txt"); err != nil {
+		t.Fatalf("Unicode path was not preserved: %v", err)
+	}
+}
