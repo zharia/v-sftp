@@ -28,9 +28,24 @@ const maxBlobRunChunks = maxBlobRunSize / chunkSize
 const writerLease = 24 * time.Hour
 
 const writerDBPoolSize = 4
+const writerCommitBatchSize = 16
+const writerCommitBatchWindow = time.Millisecond
+
+type writerCommitRequest struct {
+	writer *Writer
+	result chan error
+}
+
+var (
+	errConcurrentWriteConflict = errors.New("concurrent write conflict")
+	errWriterStageLeaseLost = errors.New("writer stage lease lost")
+)
 
 type Engine struct {
 	db *native.Database
+	commitDB *native.Database
+	commitQueue chan *writerCommitRequest
+	commitDone chan struct{}
 	writerPool chan *native.Database
 	writerWG sync.WaitGroup
 	processLock func() error
@@ -154,22 +169,23 @@ type writerReservation struct {
 }
 
 func Open(directory, databaseName string) (*Engine, error) {
-	if err := os.MkdirAll(directory, 0700); err != nil { return nil, fmt.Errorf("create Couchbase Lite directory: %w", err) }
-	release, err := acquireProcessLock(directory)
-	if err != nil { return nil, err }
-	db, err := native.Open(directory, databaseName)
-	if err != nil { _ = release(); return nil, err }
-	pool := make(chan *native.Database, writerDBPoolSize)
-	for i:=0;i<writerDBPoolSize;i++ {
+	if err:=os.MkdirAll(directory,0700);err!=nil{return nil,fmt.Errorf("create Couchbase Lite directory: %w",err)}
+	release,err:=acquireProcessLock(directory);if err!=nil{return nil,err}
+	db,err:=native.Open(directory,databaseName);if err!=nil{_ = release();return nil,err}
+	commitDB,err:=native.Open(directory,databaseName);if err!=nil{_ = db.Close();_ = release();return nil,fmt.Errorf("open Couchbase Lite commit connection: %w",err)}
+	pool:=make(chan *native.Database,writerDBPoolSize)
+	for i:=0;i<writerDBPoolSize;i++{
 		writerDB,openErr:=native.Open(directory,databaseName)
-		if openErr!=nil {
-			for len(pool)>0 { if prior:=<-pool;prior!=nil{_ = prior.Close()} }
-			_ = db.Close();_ = release()
+		if openErr!=nil{
+			for len(pool)>0{if prior:=<-pool;prior!=nil{_ = prior.Close()}}
+			_ = commitDB.Close();_ = db.Close();_ = release()
 			return nil,fmt.Errorf("open Couchbase Lite writer connection %d: %w",i+1,openErr)
 		}
 		pool<-writerDB
 	}
-	return &Engine{db:db,writerPool:pool,processLock:release,writers:make(map[string]*Writer)},nil
+	e:=&Engine{db:db,commitDB:commitDB,commitQueue:make(chan *writerCommitRequest,128),commitDone:make(chan struct{}),writerPool:pool,processLock:release,writers:make(map[string]*Writer)}
+	go e.runWriterCommitter()
+	return e,nil
 }
 
 func (e *Engine) ForUser(userID int) *Filesystem {
@@ -195,6 +211,8 @@ func (e *Engine) Close() error {
 		}
 	}
 	e.writerWG.Wait()
+	close(e.commitQueue)
+	<-e.commitDone
 	e.mu.Lock()
 	for {
 		select {
@@ -205,7 +223,9 @@ func (e *Engine) Close() error {
 		}
 	}
 writerPoolDrained:
+	commitErr:=e.commitDB.Close()
 	dbErr:=e.db.Close()
+	if commitErr!=nil&&closeErr==nil{closeErr=fmt.Errorf("close Couchbase Lite commit connection: %w",commitErr)}
 	var lockErr error
 	if e.processLock!=nil{lockErr=e.processLock();e.processLock=nil}
 	e.mu.Unlock()
