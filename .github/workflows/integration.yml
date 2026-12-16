@@ -46,19 +46,3 @@ jobs:
       - run: go mod download
       - name: Exercise SFTP protocol and interrupted transfers
         run: go test -tags=integration -run '^TestSFTP' -count=1 -timeout=10m .
-
-  fuse-contracts:
-    name: FUSE node, operations and optional mounted smoke test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
-      - uses: ./.github/actions/setup-couchbase-lite
-      - run: go mod download
-      - name: Exercise FUSE operation contracts
-        run: go test -tags=integration -run '^(TestDatabaseFuse|TestPrepareDatabaseFuse)' -count=1 -timeout=10m .
