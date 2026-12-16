@@ -82,17 +82,25 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 	if _, err := open.Read(make([]byte, 8)); err != nil { t.Fatalf("open handle after unlink: %v", err) }
 	if err := open.Close(); err != nil { t.Fatal(err) }
 	if err := os.Remove(dir); err != nil { t.Fatalf("kernel rmdir: %v", err) }
+	persistedPath := filepath.Join(mountpoint, "survives-remount.bin")
+	persistedPayload := []byte("database survives FUSE remount")
+	if err := os.WriteFile(persistedPath, persistedPayload, 0600); err != nil { t.Fatalf("write remount fixture: %v", err) }
 
 	// The same database must contain the node mutations performed by the
-	// mounted filesystem and remain readable after the mount is restarted.
+	// mounted filesystem and remain readable after recovery and remount.
 	if err := server.Unmount(); err != nil { t.Fatalf("unmount before restart: %v", err) }
 	firstMounted = false
 	select { case <-wait: case <-time.After(5*time.Second): t.Fatal("FUSE server did not stop before restart") }
+	if err := store.Recover(ctx); err != nil { t.Fatalf("storage recovery before remount: %v", err) }
 	root = &couchbaseFuseNode{store:store, name:"", perms:PermRead|PermList|PermWrite|PermDelete}
 	server, err = fs.Mount(mountpoint, root, &fs.Options{MountOptions:fuse.MountOptions{FsName:"v-sftp-acceptance-restart"}})
 	if err != nil { t.Fatalf("remount Couchbase Lite FUSE filesystem: %v", err) }
 	restarted := make(chan struct{})
 	go func(){ server.Wait(); close(restarted) }()
+	gotAfterRemount, err := os.ReadFile(persistedPath)
+	if err != nil { t.Fatalf("read file after recovery/remount: %v", err) }
+	if !bytes.Equal(gotAfterRemount, persistedPayload) { t.Fatalf("remounted content=%q want=%q", gotAfterRemount, persistedPayload) }
+	if err := os.Remove(persistedPath); err != nil { t.Fatalf("unlink after remount: %v", err) }
 	if err := server.Unmount(); err != nil { t.Fatalf("unmount restarted filesystem: %v", err) }
 	select { case <-restarted: case <-time.After(5*time.Second): t.Fatal("restarted FUSE server did not stop") }
 }
