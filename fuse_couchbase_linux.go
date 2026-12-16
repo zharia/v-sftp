@@ -10,8 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
-	"path/filepath"
-	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -26,6 +25,7 @@ type couchbaseFuseNode struct {
 	store storage.Filesystem
 	name string
 	perms Permission
+	pendingMu sync.Mutex
 	pending storage.Writer
 }
 
@@ -65,7 +65,10 @@ func (n *couchbaseFuseNode) checkMode(required os.FileMode) syscall.Errno {
 	meta,err:=n.store.Stat(context.Background(),n.currentPath());if err!=nil{return fuseErr(err)}
 	if meta.Mode.Perm()&required!=required{return syscall.EACCES};return 0
 }
+func (n *couchbaseFuseNode) setPending(writer storage.Writer) { n.pendingMu.Lock(); n.pending=writer; n.pendingMu.Unlock() }
+func (n *couchbaseFuseNode) clearPending(writer storage.Writer) { n.pendingMu.Lock(); if n.pending==writer { n.pending=nil }; n.pendingMu.Unlock() }
 func (n *couchbaseFuseNode) pendingWriter() storage.Writer {
+	n.pendingMu.Lock(); defer n.pendingMu.Unlock()
 	if n.pending==nil{return nil};if !n.pending.State().Active{return nil};return n.pending
 }
 func (n *couchbaseFuseNode) writerFor(handle fs.FileHandle) storage.Writer {
@@ -173,7 +176,7 @@ func (h *couchbaseFuseHandle) Write(ctx context.Context,data []byte,off int64)(u
 func (h *couchbaseFuseHandle) Flush(context.Context)syscall.Errno{if h.writer==nil{return 0};return fuseErr(h.writer.Sync())}
 func (h *couchbaseFuseHandle) Fsync(context.Context,uint32)syscall.Errno{if h.writer==nil{return 0};return fuseErr(h.writer.Sync())}
 func (h *couchbaseFuseHandle) Release(context.Context)syscall.Errno{
-	if h.writer!=nil{err:=h.writer.Close();if h.node!=nil&&h.node.pending==h.writer{h.node.pending=nil};return fuseErr(err)}
+	if h.writer!=nil{err:=h.writer.Close();if h.node!=nil{h.node.clearPending(h.writer)};return fuseErr(err)}
 	if h.reader!=nil{return fuseErr(h.reader.Close())};return 0
 }
 
@@ -182,7 +185,7 @@ func runCouchbaseFuse(store *UserStore,engine *cblstorage.Engine,username,mountp
 	absolute,err:=prepareDatabaseFuseMountpoint(mountpoint);if err!=nil{return err}
 	user,err:=store.FetchUserByUsername(context.Background(),username);if err!=nil{return err};if user.Disabled{return errors.New("user is disabled")}
 	if user.Perms&PermRead==0||user.Perms&PermList==0{return errors.New("FUSE browsing requires read and list permissions")}
-	filesystem:=engine.ForUser(user.ID);if err:=filesystem.EnsureRoot(context.Background());err!=nil{return err}
+	filesystem:=engine.ForUser(user.ID);if err:=filesystem.EnsureRoot(context.Background());err!=nil{return err};if err:=filesystem.Recover(context.Background());err!=nil{return err}
 	root:=&couchbaseFuseNode{store:filesystem,name:"",perms:user.Perms}
 	noCache:=time.Duration(0)
 	server,err:=fs.Mount(absolute,root,&fs.Options{EntryTimeout:&noCache,AttrTimeout:&noCache,MountOptions:fuse.MountOptions{FsName:"v-sftp",Name:"v-sftp Couchbase Lite view",Options:[]string{"default_permissions"}}})

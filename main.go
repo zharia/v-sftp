@@ -132,6 +132,7 @@ func main() {
 		engine, err := couchbasestorage.Open(getEnvOrDefault("STORAGE_DB_DIR", "./data/storage"), getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 		if err != nil { log.Fatalf("Couchbase Lite open failed: %v", err) }
 		defer engine.Close()
+		if err := migrateLegacySQLFilesystem(context.Background(), store, engine, store.logger); err != nil { log.Fatalf("Legacy SQL filesystem migration failed: %v", err) }
 		if err := runCouchbaseFuse(store, engine, os.Args[2], os.Args[3]); err != nil { log.Fatalf("FUSE mount failed: %v", err) }
 		return
 	}
