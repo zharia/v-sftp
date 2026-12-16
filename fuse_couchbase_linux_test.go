@@ -8,8 +8,8 @@ import (
 	"syscall"
 	"testing"
 
+	cblstorage "codelabs.co.zm/v-sftp/internal/storage"
 	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
-	"github.com/hanwen/go-fuse/v2/fuse"
 	"github.com/pkg/sftp"
 )
 
@@ -64,5 +64,4 @@ func TestCouchbaseFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
 	result, errno := readerHandle.Read(ctx, got, 0)
 	if errno != 0 { t.Fatalf("FUSE Read: %v", errno) }
 	if !bytes.Equal(result.Bytes(nil), sftpPayload) { t.Fatalf("FUSE observed %q, want %q", result.Bytes(nil), sftpPayload) }
-	_ = fuse.AttrOut{}
 }
