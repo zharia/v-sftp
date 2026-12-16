@@ -41,7 +41,7 @@ nfpms:
     license: MIT
     formats: [deb]
     builds: [v-sftp]
-    depends: [libcblite-community]
+    dependencies: [libcblite-community]
     bindir: /usr/bin
     contents:
       - src: packaging/v-sftp.service
