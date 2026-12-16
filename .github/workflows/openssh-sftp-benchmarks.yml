@@ -83,6 +83,7 @@ jobs:
           HOST_KEY_PATH: ${{ runner.temp }}/v-sftp-host-key
           LOG_PATH: ${{ runner.temp }}/v-sftp-benchmark.log
           LOG_LEVEL: debug
+          SFTP_DB_WRITE_DIAGNOSTICS: "1"
           AUTH_ATTEMPT_LIMIT: "2000"
           ADMIN_SOCKET_PATH: ${{ runner.temp }}/v-sftp-admin.sock
         run: |
@@ -149,6 +150,65 @@ jobs:
             sudo tail -n 200 "$RUNNER_TEMP/sshd/sshd.log" >&2 || true
           fi
           exit "$status"
+      - name: Summarise SQLite write-path diagnostics
+        if: always()
+        env:
+          V_SFTP_STDOUT: ${{ runner.temp }}/v-sftp.stdout.log
+          BENCH_RESULTS: ${{ runner.temp }}/sftp-storage-comparison
+        run: |
+          python3 - <<'PY'
+          import collections, json, os, pathlib, re, statistics
+
+          source = pathlib.Path(os.environ["V_SFTP_STDOUT"])
+          output = pathlib.Path(os.environ["BENCH_RESULTS"])
+          output.mkdir(parents=True, exist_ok=True)
+          pattern = re.compile(r"DB_WRITE_DIAGNOSTICS ((?:[a-z_]+=[^ ]+ ?)+)")
+          rows = []
+          if source.exists():
+              for line in source.read_text(errors="replace").splitlines():
+                  match = pattern.search(line)
+                  if not match:
+                      continue
+                  row = {}
+                  for item in match.group(1).split():
+                      key, value = item.split("=", 1)
+                      row[key] = float(value) if "." in value else int(value)
+                  rows.append(row)
+
+          metrics = sorted({key for row in rows for key in row})
+          summary = {
+              "diagnostic_uploads": len(rows),
+              "metrics": {
+                  key: {
+                      "count": len([row[key] for row in rows if key in row]),
+                      "sum": round(sum(row[key] for row in rows if key in row), 3),
+                      "median": round(statistics.median(row[key] for row in rows if key in row), 3),
+                      "max": round(max(row[key] for row in rows if key in row), 3),
+                  }
+                  for key in metrics
+              },
+              "interpretation": {
+                  "flush_fence_ms": "Time in lease-fencing UPDATE; on SQLite this is a useful proxy for write-lock acquisition/wait plus the UPDATE itself, not a pure lock-wait measurement.",
+                  "flush_exec_ms": "Time executing staging chunk upserts inside flush transactions.",
+                  "flush_commit_ms": "Time committing staging transactions.",
+                  "publish_fence_ms": "Time in final publication lease-fencing UPDATE.",
+                  "publish_sql_ms": "Final publication SQL excluding the commit.",
+                  "publish_commit_ms": "Final publication transaction commit.",
+                  "write_at_ms": "Total time in WriteAt calls; includes synchronous flush work and must not be added to phase timings.",
+              },
+              "samples": rows,
+          }
+          (output / "db-write-diagnostics.json").write_text(json.dumps(summary, indent=2) + "\\n")
+          print(json.dumps({k: v for k, v in summary.items() if k != "samples"}, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as report:
+              report.write("## SQLite write-path diagnostics\\n\\n")
+              report.write(f"Instrumented successful uploads: **{len(rows)}**\\n\\n")
+              report.write("| Phase | Median ms | Max ms | Total ms |\\n|---|---:|---:|---:|\\n")
+              for key in ("flush_begin_ms", "flush_fence_ms", "flush_exec_ms", "flush_commit_ms", "publish_begin_ms", "publish_fence_ms", "publish_sql_ms", "publish_commit_ms"):
+                  item = summary["metrics"].get(key)
+                  if item:
+                      report.write(f"| {key} | {item['median']:.3f} | {item['max']:.3f} | {item['sum']:.3f} |\\n")
+          PY
       - name: Capture storage footprint
         if: always()
         env:
