@@ -144,6 +144,7 @@ func (e *Engine) read(fn func() error) error {
 
 func (f *Filesystem) rootID() string { return "root::" + f.account }
 func (f *Filesystem) nodeID(id string) string { return "node::" + f.account + "::" + id }
+func (f *Filesystem) docID(id string) string { if id == f.rootID() { return f.rootID() }; return f.nodeID(id) }
 func (f *Filesystem) stageID(id string) string { return "stage::" + f.account + "::" + id }
 
 func (f *Filesystem) get(id string) (*node, bool, error) {
@@ -186,7 +187,7 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 				child,found,e:=f.get(childID);if e!=nil{return e};if !found{return fmt.Errorf("directory references missing node %q",childID)}
 				if e=walk(child);e!=nil{return e}
 			}
-			if changed{return f.put(f.nodeID(n.ID),n)}
+			if changed{return f.put(f.docID(n.ID),n)}
 			return nil
 		}
 		return walk(root)
@@ -263,7 +264,7 @@ func (f *Filesystem) Mkdir(ctx context.Context,name string,mode os.FileMode)erro
 		child:=&node{Type:"fsnode",Account:f.account,ID:id,ParentID:parent.ID,Name:base,Directory:true,Mode:uint32(mode.Perm()),ModTime:now,AccessTime:now,ChangeTime:now,Revision:1,Children:map[string]string{},Reservations:map[string]writerReservation{}}
 		if e=f.put(f.nodeID(id),child);e!=nil{return e}
 		parent.Children[base]=f.nodeID(id);parent.Revision++;parent.ChangeTime=now
-		return f.put(f.nodeID(parent.ID),parent)
+		return f.put(f.docID(parent.ID),parent)
 	})
 }
 
@@ -277,7 +278,7 @@ func (f *Filesystem) Remove(ctx context.Context,name string,directory bool)error
 		if child.Directory&&(len(child.Children)>0||len(child.Reservations)>0){return errors.New("directory not empty")}
 		if child.Writer!=nil&&child.Writer.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")}
 		delete(parent.Children,base);parent.Revision++;parent.ChangeTime=time.Now().UnixNano()
-		if e=f.put(f.nodeID(parent.ID),parent);e!=nil{return e}
+		if e=f.put(f.docID(parent.ID),parent);e!=nil{return e}
 		_,e=f.engine.db.Delete(id);return e
 	})
 }
@@ -294,7 +295,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 			for p:=newParent;p!=nil;{
 				if p.ID==child.ID{return os.ErrInvalid}
 				if p.ParentID==""{break}
-				p,_,e=f.get(f.nodeID(p.ParentID));if e!=nil{return e}
+				p,_,e=f.get(f.docID(p.ParentID));if e!=nil{return e}
 			}
 		}
 		delete(oldParent.Children,oldBase);newParent.Children[newBase]=id
@@ -302,8 +303,8 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 		if oldParent.ID==newParent.ID {oldParent.Children[newBase]=id;newParent=oldParent} else {newParent.Revision++;newParent.ChangeTime=now}
 		child.ParentID=newParent.ID;child.Name=newBase;child.ChangeTime=now;child.Revision++
 		if e=f.put(id,child);e!=nil{return e}
-		if e=f.put(f.nodeID(oldParent.ID),oldParent);e!=nil{return e}
-		if oldParent.ID!=newParent.ID{return f.put(f.nodeID(newParent.ID),newParent)}
+		if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
+		if oldParent.ID!=newParent.ID{return f.put(f.docID(newParent.ID),newParent)}
 		return nil
 	})
 }
@@ -324,7 +325,7 @@ func (f *Filesystem) SetMetadata(ctx context.Context,name string,update storage.
 		if update.ModTime!=nil&&!update.ModTime.IsZero(){n.ModTime=update.ModTime.UnixNano()}
 		if update.AccessTime!=nil&&!update.AccessTime.IsZero(){n.AccessTime=update.AccessTime.UnixNano()}
 		n.ChangeTime=time.Now().UnixNano();n.Revision++
-		return f.put(f.nodeID(n.ID),n)
+		return f.put(f.docID(n.ID),n)
 	})
 }
 
@@ -333,7 +334,7 @@ func (f *Filesystem) Read(ctx context.Context,name string)(storage.Reader,error)
 	var reader *Reader
 	err:=f.engine.read(func()error{
 		n,e:=f.resolve(name);if e!=nil{return e};if n.Directory{return errors.New("is a directory")}
-		nativeReader,body,ok,e:=f.engine.db.OpenReader(f.nodeID(n.ID));if e!=nil{return e};if !ok{return os.ErrNotExist}
+		nativeReader,body,ok,e:=f.engine.db.OpenReader(f.docID(n.ID));if e!=nil{return e};if !ok{return os.ErrNotExist}
 		var snapshot node;if e=json.Unmarshal(body,&snapshot);e!=nil{nativeReader.Close();return e}
 		reader=&Reader{reader:nativeReader,meta:metadata(&snapshot)}
 		return nil
@@ -384,7 +385,7 @@ func (f *Filesystem) BeginWrite(ctx context.Context,name string,options storage.
 			nodeID,e=newID();if e!=nil{return e};mode=uint32(options.Mode.Perm());chunks=[]json.RawMessage{}
 			if parent.Reservations==nil{parent.Reservations=map[string]writerReservation{}}
 			parent.Reservations[base]=writerReservation{ID:writerID,Expires:expires,StageID:stageID}
-			if e=f.put(f.nodeID(parent.ID),parent);e!=nil{return e}
+			if e=f.put(f.docID(parent.ID),parent);e!=nil{return e}
 		}
 		w=&Writer{fs:f,id:writerID,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:revision,mode:mode,size:size,chunks:chunks,dirty:map[int64][]byte{},baseReader:baseReader,appendOnly:options.Append,newFile:current==nil,uid:uid,gid:gid}
 		return nil
@@ -495,7 +496,7 @@ func(w *Writer) Close()error{
 			// Node identity survives rename; publish through its current namespace location.
 			targetParentID,targetName=current.ParentID,current.Name
 		}
-		parent,ok,e:=w.fs.get(w.fs.nodeID(targetParentID));if e!=nil{return e};if !ok{return os.ErrNotExist}
+		parent,ok,e:=w.fs.get(w.fs.docID(targetParentID));if e!=nil{return e};if !ok{return os.ErrNotExist}
 		if w.newFile{reservation,ok:=parent.Reservations[targetName];if !ok||reservation.ID!=w.id{return errors.New("concurrent write conflict")};if parent.Children[targetName]!=""{return os.ErrExist}}
 		now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
 		n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:targetParentID,Name:targetName,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks}
@@ -505,7 +506,7 @@ func(w *Writer) Close()error{
 		if e=w.fs.put(nodeDocID,n);e!=nil{return e}
 		if w.newFile{parent.Children[targetName]=nodeDocID;delete(parent.Reservations,targetName)}
 		parent.Revision++;parent.ChangeTime=now
-		if e=w.fs.put(w.fs.nodeID(parent.ID),parent);e!=nil{return e}
+		if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}
 		_,e=w.fs.engine.db.Delete(w.stageID);return e
 	})
 	if err!=nil{return err}
@@ -514,7 +515,7 @@ func(w *Writer) Close()error{
 func(w *Writer) Abort()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
 	err:=w.fs.engine.transact(func()error{
-		if w.newFile{parent,ok,e:=w.fs.get(w.fs.nodeID(w.parentID));if e!=nil{return e};if ok{if reservation,found:=parent.Reservations[w.name];found&&reservation.ID==w.id{delete(parent.Reservations,w.name);if e=w.fs.put(w.fs.nodeID(parent.ID),parent);e!=nil{return e}}}}else{n,ok,e:=w.fs.get(w.fs.nodeID(w.nodeID));if e!=nil{return e};if ok&&n.Writer!=nil&&n.Writer.ID==w.id{n.Writer=nil;if e=w.fs.put(w.fs.nodeID(n.ID),n);e!=nil{return e}}}
+		if w.newFile{parent,ok,e:=w.fs.get(w.fs.docID(w.parentID));if e!=nil{return e};if ok{if reservation,found:=parent.Reservations[w.name];found&&reservation.ID==w.id{delete(parent.Reservations,w.name);if e=w.fs.put(w.fs.nodeID(parent.ID),parent);e!=nil{return e}}}}else{n,ok,e:=w.fs.get(w.fs.nodeID(w.nodeID));if e!=nil{return e};if ok&&n.Writer!=nil&&n.Writer.ID==w.id{n.Writer=nil;if e=w.fs.put(w.fs.nodeID(n.ID),n);e!=nil{return e}}}
 		_,e:=w.fs.engine.db.Delete(w.stageID);return e
 	})
 	if err!=nil{return err};w.closed=true;if w.baseReader!=nil{w.baseReader.Close()};if w.stageReader!=nil{w.stageReader.Close()};return nil
