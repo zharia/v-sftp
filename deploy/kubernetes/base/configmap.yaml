@@ -10,5 +10,6 @@ data:
   LISTEN_ADDR: "0.0.0.0:2022"
   HEALTH_ADDR: "0.0.0.0:8081"
   HOST_KEY_PATH: "/var/lib/v-sftp/host_key"
+  ADMIN_SOCKET_PATH: "/var/lib/v-sftp/admin.sock"
   LOG_PATH: "/var/lib/v-sftp/logs/sftp.log"
   LOG_LEVEL: "info"
