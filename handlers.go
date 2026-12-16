@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -9,6 +10,7 @@ import (
 		"time"
 
 	"github.com/pkg/sftp"
+	"codelabs.co.zm/v-sftp/internal/storage"
 	"go.uber.org/zap"
 )
 
@@ -28,6 +30,7 @@ type SftpHandler struct {
 	logger *zap.SugaredLogger
 	storageBackend string
 	dbFS *databaseFileSystem
+	fs storage.Filesystem
 	root *os.Root
 }
 
@@ -61,6 +64,7 @@ func (h *SftpHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 		return nil, os.ErrPermission
 	}
 
+	if h.storageBackend == "couchbase" { if h.fs == nil { return nil, errors.New("Couchbase filesystem is not initialised") }; return h.fs.Read(context.Background(), r.Filepath) }
 	if h.storageBackend == "database" { return h.dbFS.read(r.Filepath) }
 	path, err := virtualPath(r.Filepath)
 	if err != nil { return nil, err }
@@ -71,6 +75,30 @@ func (h *SftpHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 		return nil, err
 	}
 	return file, nil
+}
+
+func (h *SftpHandler) openCouchbaseWriter(r *sftp.Request, flags sftp.FileOpenFlags) (storage.Writer, error) {
+	if h.fs == nil { return nil, errors.New("Couchbase filesystem is not initialised") }
+	name, err := virtualPath(r.Filepath)
+	if err != nil { return nil, err }
+	if name == "." { return nil, os.ErrInvalid }
+	_, statErr := h.fs.Stat(context.Background(), name)
+	exists := statErr == nil
+	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) { return nil, statErr }
+	if flags.Excl && flags.Creat && exists { return nil, os.ErrExist }
+	if !exists && !flags.Creat { return nil, os.ErrNotExist }
+	return h.fs.BeginWrite(context.Background(), name, storage.WriteOptions{Mode:0666, PreserveExisting:exists && !flags.Trunc, Exclusive:flags.Creat && flags.Excl, Append:flags.Append})
+}
+
+func (h *SftpHandler) setCouchbaseMetadata(r *sftp.Request) error {
+	attrs, flags := r.Attributes(), r.AttrFlags()
+	if attrs == nil { return nil }
+	var update storage.MetadataUpdate
+	if flags.Permissions { mode := os.FileMode(attrs.Mode); update.Mode = &mode }
+	if flags.UidGid { uid, gid := attrs.UID, attrs.GID; update.UID, update.GID = &uid, &gid }
+	if flags.Size { if attrs.Size > uint64(1<<63-1) { return os.ErrInvalid }; size := int64(attrs.Size); update.Size = &size }
+	if flags.Acmodtime { atime, mtime := time.Unix(int64(attrs.Atime),0), time.Unix(int64(attrs.Mtime),0); update.AccessTime, update.ModTime = &atime, &mtime }
+	return h.fs.SetMetadata(context.Background(), r.Filepath, update)
 }
 
 // Filewrite writes a file to the user's root directory.
@@ -117,6 +145,7 @@ func (h *SftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
 	if !h.hasPermission(PermWrite) { return nil, os.ErrPermission }
 	flags := r.Pflags()
 	if !flags.Write && !flags.Append { return nil, os.ErrPermission }
+	if h.storageBackend == "couchbase" { return h.openCouchbaseWriter(r, flags) }
 	if h.storageBackend == "database" {
 		writer, err := h.openDatabaseWriter(r, flags)
 		if err != nil { return nil, err }
@@ -153,6 +182,21 @@ func (h *SftpHandler) OpenFile(r *sftp.Request) (sftp.WriterAtReaderAt, error) {
 // Filecmd handles other file commands like Delete, Rename, Mkdir, Rmdir
 func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 	h.logger.Debugf("[Filecmd] User: %s, Method: %s, Path: %s", h.user.Username, r.Method, r.Filepath)
+	if h.storageBackend == "couchbase" {
+		if h.fs == nil { return errors.New("Couchbase filesystem is not initialised") }
+		name, err := virtualPath(r.Filepath); if err != nil { return err }; if name == "." { return os.ErrPermission }
+		switch r.Method {
+		case SSH_FXP_REMOVE: if !h.hasPermission(PermDelete) { return os.ErrPermission }; return h.fs.Remove(context.Background(), name, false)
+		case SSH_FXP_RENAME:
+			if !h.hasPermission(PermWrite) { return os.ErrPermission }
+			target, err := virtualPath(r.Target); if err != nil { return err }; if target == "." { return os.ErrPermission }
+			return h.fs.Rename(context.Background(), name, target)
+		case SSH_FXP_MKDIR: if !h.hasPermission(PermWrite) { return os.ErrPermission }; return h.fs.Mkdir(context.Background(), name, 0755)
+		case SSH_FXP_RMDIR: if !h.hasPermission(PermDelete) { return os.ErrPermission }; return h.fs.Remove(context.Background(), name, true)
+		case SSH_FXP_SET_STAT: if !h.hasPermission(PermWrite) { return os.ErrPermission }; return h.setCouchbaseMetadata(r)
+		default: return os.ErrInvalid
+		}
+	}
 	if h.storageBackend == "database" {		if _, err := h.dbFS.clean(r.Filepath); err != nil { return err }
 		switch r.Method {
 		case SSH_FXP_REMOVE:
@@ -302,6 +346,7 @@ func (h *SftpHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 	h.logger.Debugf("[Filelist] User: %s, Method: %s, Path: %s", h.user.Username, r.Method, r.Filepath)
 	if r.Method == "Stat" {
 		if !h.hasPermission(PermList) && !h.hasPermission(PermRead) { return nil, os.ErrPermission }
+		if h.storageBackend == "couchbase" { meta,err:=h.fs.Stat(context.Background(),r.Filepath);if err!=nil{return nil,err};return listerFromFileInfo([]os.FileInfo{storageInfo{meta}}),nil }
 		if h.storageBackend == "database" {
 			info, err := h.dbFS.stat(r.Filepath)
 			if err != nil { return nil, err }
@@ -317,6 +362,11 @@ func (h *SftpHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 	if !h.hasPermission(PermList) {
 		h.logger.Warnf("List permission denied for user: %s", h.user.Username)
 		return nil, os.ErrPermission
+	}
+	if h.storageBackend == "couchbase" {
+		entries,err:=h.fs.List(context.Background(),r.Filepath);if err!=nil{return nil,err}
+		infos:=make([]os.FileInfo,0,len(entries));for _,entry:=range entries{infos=append(infos,storageInfo{entry.Metadata})}
+		return listerFromFileInfo(infos),nil
 	}
 	if h.storageBackend == "database" {
 		fis, err := h.dbFS.list(r.Filepath)
@@ -341,6 +391,14 @@ func (h *SftpHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 	for _, info := range fisList { if !strings.HasPrefix(info.Name(), atomicUploadTempPrefix) { visible = append(visible, info) } }
 	return listerFromFileInfo(visible), nil
 }
+
+type storageInfo struct { meta storage.Metadata }
+func (i storageInfo) Name() string { return i.meta.Name }
+func (i storageInfo) Size() int64 { return i.meta.Size }
+func (i storageInfo) Mode() os.FileMode { mode:=i.meta.Mode; if i.meta.Directory { mode|=os.ModeDir }; return mode }
+func (i storageInfo) ModTime() time.Time { return i.meta.ModTime }
+func (i storageInfo) IsDir() bool { return i.meta.Directory }
+func (i storageInfo) Sys() any { return i.meta }
 
 // helper: convert []os.FileInfo to sftp.ListerAt
 type fileInfoLister struct{ fis []os.FileInfo }
@@ -373,6 +431,7 @@ func (h *SftpHandler) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
 		h.logger.Warnf("Lstat permission denied for user: %s", h.user.Username)
 		return nil, os.ErrPermission
 	}
+	if h.storageBackend == "couchbase" { meta,err:=h.fs.Stat(context.Background(),r.Filepath);if err!=nil{return nil,err};return listerFromFileInfo([]os.FileInfo{storageInfo{meta}}),nil }
 	if h.storageBackend == "database" { fi, err := h.dbFS.stat(r.Filepath); if err != nil { return nil, err }; return listerFromFileInfo([]os.FileInfo{fi}), nil }
 	path, err := virtualPath(r.Filepath)
 	if err != nil { return nil, err }
