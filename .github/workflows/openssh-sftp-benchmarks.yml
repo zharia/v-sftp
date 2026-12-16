@@ -388,6 +388,21 @@ jobs:
                   summary.write(f"| {name} | {item['count']} | {item['sum_ms']:.3f} | {item['median_ms']:.6f} | {item['p95_ms']:.6f} | {item['max_ms']:.6f} |\n")
               summary.write("\nFile-lock operations: `" + json.dumps(report["file_lock_operations"], sort_keys=True) + "`\n")
           PY
+      - name: Stop v-sftp and flush CPU profile
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/v-sftp.pid" ]; then
+            pid="$(cat "$RUNNER_TEMP/v-sftp.pid")"
+            kill -TERM "$pid" 2>/dev/null || true
+            for attempt in $(seq 1 15); do
+              if ! kill -0 "$pid" 2>/dev/null; then break; fi
+              sleep 1
+            done
+            if kill -0 "$pid" 2>/dev/null; then
+              echo "v-sftp did not exit cleanly after SIGTERM; refusing to upload an incomplete CPU profile."
+              exit 1
+            fi
+          fi
       - name: Make diagnostics readable for artifact upload
         if: always()
         run: |
