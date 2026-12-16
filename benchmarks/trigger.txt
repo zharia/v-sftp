@@ -1,1 +1,3 @@
 Full SFTP performance benchmark batch requested. Run the complete SSH, SFTP, storage and Couchbase Lite benchmark suite against the workstream/storage-adapter branch and identical OpenSSH baseline. Capture raw benchmark output, resource usage and environment metadata. Requested target revision: c321d71937b2ede8e9e5c0421234278e814f5d4d.
+
+Performance architecture audit and reader-safety optimisation batch: 2026-12-17.
