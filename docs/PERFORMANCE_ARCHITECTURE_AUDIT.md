@@ -1,112 +1,103 @@
-# Storage architecture performance audit
+# v-sftp storage performance architecture audit
 
-**Audited branch:** `workstream/storage-adapter`  
-**Audited implementation:** `003f23ce36bf46d0c975153dca3d08d51bd75642` (benchmark trigger commit; storage implementation at `c321d71937b2ede8e9e5c0421234278e814f5d4d`)  
-**Status:** Audit findings verified against source; redesign is in progress.
+**Repository:** `zharia/v-sftp`  
+**Branch:** `workstream/storage-adapter`  
+**Audit scope:** SFTP data path, Couchbase Lite persistence, concurrency, recovery and benchmark behaviour.  
+**Current implementation:** process-local writer ownership is implemented; its comparative benchmark is being triggered.
 
 ## Executive finding
 
-The measured gap is caused by the interaction of the current adapter architecture and Couchbase Lite's durability mode. The evidence does **not** establish that Couchbase Lite is intrinsically too slow for this workload.
+The original performance deficit was predominantly caused by the storage adapter's data model and transaction lifecycle, not by proof that Couchbase Lite itself is unsuitable.
 
-The current implementation amplifies each logical file write into many blob operations, repeated JSON document rewrites, CGo crossings, and synchronous database commits. The database is explicitly opened with `config.fullSync = true`. Couchbase documents that full synchronous durability is dramatically slower than its default mode. It is an intentional durability choice in this project, not an accidental default.
+The original implementation created a separate Couchbase Lite blob for every 32 KiB chunk, serialized a large chunk-reference map into each file document, opened a native blob stream for each chunk read, and performed redundant durable transactions around ordinary writes. A single global engine mutex serializes storage operations. Full Sync durability is enabled.
 
-The benchmark batch found approximately:
+The first redesign has brought 16 MiB sequential upload throughput to approximately OpenSSH parity. Download throughput has improved but remains below OpenSSH. Metadata, random-write and concurrent-upload workloads remain substantially slower and are now the priority.
 
-| Workload | v-sftp | OpenSSH baseline |
-|---|---:|---:|
-| 1 MiB upload | 129–143 MB/s | 262–329 MB/s |
-| 1 MiB download | 349–356 MB/s | 626–663 MB/s |
-| 16 MiB upload | 161–184 MB/s | 269–317 MB/s |
-| 16 MiB download | 480–704 MB/s | 909–1,152 MB/s |
-| Metadata operation | 1.43–1.80 ms | 0.30–0.32 ms |
-| Concurrent upload | 33–35 MB/s | 184–283 MB/s |
-| Random-offset write | about 0.01 MB/s | about 0.11 MB/s |
+## Paired benchmark results
 
-These are loopback CI-runner comparisons, not production capacity figures. They are nevertheless sufficiently far apart to identify architectural work, not micro-tuning, as the next step.
+The figures below compare v-sftp and OpenSSH within the same GitHub-hosted runner invocation. They are not cross-run comparisons.
 
-## Verified bottlenecks
+| Workload | v-sftp | OpenSSH | Assessment |
+|---|---:|---:|---|
+| 1 MiB upload | 86.5 MB/s | 115.7 MB/s | v-sftp 25% slower |
+| 1 MiB download | 280 MB/s | 428 MB/s | v-sftp 35% slower |
+| 16 MiB upload | 159 MB/s | 155 MB/s | Near parity |
+| 16 MiB download | 440 MB/s | 647 MB/s | v-sftp 32% slower |
+| Metadata lifecycle | 7.41 ms | 0.50 ms | v-sftp ~15x slower |
+| Random-offset write | 4.99 ms | 0.22 ms | v-sftp ~23x slower |
+| Append | 4.88 ms | 0.22 ms | v-sftp ~22x slower |
+| Concurrent upload | 10.4 MB/s | 150 MB/s | v-sftp ~14x slower |
 
-### 1. One blob per 32 KiB dirty chunk
+Allocation and resource observations from the same run:
 
-`internal/storage/couchbase/filesystem.go` uses a 32 KiB chunk size. `Writer.syncLocked` calls `CreateBlob` once for every dirty chunk. A 16 MiB sequential upload therefore creates up to 512 individual blobs, in addition to staging and publication documents.
+- 16 MiB upload: approximately 63.4 MB/op and 13,102 allocations for v-sftp, versus 173 KB/op and 4,813 allocations for OpenSSH.
+- 16 MiB download: approximately 67.8 MB/op versus 43.8 MB/op.
+- Metadata lifecycle: approximately 122 KB/op versus 3 KB/op.
+- Process-wide filesystem output: approximately 3.51 GB for v-sftp versus 61 MB for OpenSSH.
+- Peak RSS was comparable at approximately 225 MB and 228 MB respectively.
 
-This is the most obvious avoidable write amplification. Couchbase Lite's C API supports streaming blob writers; the adapter currently uses the in-memory `CBLBlob_CreateWithData` path for every chunk instead.
+The filesystem-output figure is an aggregate over time-based benchmark loops, not a normalized per-operation write-amplification measurement. A fixed-iteration I/O benchmark is required to quantify that ratio precisely.
 
-### 2. Full synchronous durability is forced on every database open
+## Root causes and changes
 
-`internal/couchbase/native.c` sets `config.fullSync = true`. The CBL documentation describes this mode as dramatically slower and says it is not enabled by default. The repository's storage contract explicitly promises stable-media durability, so silently disabling it would be a correctness and durability regression.
+### 1. Per-chunk blob creation and document size
 
-The redesign must preserve the current guarantee unless a separately specified and accepted durability policy says otherwise. It should reduce the number of durable commits and blob writes, not disguise the cost by weakening the guarantee.
+**Original defect:** a 16 MiB sequential file could create 512 independent 32 KiB blobs and maintain hundreds of references in its node document.
 
-### 3. Repeated document serialization and CGo copying
+**Implemented:** contiguous dirty chunks are coalesced into blobs capped at 4 MiB. The node document now stores a sorted sparse extent list containing start chunk, count, blob reference and byte offset. A contiguous 16 MiB upload therefore creates at most four blobs and four extent records.
 
-The Go adapter marshals whole node/stage structures to JSON, the C bridge calls `CBLDocument_SetJSON`, reads call `CBLDocument_CreateJSON`, and Go copies the returned C allocation with `C.GoBytes` before unmarshalling it again. Chunk references are also copied when a replacement writer starts.
+Random writes replace only the affected extent range. Existing extents are split around the replacement and the right-hand extent retains its correct offset. Sparse holes remain absent rather than being materialized.
 
-This is particularly expensive for directories and files with large chunk maps. The native boundary should expose the required metadata and blob references without round-tripping complete JSON documents for every operation.
+The new implementation continues to read legacy direct-blob chunk maps and the transitional shared-blob chunk-map format. New extent-only files require the new binary; older binaries cannot read them. Deployment must therefore be forward-only unless the database is restored from a pre-upgrade backup.
 
-### 4. Database access is globally serialized, but reader blob calls bypass that lock
+### 2. Read path
 
-`Engine.transact` and `Engine.read` serialize access to the shared CBL database handle. This is not a lock that can safely be removed: LiteCore database objects and derived objects have concurrency restrictions, and transactions on one database instance are shared.
+**Original defect:** the native layer opened a blob stream for every logical 32 KiB chunk.
 
-However, `Reader.ReadAt`, writer read paths, and native reader close currently call methods on retained CBL document objects outside the engine lock. This is an unsafe inconsistency. The correct remedy is a deliberate connection/reader ownership model, not simply deleting the mutex. First restore a coherent concurrency boundary, then benchmark a bounded set of independent database connections if supported by the exact CBL version and deployment model.
+**Implemented:** the native C reader resolves an extent and reads across its contiguous range in one blob stream operation. Go calculates the remaining readable span in that extent. Sparse holes are skipped without a CBL call for every empty chunk.
 
-### 5. Redundant stage-document writes
+Tests cover reads across logical chunk boundaries, extent splitting after a middle-of-file overwrite, sparse reads and legacy chunk references.
 
-`Writer.Close` unconditionally calls `syncLocked`, even when the writer has already successfully synced the exact current snapshot. That rewrites the stage document and renews the lease immediately before publication. A stage-validity guard reuses an unchanged successful Sync. Ordinary Close now coalesces dirty chunks and publishes the file directly in one transaction, avoiding a staging-document write and a second fullSync commit. Explicit Sync still persists a stage document for its durability/recovery semantics.
+### 3. Ordinary write lifecycle
 
-### 6. Reader and writer error handling can conceal damaged data
+**Original defect:** ordinary Close first persisted a staging document and then performed a second publication transaction, despite the client not requesting an intermediate Sync.
 
-The filesystem reader ignores the byte count returned by the native blob read and advances by the requested amount. The writer's `readChunk` also used to fall back to an older base reader after a staged-reader error, potentially hiding a broken staged reference by returning stale data. The fallback has been made strict: a present staged reference must be readable from the staged snapshot, and a referenced chunk with no backing reader is an error. Reader operations now also reject short reads from a present blob instead of silently advancing as though the full request had been satisfied.
+**Implemented:** ordinary Close flushes dirty extents and publishes the final node directly in one transaction. Explicit Sync still persists a recoverable stage document and lease.
 
-## Target architecture
+File-content updates no longer rewrite the parent directory document. POSIX directory modification time tracks directory-entry changes, not changes to the contents of an existing child file.
 
-### A. Preserve sparse-file semantics while coalescing sequential writes
+### 4. Writer ownership and durable lease overhead
 
-**First optimisation implemented:** dirty adjacent 32 KiB chunks are now sorted and coalesced into bounded blobs of up to 4 MiB. The existing sparse chunk index is retained; each logical chunk stores a reference to the shared blob plus its byte offset. Native reads support both this representation and the legacy direct-blob references, so existing data remains readable. A 16 MiB contiguous write should therefore require at most four blob creations rather than 512. This is an architectural reduction in operation count; the new benchmark run must establish its actual throughput, allocation, and disk-write effect.
+**Original defect:** BeginWrite performed a durable writer-lease or name-reservation transaction, with periodic heartbeat transactions, before the final publication transaction. This added durable metadata work to every file open and created contention for small and concurrent writes.
 
+**Implemented in the current revision:** the engine uses an in-process writer registry for ownership of existing nodes and pending names. The engine already acquires an exclusive process lock for the database, so a second process cannot legitimately own the same database concurrently. Ordinary BeginWrite now reads the current revision and acquires the in-memory ownership key without a database write. Publication validates the base revision.
 
-Do not merely increase the fixed chunk size. That would reduce blob count for sequential uploads but multiply read-modify-write amplification for tiny random writes and sparse files.
+Explicit Sync continues to persist the writer lease and stage document for crash recovery. Recovery does not reclaim a stage whose ownership key is active in the current process. After a process restart, the in-memory registry is empty and expired persisted stages can be reclaimed. Pending new-file writers remain attached to their path across rename operations.
 
-Replace the per-chunk blob map with a versioned extent representation:
+Core tests, race-check, integration tests, SFTP interrupted-transfer tests, end-to-end acceptance and FUSE acceptance passed for this revision. The comparative benchmark is being rerun to measure the effect of removing the BeginWrite and heartbeat transactions.
 
-- Keep a small logical page size for dirty tracking and sparse-hole semantics.
-- At Sync/Close, coalesce adjacent dirty pages into larger streamed blob extents (bounded, initially benchmark 1–4 MiB).
-- Keep isolated random writes as small extents rather than rewriting an entire large file.
-- Store extent start, logical length, and blob reference in the file document.
-- Read by locating the covering extent and seeking within its blob stream; absent extents return zeroes.
-- Continue reading the existing `chunks` representation during a compatibility window; write only the new extent format after tests and migration validation.
+### 5. Durability
 
-This reduces blob count for sequential workloads without turning sparse files or small random updates into full-file rewrites.
+Couchbase Lite C Full Sync remains enabled. The native configuration currently requests full synchronous durability. Couchbase documentation warns that Full Sync can materially reduce performance; however, weakening it without a defined crash-consistency contract would be reckless. The current changes preserve the durability policy. Any change must distinguish intermediate staging from final publication and be validated with crash/power-loss recovery tests.
 
-### B. Use the Couchbase Lite streaming blob API
+### 6. Remaining architectural bottlenecks
 
-Implement C bridge operations around `CBLBlobWriter_Create`, `CBLBlobWriter_Write`, and `CBLBlob_CreateWithStream`. Feed coalesced dirty runs in bounded buffers; do not materialize a complete large file in Go memory. Keep CBL handles inside the native adapter boundary.
+- **Global engine mutex:** storage reads and transactions still serialize through one engine lock. This is the leading suspect for the concurrent-upload deficit. The next candidate is a bounded set of independent Couchbase Lite database handles, with per-writer transaction ownership; this requires a dedicated concurrency and recovery test pass.
+- **Go/C/JSON copies:** GetJSON and PutJSON still copy and marshal whole documents across the cgo boundary. Typed Fleece access for node metadata and blob extents should reduce metadata allocations and avoid decoding content references for Stat/Lookup operations.
+- **Blob staging allocations:** dirty chunks still require assembly into bounded contiguous buffers before blob creation. A native streaming blob-writer path should reduce peak allocations and copies.
+- **Durability cost:** Full Sync and transaction commit cost remain. Do not disable Full Sync by default merely to improve a benchmark.
+- **Write amplification:** the aggregate process output remains much higher than OpenSSH. Add fixed-iteration database-file and WAL byte accounting, transaction counts, blob counts and fsync measurements before attributing the remaining amplification to Couchbase Lite itself.
 
-### C. Make the CBL concurrency model explicit
+## Separate persistence migration
 
-- All operations on one CBL database handle and its derived document/blob objects must obey the documented thread-safety constraints.
-- Reader handles must have an explicit lifetime and serialized access policy.
-- Measure contention separately from storage latency.
-- Only introduce multiple database instances/connections after validating the supported CBL API semantics, process-lock constraints, transaction isolation, and reader snapshot guarantees.
-- Do not trade correctness for an apparent parallel benchmark improvement.
+The account/authentication store still uses the legacy `database/sql` subsystem, while filesystem metadata and payload blobs use Couchbase Lite. This split is not the primary cause of the bulk SFTP throughput deficit, but it remains outstanding against the earlier instruction to migrate the remaining SQLite/metadata persistence to Couchbase Lite and remove the old system. It should be completed with an import path and data-preservation tests, not by deleting the SQL store before account and credential migration is verified.
 
-### D. Reduce metadata work
+## Next optimisation sequence
 
-- Replace full JSON decode/encode round trips for hot metadata paths with targeted native Fleece property access where practical.
-- Avoid loading a directory's full child map and then fetching every child document serially for common listing/stat patterns; benchmark a query/index-backed directory model against the current map.
-- Separate lease refresh from payload staging so heartbeats do not become part of the file data commit path.
-- Keep namespace publication atomic and preserve stable reader snapshots.
-
-### E. Keep durability explicit
-
-Full Sync currently provides the strongest local crash/power-loss commit guarantee configured by this adapter. It must remain enabled in the production profile until the alternative durability boundary is explicitly specified, tested with crash injection, documented, and accepted. Performance reports must state the durability mode.
-
-## Work sequence and acceptance gates
-
-1. **Correctness/concurrency:** make all CBL handle access obey one explicit ownership model; test short reads, sparse holes, staged-read failures, concurrent readers/writers, unlink/replacement snapshots, and shutdown with open handles.
-2. **Streaming extent storage:** implement versioned extents and bounded CBL blob streaming while retaining legacy chunk-map reads.
-3. **Metadata hot path:** remove unnecessary JSON/CGo copies and reduce document reads/writes without weakening namespace atomicity.
-4. **Concurrency:** benchmark serialized access against validated independent CBL connections; retain only a design that passes race and lifecycle tests.
-5. **Benchmark:** rerun the complete SFTP/OpenSSH batch and storage microbenchmarks, including 4 KiB, 64 KiB, 1 MiB, 16 MiB, sparse files, random-offset updates, append, metadata operations, and parallel uploads.
-
-A change is accepted only when correctness/CI passes and the benchmark artifact demonstrates the before/after effect on throughput, latency, allocations, and database/filesystem write volume. Workflow success alone is not a performance result.
+1. Benchmark the process-local writer ownership change against the same OpenSSH baseline.
+2. If concurrent throughput remains poor, introduce independent CBL handles for writer operations and remove global-lock serialization from blob creation while preserving transaction safety.
+3. Add fixed-iteration write-amplification instrumentation and transaction/blob counters.
+4. Replace hot-path whole-document JSON round-trips with typed Fleece reads/writes.
+5. Add a native streaming blob writer and benchmark allocation/copy reductions.
+6. Revisit Full Sync only after the durability model and crash tests are explicit.
+7. Complete the separate account/authentication migration to Couchbase Lite.

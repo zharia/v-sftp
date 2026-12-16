@@ -8,3 +8,4 @@ Direct publication on Close now avoids the unsynced staging transaction; benchma
 Avoid scratch-buffer allocation for isolated random chunks; benchmark direct-close transaction and coalescing improvements together.
 Corrected flush helper; run full CI and benchmark on the final direct-publish implementation.
 Compact sparse extents and native multi-chunk reads; run full SFTP benchmark and acceptance batch.
+Benchmark process-local writer ownership and lease-transaction removal against the OpenSSH baseline.
