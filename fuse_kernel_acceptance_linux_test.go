@@ -97,11 +97,20 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 	if err != nil { t.Fatalf("remount Couchbase Lite FUSE filesystem: %v", err) }
 	restarted := make(chan struct{})
 	go func(){ server.Wait(); close(restarted) }()
+	secondServer := server
+	secondMounted := true
+	defer func(){
+		if secondMounted {
+			_ = secondServer.Unmount()
+			select { case <-restarted: case <-time.After(5*time.Second): t.Error("remounted FUSE server did not stop after cleanup") }
+		}
+	}()
 	gotAfterRemount, err := os.ReadFile(persistedPath)
 	if err != nil { t.Fatalf("read file after recovery/remount: %v", err) }
 	if !bytes.Equal(gotAfterRemount, persistedPayload) { t.Fatalf("remounted content=%q want=%q", gotAfterRemount, persistedPayload) }
 	if err := os.Remove(persistedPath); err != nil { t.Fatalf("unlink after remount: %v", err) }
 	if err := server.Unmount(); err != nil { t.Fatalf("unmount restarted filesystem: %v", err) }
+	secondMounted = false
 	select { case <-restarted: case <-time.After(5*time.Second): t.Fatal("restarted FUSE server did not stop") }
 }
 
