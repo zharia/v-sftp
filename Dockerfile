@@ -1,19 +1,31 @@
 # syntax=docker/dockerfile:1
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS build
-ARG TARGETOS
-ARG TARGETARCH
+# Couchbase Lite is a native library. Build on the target architecture rather
+# than cross-compiling a Go binary against the wrong architecture's C library.
+FROM --platform=$TARGETPLATFORM golang:1.25-bookworm AS build
 WORKDIR /src
-RUN apk add --no-cache ca-certificates git
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl build-essential \
+    && curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb \
+    && dpkg -i couchbase-release-1.0-noarch.deb \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libcblite-dev-community \
+    && rm -rf /var/lib/apt/lists/*
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/v-sftp .
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp .
 
-FROM alpine:3.22
-RUN apk add --no-cache ca-certificates tzdata \
-    && addgroup -S -g 10001 v-sftp \
-    && adduser -S -D -H -u 10001 -G v-sftp v-sftp \
-    && mkdir -p /var/lib/v-sftp/files /var/lib/v-sftp/logs \
+FROM --platform=$TARGETPLATFORM debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb \
+    && dpkg -i couchbase-release-1.0-noarch.deb \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends libcblite-community tzdata \
+    && rm -rf /var/lib/apt/lists/* couchbase-release-1.0-noarch.deb \
+    && groupadd --system --gid 10001 v-sftp \
+    && useradd --system --uid 10001 --gid v-sftp --home-dir /var/lib/v-sftp --no-create-home v-sftp \
+    && mkdir -p /var/lib/v-sftp/files /var/lib/v-sftp/logs /var/lib/v-sftp/storage \
     && chown -R 10001:10001 /var/lib/v-sftp
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /out/v-sftp /usr/local/bin/v-sftp
@@ -24,6 +36,7 @@ ENV LISTEN_ADDR=0.0.0.0:2022 \
     DB_TYPE=sqlite \
     DB_DSN=/var/lib/v-sftp/sftp.db \
     STORAGE_BACKEND=database \
+    STORAGE_DB_DIR=/var/lib/v-sftp/storage \
     BASE_FS_ROOT=/var/lib/v-sftp/files \
     LOG_PATH=/var/lib/v-sftp/logs/sftp.log \
     LOG_LEVEL=info
