@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path"
-	"time"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
 )
@@ -71,8 +70,6 @@ func metadataFromFileInfo(name string, info os.FileInfo) storage.Metadata {
 		Mode:       info.Mode(),
 		Size:       info.Size(),
 		ModTime:    info.ModTime(),
-		AccessTime: info.ModTime(), // SQL schema currently exposes no distinct atime through FileInfo.
-		ChangeTime: info.ModTime(), // SQL schema currently has no ctime field.
 	}
 }
 
