@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -570,4 +571,72 @@ func TestFilesystemRejectsTraversalAndPreservesUnicodeNames(t *testing.T) {
 	if _, err := fs.Stat(ctx, "資料/naïve-Δ.txt"); err != nil {
 		t.Fatalf("Unicode path was not preserved: %v", err)
 	}
+}
+
+
+func TestDatabaseDirectoryBackupRestoresDocumentsAndBlobs(t *testing.T) {
+	sourceDir := t.TempDir()
+	engine, err := Open(sourceDir, "backup-restore")
+	if err != nil { t.Fatal(err) }
+	ctx := context.Background()
+	fs := engine.ForUser(404)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	if err := fs.Mkdir(ctx, "archive", 0700); err != nil { t.Fatal(err) }
+
+	payload := make([]byte, 5*chunkSize+137)
+	for i := range payload { payload[i] = byte((i*31 + 17) % 251) }
+	writer, err := fs.BeginWrite(ctx, "archive/large.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) {
+		_ = writer.Abort()
+		t.Fatalf("write backup fixture: n=%d err=%v", n, err)
+	}
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+	if err := engine.Close(); err != nil { t.Fatal(err) }
+
+	restoredDir := filepath.Join(t.TempDir(), "restored")
+	if err := copyDatabaseDirectory(sourceDir, restoredDir); err != nil { t.Fatalf("copy closed database directory: %v", err) }
+
+	restored, err := Open(restoredDir, "backup-restore")
+	if err != nil { t.Fatalf("open restored database: %v", err) }
+	defer restored.Close()
+	restoredFS := restored.ForUser(404)
+	reader, err := restoredFS.Read(ctx, "archive/large.bin")
+	if err != nil { t.Fatalf("read restored blob: %v", err) }
+	defer reader.Close()
+	got := make([]byte, len(payload))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) {
+		t.Fatalf("read restored payload: n=%d err=%v", n, err)
+	}
+	if !bytes.Equal(got, payload) { t.Fatal("restored Couchbase Lite blob differs from original payload") }
+	meta, err := restoredFS.Stat(ctx, "archive/large.bin")
+	if err != nil { t.Fatal(err) }
+	if meta.Size != int64(len(payload)) { t.Fatalf("restored metadata size=%d want=%d", meta.Size, len(payload)) }
+}
+
+func copyDatabaseDirectory(source, destination string) error {
+	return filepath.WalkDir(source, func(current string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil { return walkErr }
+		relative, err := filepath.Rel(source, current)
+		if err != nil { return err }
+		target := filepath.Join(destination, relative)
+		info, err := entry.Info()
+		if err != nil { return err }
+		if entry.Type()&os.ModeSymlink != 0 { return fmt.Errorf("database backup contains unexpected symlink %q", current) }
+		if entry.IsDir() { return os.MkdirAll(target, info.Mode().Perm()) }
+		if !info.Mode().IsRegular() { return fmt.Errorf("database backup contains unsupported file type at %q", current) }
+		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil { return err }
+		input, err := os.Open(current)
+		if err != nil { return err }
+		output, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
+		if err != nil { _ = input.Close(); return err }
+		_, copyErr := io.Copy(output, input)
+		syncErr := output.Sync()
+		closeOutErr := output.Close()
+		closeInErr := input.Close()
+		for _, candidate := range []error{copyErr, syncErr, closeOutErr, closeInErr} {
+			if candidate != nil { return candidate }
+		}
+		return nil
+	})
 }
