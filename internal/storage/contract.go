@@ -90,6 +90,7 @@ type Writer interface {
 // exclusive creation and concurrent-writer rules belong to the backend.
 type Filesystem interface {
 	EnsureRoot(context.Context) error
+	Recover(context.Context) error
 	Stat(context.Context, string) (Metadata, error)
 	Read(context.Context, string) (Reader, error)
 	List(context.Context, string) ([]Entry, error)
