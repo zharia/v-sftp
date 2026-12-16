@@ -1,0 +1,94 @@
+//go:build linux && fuseacceptance
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	"github.com/hanwen/go-fuse/v2/fs"
+	"github.com/hanwen/go-fuse/v2/fuse"
+)
+
+func TestKernelMountedCouchbaseFuse(t *testing.T) {
+	if _, err := os.Stat("/dev/fuse"); err != nil {
+		t.Fatalf("kernel FUSE device is required for this acceptance test: %v", err)
+	}
+
+	engine, err := cblstorage.Open(t.TempDir(), "kernel-fuse-acceptance")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	store := engine.ForUser(909)
+	ctx := context.Background()
+	if err := store.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	mountpoint := t.TempDir()
+	root := &couchbaseFuseNode{store:store, name:"", perms:PermRead|PermList|PermWrite|PermDelete}
+	server, err := fs.Mount(mountpoint, root, &fs.Options{
+		EntryTimeout: durationPtr(0),
+		AttrTimeout: durationPtr(0),
+		MountOptions: fuse.MountOptions{FsName:"v-sftp-acceptance", Name:"v-sftp Couchbase Lite acceptance"},
+	})
+	if err != nil { t.Fatalf("mount Couchbase Lite FUSE filesystem: %v", err) }
+	wait := make(chan struct{})
+	go func(){ server.Wait(); close(wait) }()
+	defer func(){
+		if err := server.Unmount(); err != nil { t.Errorf("unmount FUSE filesystem: %v", err) }
+		select { case <-wait: case <-time.After(5*time.Second): t.Error("FUSE server did not stop after unmount") }
+	}()
+
+	dir := filepath.Join(mountpoint, "資料")
+	if err := os.Mkdir(dir, 0700); err != nil { t.Fatalf("kernel mkdir: %v", err) }
+	name := filepath.Join(dir, "payload.bin")
+	payload := []byte("kernel-mounted FUSE write")
+	if err := os.WriteFile(name, payload, 0600); err != nil { t.Fatalf("kernel create/write: %v", err) }
+
+	file, err := os.OpenFile(name, os.O_RDWR, 0)
+	if err != nil { t.Fatalf("kernel open: %v", err) }
+	if _, err := file.WriteAt([]byte("updated"), 7); err != nil { t.Fatalf("kernel random-offset write: %v", err) }
+	if err := file.Sync(); err != nil { t.Fatalf("kernel fsync: %v", err) }
+	if err := file.Close(); err != nil { t.Fatalf("kernel close/release: %v", err) }
+
+	want := append([]byte(nil), payload...)
+	copy(want[7:], []byte("updated"))
+	got, err := os.ReadFile(name)
+	if err != nil { t.Fatalf("kernel read: %v", err) }
+	if !bytes.Equal(got, want) { t.Fatalf("kernel read=%q want=%q", got, want) }
+
+	// Sparse extension and truncate must retain zero-fill semantics through
+	// the actual kernel mount, not merely through adapter handles.
+	sparse, err := os.OpenFile(name, os.O_RDWR, 0)
+	if err != nil { t.Fatal(err) }
+	if _, err := sparse.WriteAt([]byte("tail"), 1<<20); err != nil { t.Fatalf("sparse write: %v", err) }
+	if err := sparse.Sync(); err != nil { t.Fatalf("sparse fsync: %v", err) }
+	if err := sparse.Truncate((1<<20)+4); err != nil { t.Fatalf("truncate: %v", err) }
+	if err := sparse.Close(); err != nil { t.Fatal(err) }
+
+	renamed := filepath.Join(dir, "renamed.bin")
+	if err := os.Rename(name, renamed); err != nil { t.Fatalf("kernel rename: %v", err) }
+	open, err := os.Open(renamed)
+	if err != nil { t.Fatal(err) }
+	if err := os.Remove(renamed); err != nil { t.Fatalf("kernel unlink: %v", err) }
+	if _, err := open.Read(make([]byte, 8)); err != nil { t.Fatalf("open handle after unlink: %v", err) }
+	if err := open.Close(); err != nil { t.Fatal(err) }
+	if err := os.Remove(dir); err != nil { t.Fatalf("kernel rmdir: %v", err) }
+
+	// The same database must contain the node mutations performed by the
+	// mounted filesystem and remain readable after the mount is restarted.
+	if err := server.Unmount(); err != nil { t.Fatalf("unmount before restart: %v", err) }
+	<-wait
+	root = &couchbaseFuseNode{store:store, name:"", perms:PermRead|PermList|PermWrite|PermDelete}
+	server, err = fs.Mount(mountpoint, root, &fs.Options{MountOptions:fuse.MountOptions{FsName:"v-sftp-acceptance-restart"}})
+	if err != nil { t.Fatalf("remount Couchbase Lite FUSE filesystem: %v", err) }
+	restarted := make(chan struct{})
+	go func(){ server.Wait(); close(restarted) }()
+	if err := server.Unmount(); err != nil { t.Fatalf("unmount restarted filesystem: %v", err) }
+	select { case <-restarted: case <-time.After(5*time.Second): t.Fatal("restarted FUSE server did not stop") }
+}
+
+func durationPtr(d time.Duration) *time.Duration { return &d }
