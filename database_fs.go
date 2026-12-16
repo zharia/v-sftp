@@ -428,7 +428,7 @@ func (w *dbWriter) flushStagedLocked() error {
 			" ON CONFLICT(user_id,stage_id,chunk_index) DO UPDATE SET content=excluded.content,updated_at=CURRENT_TIMESTAMP"
 		if _, err := tx.Exec(w.fs.q(query), args...); err != nil { w.flushExecDuration += time.Since(execStarted); return err }
 	}
-	w.flushExecDuration += time.Since(started)
+	w.flushExecDuration += time.Since(execStarted)
 	commitStarted := time.Now()
 	if err := tx.Commit(); err != nil { w.flushCommitDuration += time.Since(commitStarted); return err }
 	w.flushCommitDuration += time.Since(commitStarted)
