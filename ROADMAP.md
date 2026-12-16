@@ -21,9 +21,9 @@ The filesystem data plane is Couchbase Lite C exclusively. SQL remains only for 
 
 ### P0 — Storage contract
 
-- [x] Verify sparse extension, truncate shrink/re-extend, and zero-fill semantics with focused tests, including a 1 TiB sparse logical file without dense chunk allocation (CI verification pending).
-- [x] Verify open readers remain usable after unlink and replacement (CI verification pending).
-- [ ] Exercise abort, failed publication, and process restart; expired new-file and replacement-writer recovery tests are implemented (CI verification pending).
+- [x] Verify sparse extension, truncate shrink/re-extend, and zero-fill semantics with focused tests, including a 1 TiB sparse logical file without dense chunk allocation (Core CI #1166 passed).
+- [x] Verify open readers remain usable after unlink and replacement (Core CI #1166 passed).
+- [ ] Exercise abort, failed publication, and process restart; expired new-file and replacement-writer recovery tests are implemented (Core CI #1166 passed).
 - [ ] Verify lease expiry/reclamation cannot delete a live writer across concurrent processes. Do not claim multi-instance safety until this is demonstrated.
 - [ ] Verify concurrent appends and writer close/write races under the race detector.
 - [ ] Confirm rename, remove, and replacement semantics with open readers and writers.
