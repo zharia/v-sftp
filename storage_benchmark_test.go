@@ -31,7 +31,7 @@ func (s *storageBenchmark) prepareDir(name string) error {
 }
 
 func (s *storageBenchmark) write(name string, payload []byte) error {
-	w, err := s.fs.BeginWrite(testContext(), name, storage.WriteOptions{Mode:0644})
+	w, err := s.fs.BeginWrite(context.Background(), name, storage.WriteOptions{Mode:0644})
 	if err != nil { return err }
 	for off:=0;off<len(payload); {
 		n:=len(payload)-off
@@ -44,7 +44,7 @@ func (s *storageBenchmark) write(name string, payload []byte) error {
 }
 
 func (s *storageBenchmark) openReader(name string) (storage.Reader, error) {
-	return s.fs.Read(testContext(),name)
+	return s.fs.Read(context.Background(),name)
 }
 
 func readExactAt(reader io.ReaderAt, dst []byte, offset int64) error {
@@ -84,9 +84,9 @@ func BenchmarkStorage(b *testing.B) {
 		for i:=0;i<b.N;i++{
 			name:=fmt.Sprintf("bench/item-%d",i)
 			if err:=s.write(name,[]byte("payload"));err!=nil{b.Fatal(err)}
-			if _,err:=s.fs.Stat(testContext(),name);err!=nil{b.Fatal(err)}
-			if err:=s.fs.Rename(testContext(),name,name+"-renamed");err!=nil{b.Fatal(err)}
-			if err:=s.fs.Remove(testContext(),name+"-renamed",false);err!=nil{b.Fatal(err)}
+			if _,err:=s.fs.Stat(context.Background(),name);err!=nil{b.Fatal(err)}
+			if err:=s.fs.Rename(context.Background(),name,name+"-renamed");err!=nil{b.Fatal(err)}
+			if err:=s.fs.Remove(context.Background(),name+"-renamed",false);err!=nil{b.Fatal(err)}
 		}
 	})
 }
