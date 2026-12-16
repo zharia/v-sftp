@@ -595,10 +595,9 @@ func(w *Writer) flushDirtyChunksLocked()error{
 				if err!=nil{return err}
 				w.chunks[uint64(indices[i])]=ref
 			}
+			for i:=first;i<last;i++{delete(w.dirty,indices[i])}
 			first=last
 		}
-		for i:=first;i<last;i++{delete(w.dirty,indices[i])}
-		first=last
 	}
 	return nil
 }
