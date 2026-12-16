@@ -17,7 +17,7 @@ for command in flock tar sha256sum realpath; do
   command -v "$command" >/dev/null || { echo "required command not found: $command" >&2; exit 1; }
 done
 [[ -f "$ARCHIVE" && -f "$ARCHIVE.sha256" ]] || { echo "archive and checksum sidecar are both required" >&2; exit 1; }
-sha256sum --check "$ARCHIVE.sha256"
+(cd "$(dirname "$ARCHIVE")" && sha256sum --check "$(basename "$ARCHIVE").sha256")
 
 DATA_PARENT=$(dirname "$DATA_DIR")
 mkdir -p "$DATA_PARENT"
@@ -59,7 +59,6 @@ stage=$(mktemp -d "$DATA_PARENT/.v-sftp-restore.XXXXXX")
 old="$DATA_DIR.pre-restore.$(date -u +%Y%m%dT%H%M%SZ)"
 cleanup() {
   [[ -z "${stage:-}" ]] || rm -rf "$stage"
-  if [[ "$systemd_was_active" == true ]]; then systemctl start v-sftp.service || true; fi
 }
 trap cleanup EXIT
 
@@ -79,4 +78,4 @@ fi
 stage=""
 echo "Restore completed: $DATA_DIR"
 echo "Previous data retained at: $old"
-echo "Start v-sftp only after verifying service readiness."
+if [[ "$systemd_was_active" == true ]]; then echo "The service was stopped for restore and remains stopped; verify the restored data, then start it with systemctl start v-sftp.service."; else echo "Verify the restored data before starting v-sftp."; fi
