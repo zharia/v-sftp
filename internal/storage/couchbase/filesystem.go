@@ -48,6 +48,7 @@ type Engine struct {
 	commitDone chan struct{}
 	writerPool chan *native.Database
 	writerWG sync.WaitGroup
+	dbWriteMu sync.Mutex
 	processLock func() error
 	mu sync.Mutex
 	closed bool
@@ -277,6 +278,7 @@ func(e *Engine) runWriterCommitter(){
 
 func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 	e.mu.Lock();defer e.mu.Unlock()
+	e.dbWriteMu.Lock();defer e.dbWriteMu.Unlock()
 	if err:=e.commitDB.Begin();err!=nil{for _,request:=range batch{request.result<-err};return}
 	finished:=false
 	defer func(){if !finished{_ = e.commitDB.End(false)}}()
@@ -304,6 +306,8 @@ func isWriterCommitConflict(err error)bool{
 func (e *Engine) transact(fn func() error) (err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.dbWriteMu.Lock()
+	defer e.dbWriteMu.Unlock()
 	if e.closed { return errors.New("Couchbase Lite engine is closed") }
 	if err := e.db.Begin(); err != nil { return err }
 	finished := false
@@ -657,6 +661,7 @@ type Writer struct{
 }
 
 func(w *Writer) transact(fn func()error)(err error){
+	w.fs.engine.dbWriteMu.Lock();defer w.fs.engine.dbWriteMu.Unlock()
 	if w.db==nil{return os.ErrClosed};if err=w.db.Begin();err!=nil{return err}
 	finished:=false
 	defer func(){if !finished{if rollbackErr:=w.db.End(false);rollbackErr!=nil&&err!=nil{err=fmt.Errorf("%w (rollback failed: %v)",err,rollbackErr)}}}()
