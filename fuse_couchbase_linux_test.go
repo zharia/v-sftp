@@ -11,6 +11,7 @@ import (
 	"codelabs.co.zm/v-sftp/internal/storage"
 	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	"github.com/pkg/sftp"
+	"go.uber.org/zap"
 )
 
 func TestCouchbaseFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
@@ -22,7 +23,7 @@ func TestCouchbaseFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
 	if err := filesystem.EnsureRoot(ctx); err != nil { t.Fatal(err) }
 
 	user := &User{ID:71, Username:"shared-adapter", Perms:PermRead|PermList|PermWrite|PermDelete}
-	sftpHandler := &SftpHandler{user:user, fs:filesystem}
+	sftpHandler := &SftpHandler{user:user, fs:filesystem, logger:zap.NewNop().Sugar()}
 
 	// Seed a database node, then exercise FUSE's actual random-access writer.
 	seed, err := filesystem.BeginWrite(ctx, "from-fuse.bin", storage.WriteOptions{Mode:0600})
