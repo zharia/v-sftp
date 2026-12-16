@@ -864,15 +864,20 @@ func(w *Writer) publishInTransaction(db *native.Database)error{
 }
 func(w *Writer) Close()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
-	flushDirty:=!w.stageValid;err:=w.transact(func()error{return w.publishInTransaction(flushDirty)});if err!=nil{return err}
-	w.closed=true;if w.baseReader!=nil{w.baseReader.Close();w.baseReader=nil};if w.stageReader!=nil{w.stageReader.Close();w.stageReader=nil}
-	w.fs.engine.releaseWriter(w);writerDB:=w.db;w.db=nil;if writerDB!=nil{w.fs.engine.writerPool<-writerDB};w.fs.engine.writerWG.Done();return nil
+	if err:=w.fs.engine.commitWriter(w);err!=nil{return err}
+	w.closed=true
+	if w.baseReader!=nil{w.baseReader.Close();w.baseReader=nil}
+	if w.stageReader!=nil{w.stageReader.Close();w.stageReader=nil}
+	w.fs.engine.releaseWriter(w)
+	writerDB:=w.db;w.db=nil;if writerDB!=nil{w.fs.engine.writerPool<-writerDB}
+	w.fs.engine.writerWG.Done()
+	return nil
 }
 func(w *Writer) Abort()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
 	if w.stagePersisted{
-		err:=w.transact(func()error{
-			parentID,name,_:=w.pathSnapshot()
+			w.pathMu.RLock();parentID,name:=w.parentID,w.name
+			err:=w.transact(func()error{
 			if w.newFile{
 				parent,ok,e:=w.fs.getFrom(w.db,w.fs.docID(parentID));if e!=nil{return e}
 				if ok{if reservation,found:=parent.Reservations[name];found&&reservation.ID==w.id{delete(parent.Reservations,name);if e=w.fs.putTo(w.db,w.fs.docID(parent.ID),parent);e!=nil{return e}}}
@@ -882,6 +887,7 @@ func(w *Writer) Abort()error{
 			}
 			_,e:=w.db.Delete(w.stageID);return e
 		})
+		w.pathMu.RUnlock()
 		if err!=nil{return err}
 	}
 	w.closed=true
