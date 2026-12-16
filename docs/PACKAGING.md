@@ -61,8 +61,8 @@ do not put database credentials in the Nix store.
 
 ## Manual pages
 
-man v-sftp documents the server and configuration. man v-sftp-mount-db-fuse
-documents the Linux database-backed FUSE mount. Both are shipped in release
+man v-sftp documents the server and configuration. man v-sftp-mount-couchbase-fuse
+documents the Linux Couchbase Lite-backed FUSE mount. Both are shipped in release
 archives and native Linux packages.
 
 A local .env file is optional. Process environment variables override values
