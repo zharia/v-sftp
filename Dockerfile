@@ -8,7 +8,7 @@ RUN apt-get update \
     && curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb \
     && dpkg -i couchbase-release-1.0-noarch.deb \
     && apt-get update \
-    && apt-get install -y --no-install-recommends libcblite-dev-community \
+    && apt-get install -y --no-install-recommends libcblite-community=4.1.3-2 libcblite-dev-community=4.1.3-2 \
     && rm -rf /var/lib/apt/lists/*
 COPY go.mod go.sum ./
 RUN go mod download
@@ -21,7 +21,7 @@ RUN apt-get update \
     && curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb \
     && dpkg -i couchbase-release-1.0-noarch.deb \
     && apt-get update \
-    && apt-get install -y --no-install-recommends libcblite-community tzdata \
+    && apt-get install -y --no-install-recommends libcblite-community=4.1.3-2 tzdata \
     && rm -rf /var/lib/apt/lists/* couchbase-release-1.0-noarch.deb \
     && groupadd --system --gid 10001 v-sftp \
     && useradd --system --uid 10001 --gid v-sftp --home-dir /var/lib/v-sftp --no-create-home v-sftp \
