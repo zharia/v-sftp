@@ -212,7 +212,7 @@ func (f *Filesystem) Remove(ctx context.Context,name string,directory bool)error
 		id:=parent.Children[base];if id==""{return os.ErrNotExist}
 		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
 		if child.Directory!=directory {if child.Directory{return errors.New("is a directory")};return errors.New("not a directory")}
-		if child.Directory&&len(child.Children)>0{return errors.New("directory not empty")}
+		if child.Directory&&(len(child.Children)>0||len(child.Reservations)>0){return errors.New("directory not empty")}
 		if child.Writer!=nil&&child.Writer.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")}
 		delete(parent.Children,base);parent.Revision++;parent.ChangeTime=time.Now().UnixNano()
 		if e=f.put(f.nodeID(parent.ID),parent);e!=nil{return e}
@@ -309,10 +309,10 @@ func (f *Filesystem) BeginWrite(ctx context.Context,name string,options storage.
 		var chunks []json.RawMessage
 		var size int64
 		var revision uint64
-		var mode uint32
+		var mode, uid, gid uint32
 		var nodeID string
 		if current!=nil {
-			nodeID=current.ID;revision=current.Revision;mode=current.Mode
+			nodeID=current.ID;revision=current.Revision;mode=current.Mode;uid=current.UID;gid=current.GID
 			if options.PreserveExisting {chunks=append([]json.RawMessage(nil),current.Chunks...);size=current.Size
 				baseReader,_,_,e=f.engine.db.OpenReader(nodeDocID);if e!=nil{return e}
 			} else {chunks=[]json.RawMessage{}}
@@ -324,7 +324,7 @@ func (f *Filesystem) BeginWrite(ctx context.Context,name string,options storage.
 			parent.Reservations[base]=writerReservation{ID:writerID,Expires:expires,StageID:stageID}
 			if e=f.put(f.nodeID(parent.ID),parent);e!=nil{return e}
 		}
-		w=&Writer{fs:f,id:writerID,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:revision,mode:mode,size:size,chunks:chunks,dirty:map[int64][]byte{},baseReader:baseReader,appendOnly:options.Append,newFile:current==nil,uid:0,gid:0}
+		w=&Writer{fs:f,id:writerID,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:revision,mode:mode,size:size,chunks:chunks,dirty:map[int64][]byte{},baseReader:baseReader,appendOnly:options.Append,newFile:current==nil,uid:uid,gid:gid}
 		return nil
 	})
 	if err!=nil{return nil,err};return w,nil
@@ -416,16 +416,23 @@ func(w *Writer) Close()error{
 	if err:=w.Sync();err!=nil{return err}
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
 	err:=w.fs.engine.transact(func()error{
-		parent,ok,e:=w.fs.get(w.fs.nodeID(w.parentID));if e!=nil{return e};if !ok{return os.ErrNotExist}
 		var current *node
 		nodeDocID:=w.fs.nodeID(w.nodeID)
-		if !w.newFile{current,ok,e=w.fs.get(nodeDocID);if e!=nil{return e};if !ok{return os.ErrNotExist};if current.Revision!=w.baseRevision||current.Writer==nil||current.Writer.ID!=w.id{return errors.New("concurrent write conflict")}}
-		if w.newFile{reservation,ok:=parent.Reservations[w.name];if !ok||reservation.ID!=w.id{return errors.New("concurrent write conflict")};if parent.Children[w.name]!=""{return os.ErrExist}}
+		targetParentID,targetName:=w.parentID,w.name
+		if !w.newFile{
+			current,ok,e=w.fs.get(nodeDocID);if e!=nil{return e};if !ok{return os.ErrNotExist}
+			if current.Revision!=w.baseRevision||current.Writer==nil||current.Writer.ID!=w.id{return errors.New("concurrent write conflict")}
+			// Node identity survives rename; publish through its current namespace location.
+			targetParentID,targetName=current.ParentID,current.Name
+		}
+		parent,ok,e:=w.fs.get(w.fs.nodeID(targetParentID));if e!=nil{return e};if !ok{return os.ErrNotExist}
+		if w.newFile{reservation,ok:=parent.Reservations[targetName];if !ok||reservation.ID!=w.id{return errors.New("concurrent write conflict")};if parent.Children[targetName]!=""{return os.ErrExist}}
 		now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
-		n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:w.parentID,Name:w.name,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks}
+		n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:targetParentID,Name:targetName,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks}
 		if current!=nil{n.Directory=false;if w.modTime.IsZero(){n.ModTime=current.ModTime};if w.accessTime.IsZero(){n.AccessTime=current.AccessTime}}
 		if e=w.fs.put(nodeDocID,n);e!=nil{return e}
-		parent.Children[w.name]=nodeDocID;delete(parent.Reservations,w.name);parent.Revision++;parent.ChangeTime=now
+		if w.newFile{parent.Children[targetName]=nodeDocID;delete(parent.Reservations,targetName)}
+		parent.Revision++;parent.ChangeTime=now
 		if e=w.fs.put(w.fs.nodeID(parent.ID),parent);e!=nil{return e}
 		_,e=w.fs.engine.db.Delete(w.stageID);return e
 	})
