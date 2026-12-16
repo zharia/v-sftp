@@ -1,12 +1,12 @@
-# Database-backed FUSE filesystem
+# Couchbase Lite FUSE filesystem
 
-The Linux FUSE adapter exposes one v-sftp account's Couchbase Lite-backed virtual root as a local mount. It uses the same Couchbase Lite schema, chunk store, staged writer, optimistic revision checks, and lease reclamation as the SFTP server.
+The Linux FUSE adapter exposes one v-sftp account's Couchbase Lite-backed virtual root as a local mount. It uses the same Couchbase Lite documents, blob store, staged writer, optimistic revision checks, and lease recovery as the SFTP server.
 
 ## Build and requirements
 
 - Linux with kernel FUSE support and an accessible `/dev/fuse`.
 - The `fusermount3` helper (normally supplied by `fuse3`).
-- A database supported by v-sftp and an existing, enabled account.
+- The Couchbase Lite C runtime and an existing, enabled account; SQL account storage is configured separately.
 - The account must have both read and list permissions to mount. Write and delete operations are separately gated by account permissions.
 
 The adapter is Linux-only. Other operating systems return an explicit unsupported-platform error.
@@ -20,7 +20,7 @@ mkdir -p /mnt/v-sftp/alice
 v-sftp mount-couchbase-fuse alice /mnt/v-sftp/alice
 ```
 
-It reads `DB_TYPE` and `DB_DSN` from the same environment and optional `.env` file as the server. The mountpoint is made absolute, created if absent, and must be an empty directory. The adapter does not enable `allow_other`; access is limited to the mounting user by default. Kernel `default_permissions` checking is enabled in addition to v-sftp account and stored mode checks.
+It reads `STORAGE_DB_DIR` and `STORAGE_DB_NAME` from the same environment and optional `.env` file as the server. The mountpoint is made absolute, created if absent, and must be an empty directory. The adapter does not enable `allow_other`; access is limited to the mounting user by default. Kernel `default_permissions` checking is enabled in addition to v-sftp account and stored mode checks.
 
 Unmount with:
 
@@ -63,7 +63,7 @@ The database writer uses bounded in-memory chunk buffering. Staging and publicat
 
 - FUSE writes are not visible as a completed file until the handle is released successfully.
 - `flush` and `fsync` make staged chunks durable but do not publish the final namespace entry.
-- A process crash or forced unmount may leave staged data. The database lease reaper removes abandoned staging after lease expiry; the previous published file remains intact.
+- A process crash or forced unmount may leave staged data. The Couchbase Lite lease recovery removes abandoned staging after lease expiry; the previous published file remains intact.
 - A stale writer, expired lease, or conflicting concurrent update returns an error. Applications must handle failed close/release and retry the complete operation when appropriate.
 - A failed publication is not reported as success. The adapter does not promise that an application which ignores writeback errors has durable data.
 - SFTP and FUSE can access the same database. Concurrent modifications are protected by the same optimistic revision and writer lease rules; a conflicting writer receives an error.
