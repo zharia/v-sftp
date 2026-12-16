@@ -264,6 +264,8 @@ type dbWriter struct {
 	publishBeginDuration time.Duration
 	publishFenceDuration time.Duration
 	publishSQLDuration time.Duration
+	publishCopyDuration time.Duration
+	publishCopyChunks int64
 	publishCommitDuration time.Duration
 	leaseStop chan struct{}
 	leaseDone chan struct{}
@@ -713,10 +715,16 @@ func (w *dbWriter) Close() error {
 		changed, err := updated.RowsAffected()
 		if err != nil { return err }
 		if changed != 1 { return errors.New("concurrent write conflict: file revision changed during publication") }
-		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
+		copyStarted := time.Now()
+		copyResult, copyErr := tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
 			SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
 			WHERE user_id=? AND stage_id=?
-			ON CONFLICT(user_id,file_id,chunk_index) DO UPDATE SET content=excluded.content`), fileID, w.fs.userID, w.stageID); err != nil { return err }
+			ON CONFLICT(user_id,file_id,chunk_index) DO UPDATE SET content=excluded.content`), fileID, w.fs.userID, w.stageID)
+		w.publishCopyDuration += time.Since(copyStarted)
+		if copyErr != nil { return copyErr }
+		copiedChunks, copyErr := copyResult.RowsAffected()
+		if copyErr != nil { return copyErr }
+		w.publishCopyChunks += copiedChunks
 	} else {
 		insert := `INSERT INTO sftp_files(user_id,path,parent_path,is_directory,content,mode,size,mod_time,access_time)
 			VALUES(?,?,?,FALSE,NULL,?,?,COALESCE(?,CURRENT_TIMESTAMP),COALESCE(?,CURRENT_TIMESTAMP))
@@ -735,9 +743,15 @@ func (w *dbWriter) Close() error {
 		}
 		if err != nil { return err }
 		if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_chunks WHERE user_id=? AND file_id=?"), w.fs.userID, fileID); err != nil { return err }
-		if _, err = tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
+		copyStarted := time.Now()
+		copyResult, copyErr := tx.Exec(w.fs.q(`INSERT INTO sftp_file_chunks(user_id,file_id,chunk_index,content)
 			SELECT user_id,?,chunk_index,content FROM sftp_file_write_staging
-			WHERE user_id=? AND stage_id=?`), fileID, w.fs.userID, w.stageID); err != nil { return err }
+			WHERE user_id=? AND stage_id=?`), fileID, w.fs.userID, w.stageID)
+		w.publishCopyDuration += time.Since(copyStarted)
+		if copyErr != nil { return copyErr }
+		copiedChunks, copyErr := copyResult.RowsAffected()
+		if copyErr != nil { return copyErr }
+		w.publishCopyChunks += copiedChunks
 	}
 	// Publish the remaining bounded in-memory chunks in the same transaction.
 	finalChunks := len(w.chunks)
@@ -771,12 +785,12 @@ func (w *dbWriter) Close() error {
 	w.fs.unregisterWriter(w)
 	if os.Getenv("SFTP_DB_WRITE_DIAGNOSTICS") == "1" {
 		poolStats := w.fs.db.Stats()
-		log.Printf("DB_WRITE_DIAGNOSTICS bytes=%d write_at_ms=%.3f flushes=%d flushed_chunks=%d flush_begin_ms=%.3f flush_fence_ms=%.3f flush_exec_ms=%.3f flush_commit_ms=%.3f publish_begin_ms=%.3f publish_fence_ms=%.3f publish_sql_ms=%.3f publish_commit_ms=%.3f final_chunks=%d pool_open=%d pool_in_use=%d pool_idle=%d pool_max_open=%d pool_wait_count=%d pool_wait_duration_ms=%.3f",
+		log.Printf("DB_WRITE_DIAGNOSTICS bytes=%d write_at_ms=%.3f flushes=%d flushed_chunks=%d flush_begin_ms=%.3f flush_fence_ms=%.3f flush_exec_ms=%.3f flush_commit_ms=%.3f publish_begin_ms=%.3f publish_fence_ms=%.3f publish_sql_ms=%.3f publish_copy_ms=%.3f publish_copy_chunks=%d publish_commit_ms=%.3f final_chunks=%d pool_open=%d pool_in_use=%d pool_idle=%d pool_max_open=%d pool_wait_count=%d pool_wait_duration_ms=%.3f",
 			w.writeBytes, float64(w.writeAtDuration)/float64(time.Millisecond), w.flushCount, w.flushedChunks,
 			float64(w.flushBeginDuration)/float64(time.Millisecond), float64(w.flushFenceDuration)/float64(time.Millisecond),
 			float64(w.flushExecDuration)/float64(time.Millisecond), float64(w.flushCommitDuration)/float64(time.Millisecond),
 			float64(w.publishBeginDuration)/float64(time.Millisecond), float64(w.publishFenceDuration)/float64(time.Millisecond),
-			float64(w.publishSQLDuration)/float64(time.Millisecond), float64(w.publishCommitDuration)/float64(time.Millisecond), finalChunks,
+			float64(w.publishSQLDuration)/float64(time.Millisecond), float64(w.publishCopyDuration)/float64(time.Millisecond), w.publishCopyChunks, float64(w.publishCommitDuration)/float64(time.Millisecond), finalChunks,
 			poolStats.OpenConnections, poolStats.InUse, poolStats.Idle, poolStats.MaxOpenConnections, poolStats.WaitCount,
 			float64(poolStats.WaitDuration)/float64(time.Millisecond))
 	}
