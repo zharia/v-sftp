@@ -378,7 +378,7 @@ func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 		// Sparse holes are represented by absent chunk references and remain
 		// zero-filled by clear above. A short read from a present blob is not
 		// silently treated as a complete chunk.
-		if int64(n)<amount { if _,present:=r.chunks[index];present{return int(done+n),io.ErrUnexpectedEOF} }
+		if int64(n)<amount { if _,present:=r.chunks[index];present{return int(done+int64(n)),io.ErrUnexpectedEOF} }
 		done+=amount
 	}
 	if done<int64(len(p)){return int(done),io.EOF};return int(done),nil
@@ -511,7 +511,7 @@ func(w *Writer) writeAtLocked(p []byte,off int64)(int,error){
 	done:=0
 	for done<len(p){absolute:=off+int64(done);idx:=absolute/chunkSize;within:=int(absolute%chunkSize);n:=chunkSize-within;if n>len(p)-done{n=len(p)-done}
 		buf:=w.dirty[idx];if buf==nil{var err error;buf,err=w.readChunk(idx);if err!=nil{return done,err};w.dirty[idx]=buf}
-		copy(buf[within:within+n],p[done:done+n]);done+=n
+		copy(buf[within:within+n],p[done:done+int64(n)]);done+=n
 	}
 	if end:=off+int64(done);end>w.size{w.size=end}
 	if done>0{w.stageValid=false}
@@ -526,7 +526,7 @@ func(w *Writer) ReadAt(p []byte,off int64)(int,error){
 			var readErr error
 			var n int
 			if err:=w.fs.engine.read(func()error{if w.stageReader!=nil{n,readErr=w.stageReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount])}else if w.baseReader!=nil{n,readErr=w.baseReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount])}else{return fmt.Errorf("chunk %d has no backing reader",idx)};return readErr});err!=nil{return int(done),err}
-			if int64(n)<amount{return int(done+n),io.ErrUnexpectedEOF}
+			if int64(n)<amount{return int(done+int64(n)),io.ErrUnexpectedEOF}
 		}
 		done+=amount
 	}
