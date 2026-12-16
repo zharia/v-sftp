@@ -1,0 +1,99 @@
+name: Kubernetes live deployment acceptance
+
+on:
+  push:
+    branches: [main, workstream/storage-adapter]
+    paths-ignore:
+      - "benchmarks/trigger.txt"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kubernetes-live-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kind-deployment:
+    name: Live Kubernetes PVC, readiness and restart acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build production image for local cluster
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: v-sftp:kind-acceptance
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v5
+        with:
+          version: "v1.37.0"
+
+      - name: Install kind
+        run: |
+          curl -fsSLo /tmp/kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
+          sudo install /tmp/kind /usr/local/bin/kind
+          kind version
+
+      - name: Create disposable Kubernetes cluster
+        run: |
+          kind create cluster --name v-sftp-acceptance \
+            --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 \
+            --wait 180s
+
+      - name: Deploy manifests and exercise persistent workload
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cleanup() {
+            kind delete cluster --name v-sftp-acceptance >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          kind load docker-image v-sftp:kind-acceptance --name v-sftp-acceptance
+
+          kubectl kustomize deploy/kubernetes/base \
+            | sed 's#ghcr.io/zharia/v-sftp:latest#v-sftp:kind-acceptance#g' \
+            | kubectl apply -f -
+
+          kubectl wait --for=jsonpath='{.status.phase}'=Bound pvc/v-sftp-data --timeout=180s
+          kubectl rollout status deployment/v-sftp --timeout=240s
+
+          pod="$(kubectl get pods -l app.kubernetes.io/name=v-sftp -o jsonpath='{.items[0].metadata.name}')"
+          test -n "$pod"
+          kubectl exec "$pod" -- sh -ec '
+            test "$(id -u)" = 10001
+            test -s /var/lib/v-sftp/host_key
+            test -d /var/lib/v-sftp/storage/v-sftp.cblite2
+            curl --fail --silent http://127.0.0.1:8081/readyz | grep -q ""status":"ready""
+          '
+          before="$(kubectl exec "$pod" -- sha256sum /var/lib/v-sftp/host_key | awk '{print $1}')"
+          test -n "$before"
+
+          kubectl get endpointslice -l kubernetes.io/service-name=v-sftp -o json             | grep -q '"ready": true'
+
+          kubectl rollout restart deployment/v-sftp
+          kubectl rollout status deployment/v-sftp --timeout=240s
+          pod="$(kubectl get pods -l app.kubernetes.io/name=v-sftp -o jsonpath='{.items[0].metadata.name}')"
+          kubectl exec "$pod" -- sh -ec '
+            test -s /var/lib/v-sftp/host_key
+            test -d /var/lib/v-sftp/storage/v-sftp.cblite2
+            curl --fail --silent http://127.0.0.1:8081/readyz | grep -q ""status":"ready""
+          '
+          after="$(kubectl exec "$pod" -- sha256sum /var/lib/v-sftp/host_key | awk '{print $1}')"
+          test "$before" = "$after"
+
+          kubectl get deployment,pods,svc,pvc,endpointslice -o wide
+          echo "Kubernetes live deployment, PVC binding, Couchbase readiness and persistent host identity passed."
