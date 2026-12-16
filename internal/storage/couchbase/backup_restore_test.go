@@ -3,6 +3,7 @@ package couchbase
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,13 +36,10 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if err := fs.EnsureRoot(ctx); err != nil {
 		t.Fatal(err)
 	}
-	writer, err := fs.BeginWrite(ctx, "recovery/record.bin", storage.WriteOptions{Mode: 0600})
-	if err != nil {
-		if err := fs.Mkdir(ctx, "recovery", 0700); err != nil {
-			t.Fatal(err)
-		}
-		writer, err = fs.BeginWrite(ctx, "recovery/record.bin", storage.WriteOptions{Mode: 0600})
+	if err := fs.Mkdir(ctx, "recovery", 0700); err != nil {
+		t.Fatal(err)
 	}
+	writer, err := fs.BeginWrite(ctx, "recovery/record.bin", storage.WriteOptions{Mode: 0600})
 	if err != nil {
 		t.Fatal(err)
 	}
