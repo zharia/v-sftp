@@ -142,7 +142,7 @@ func TestSparseExtensionAndTruncatePreserveZeroSemantics(t *testing.T) {
 	if err := w.Truncate(3); err != nil { t.Fatal(err) }
 	if err := w.Truncate(7); err != nil { t.Fatal(err) }
 	if err := w.Close(); err != nil { t.Fatal(err) }
-	assertBytes("shrink then re-extend", []byte{0, 0, 'a', 'b', 'c', 0, 0})
+	assertBytes("shrink then re-extend", []byte{0, 0, 'a', 0, 0, 0, 0})
 }
 
 func TestOpenReaderSurvivesUnlink(t *testing.T) {
