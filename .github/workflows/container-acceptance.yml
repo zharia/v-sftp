@@ -3,13 +3,6 @@ name: Container deployment acceptance
 on:
   push:
     branches: [main, workstream/storage-adapter]
-    paths:
-      - "Dockerfile"
-      - "main.go"
-      - "store.go"
-      - "internal/**"
-      - ".dockerignore"
-      - ".github/workflows/container-acceptance.yml"
   workflow_dispatch: {}
 
 permissions:
