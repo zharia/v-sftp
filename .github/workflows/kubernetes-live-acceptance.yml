@@ -41,7 +41,7 @@ jobs:
       - name: Install Kubernetes and SFTP test clients
         run: |
           sudo apt-get update
-          sudo apt-get install -y openssh-client sshpass netcat-openbsd
+          sudo apt-get install -y openssh-client netcat-openbsd
           curl -fsSLo /tmp/kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
           sudo install /tmp/kind /usr/local/bin/kind
           kind version
@@ -87,19 +87,19 @@ jobs:
           kubectl get endpointslice -l kubernetes.io/service-name=v-sftp -o json | grep -q '"ready": true'
 
           # Provision a disposable SFTP account and a payload that must survive restore.
-          password='CI-Backup-Restore-Password-2026!'
-          printf '%s\n' "$password" | kubectl exec -i "$pod" -- v-sftp users create \
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/restorecheck_key"
+          kubectl cp "$RUNNER_TEMP/restorecheck_key.pub" "$pod:/tmp/restorecheck.pub"
+          kubectl exec "$pod" -- v-sftp users create \
             --username restorecheck --display-name "Restore Acceptance" --group acceptance \
-            --permissions r,l,w,x --password-stdin --yes
+            --permissions r,l,w,x --public-key-file /tmp/restorecheck.pub --yes
           printf 'original content at backup point\n' > "$RUNNER_TEMP/original.txt"
           kubectl port-forward service/v-sftp 12022:2022 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
           port_forward_pid=$!
           for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
           nc -z 127.0.0.1 12022
-          sshpass -p "$password" sftp -q \
-            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
-            -P 12022 restorecheck@127.0.0.1 <<EOF
+          sftp -q -b - -P 12022 -i "$RUNNER_TEMP/restorecheck_key" \
+            -oBatchMode=yes -oIdentitiesOnly=yes -oStrictHostKeyChecking=no \
+            -oUserKnownHostsFile=/dev/null restorecheck@127.0.0.1 <<EOF
           put $RUNNER_TEMP/original.txt backup-restore.txt
           get backup-restore.txt $RUNNER_TEMP/initial-download.txt
           EOF
@@ -161,10 +161,9 @@ jobs:
           kubectl port-forward service/v-sftp 12022:2022 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
           port_forward_pid=$!
           for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
-          sshpass -p "$password" sftp -q \
-            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
-            -P 12022 restorecheck@127.0.0.1 <<EOF
+          sftp -q -b - -P 12022 -i "$RUNNER_TEMP/restorecheck_key" \
+            -oBatchMode=yes -oIdentitiesOnly=yes -oStrictHostKeyChecking=no \
+            -oUserKnownHostsFile=/dev/null restorecheck@127.0.0.1 <<EOF
           put $RUNNER_TEMP/changed.txt backup-restore.txt
           get backup-restore.txt $RUNNER_TEMP/changed-download.txt
           EOF
@@ -232,10 +231,9 @@ jobs:
           kubectl port-forward service/v-sftp 12022:2022 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
           port_forward_pid=$!
           for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
-          sshpass -p "$password" sftp -q \
-            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-            -o PubkeyAuthentication=no -o PreferredAuthentications=password \
-            -P 12022 restorecheck@127.0.0.1 <<EOF
+          sftp -q -b - -P 12022 -i "$RUNNER_TEMP/restorecheck_key" \
+            -oBatchMode=yes -oIdentitiesOnly=yes -oStrictHostKeyChecking=no \
+            -oUserKnownHostsFile=/dev/null restorecheck@127.0.0.1 <<EOF
           get backup-restore.txt $RUNNER_TEMP/restored-download.txt
           EOF
           cmp "$RUNNER_TEMP/original.txt" "$RUNNER_TEMP/restored-download.txt"
