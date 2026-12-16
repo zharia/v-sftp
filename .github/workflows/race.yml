@@ -15,10 +15,12 @@ concurrency:
 jobs:
   unit-race:
     name: Unit suite under the Go race detector
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-couchbase-lite
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -29,7 +31,7 @@ jobs:
 
   protocol-race:
     name: SFTP protocol concurrency under the race detector
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -43,7 +45,7 @@ jobs:
 
   fuse-race:
     name: FUSE adapter concurrency under the race detector
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +59,7 @@ jobs:
 
   postgres-race:
     name: PostgreSQL multi-pool lease race
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       POSTGRES_TEST_DSN: postgres://postgres:postgres@localhost:5432/v_sftp_test?sslmode=disable

@@ -17,7 +17,7 @@ concurrency:
 jobs:
   postgres-storage:
     name: PostgreSQL storage, leases and recovery
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       POSTGRES_TEST_DSN: postgres://postgres:postgres@localhost:5432/v_sftp_test?sslmode=disable
@@ -37,6 +37,8 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-couchbase-lite
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -48,7 +50,7 @@ jobs:
 
   sftp-protocol:
     name: SFTP protocol and disconnect integration
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +65,7 @@ jobs:
 
   fuse-contracts:
     name: FUSE node, operations and optional mounted smoke test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4

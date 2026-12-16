@@ -37,6 +37,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-couchbase-lite
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -49,7 +51,7 @@ jobs:
       - name: Build v-sftp
         run: |
           go mod download
-          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/v-sftp" .
+          CGO_ENABLED=1 go build -trimpath -o "$RUNNER_TEMP/v-sftp" .
       - name: Prepare OpenSSH baseline
         run: |
           set -euo pipefail

@@ -20,13 +20,15 @@ concurrency:
 jobs:
   release:
     name: Build and publish distributions
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           ref: ${{ inputs.tag || github.ref }}
+
+      - uses: ./.github/actions/setup-couchbase-lite
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod

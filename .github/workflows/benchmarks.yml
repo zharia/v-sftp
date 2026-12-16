@@ -15,10 +15,12 @@ concurrency:
 jobs:
   go-benchmarks:
     name: Go storage benchmarks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-couchbase-lite
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -30,7 +32,7 @@ jobs:
 
   lwext4-benchmark:
     name: ext4 on a RAM-backed block device
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
