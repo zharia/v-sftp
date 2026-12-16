@@ -295,3 +295,33 @@ Accumulated phase times across 360 diagnostic uploads:
 These are accumulated per-upload phase durations, not wall-clock elapsed time; `flush_fence_ms` includes lock acquisition delay plus the lease-fencing UPDATE. Aggregate sums alone obscure payload-level tails: for 32 MiB uploads, median `WriteAt` rose from 146.92 ms to 191.99 ms and median accumulated fence time per upload rose from 8.36 ms to 78.44 ms in this single run. This is a reason to require a repeat before drawing conclusions.
 
 **Provisional decision:** do not change the production 1 MiB default. The 4 MiB threshold materially reduces flush/commit count and accumulated staging commit time, but did not improve end-to-end throughput in run #40 and showed an adverse 32 MiB diagnostic median. A second same-configuration run is being used to test repeatability before accepting or rejecting the buffer change.
+
+
+## 4 MiB SQLite buffer repeatability check — run #41
+
+Run [#41](https://github.com/zharia/v-sftp/actions/runs/49698852252), commit `534f9b4fb744b9708227239b4765a80d3a9bd67d`, completed successfully on 2026-12-16 from `experiment/sqlite-buffer-4m`. This repeated the same 4 MiB buffer experiment as run [#40](https://github.com/zharia/v-sftp/actions/runs/49698803124); the intervening commit only annotated the experiment. The run completed the concurrent workload and uploaded artifact `openssh-sftp-storage-comparison-41` (artifact ID `16955211426`).
+
+All 80 fresh-session downloads, 20 persistent-session batch downloads and 60 concurrent downloads passed SHA-256 verification. The 360 write-diagnostic samples cover 3,869,614,080 uploaded bytes. SQLite used DELETE journal mode; `integrity_check` returned `ok`. No `SQLITE_BUSY`, `SQLITE_LOCKED`, database-locked, panic or ERROR strings appeared in the server logs.
+
+### Repeatability result
+
+Median aggregate throughput in MiB/s (run #40 versus repeat #41):
+
+| Workers | Backend | #40 upload | #41 upload | #40 download | #41 download |
+|---:|---|---:|---:|---:|---:|
+| 1 | v-sftp / SQLite | 99.56 | 48.07 | 139.09 | 107.39 |
+| 2 | v-sftp / SQLite | 110.78 | 51.15 | 177.50 | 130.94 |
+| 4 | v-sftp / SQLite | 113.35 | 45.97 | 190.96 | 137.62 |
+| 1 | OpenSSH / filesystem | 131.94 | 107.13 | 174.11 | 139.10 |
+| 2 | OpenSSH / filesystem | 232.09 | 186.75 | 274.80 | 221.47 |
+| 4 | OpenSSH / filesystem | 327.25 | 263.93 | 384.20 | 309.47 |
+
+The repeat does **not** reproduce run #40's throughput. Both backends are slower in #41, indicating runner/workload-level variation, but the SQLite regression is substantially larger. The four-worker SQLite upload median fell from 113.35 to 45.97 MiB/s; its download median fell from 190.96 to 137.62 MiB/s. The fresh-session 32 MiB SQLite upload median was 44.44 MiB/s in #41, versus 96.51 MiB/s in #40. Persistent-session SQLite upload was 45.60 MiB/s versus 100.22 MiB/s in #40.
+
+The diagnostic aggregates also moved adversely despite the same 4 MiB buffer: staging lease-fence time was 50.04 s versus 20.37 s in #40; staging upsert time was 15.70 s versus 10.01 s; staging commit time was 14.48 s versus 3.80 s; and total `WriteAt` duration was 82.77 s versus 35.82 s. These are summed per-writer phase durations, not wall-clock time. Lease-fence timing includes SQLite write-lock acquisition delay plus the fencing UPDATE; it is not a pure lock-wait measurement. For 32 MiB uploads, median accumulated fence time was 160.24 ms and median `WriteAt` duration was 497.57 ms.
+
+The 4 MiB buffer did retain its mechanical effect: 900 staging flushes across the 360 diagnostic uploads, compared with 3,690 for the 1 MiB baseline. That reduction has not translated into repeatable throughput improvement. Because OpenSSH also slowed between #40 and #41, these two runs do not isolate the cause of the regression; they do, however, invalidate any claim that the 4 MiB result is a stable performance gain.
+
+**Decision: retain the production 1 MiB buffer and DELETE journal mode. Do not promote the 4 MiB experiment or start a 2 MiB tuning experiment on this evidence.** The next performance investigation should target the SQLite writer/fencing/commit path under concurrent uploads, with measurements designed to separate lock acquisition, SQL execution and commit latency. Keep the current production defaults until a controlled change demonstrates repeatable gains without regressions.
+
+Core CI [#968](https://github.com/zharia/v-sftp/actions/runs/49699855453) passed tests, vet and compilation for the benchmark documentation update. Earlier Core CI [#967](https://github.com/zharia/v-sftp/actions/runs/49699847717) was cancelled and superseded by #968.
