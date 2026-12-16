@@ -6,10 +6,13 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"time"
 )
+
+var ErrUnsupportedMetadata = errors.New("filesystem metadata attribute is unsupported")
 
 // Metadata describes a filesystem node. ID and ParentID are opaque, stable
 // identities within the account-scoped filesystem; they are not paths.
