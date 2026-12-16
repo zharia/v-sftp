@@ -96,7 +96,6 @@ var _ ssh.ConnMetadata = testConnMetadata{}
 
 func TestPasswordProvisioningAuthenticatesThroughSSHCallback(t *testing.T) {
 	store, dummy, _ := newAuthTestStore(t)
-	store.storageBackend = "database"
 	const password = "correct horse battery staple"
 	id, err := store.CreatePasswordUser(context.Background(), "provisioned", "Provisioned User", "users", password, 3)
 	if err != nil { t.Fatalf("provision password account: %v", err) }
