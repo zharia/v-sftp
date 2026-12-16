@@ -73,5 +73,3 @@ jobs:
             bash -n /usr/lib/v-sftp/v-sftp-restore.sh
             dpkg -L v-sftp | grep -Eq "/BACKUP_RESTORE[.]md([.]gz)?$"
           '
-
-          '
