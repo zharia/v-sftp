@@ -1,70 +1,64 @@
-name: Storage benchmarks
+name: SFTP performance benchmark batch
 
 on:
-  # Benchmarks are deliberately manual: run the full batch only after all
-  # correctness, packaging, FUSE and operational acceptance gates have passed.
-  workflow_dispatch:
+  # This trigger is committed only after the correctness, FUSE, package,
+  # container and Kubernetes validation workflows for the workstream pass.
+  push:
+    branches: [workstream/storage-adapter]
+    paths:
+      - "benchmarks/trigger.txt"
+  workflow_dispatch: {}
 
 permissions:
   contents: read
 
 concurrency:
-  group: storage-benchmarks-${{ github.ref }}
-  cancel-in-progress: true
+  group: sftp-performance-batch-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  go-benchmarks:
-    name: Go storage benchmarks
+  sftp-benchmarks:
+    name: SSH + SFTP + Couchbase Lite benchmark batch
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-
       - uses: ./.github/actions/setup-couchbase-lite
-      - run: go mod download
-      - name: Benchmark Couchbase Lite storage contract
-        run: go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=1s -count=3
-
-  lwext4-benchmark:
-    name: ext4 on a RAM-backed block device
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Restore lwext4 build cache
-        id: lwext4-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ runner.temp }}/lwext4
-            ${{ runner.temp }}/lwext4-ramfs-bench
-          key: ubuntu-latest-lwext4-b2d8fe025940cf4091fc40334aedd64d56034cdc-${{ hashFiles('bench/lwext4-ramfs/main.c') }}
-      - name: Build pinned lwext4 and benchmark harness
-        if: steps.lwext4-cache.outputs.cache-hit != 'true'
+      - name: Capture benchmark environment
         run: |
-          git clone https://github.com/gkostka/lwext4.git "$RUNNER_TEMP/lwext4"
-          git -C "$RUNNER_TEMP/lwext4" checkout b2d8fe025940cf4091fc40334aedd64d56034cdc
-          cmake -S "$RUNNER_TEMP/lwext4" -B "$RUNNER_TEMP/lwext4/build_generic" \
-            -DLIB_ONLY=TRUE \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DVERSION_MAJOR=1 -DVERSION_MINOR=0 -DVERSION_PATCH=0 \
-            -DVERSION=1.0.0-b2d8fe0
-          cmake --build "$RUNNER_TEMP/lwext4/build_generic" --target lwext4 --parallel 2
-          cc -O2 -pthread \
-            -I"$RUNNER_TEMP/lwext4/include" \
-            -I"$RUNNER_TEMP/lwext4/build_generic/include" \
-            -I"$RUNNER_TEMP/lwext4/examples/blockdev-template" \
-            bench/lwext4-ramfs/main.c \
-            "$RUNNER_TEMP/lwext4/examples/blockdev-template/my_blockdev.c" \
-            "$RUNNER_TEMP/lwext4/examples/blockdev-template/ram_storage.c" \
-            "$RUNNER_TEMP/lwext4/build_generic/src/liblwext4.a" \
-            -o "$RUNNER_TEMP/lwext4-ramfs-bench"
-      - name: Run ext4 RAM block-device benchmark
-        run: "$RUNNER_TEMP/lwext4-ramfs-bench"
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "branch=$GITHUB_REF_NAME"
+            echo "timestamp_utc=$(date -u +%FT%TZ)"
+            go version
+            uname -a
+            lscpu
+            free -h
+            df -h .
+            dpkg-query -W libcblite-community libcblite-dev-community
+          } | tee benchmark-environment.txt
+      - name: Run full storage and end-to-end SFTP benchmark batch
+        shell: bash
+        run: |
+          set -o pipefail
+          /usr/bin/time -v -o benchmark-resource-usage.txt \
+            go test -tags=sftpbench -run '^$' \
+              -bench '^(BenchmarkSFTP|BenchmarkStorage)' \
+              -benchmem -benchtime=300ms -count=3 -cpu=1,2 \
+              -timeout=35m . | tee sftp-benchmark-results.txt
+      - name: Preserve raw benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-benchmarks-${{ github.sha }}
+          path: |
+            benchmark-environment.txt
+            benchmark-resource-usage.txt
+            sftp-benchmark-results.txt
+          if-no-files-found: warn
+          retention-days: 90
