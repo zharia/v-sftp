@@ -1,6 +1,6 @@
 # Database-backed FUSE filesystem
 
-The Linux FUSE adapter exposes one v-sftp account's database-backed virtual root as a local mount. It uses the same SQLite or PostgreSQL schema, chunk store, staged writer, optimistic revision checks, and lease reclamation as the SFTP server.
+The Linux FUSE adapter exposes one v-sftp account's Couchbase Lite-backed virtual root as a local mount. It uses the same Couchbase Lite schema, chunk store, staged writer, optimistic revision checks, and lease reclamation as the SFTP server.
 
 ## Build and requirements
 
@@ -17,7 +17,7 @@ The command runs in the foreground:
 
 ```sh
 mkdir -p /mnt/v-sftp/alice
-v-sftp mount-db-fuse alice /mnt/v-sftp/alice
+v-sftp mount-couchbase-fuse alice /mnt/v-sftp/alice
 ```
 
 It reads `DB_TYPE` and `DB_DSN` from the same environment and optional `.env` file as the server. The mountpoint is made absolute, created if absent, and must be an empty directory. The adapter does not enable `allow_other`; access is limited to the mounting user by default. Kernel `default_permissions` checking is enabled in addition to v-sftp account and stored mode checks.
@@ -56,7 +56,7 @@ The database writer uses bounded in-memory chunk buffering. Staging and publicat
 - Stored owner permission bits are checked by the adapter. The kernel also applies the mounted file's mode bits through `default_permissions`.
 - Files and directories are presented with the mounting daemon's UID and GID. Database records do not currently represent POSIX ownership.
 - chown/chgrp requests are rejected with EPERM. A chmod request that the kernel bundles with unchanged ownership fields is allowed.
-- Symlinks, hard links, device nodes, sockets, FIFOs, xattrs, ACLs, and rename-exchange are not represented by the database filesystem and are unsupported.
+- Symlinks, hard links, device nodes, sockets, FIFOs, xattrs, ACLs, and rename-exchange are not represented by the Couchbase Lite filesystem and are unsupported.
 - Rename replacement is atomic. Replacing a non-empty directory is rejected. Cross-account and cross-filesystem moves are not supported.
 
 ## Consistency and failure behaviour
