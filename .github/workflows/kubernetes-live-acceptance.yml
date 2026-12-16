@@ -72,7 +72,7 @@ jobs:
             test "$(id -u)" = 10001
             test -s /var/lib/v-sftp/host_key
             test -d /var/lib/v-sftp/storage/v-sftp.cblite2
-            curl --fail --silent http://127.0.0.1:8081/readyz | grep -q '"status":"ready"'
+            curl --fail --silent http://127.0.0.1:8081/readyz | grep -q ready
           '
           before="$(kubectl exec "$pod" -- sha256sum /var/lib/v-sftp/host_key | awk '{print $1}')"
           test -n "$before"
@@ -85,7 +85,7 @@ jobs:
           kubectl exec "$pod" -- sh -ec '
             test -s /var/lib/v-sftp/host_key
             test -d /var/lib/v-sftp/storage/v-sftp.cblite2
-            curl --fail --silent http://127.0.0.1:8081/readyz | grep -q '"status":"ready"'
+            curl --fail --silent http://127.0.0.1:8081/readyz | grep -q ready
           '
           after="$(kubectl exec "$pod" -- sha256sum /var/lib/v-sftp/host_key | awk '{print $1}')"
           test "$before" = "$after"
