@@ -412,7 +412,11 @@ func(w *Writer) readChunk(index int64)([]byte,error){
 }
 
 func(w *Writer) WriteAt(p []byte,off int64)(int,error){
-	w.mu.Lock();defer w.mu.Unlock();if w.closed{return 0,os.ErrClosed};if off<0{return 0,os.ErrInvalid}
+	w.mu.Lock();defer w.mu.Unlock()
+	return w.writeAtLocked(p,off)
+}
+func(w *Writer) writeAtLocked(p []byte,off int64)(int,error){
+	if w.closed{return 0,os.ErrClosed};if off<0{return 0,os.ErrInvalid}
 	if w.appendOnly{off=w.size}
 	if len(p)==0{return 0,nil}
 	if off>int64(^uint64(0)>>1)-int64(len(p)){return 0,os.ErrInvalid}
@@ -424,7 +428,7 @@ func(w *Writer) WriteAt(p []byte,off int64)(int,error){
 	if end:=off+int64(done);end>w.size{w.size=end}
 	return done,nil
 }
-func(w *Writer) Append(p []byte)(int,error){w.mu.Lock();off:=w.size;w.mu.Unlock();return w.WriteAt(p,off)}
+func(w *Writer) Append(p []byte)(int,error){w.mu.Lock();defer w.mu.Unlock();return w.writeAtLocked(p,w.size)}
 func(w *Writer) ReadAt(p []byte,off int64)(int,error){
 	w.mu.Lock();defer w.mu.Unlock();if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=w.size{return 0,io.EOF}
 	want:=int64(len(p));if rem:=w.size-off;want>rem{want=rem};clear(p[:want]);done:=int64(0)
