@@ -15,6 +15,10 @@ struct vs_cbl_reader {
     const CBLDocument *document;
 };
 
+struct vs_cbl_blob_writer {
+    CBLBlobWriteStream *stream;
+};
+
 static FLSlice slice_of(const char *value) {
     FLSlice s = { value, value ? strlen(value) : 0 };
     return s;
@@ -190,6 +194,83 @@ int vs_cbl_blob_create(vs_cbl_db *db, const void *data, size_t data_len, char **
         return -1;
     }
     return 0;
+}
+
+int vs_cbl_blob_writer_open(vs_cbl_db *db, vs_cbl_blob_writer **out, char *error, size_t error_cap) {
+    if (!db || !out) {
+        snprintf(error, error_cap, "invalid blob writer arguments");
+        return -1;
+    }
+    CBLError cbl_error = {0};
+    CBLBlobWriteStream *stream = CBLBlobWriter_Create(db->database, &cbl_error);
+    if (!stream) {
+        set_error(error, error_cap, &cbl_error);
+        return -1;
+    }
+    vs_cbl_blob_writer *writer = (vs_cbl_blob_writer *)calloc(1, sizeof(vs_cbl_blob_writer));
+    if (!writer) {
+        CBLBlobWriter_Close(stream);
+        snprintf(error, error_cap, "out of memory creating blob writer");
+        return -1;
+    }
+    writer->stream = stream;
+    *out = writer;
+    return 0;
+}
+
+int vs_cbl_blob_writer_write(vs_cbl_blob_writer *writer, const void *data, size_t data_len, char *error, size_t error_cap) {
+    if (!writer || !writer->stream || (!data && data_len > 0)) {
+        snprintf(error, error_cap, "invalid blob writer state or input");
+        return -1;
+    }
+    CBLError cbl_error = {0};
+    if (!CBLBlobWriter_Write(writer->stream, data, data_len, &cbl_error)) {
+        set_error(error, error_cap, &cbl_error);
+        return -1;
+    }
+    return 0;
+}
+
+int vs_cbl_blob_writer_finish(vs_cbl_db *db, vs_cbl_blob_writer *writer, char **json, size_t *json_len, char *error, size_t error_cap) {
+    if (!db || !writer || !writer->stream || !json || !json_len) {
+        snprintf(error, error_cap, "invalid blob writer finish arguments");
+        if (writer) vs_cbl_blob_writer_close(writer);
+        return -1;
+    }
+    *json = NULL;
+    *json_len = 0;
+    CBLBlobWriteStream *stream = writer->stream;
+    writer->stream = NULL;
+    CBLBlob *blob = CBLBlob_CreateWithStream(FLSTR("application/octet-stream"), stream);
+    if (!blob) {
+        CBLBlobWriter_Close(stream);
+        free(writer);
+        snprintf(error, error_cap, "could not finish Couchbase Lite blob stream");
+        return -1;
+    }
+    CBLError cbl_error = {0};
+    if (!CBLDatabase_SaveBlob(db->database, blob, &cbl_error)) {
+        set_error(error, error_cap, &cbl_error);
+        CBLBlob_Release(blob);
+        free(writer);
+        return -1;
+    }
+    FLStringResult result = CBLBlob_CreateJSON(blob);
+    int rc = copy_slice(result, json, json_len);
+    FLSliceResult_Release(result);
+    CBLBlob_Release(blob);
+    free(writer);
+    if (rc != 0) {
+        snprintf(error, error_cap, "out of memory");
+        return -1;
+    }
+    return 0;
+}
+
+void vs_cbl_blob_writer_close(vs_cbl_blob_writer *writer) {
+    if (!writer) return;
+    if (writer->stream) CBLBlobWriter_Close(writer->stream);
+    free(writer);
 }
 
 int vs_cbl_reader_open(vs_cbl_db *db, const char *document_id, vs_cbl_reader **out, char **json, size_t *json_len, char *error, size_t error_cap) {
