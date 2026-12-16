@@ -166,6 +166,7 @@ func (h *SftpHandler) OpenFile(r *sftp.Request) (sftp.WriterAtReaderAt, error) {
 	if !h.hasPermission(PermWrite) || !h.hasPermission(PermRead) { return nil, os.ErrPermission }
 	flags := r.Pflags()
 	if !flags.Read || (!flags.Write && !flags.Append) { return nil, os.ErrInvalid }
+	if h.storageBackend == "couchbase" { return h.openCouchbaseWriter(r, flags) }
 	if h.storageBackend == "database" {
 		writer, err := h.openDatabaseWriter(r, flags)
 		if err != nil { return nil, err }
