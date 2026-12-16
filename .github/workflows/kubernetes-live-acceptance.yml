@@ -153,7 +153,7 @@ jobs:
           timeout 120s kubectl exec v-sftp-maintenance -- sh -ec 'cd /data && find . -mindepth 1 -maxdepth 1 -print0 | tar --null --files-from=- --create --gzip --file=-' > "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
           tar -tzf "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz" >/dev/null
           sha256sum "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz" > "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz.sha256"
-          kubectl delete pod v-sftp-maintenance --wait=true --timeout=60s
+          kubectl delete pod v-sftp-maintenance --wait=true --timeout=60s --timeout=60s
 
           # Restart, change the SFTP payload, then quiesce again and restore the cold archive.
           kubectl scale deployment/v-sftp --replicas=1
@@ -162,7 +162,7 @@ jobs:
           kubectl port-forward service/v-sftp 12022:2022 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
           port_forward_pid=$!
           for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
-          sftp -q -b - -P 12022 -i "$RUNNER_TEMP/restorecheck_key" \
+          timeout 30s sftp -q -b - -P 12022 -i "$RUNNER_TEMP/restorecheck_key" \
             -oBatchMode=yes -oIdentitiesOnly=yes -oStrictHostKeyChecking=no \
             -oUserKnownHostsFile=/dev/null restorecheck@127.0.0.1 <<EOF
           put $RUNNER_TEMP/changed.txt backup-restore.txt
@@ -192,7 +192,7 @@ jobs:
               - name: maintenance
                 image: v-sftp:kind-acceptance
                 imagePullPolicy: Never
-                command: ["sh", "-c", "sleep 3600"]
+                command: ["sh", "-c", "exec sleep 3600"]
                 securityContext:
                   allowPrivilegeEscalation: false
                   readOnlyRootFilesystem: true
@@ -215,7 +215,7 @@ jobs:
           (cd "$RUNNER_TEMP" && sha256sum --check v-sftp-cold-backup.tar.gz.sha256)
           kubectl exec v-sftp-maintenance -- sh -ec 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +'
           timeout 120s kubectl exec -i v-sftp-maintenance -- tar --extract --gzip --file=- --directory=/data < "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
-          kubectl delete pod v-sftp-maintenance --wait=true
+          kubectl delete pod v-sftp-maintenance --wait=true --timeout=60s
 
           # Bring the application back and verify the original payload and identity.
           kubectl scale deployment/v-sftp --replicas=1
@@ -232,7 +232,7 @@ jobs:
           kubectl port-forward service/v-sftp 12022:2022 >"$RUNNER_TEMP/port-forward.log" 2>&1 &
           port_forward_pid=$!
           for attempt in $(seq 1 30); do nc -z 127.0.0.1 12022 && break; sleep 1; done
-          sftp -q -b - -P 12022 -i "$RUNNER_TEMP/restorecheck_key" \
+          timeout 30s sftp -q -b - -P 12022 -i "$RUNNER_TEMP/restorecheck_key" \
             -oBatchMode=yes -oIdentitiesOnly=yes -oStrictHostKeyChecking=no \
             -oUserKnownHostsFile=/dev/null restorecheck@127.0.0.1 <<EOF
           get backup-restore.txt $RUNNER_TEMP/restored-download.txt

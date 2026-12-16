@@ -67,4 +67,9 @@ jobs:
             grep -q "libcblite" /tmp/v-sftp-ldd.txt
             test -d /var/lib/v-sftp
             test -d /var/log/v-sftp
+            test -f /usr/lib/v-sftp/v-sftp-backup.sh
+            test -f /usr/lib/v-sftp/v-sftp-restore.sh
+            bash -n /usr/lib/v-sftp/v-sftp-backup.sh
+            bash -n /usr/lib/v-sftp/v-sftp-restore.sh
+            test -f /usr/share/doc/v-sftp/BACKUP_RESTORE.md
           '

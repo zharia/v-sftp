@@ -28,7 +28,7 @@ The included Service is ClusterIP and does not expose SFTP publicly. Configure a
 
 ## Live deployment acceptance
 
-Repository CI includes a disposable kind cluster rehearsal in `.github/workflows/kubernetes-live-acceptance.yml`. It builds the production image, deploys the rendered base manifests to a real Kubernetes API server, waits for PVC binding and readiness, checks the non-root runtime and Couchbase Lite database directory, restarts the Deployment, and verifies that the same persistent volume retains the SSH host-key fingerprint. This is a repeatable deployment acceptance test, not a substitute for testing the target cluster's CSI driver, storage class, ingress/TCP exposure, network policy, secrets integration, resource limits or failure domains.
+Repository CI includes a disposable kind cluster rehearsal in `.github/workflows/kubernetes-live-acceptance.yml`. It builds the production image, deploys the rendered base manifests to a disposable kind cluster, waits for PVC binding and readiness, checks the non-root runtime, provisions an SFTP account, writes a file, takes a cold backup with the Deployment scaled to zero, mutates the file, restores the PVC, and verifies that the original file, account and SSH host-key fingerprint return. This is a repeatable deployment and recovery acceptance test, not a substitute for testing the target cluster's CSI driver, storage class, ingress/TCP exposure, network policy, secrets integration, resource limits or failure domains.
 
 Before production rollout, repeat the documented install on the target cluster and record its Kubernetes version, CSI/storage class, PVC binding and reclaim policy, node placement, network path, backup target, and restore result. Use an immutable image digest rather than `latest`.
 
@@ -65,4 +65,4 @@ Avoid shell history exposure when handling credentials; use an external secret m
 - This base is single-replica and single-process only. Do not increase replicas or run overlapping server processes against the same database.
 - PostgreSQL for account records does not establish safe multi-instance filesystem access. Cross-process Couchbase Lite transaction, writer-lease, recovery and shared host-key coordination acceptance must pass first.
 - Database FUSE is not enabled inside this container. A FUSE mount requires `/dev/fuse` and additional host/kernel permissions; do not add privileged mode or host-device access to the SFTP server Pod.
-- Kubernetes manifests have not been validated against a live cluster merely by passing repository CI. Complete cluster acceptance before production use.
+- Repository CI now deploys the base manifests and performs a cold PVC backup/restore on kind. This does not validate the target cluster's CSI driver, storage class, external SFTP exposure, network policies or operational backup target; complete those checks before production use.

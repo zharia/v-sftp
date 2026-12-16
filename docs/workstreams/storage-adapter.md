@@ -59,9 +59,9 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Verify SFTP upload/download, random-offset writes, append, truncate, exclusive create, rename, delete, disconnect rollback, and OpenSSH client interoperability (Integration and End-to-end acceptance pass).
 - [x] Verify SFTP and FUSE adapters observe the same Couchbase documents and blobs through real adapter handles, including kernel-mounted FUSE acceptance on GitHub-hosted Linux.
 - [x] Complete kernel-mounted FUSE acceptance and clean-host Debian package installation (CI acceptance passed on 402aa726).
-- [ ] Add cold Couchbase Lite whole-data-directory backup/restore utilities and a real database round-trip acceptance test; awaiting current CI validation.
-- [ ] Add disposable kind-cluster deployment, PVC binding, readiness and persistent-volume restart acceptance; awaiting current CI validation.
-- [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual storage provider.
+- [x] Add cold Couchbase Lite whole-data-directory backup/restore utilities, checksum/path validation, and a real database round-trip test covering live-lock refusal, payload rewind, SQLite account DB and host-key restoration, and tampered-archive rejection (Core CI pass).
+- [x] Add disposable kind-cluster deployment, PVC binding, SFTP account/file creation, cold PVC backup, post-backup mutation, full restore, and verification of the original file/account/host-key (live Kubernetes acceptance pass).
+- [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual CSI/storage provider; repository kind acceptance does not validate that external environment.
 - [ ] Run the repeated loopback SFTP comparison and Couchbase Lite storage microbenchmarks against this final operational implementation; retain raw artifacts.
 - [ ] Repeat performance and capacity tests on intended production hardware before making service-level commitments.
 
