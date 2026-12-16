@@ -63,3 +63,33 @@ func TestOpenWriterFollowsRename(t *testing.T) {
 	buf:=make([]byte,len("survives rename"));if _,err=r.ReadAt(buf,0);err!=nil{t.Fatal(err)}
 	if string(buf)!="survives rename"{t.Fatalf("renamed file content=%q",buf)}
 }
+
+func TestRecoverPreservesUnexpiredWriterStage(t *testing.T) {
+	engine,err:=Open(t.TempDir(),"recover-active-test");if err!=nil{t.Fatal(err)};defer engine.Close()
+	ctx:=context.Background();fs:=engine.ForUser(11);if err=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
+	w,err:=fs.BeginWrite(ctx,"active.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
+	if _,err=w.WriteAt([]byte("active"),0);err!=nil{t.Fatal(err)}
+	if err=w.Sync();err!=nil{t.Fatal(err)}
+	if err=fs.Recover(ctx);err!=nil{t.Fatal(err)}
+	if err=w.Close();err!=nil{t.Fatalf("active writer was reclaimed: %v",err)}
+	r,err:=fs.Read(ctx,"active.bin");if err!=nil{t.Fatal(err)};defer r.Close()
+	got:=make([]byte,6);if _,err=r.ReadAt(got,0);err!=nil{t.Fatal(err)}
+	if string(got)!="active"{t.Fatalf("published content=%q",got)}
+}
+
+func TestRecoverReclaimsExpiredWriterStage(t *testing.T) {
+	engine,err:=Open(t.TempDir(),"recover-expired-test");if err!=nil{t.Fatal(err)};defer engine.Close()
+	ctx:=context.Background();fs:=engine.ForUser(12);if err=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
+	old,err:=fs.BeginWrite(ctx,"expired.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
+	if _,err=old.WriteAt([]byte("abandoned"),0);err!=nil{t.Fatal(err)}
+	if err=old.Sync();err!=nil{t.Fatal(err)}
+	parent,ok,err:=fs.get(fs.rootID());if err!=nil||!ok{t.Fatalf("load root: found=%v err=%v",ok,err)}
+	reservation:=parent.Reservations["expired.bin"];reservation.Expires=time.Now().Add(-time.Minute).UnixNano();parent.Reservations["expired.bin"]=reservation
+	if err=fs.put(fs.rootID(),parent);err!=nil{t.Fatal(err)}
+	if err=fs.Recover(ctx);err!=nil{t.Fatal(err)}
+	if _,err=fs.Stat(ctx,"expired.bin");!os.IsNotExist(err){t.Fatalf("abandoned stage became visible: %v",err)}
+	replacement,err:=fs.BeginWrite(ctx,"expired.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatalf("expired reservation not reclaimed: %v",err)}
+	if _,err=replacement.WriteAt([]byte("fresh"),0);err!=nil{t.Fatal(err)}
+	if err=replacement.Close();err!=nil{t.Fatal(err)}
+	if err=old.Close();err==nil{t.Fatal("expired writer unexpectedly published")}
+}
