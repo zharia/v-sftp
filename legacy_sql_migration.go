@@ -21,7 +21,8 @@ type legacyFilesystemRow struct {
 	id int64
 	name string
 	directory bool
-	content []byte
+	inline bool
+	inlineSize int64
 	mode int64
 	size int64
 	modTime time.Time
@@ -37,6 +38,15 @@ func sqlTableExists(db *sql.DB, dbType, table string) (bool,error) {
 		err=db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)",table).Scan(&exists)
 	}
 	return exists,err
+}
+
+type legacyInlineBlobReaderAt struct { db *sql.DB; query string; userID int; fileID int64; size int64 }
+func (r *legacyInlineBlobReaderAt) ReadAt(p []byte,off int64)(int,error){
+	if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=r.size{return 0,io.EOF}
+	want:=int64(len(p));if r.size-off<want{want=r.size-off}
+	var data []byte
+	if err:=r.db.QueryRow(r.query,off+1,want,r.userID,r.fileID).Scan(&data);err!=nil{return 0,err}
+	n:=copy(p,data);if int64(n)<want{return n,io.ErrUnexpectedEOF};if want<int64(len(p)){return n,io.EOF};return n,nil
 }
 
 func hashReaderAt(reader io.ReaderAt,size int64) ([]byte,error) {
@@ -75,7 +85,7 @@ func migrateLegacySQLFilesystem(ctx context.Context,store *UserStore,engine *cbl
 			continue
 		}
 		legacy:=&databaseFileSystem{db:store.db,dbType:store.dbType,userID:user.id}
-		query:="SELECT id,path,is_directory,content,mode,size,mod_time,access_time FROM sftp_files WHERE user_id=? ORDER BY LENGTH(path),path"
+		query:="SELECT id,path,is_directory,(content IS NOT NULL),COALESCE(length(content),0),mode,size,mod_time,access_time FROM sftp_files WHERE user_id=? ORDER BY LENGTH(path),path"
 		rows,err:=store.db.Query(legacy.q(query),user.id)
 		if err!=nil{return fmt.Errorf("enumerate legacy files for %s: %w",user.username,err)}
 		fingerprint:=sha256.New()
@@ -83,7 +93,7 @@ func migrateLegacySQLFilesystem(ctx context.Context,store *UserStore,engine *cbl
 		for rows.Next(){
 			if err:=ctx.Err();err!=nil{rows.Close();return err}
 			var row legacyFilesystemRow
-			if err:=rows.Scan(&row.id,&row.name,&row.directory,&row.content,&row.mode,&row.size,&row.modTime,&row.accessTime);err!=nil{rows.Close();return fmt.Errorf("read legacy node for %s: %w",user.username,err)}
+			if err:=rows.Scan(&row.id,&row.name,&row.directory,&row.inline,&row.inlineSize,&row.mode,&row.size,&row.modTime,&row.accessTime);err!=nil{rows.Close();return fmt.Errorf("read legacy node for %s: %w",user.username,err)}
 			if row.name=="" {
 				if row.directory { mode:=os.FileMode(row.mode); update:=storage.MetadataUpdate{Mode:&mode}; if !row.modTime.IsZero(){mtime:=row.modTime;update.ModTime=&mtime};if !row.accessTime.IsZero(){atime:=row.accessTime;update.AccessTime=&atime};if err:=target.SetMetadata(ctx,"",update);err!=nil{rows.Close();return err} }
 				continue
@@ -102,10 +112,9 @@ func migrateLegacySQLFilesystem(ctx context.Context,store *UserStore,engine *cbl
 			}
 			var source io.ReaderAt
 			size:=row.size
-			if row.content!=nil {
-				source=bytes.NewReader(row.content)
-				if size==0 { size=int64(len(row.content)) }
-				if int64(len(row.content))!=size { rows.Close();return fmt.Errorf("legacy inline payload size mismatch for %s: metadata=%d payload=%d",row.name,size,len(row.content)) }
+			if row.inline {
+				if row.inlineSize!=size { rows.Close();return fmt.Errorf("legacy inline payload size mismatch for %s: metadata=%d payload=%d",row.name,size,row.inlineSize) }
+				source=&legacyInlineBlobReaderAt{db:store.db,query:legacy.q("SELECT substr(content,?,?) FROM sftp_files WHERE user_id=? AND id=?"),userID:user.id,fileID:row.id,size:size}
 			} else if hasChunks {
 				source=&dbBlobReaderAt{fs:legacy,rowID:row.id,size:size}
 			} else if size>0 {
