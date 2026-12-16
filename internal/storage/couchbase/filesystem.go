@@ -934,6 +934,7 @@ func(w *Writer) Abort()error{
 		})
 		if err!=nil{return err}
 	}
+	w.clearDirtyChunksLocked()
 	w.closed=true
 	if w.baseReader!=nil{w.baseReader.Close();w.baseReader=nil}
 	if w.stageReader!=nil{w.stageReader.Close();w.stageReader=nil}
