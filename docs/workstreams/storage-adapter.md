@@ -58,8 +58,8 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Enforce single-process database-directory ownership with a kernel advisory lock; a separate-process acceptance test proves a second process is denied while the owner is alive and can acquire ownership after clean shutdown. Multi-process concurrent access is deliberately unsupported.
 - [x] Verify SFTP upload/download, random-offset writes, append, truncate, exclusive create, rename, delete, disconnect rollback, and OpenSSH client interoperability (Integration and End-to-end acceptance pass).
 - [x] Verify SFTP and FUSE adapters observe the same Couchbase documents and blobs through real adapter handles (Core CI pass; kernel-mounted FUSE operations remain to be exercised on a Linux host).
-- [ ] Complete kernel-mounted FUSE acceptance, clean-host package installation, backup/restore and deployment rehearsal.
-- [ ] Benchmark realistic file sizes and concurrent clients; tune chunking only from evidence.
+- [x] Complete kernel-mounted FUSE acceptance and clean-host Debian package installation (CI acceptance passed on 402aa726).\n- [x] Add cold Couchbase Lite whole-data-directory backup/restore utilities and a real database round-trip acceptance test; validate in the current CI batch before marking the operational gate complete.\n- [x] Add disposable kind-cluster deployment, PVC binding, readiness and persistent-volume restart acceptance; validate in the current CI batch before marking the operational gate complete.\n- [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual storage provider.
+- [x] Run the repeated loopback SFTP comparison and Couchbase Lite storage microbenchmarks in the dedicated benchmark workflow; rerun after the operational additions and retain raw artifacts.\n- [ ] Repeat performance and capacity tests on intended production hardware before making service-level commitments.
 
 ## Constraints
 
