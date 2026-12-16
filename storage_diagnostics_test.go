@@ -25,13 +25,10 @@ func TestInspectStorageDatabaseReportsIntegrityAndMetrics(t *testing.T) {
 		t.Fatalf("InspectStorage: %v", err)
 	}
 	if report.Backend != "couchbase" || report.DatabaseStatus != "connected" {
-		t.Fatalf("unexpected backend/database status: %#v", report)
+		t.Fatalf("unexpected account database status: %#v", report)
 	}
-	if !report.DatabasePayloadMetricsAvailable || report.FilesystemSchemaVersion < 1 {
-		t.Fatalf("database storage metrics/schema unavailable: %#v", report)
-	}
-	if report.IntegrityStatus != "ok" {
-		t.Fatalf("SQLite integrity check = %q, want ok", report.IntegrityStatus)
+	if report.DatabasePayloadMetricsAvailable || report.FilesystemRootStatus != "not_applicable" || report.IntegrityStatus != "not_applicable" {
+		t.Fatalf("account database diagnostics incorrectly claim filesystem metrics: %#v", report)
 	}
 	if report.UserCount != 0 || report.VirtualFileCount != 0 || report.PayloadBytes != 0 {
 		t.Fatalf("unexpected non-empty fresh account database: %#v", report)
