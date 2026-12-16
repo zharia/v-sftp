@@ -613,8 +613,7 @@ func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 			done+=skip;continue
 		}
 		amount:=storedChunkSpan(r.extents,index,within);if amount>want-done{amount=want-done}
-		var n int
-		err:=r.engine.read(func()error{var readErr error;n,readErr=r.reader.ReadChunk(index,within,p[done:done+amount]);return readErr})
+		n,err:=r.reader.ReadChunk(index,within,p[done:done+amount])
 		if err!=nil{return int(done),err}
 		if int64(n)<amount{return int(done+int64(n)),io.ErrUnexpectedEOF}
 		done+=amount
