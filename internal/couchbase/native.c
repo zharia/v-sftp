@@ -231,14 +231,34 @@ int vs_cbl_reader_read(vs_cbl_reader *reader, uint64_t chunk_index, uint64_t off
     FLValue chunk_value = FLDict_Get(chunks, key);
     if (!chunk_value) return 0;
     const CBLBlob *blob = FLValue_GetBlob(chunk_value);
+    uint64_t blob_offset = 0;
+    if (!blob) {
+        // New coalesced-chunk representation: each logical chunk references
+        // one shared blob plus its byte offset. Legacy direct blob references
+        // remain readable without migration.
+        FLDict chunk_dict = FLValue_AsDict(chunk_value);
+        if (!chunk_dict) return 0;
+        FLValue blob_value = FLDict_Get(chunk_dict, FLSTR("blob"));
+        blob = FLValue_GetBlob(blob_value);
+        int64_t signed_offset = FLValue_AsInt(FLDict_Get(chunk_dict, FLSTR("offset")));
+        if (signed_offset < 0) {
+            snprintf(error, error_cap, "invalid negative blob offset");
+            return -1;
+        }
+        blob_offset = (uint64_t)signed_offset;
+    }
     if (!blob) return 0;
+    if (offset > INT64_MAX || blob_offset > (uint64_t)(INT64_MAX - (int64_t)offset)) {
+        snprintf(error, error_cap, "blob read offset exceeds supported range");
+        return -1;
+    }
     CBLError cbl_error = {0};
     CBLBlobReadStream *stream = CBLBlob_OpenContentStream(blob, &cbl_error);
     if (!stream) {
         set_error(error, error_cap, &cbl_error);
         return -1;
     }
-    if (CBLBlobReader_Seek(stream, (int64_t)offset, kCBLSeekModeFromStart, &cbl_error) < 0) {
+    if (CBLBlobReader_Seek(stream, (int64_t)(blob_offset + offset), kCBLSeekModeFromStart, &cbl_error) < 0) {
         set_error(error, error_cap, &cbl_error);
         CBLBlobReader_Close(stream);
         return -1;
