@@ -307,6 +307,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 
 func (f *Filesystem) SetMetadata(ctx context.Context,name string,update storage.MetadataUpdate)error{
 	if err:=ctx.Err();err!=nil{return err}
+	if update.UID!=nil || update.GID!=nil { return storage.ErrUnsupportedMetadata }
 	if update.Size!=nil {
 		w,err:=f.BeginWrite(ctx,name,storage.WriteOptions{PreserveExisting:true})
 		if err!=nil{return err}
@@ -445,6 +446,7 @@ func(w *Writer) Truncate(size int64)error{
 }
 func(w *Writer) SetMetadata(u storage.MetadataUpdate)error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed}
+	if u.UID!=nil || u.GID!=nil { return storage.ErrUnsupportedMetadata }
 	if u.Mode!=nil{w.mode=uint32(u.Mode.Perm())};if u.UID!=nil{w.uid=*u.UID};if u.GID!=nil{w.gid=*u.GID}
 	if u.ModTime!=nil{w.modTime=*u.ModTime};if u.AccessTime!=nil{w.accessTime=*u.AccessTime}
 	if u.Size!=nil{return w.truncateLocked(*u.Size)};return nil
