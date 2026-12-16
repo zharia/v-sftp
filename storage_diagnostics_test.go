@@ -10,7 +10,6 @@ func TestInspectStorageDatabaseReportsIntegrityAndMetrics(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("DB_TYPE", "sqlite")
 	t.Setenv("DB_DSN", filepath.Join(dir, "storage.db"))
-	t.Setenv("STORAGE_BACKEND", "database")
 	t.Setenv("LOG_PATH", filepath.Join(dir, "service.log"))
 
 	store := NewUserStore(getEnvOrDefault("DB_DSN", ""))
