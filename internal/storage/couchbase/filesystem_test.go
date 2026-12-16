@@ -336,3 +336,44 @@ func TestTruncateRemovesReferencesFromOlderWriterSnapshots(t *testing.T) {
 	if !bytes.Equal(probe, []byte{0, 'D', 0}) { t.Fatalf("published sparse chunk=%v", probe) }
 }
 
+func TestFailedPublicationConflictKeepsPreviousRevision(t *testing.T) {
+	engine, err := Open(t.TempDir(), "failed-publication-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(38)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	initial, err := fs.BeginWrite(ctx, "stable.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	original := []byte("stable published revision")
+	if _, err := initial.WriteAt(original, 0); err != nil { t.Fatal(err) }
+	if err := initial.Close(); err != nil { t.Fatal(err) }
+
+	writer, err := fs.BeginWrite(ctx, "stable.bin", storage.WriteOptions{PreserveExisting:true})
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("uncommitted replacement"), 0); err != nil { t.Fatal(err) }
+	if err := writer.Sync(); err != nil { t.Fatal(err) }
+
+	// Simulate a competing namespace/document update between staging and
+	// publication. Close must reject the stale base revision atomically.
+	if err := engine.transact(func() error {
+		current, err := fs.resolve("stable.bin")
+		if err != nil { return err }
+		current.Revision++
+		return fs.put(fs.docID(current.ID), current)
+	}); err != nil { t.Fatal(err) }
+
+	if err := writer.Close(); err == nil { t.Fatal("stale writer unexpectedly published") }
+	reader, err := fs.Read(ctx, "stable.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len(original))
+	n, readErr := reader.ReadAt(got, 0)
+	_ = reader.Close()
+	if readErr != nil && !errors.Is(readErr, io.EOF) { t.Fatal(readErr) }
+	if n != len(original) || !bytes.Equal(got, original) {
+		t.Fatalf("failed publication changed committed revision: n=%d bytes=%q", n, got)
+	}
+	if err := writer.Abort(); err != nil { t.Fatal(err) }
+}
+
