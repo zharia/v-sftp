@@ -27,19 +27,29 @@ func TestSplitSQLStatementsPreservesSemicolonsInCommentsAndStrings(t *testing.T)
 	if !reflect.DeepEqual(got, want) { t.Fatalf("splitSQLStatements = %#v, want %#v", got, want) }
 }
 
-func TestSQLiteDSNWithBusyTimeout(t *testing.T) {
+func TestSQLiteDSNWithOptions(t *testing.T) {
 	tests := []struct {
-		name string
-		dsn  string
-		want string
+		name        string
+		dsn         string
+		journalMode string
+		want        string
+		wantErr     bool
 	}{
-		{name: "plain path", dsn: "/tmp/sftp.db", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)"},
-		{name: "existing query", dsn: "file:/tmp/sftp.db?mode=rwc", want: "file:/tmp/sftp.db?mode=rwc&_pragma=busy_timeout(10000)"},
+		{name: "plain path default journal", dsn: "/tmp/sftp.db", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)"},
+		{name: "existing query default journal", dsn: "file:/tmp/sftp.db?mode=rwc", want: "file:/tmp/sftp.db?mode=rwc&_pragma=busy_timeout(10000)"},
+		{name: "WAL journal", dsn: "/tmp/sftp.db", journalMode: "WAL", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)"},
+		{name: "case insensitive WAL", dsn: "/tmp/sftp.db", journalMode: "wal", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)"},
+		{name: "DELETE journal", dsn: "/tmp/sftp.db", journalMode: "DELETE", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)&_pragma=journal_mode(DELETE)"},
+		{name: "reject unsupported journal", dsn: "/tmp/sftp.db", journalMode: "OFF", wantErr: true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := sqliteDSNWithBusyTimeout(test.dsn); got != test.want {
-				t.Fatalf("sqliteDSNWithBusyTimeout(%q) = %q, want %q", test.dsn, got, test.want)
+			got, err := sqliteDSNWithOptions(test.dsn, test.journalMode)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("sqliteDSNWithOptions error = %v, wantErr %v", err, test.wantErr)
+			}
+			if err == nil && got != test.want {
+				t.Fatalf("sqliteDSNWithOptions(%q, %q) = %q, want %q", test.dsn, test.journalMode, got, test.want)
 			}
 		})
 	}
