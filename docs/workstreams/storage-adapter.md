@@ -57,9 +57,13 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Renew active staged-writer leases during long idle sessions; focused tests cover new and replacement writer reservations.
 - [x] Enforce single-process database-directory ownership with a kernel advisory lock; a separate-process acceptance test proves a second process is denied while the owner is alive and can acquire ownership after clean shutdown. Multi-process concurrent access is deliberately unsupported.
 - [x] Verify SFTP upload/download, random-offset writes, append, truncate, exclusive create, rename, delete, disconnect rollback, and OpenSSH client interoperability (Integration and End-to-end acceptance pass).
-- [x] Verify SFTP and FUSE adapters observe the same Couchbase documents and blobs through real adapter handles (Core CI pass; kernel-mounted FUSE operations remain to be exercised on a Linux host).
-- [x] Complete kernel-mounted FUSE acceptance and clean-host Debian package installation (CI acceptance passed on 402aa726).\n- [x] Add cold Couchbase Lite whole-data-directory backup/restore utilities and a real database round-trip acceptance test; validate in the current CI batch before marking the operational gate complete.\n- [x] Add disposable kind-cluster deployment, PVC binding, readiness and persistent-volume restart acceptance; validate in the current CI batch before marking the operational gate complete.\n- [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual storage provider.
-- [x] Run the repeated loopback SFTP comparison and Couchbase Lite storage microbenchmarks in the dedicated benchmark workflow; rerun after the operational additions and retain raw artifacts.\n- [ ] Repeat performance and capacity tests on intended production hardware before making service-level commitments.
+- [x] Verify SFTP and FUSE adapters observe the same Couchbase documents and blobs through real adapter handles, including kernel-mounted FUSE acceptance on GitHub-hosted Linux.
+- [x] Complete kernel-mounted FUSE acceptance and clean-host Debian package installation (CI acceptance passed on 402aa726).
+- [ ] Add cold Couchbase Lite whole-data-directory backup/restore utilities and a real database round-trip acceptance test; awaiting current CI validation.
+- [ ] Add disposable kind-cluster deployment, PVC binding, readiness and persistent-volume restart acceptance; awaiting current CI validation.
+- [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual storage provider.
+- [ ] Run the repeated loopback SFTP comparison and Couchbase Lite storage microbenchmarks against this final operational implementation; retain raw artifacts.
+- [ ] Repeat performance and capacity tests on intended production hardware before making service-level commitments.
 
 ## Constraints
 
