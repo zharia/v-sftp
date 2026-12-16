@@ -10,7 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"codelabs.co.zm/v-sftp/internal/storage"\n\tcblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	"codelabs.co.zm/v-sftp/internal/storage"
+	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
