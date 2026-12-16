@@ -30,6 +30,7 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - name: Validate packaging scripts
         run: |
           sh -n packaging/postinstall.sh
