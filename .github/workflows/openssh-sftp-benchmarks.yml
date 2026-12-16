@@ -94,6 +94,7 @@ jobs:
           LOG_PATH: ${{ runner.temp }}/v-sftp-benchmark.log
           LOG_LEVEL: debug
           SFTP_DB_WRITE_DIAGNOSTICS: "1"
+          # Pushes marked [cpu-profile] capture an untraced server CPU profile.
           SFTP_CPU_PROFILE_PATH: ${{ (inputs.profile_cpu || contains(github.event.head_commit.message, '[cpu-profile]')) && format('{0}/v-sftp-cpu.pprof', runner.temp) || '' }}
           AUTH_ATTEMPT_LIMIT: "2000"
           ADMIN_SOCKET_PATH: ${{ runner.temp }}/v-sftp-admin.sock
