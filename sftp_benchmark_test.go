@@ -25,6 +25,8 @@ import (
 // These benchmarks exercise a real loopback TCP connection, SSH transport,
 // SFTP request framing and the Couchbase Lite storage adapter. They are not
 // storage-only microbenchmarks and do not include WAN latency.
+var benchmarkWorkspaceSequence atomic.Uint64
+
 type sftpBenchmarkServer struct {
 	address string
 	config  *ssh.ClientConfig
@@ -153,6 +155,18 @@ func (s *sftpBenchmarkServer) client(b *testing.B) (*ssh.Client, *sftp.Client) {
 	return sshClient, client
 }
 
+func benchmarkWorkspace(b *testing.B, client *sftp.Client) string {
+	b.Helper()
+	name := fmt.Sprintf("benchmark-%d-%d", time.Now().UnixNano(), benchmarkWorkspaceSequence.Add(1))
+	if err := client.Mkdir(name); err != nil {
+		b.Fatalf("create isolated benchmark workspace %q: %v", name, err)
+	}
+	if err := client.Chdir(name); err != nil {
+		b.Fatalf("enter isolated benchmark workspace %q: %v", name, err)
+	}
+	return name
+}
+
 func benchmarkPayload(size int) []byte {
 	payload := make([]byte, size)
 	for i := range payload { payload[i] = byte((i*31 + 17) % 251) }
@@ -168,6 +182,7 @@ func BenchmarkSFTPTransfer(b *testing.B) {
 			server := startSFTPBenchmarkServer(b)
 			sshClient, client := server.client(b)
 			defer sshClient.Close(); defer client.Close()
+			benchmarkWorkspace(b, client)
 			b.SetBytes(int64(len(payload))); b.ReportAllocs(); b.ResetTimer()
 			for i:=0;i<b.N;i++ {
 				file,err:=client.Create("upload.bin"); if err!=nil { b.Fatal(err) }
@@ -179,6 +194,7 @@ func BenchmarkSFTPTransfer(b *testing.B) {
 			server := startSFTPBenchmarkServer(b)
 			sshClient, client := server.client(b)
 			defer sshClient.Close(); defer client.Close()
+			benchmarkWorkspace(b, client)
 			file,err:=client.Create("download.bin");if err!=nil{b.Fatal(err)}
 			if _,err:=io.Copy(file,bytes.NewReader(payload));err!=nil{b.Fatal(err)}
 			if err:=file.Close();err!=nil{b.Fatal(err)}
@@ -196,7 +212,8 @@ func BenchmarkSFTPMetadata(b *testing.B) {
 	server:=startSFTPBenchmarkServer(b)
 	sshClient,client:=server.client(b)
 	defer sshClient.Close();defer client.Close()
-	if err:=client.Mkdir("directory");err!=nil{b.Fatal(err)}
+	benchmarkWorkspace(b, client)
+	if err:=client.Mkdir("directory");err!=nil{b.Fatalf("create metadata directory: %v",err)}
 	b.ReportAllocs();b.ResetTimer()
 	for i:=0;i<b.N;i++{
 		name:=fmt.Sprintf("directory/item-%d",i)
@@ -213,6 +230,7 @@ func BenchmarkSFTPRandomOffsetWrite(b *testing.B) {
 	server:=startSFTPBenchmarkServer(b)
 	sshClient,client:=server.client(b)
 	defer sshClient.Close();defer client.Close()
+	benchmarkWorkspace(b, client)
 	payload:=benchmarkPayload(1<<20)
 	file,err:=client.Create("random.bin");if err!=nil{b.Fatal(err)}
 	if _,err:=io.Copy(file,bytes.NewReader(payload));err!=nil{b.Fatal(err)}
@@ -231,6 +249,7 @@ func BenchmarkSFTPAppend(b *testing.B) {
 	server:=startSFTPBenchmarkServer(b)
 	sshClient,client:=server.client(b)
 	defer sshClient.Close();defer client.Close()
+	benchmarkWorkspace(b, client)
 	file,err:=client.Create("append.log");if err!=nil{b.Fatal(err)}
 	if err:=file.Close();err!=nil{b.Fatal(err)}
 	record:=[]byte("append-record-0123456789\n")
@@ -245,13 +264,15 @@ func BenchmarkSFTPAppend(b *testing.B) {
 func BenchmarkSFTPConcurrentUpload(b *testing.B) {
 	server:=startSFTPBenchmarkServer(b)
 	payload:=benchmarkPayload(64<<10)
-	if err:=func()error{sshClient,client:=server.client(b);defer sshClient.Close();defer client.Close();return client.Mkdir("parallel")}();err!=nil{b.Fatal(err)}
+	workspace := ""
+	if err:=func()error{sshClient,client:=server.client(b);defer sshClient.Close();defer client.Close();workspace=benchmarkWorkspace(b, client);return client.Mkdir("parallel")}();err!=nil{b.Fatal(err)}
 	var sequence atomic.Uint64
 	b.SetBytes(int64(len(payload)));b.ReportAllocs();b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB){
 		sshClient,client,err:=dialSFTPBenchmarkClient(server)
 		if err!=nil{b.Errorf("dial benchmark client: %v",err);return}
 		defer sshClient.Close();defer client.Close()
+		if err := client.Chdir(workspace); err != nil { b.Errorf("enter concurrent benchmark workspace %q: %v", workspace, err); return }
 		for pb.Next(){
 			name:=fmt.Sprintf("parallel/item-%d",sequence.Add(1))
 			file,err:=client.Create(name);if err!=nil{b.Errorf("create: %v",err);return}
