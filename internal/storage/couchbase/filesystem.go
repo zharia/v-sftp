@@ -380,7 +380,7 @@ func(w *Writer) Truncate(size int64)error{
 		last:=size/chunkSize;within:=size%chunkSize
 		keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++}
 		if keep<len(w.chunks){w.chunks=w.chunks[:keep]}
-		for idx:=range w.dirty{if idx>=keep{delete(w.dirty,idx)}}
+		for idx:=range w.dirty{if idx>=int64(keep){delete(w.dirty,idx)}}
 	}else if need:=int((size+chunkSize-1)/chunkSize);need>len(w.chunks){w.chunks=append(w.chunks,make([]json.RawMessage,need-len(w.chunks))...)}
 	w.size=size;return nil
 }
@@ -392,7 +392,7 @@ func(w *Writer) SetMetadata(u storage.MetadataUpdate)error{
 }
 func(w *Writer) truncateLocked(size int64)error{
 	if size<0{return os.ErrInvalid};if size==w.size{return nil}
-	if size<w.size{last:=size/chunkSize;within:=size%chunkSize;keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++};if keep<len(w.chunks){w.chunks=w.chunks[:keep]};for i:=range w.dirty{if i>=keep{delete(w.dirty,i)}}}else if need:=int((size+chunkSize-1)/chunkSize);need>len(w.chunks){w.chunks=append(w.chunks,make([]json.RawMessage,need-len(w.chunks))...)}
+	if size<w.size{last:=size/chunkSize;within:=size%chunkSize;keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++};if keep<len(w.chunks){w.chunks=w.chunks[:keep]};for i:=range w.dirty{if i>=int64(keep){delete(w.dirty,i)}}}else if need:=int((size+chunkSize-1)/chunkSize);need>len(w.chunks){w.chunks=append(w.chunks,make([]json.RawMessage,need-len(w.chunks))...)}
 	w.size=size;return nil
 }
 func(w *Writer) State()storage.WriterState{
@@ -417,6 +417,8 @@ func(w *Writer) Close()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
 	err:=w.fs.engine.transact(func()error{
 		var current *node
+		var ok bool
+		var e error
 		nodeDocID:=w.fs.nodeID(w.nodeID)
 		targetParentID,targetName:=w.parentID,w.name
 		if !w.newFile{
