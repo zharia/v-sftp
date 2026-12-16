@@ -1,0 +1,181 @@
+//go:build linux && cgo
+
+package couchbase
+
+/*
+#cgo LDFLAGS: -lcblite
+#include <stdlib.h>
+#include "native.h"
+*/
+import "C"
+
+import (
+	"errors"
+	"fmt"
+	"runtime"
+	"unsafe"
+)
+
+type Database struct {
+	handle *C.vs_cbl_db
+}
+
+type Reader struct {
+	handle *C.vs_cbl_reader
+}
+
+func nativeError(buf *[1024]C.char) error {
+	message := C.GoString(&buf[0])
+	if message == "" {
+		message = "unknown Couchbase Lite C API failure"
+	}
+	return errors.New(message)
+}
+
+func Open(directory, name string) (*Database, error) {
+	dir := C.CString(directory)
+	dbName := C.CString(name)
+	defer C.free(unsafe.Pointer(dir))
+	defer C.free(unsafe.Pointer(dbName))
+	var handle *C.vs_cbl_db
+	var message [1024]C.char
+	if C.vs_cbl_open(dir, dbName, &handle, &message[0], C.size_t(len(message))) != 0 {
+		return nil, nativeError(&message)
+	}
+	return &Database{handle: handle}, nil
+}
+
+func (db *Database) Close() error {
+	if db == nil || db.handle == nil {
+		return nil
+	}
+	var message [1024]C.char
+	rc := C.vs_cbl_close(db.handle, &message[0], C.size_t(len(message)))
+	db.handle = nil
+	if rc != 0 {
+		return nativeError(&message)
+	}
+	return nil
+}
+
+func (db *Database) Begin() error {
+	var message [1024]C.char
+	if C.vs_cbl_begin(db.handle, &message[0], C.size_t(len(message))) != 0 {
+		return nativeError(&message)
+	}
+	return nil
+}
+
+func (db *Database) End(commit bool) error {
+	var message [1024]C.char
+	flag := C.int(0)
+	if commit {
+		flag = 1
+	}
+	if C.vs_cbl_end(db.handle, flag, &message[0], C.size_t(len(message))) != 0 {
+		return nativeError(&message)
+	}
+	return nil
+}
+
+func (db *Database) GetJSON(id string) ([]byte, bool, error) {
+	cid := C.CString(id)
+	defer C.free(unsafe.Pointer(cid))
+	var output *C.char
+	var outputLen C.size_t
+	var message [1024]C.char
+	rc := C.vs_cbl_get_json(db.handle, cid, &output, &outputLen, &message[0], C.size_t(len(message)))
+	if rc == 1 {
+		return nil, false, nil
+	}
+	if rc != 0 {
+		return nil, false, nativeError(&message)
+	}
+	defer C.vs_cbl_free(unsafe.Pointer(output))
+	return C.GoBytes(unsafe.Pointer(output), C.int(outputLen)), true, nil
+}
+
+func (db *Database) PutJSON(id string, body []byte) error {
+	cid := C.CString(id)
+	defer C.free(unsafe.Pointer(cid))
+	var ptr *C.char
+	if len(body) > 0 {
+		ptr = (*C.char)(unsafe.Pointer(&body[0]))
+	}
+	var message [1024]C.char
+	if C.vs_cbl_put_json(db.handle, cid, ptr, C.size_t(len(body)), &message[0], C.size_t(len(message))) != 0 {
+		return nativeError(&message)
+	}
+	runtime.KeepAlive(body)
+	return nil
+}
+
+func (db *Database) Delete(id string) (bool, error) {
+	cid := C.CString(id)
+	defer C.free(unsafe.Pointer(cid))
+	var message [1024]C.char
+	rc := C.vs_cbl_delete(db.handle, cid, &message[0], C.size_t(len(message)))
+	if rc == 1 {
+		return false, nil
+	}
+	if rc != 0 {
+		return false, nativeError(&message)
+	}
+	return true, nil
+}
+
+func (db *Database) CreateBlob(data []byte) ([]byte, error) {
+	var ptr unsafe.Pointer
+	if len(data) > 0 {
+		ptr = unsafe.Pointer(&data[0])
+	}
+	var output *C.char
+	var outputLen C.size_t
+	var message [1024]C.char
+	if C.vs_cbl_blob_create(db.handle, ptr, C.size_t(len(data)), &output, &outputLen, &message[0], C.size_t(len(message))) != 0 {
+		return nil, nativeError(&message)
+	}
+	defer C.vs_cbl_free(unsafe.Pointer(output))
+	runtime.KeepAlive(data)
+	return C.GoBytes(unsafe.Pointer(output), C.int(outputLen)), nil
+}
+
+func (db *Database) OpenReader(id string) (*Reader, []byte, bool, error) {
+	cid := C.CString(id)
+	defer C.free(unsafe.Pointer(cid))
+	var handle *C.vs_cbl_reader
+	var output *C.char
+	var outputLen C.size_t
+	var message [1024]C.char
+	rc := C.vs_cbl_reader_open(db.handle, cid, &handle, &output, &outputLen, &message[0], C.size_t(len(message)))
+	if rc == 1 {
+		return nil, nil, false, nil
+	}
+	if rc != 0 {
+		return nil, nil, false, nativeError(&message)
+	}
+	defer C.vs_cbl_free(unsafe.Pointer(output))
+	return &Reader{handle: handle}, C.GoBytes(unsafe.Pointer(output), C.int(outputLen)), true, nil
+}
+
+func (r *Reader) ReadChunk(index, offset uint64, dst []byte) (int, error) {
+	var ptr unsafe.Pointer
+	if len(dst) > 0 {
+		ptr = unsafe.Pointer(&dst[0])
+	}
+	var message [1024]C.char
+	n := C.vs_cbl_reader_read(r.handle, C.uint64_t(index), C.uint64_t(offset), ptr, C.size_t(len(dst)), &message[0], C.size_t(len(message)))
+	runtime.KeepAlive(dst)
+	if n < 0 {
+		return 0, fmt.Errorf("read Couchbase Lite blob chunk: %w", nativeError(&message))
+	}
+	return int(n), nil
+}
+
+func (r *Reader) Close() {
+	if r == nil || r.handle == nil {
+		return
+	}
+	C.vs_cbl_reader_close(r.handle)
+	r.handle = nil
+}
