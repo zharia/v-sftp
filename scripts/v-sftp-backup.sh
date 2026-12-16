@@ -46,12 +46,6 @@ mkdir -p "$ARCHIVE_PARENT"
 ARCHIVE_PARENT=$(realpath -e "$ARCHIVE_PARENT")
 ARCHIVE="$ARCHIVE_PARENT/$(basename "$ARCHIVE")"
 case "$ARCHIVE/" in "$DATA_DIR/"*) echo "backup archive must be outside the live data directory" >&2; exit 1;; esac
-[[ -d "$STORAGE_DB_DIR" ]] || { echo "Couchbase Lite directory does not exist: $STORAGE_DB_DIR" >&2; exit 1; }
-DB_NAME=${STORAGE_DB_NAME:-v-sftp}
-[[ -d "$STORAGE_DB_DIR/$DB_NAME.cblite2" ]] || { echo "Couchbase Lite database does not exist: $STORAGE_DB_DIR/$DB_NAME.cblite2" >&2; exit 1; }
-HOST_KEY_PATH=${HOST_KEY_PATH:-$DATA_DIR/host_key}
-[[ -s "$HOST_KEY_PATH" ]] || { echo "SSH host key does not exist: $HOST_KEY_PATH" >&2; exit 1; }
-
 LOCK_FILE="$STORAGE_DB_DIR/.v-sftp-process.lock"
 exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
