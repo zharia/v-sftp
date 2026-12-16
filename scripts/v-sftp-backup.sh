@@ -34,7 +34,7 @@ if ! flock -n 9; then
 fi
 
 tmp=$(mktemp "$ARCHIVE.tmp.XXXXXX")
-sum_tmp="$tmp.sha256"
+sum_tmp="$ARCHIVE.sha256.tmp.$"
 cleanup() { rm -f "$tmp" "$sum_tmp"; }
 trap cleanup EXIT
 
@@ -42,11 +42,11 @@ trap cleanup EXIT
 # The process lock fences server and FUSE owners for the entire archive operation.
 tar --create --gzip --file="$tmp" --directory="$DATA_DIR" --numeric-owner --acls --xattrs .
 tar --list --gzip --file="$tmp" >/dev/null
+mv -f "$tmp" "$ARCHIVE"
 (
   cd "$ARCHIVE_PARENT"
-  sha256sum "$(basename "$tmp")" > "$sum_tmp"
-)
-mv -f "$tmp" "$ARCHIVE"
+  sha256sum "$(basename "$ARCHIVE")"
+) > "$sum_tmp"
 mv -f "$sum_tmp" "$ARCHIVE.sha256"
 trap - EXIT
 echo "Backup created: $ARCHIVE"
