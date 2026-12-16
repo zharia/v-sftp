@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestInspectStorageDatabaseReportsIntegrityAndMetrics(t *testing.T) {
+func TestInspectStorageReportsCouchbaseAndAccountDatabaseStatus(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("DB_TYPE", "sqlite")
 	t.Setenv("DB_DSN", filepath.Join(dir, "storage.db"))
