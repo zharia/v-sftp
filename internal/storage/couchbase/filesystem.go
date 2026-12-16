@@ -321,8 +321,8 @@ func (f *Filesystem) SetMetadata(ctx context.Context,name string,update storage.
 		n,e:=f.resolve(name);if e!=nil{return e}
 		if update.Mode!=nil{n.Mode=uint32(update.Mode.Perm())}
 		if update.UID!=nil{n.UID=*update.UID};if update.GID!=nil{n.GID=*update.GID}
-		if update.ModTime!=nil{n.ModTime=update.ModTime.UnixNano()}
-		if update.AccessTime!=nil{n.AccessTime=update.AccessTime.UnixNano()}
+		if update.ModTime!=nil&&!update.ModTime.IsZero(){n.ModTime=update.ModTime.UnixNano()}
+		if update.AccessTime!=nil&&!update.AccessTime.IsZero(){n.AccessTime=update.AccessTime.UnixNano()}
 		n.ChangeTime=time.Now().UnixNano();n.Revision++
 		return f.put(f.nodeID(n.ID),n)
 	})
