@@ -29,17 +29,22 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 
 	mountpoint := t.TempDir()
 	root := &couchbaseFuseNode{store:store, name:"", perms:PermRead|PermList|PermWrite|PermDelete}
+	zeroTimeout := time.Duration(0)
 	server, err := fs.Mount(mountpoint, root, &fs.Options{
-		EntryTimeout: durationPtr(0),
-		AttrTimeout: durationPtr(0),
+		EntryTimeout: &zeroTimeout,
+		AttrTimeout: &zeroTimeout,
 		MountOptions: fuse.MountOptions{FsName:"v-sftp-acceptance", Name:"v-sftp Couchbase Lite acceptance"},
 	})
 	if err != nil { t.Fatalf("mount Couchbase Lite FUSE filesystem: %v", err) }
 	wait := make(chan struct{})
 	go func(){ server.Wait(); close(wait) }()
+	firstServer := server
+	firstMounted := true
 	defer func(){
-		if err := server.Unmount(); err != nil { t.Errorf("unmount FUSE filesystem: %v", err) }
-		select { case <-wait: case <-time.After(5*time.Second): t.Error("FUSE server did not stop after unmount") }
+		if firstMounted {
+			if err := firstServer.Unmount(); err != nil { t.Errorf("unmount FUSE filesystem: %v", err) }
+			select { case <-wait: case <-time.After(5*time.Second): t.Error("FUSE server did not stop after unmount") }
+		}
 	}()
 
 	dir := filepath.Join(mountpoint, "資料")
@@ -81,7 +86,8 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 	// The same database must contain the node mutations performed by the
 	// mounted filesystem and remain readable after the mount is restarted.
 	if err := server.Unmount(); err != nil { t.Fatalf("unmount before restart: %v", err) }
-	<-wait
+	firstMounted = false
+	select { case <-wait: case <-time.After(5*time.Second): t.Fatal("FUSE server did not stop before restart") }
 	root = &couchbaseFuseNode{store:store, name:"", perms:PermRead|PermList|PermWrite|PermDelete}
 	server, err = fs.Mount(mountpoint, root, &fs.Options{MountOptions:fuse.MountOptions{FsName:"v-sftp-acceptance-restart"}})
 	if err != nil { t.Fatalf("remount Couchbase Lite FUSE filesystem: %v", err) }
@@ -91,4 +97,3 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 	select { case <-restarted: case <-time.After(5*time.Second): t.Fatal("restarted FUSE server did not stop") }
 }
 
-func durationPtr(d time.Duration) *time.Duration { return &d }
