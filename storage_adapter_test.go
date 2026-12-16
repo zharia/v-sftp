@@ -12,7 +12,7 @@ func TestSQLStorageAdapterReadReturnsMetadataFromOpenedRow(t *testing.T) {
 	writer, err := dbfs.writeMode("snapshot/file.bin", 0600)
 	if err != nil { t.Fatal(err) }
 	if _, err := writer.WriteAt([]byte("original"), 0); err != nil { t.Fatal(err) }
-	if err := writer.(*dbWriter).Close(); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
 
 	adapter := &sqlFilesystemAdapter{backend:dbfs}
 	reader, err := adapter.Read(t.Context(), "snapshot/file.bin")
@@ -35,7 +35,7 @@ func TestSQLStorageAdapterReadReturnsMetadataFromOpenedRow(t *testing.T) {
 	replacement, err := dbfs.writeMode("snapshot/file.bin", 0644)
 	if err != nil { t.Fatal(err) }
 	if _, err := replacement.WriteAt([]byte("replacement payload"), 0); err != nil { t.Fatal(err) }
-	if err := replacement.(*dbWriter).Close(); err != nil { t.Fatal(err) }
+	if err := replacement.Close(); err != nil { t.Fatal(err) }
 
 	next, err := adapter.Read(t.Context(), "snapshot/file.bin")
 	if err != nil { t.Fatal(err) }
