@@ -30,7 +30,7 @@ func testSFTPFilesystem(t *testing.T) storage.Filesystem {
 func startSFTPProtocolPair(t *testing.T, handler *SftpHandler) *sftp.Client {
 	t.Helper()
 	clientConn,serverConn:=net.Pipe()
-	server:=sftp.NewRequestServer(serverConn,sftp.Handlers{FileGet:handler,FilePut:handler,FileCmd:handler,FileList:handler})
+	server:=sftp.NewRequestServer(&abortOnDisconnectConn{ReadWriteCloser:serverConn,handler:handler},sftp.Handlers{FileGet:handler,FilePut:handler,FileCmd:handler,FileList:handler})
 	done:=make(chan error,1)
 	go func(){err:=server.Serve();_ = server.Close();done<-err}()
 	client,err:=sftp.NewClientPipe(clientConn,clientConn)
