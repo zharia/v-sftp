@@ -227,3 +227,79 @@ func TestLargeSparseFileDoesNotAllocateIntermediateChunks(t *testing.T) {
 	if !bytes.Equal(got, want) { t.Fatalf("sparse tail=%v want=%v", got, want) }
 }
 
+func TestAbortNeverPublishesStagedContent(t *testing.T) {
+	engine, err := Open(t.TempDir(), "abort-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(35)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	created, err := fs.BeginWrite(ctx, "new.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := created.WriteAt([]byte("must not publish"), 0); err != nil { t.Fatal(err) }
+	if err := created.Sync(); err != nil { t.Fatal(err) }
+	if err := created.Abort(); err != nil { t.Fatal(err) }
+	if _, err := fs.Stat(ctx, "new.bin"); !os.IsNotExist(err) { t.Fatalf("aborted create became visible: %v", err) }
+
+	initial, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := initial.WriteAt([]byte("published"), 0); err != nil { t.Fatal(err) }
+	if err := initial.Close(); err != nil { t.Fatal(err) }
+	replacement, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{PreserveExisting:true})
+	if err != nil { t.Fatal(err) }
+	if _, err := replacement.WriteAt([]byte("must not replace"), 0); err != nil { t.Fatal(err) }
+	if err := replacement.Sync(); err != nil { t.Fatal(err) }
+	if err := replacement.Abort(); err != nil { t.Fatal(err) }
+
+	reader, err := fs.Read(ctx, "existing.bin")
+	if err != nil { t.Fatal(err) }
+	defer reader.Close()
+	got := make([]byte, len("published"))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read after abort: n=%d err=%v", n, err) }
+	if string(got) != "published" { t.Fatalf("abort replaced published file: %q", got) }
+}
+
+func TestExpiredReplacementRecoveryAfterEngineRestart(t *testing.T) {
+	dir := t.TempDir()
+	engine, err := Open(dir, "restart-recovery-test")
+	if err != nil { t.Fatal(err) }
+	ctx := context.Background()
+	fs := engine.ForUser(36)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	initial, err := fs.BeginWrite(ctx, "restart.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := initial.WriteAt([]byte("durable old version"), 0); err != nil { t.Fatal(err) }
+	if err := initial.Close(); err != nil { t.Fatal(err) }
+
+	writer, err := fs.BeginWrite(ctx, "restart.bin", storage.WriteOptions{PreserveExisting:true})
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("unpublished new version"), 0); err != nil { t.Fatal(err) }
+	if err := writer.Sync(); err != nil { t.Fatal(err) }
+	nodeID, err := fs.resolve("restart.bin")
+	if err != nil { t.Fatal(err) }
+	nodeID.Writer.Expires = time.Now().Add(-time.Minute).UnixNano()
+	if err := fs.put(fs.docID(nodeID.ID), nodeID); err != nil { t.Fatal(err) }
+
+	if writer.baseReader != nil { writer.baseReader.Close(); writer.baseReader = nil }
+	if writer.stageReader != nil { writer.stageReader.Close(); writer.stageReader = nil }
+	if err := engine.Close(); err != nil { t.Fatal(err) }
+
+	reopened, err := Open(dir, "restart-recovery-test")
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	recovered := reopened.ForUser(36)
+	if err := recovered.Recover(ctx); err != nil { t.Fatal(err) }
+	reader, err := recovered.Read(ctx, "restart.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len("durable old version"))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read after restart recovery: n=%d err=%v", n, err) }
+	_ = reader.Close()
+	if string(got) != "durable old version" { t.Fatalf("restart recovery exposed staged bytes: %q", got) }
+
+	next, err := recovered.BeginWrite(ctx, "restart.bin", storage.WriteOptions{PreserveExisting:true})
+	if err != nil { t.Fatalf("restart recovery left writer lease: %v", err) }
+	if err := next.Abort(); err != nil { t.Fatal(err) }
+}
+
