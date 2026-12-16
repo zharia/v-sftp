@@ -177,7 +177,6 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 	if err:=ctx.Err();err!=nil{return err}
 	return f.engine.transact(func()error{
 		root,ok,err:=f.get(f.rootID());if err!=nil{return err};if !ok{return os.ErrNotExist}
-		now:=time.Now().UnixNano()
 		var walk func(*node)error
 		walk=func(n *node)error{
 			changed:=false

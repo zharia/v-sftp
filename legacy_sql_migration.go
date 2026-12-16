@@ -121,7 +121,7 @@ func migrateLegacySQLFilesystem(ctx context.Context,store *UserStore,engine *cbl
 			for offset:=int64(0);offset<size;{
 				want:=int64(len(buffer));if size-offset<want{want=size-offset}
 				n,readErr:=source.ReadAt(buffer[:want],offset)
-				if n>0{written,writeErr:=writer.WriteAt(buffer[:n],offset);if writeErr!=nil||written!=n{_ = writer.Abort();rows.Close();if writeErr==nil{writeErr=io.ErrShortWrite};return fmt.Errorf("write Couchbase import for %s: %w",row.name,writeErr)};offset+=int64(n)}
+				if n>0{written,writeErr:=writer.WriteAt(buffer[:n],offset);if writeErr!=nil||written!=n{_ = writer.Abort();rows.Close();if writeErr==nil{writeErr=io.ErrShortWrite};return fmt.Errorf("write Couchbase import for %s: %w",row.name,writeErr)};offset+=int64(n);if err:=writer.Sync();err!=nil{_ = writer.Abort();rows.Close();return fmt.Errorf("sync Couchbase import for %s: %w",row.name,err)}}
 				if readErr!=nil&&!errors.Is(readErr,io.EOF){_ = writer.Abort();rows.Close();return fmt.Errorf("read legacy file %s: %w",row.name,readErr)}
 				if n==0&&offset<size{_ = writer.Abort();rows.Close();return fmt.Errorf("legacy file %s ended at %d of %d bytes",row.name,offset,size)}
 			}
