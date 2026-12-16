@@ -80,3 +80,53 @@ The contract intentionally has no `database/sql`, SQL statement, transaction, ro
 ## Acceptance
 
 The workstream is complete when protocol-facing SFTP/FUSE code has no dependency on SQL or a concrete database filesystem, the existing SQL implementation passes the common contract tests, durability and failure semantics are explicit, and current correctness benchmarks pass.
+
+
+## Detailed call-site audit (16 December 2026)
+
+The first interface draft is a domain starting point, not yet the final adapter boundary. The protocol and FUSE call sites reveal additional semantics that must be represented deliberately.
+
+### SFTP requirements
+
+`SftpHandler` currently calls concrete methods for read, write, stat, list, mkdir, remove, rename and setstat. Its open flags distinguish create, exclusive-create, truncate, preserve-existing and append. Append is not simply a generic random write: the current adapter serialises it through the writer's append operation.
+
+Path cleaning and SFTP attribute decoding currently happen in or adjacent to the SQL implementation. These must be moved to application-level path/attribute handling. The storage interface should receive validated, canonical paths and typed metadata updates.
+
+### FUSE requirements
+
+`databaseFuseNode` and `databaseFuseHandle` also depend directly on `databaseFileSystem` and `dbWriter`. The required behaviour includes:
+
+- Lookup and directory enumeration.
+- Kernel-visible metadata and permission checks.
+- Read-only handles and writable random-access handles.
+- Read-your-writes for an open writable handle.
+- Truncate and attribute updates against an open writer.
+- Explicit flush/fsync.
+- Commit on release.
+- Exclusive create.
+- Rename of an open file, including rebinding the writer to the new namespace path.
+- Rename replacement semantics.
+- A pending writer visible to getattr before the new file is committed.
+
+These are filesystem application semantics, not SQLite semantics. The eventual adapter must provide them without exposing `*sql.DB`, SQL rows or engine transactions.
+
+### Corrections to the initial draft
+
+- `Metadata.ID` must be a stable backend-independent node identity, not a path. The current SQL schema's numeric IDs need a lossless mapping; a path must not be substituted as an identity.
+- `Read` must return metadata and a reader from one consistent view. The first adapter's separate read/stat calls can race with rename or replacement.
+- The adapter must preserve the full metadata that the backend actually stores. It must not fabricate UID/GID, access time or change time from modification time.
+- `Writer.Close` is the commit boundary, but the interface must separately describe flush/fsync and abort semantics.
+- Open-writer rename/rebind must be an explicit filesystem operation. A generic SQL adapter must not silently omit the current writer registry behaviour.
+- Exclusive creation must be atomic with namespace reservation. A prior stat followed by create is not sufficient.
+- Context cancellation must be propagated to blocking backend operations where supported, not merely checked once before a non-context operation.
+- Account identity remains a scope supplied by the application; account/authentication SQL stays outside the filesystem data-plane adapter for the initial implementation.
+
+### Revised implementation order
+
+1. Finalise domain semantics from both SFTP and FUSE call sites.
+2. Refactor the SQL implementation into an internal backend implementing those semantics, preserving existing transaction and lease behaviour.
+3. Move SFTP and FUSE callers to the application contract.
+4. Add shared contract tests, including open-writer rename, exclusive create races, read-your-writes and crash/durability semantics.
+5. Verify no SQL types or statements escape into protocol/FUSE packages.
+6. Run core CI and the unchanged OpenSSH comparison.
+7. Implement SlateDB only after the compatibility adapter passes the same contract tests.
