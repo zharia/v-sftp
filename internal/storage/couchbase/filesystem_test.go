@@ -966,6 +966,33 @@ func TestEngineCloseAbortsActiveWriterConnections(t *testing.T) {
 	if err:=reopened.Close();err!=nil{t.Fatal(err)}
 }
 
+func TestIndependentWriterConnectionsCommitConcurrently(t *testing.T) {
+	engine,err:=Open(t.TempDir(),"independent-writer-connections");if err!=nil{t.Fatal(err)};defer engine.Close()
+	ctx:=context.Background();fs:=engine.ForUser(72);if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
+	const writersCount=4
+	writers:=make([]*Writer,writersCount)
+	for i:=0;i<writersCount;i++{
+		writer,err:=fs.BeginWrite(ctx,fmt.Sprintf("parallel-%d.bin",i),storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
+		writers[i]=writer.(*Writer)
+		for j:=0;j<i;j++{if writers[i].db==writers[j].db{t.Fatal("writers share a Couchbase Lite database handle")}}
+	}
+	payloads:=make([][]byte,writersCount)
+	var wg sync.WaitGroup
+	errs:=make(chan error,writersCount)
+	for i,writer:=range writers{
+		payloads[i]=bytes.Repeat([]byte{byte(i+1)},256*1024)
+		wg.Add(1)
+		go func(i int,writer *Writer){defer wg.Done();if n,err:=writer.WriteAt(payloads[i],0);err!=nil{errs<-err;return}else if n!=len(payloads[i]){errs<-io.ErrShortWrite;return};if err:=writer.Close();err!=nil{errs<-err}}(i,writer)
+	}
+	wg.Wait();close(errs);for err:=range errs{t.Fatal(err)}
+	for i,want:=range payloads{
+		reader,err:=fs.Read(ctx,fmt.Sprintf("parallel-%d.bin",i));if err!=nil{t.Fatal(err)}
+		got:=make([]byte,len(want));if n,err:=reader.ReadAt(got,0);err!=nil||n!=len(got){t.Fatalf("parallel file %d read: n=%d err=%v",i,n,err)}
+		if !bytes.Equal(got,want){t.Fatalf("parallel file %d content mismatch",i)}
+		_ = reader.Close()
+	}
+}
+
 func TestSequentialWriteCoalescesAdjacentChunksIntoOneBlob(t *testing.T) {
 	engine, err := Open(t.TempDir(), "coalesced-write-test")
 	if err != nil { t.Fatal(err) }
