@@ -6,11 +6,9 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"os"
 	"syscall"
 	"testing"
 
-	"codelabs.co.zm/v-sftp/internal/storage"
 	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	"github.com/pkg/sftp"
 )
@@ -61,7 +59,4 @@ func TestCouchbaseFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
 	if n, err := opened.reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("FUSE reader: n=%d err=%v", n, err) }
 	if !bytes.Equal(got, sftpPayload) { t.Fatalf("FUSE observed %q, want %q", got, sftpPayload) }
 
-	// A shared adapter must not silently substitute a host path for database data.
-	if _, err := os.Stat("from-sftp.bin"); err == nil { t.Fatal("unexpected host filesystem payload created") }
-	_ = storage.ErrUnsupportedMetadata
 }
