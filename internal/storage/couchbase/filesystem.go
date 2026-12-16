@@ -32,6 +32,7 @@ type Engine struct {
 	processLock func() error
 	mu sync.Mutex
 	closed bool
+	writers map[string]struct{}
 }
 
 type Filesystem struct {
@@ -157,7 +158,7 @@ func Open(directory, databaseName string) (*Engine, error) {
 		_ = release()
 		return nil, err
 	}
-	return &Engine{db: db, processLock: release}, nil
+	return &Engine{db: db, processLock: release, writers: make(map[string]struct{})}, nil
 }
 
 func (e *Engine) ForUser(userID int) *Filesystem {
@@ -173,6 +174,7 @@ func (e *Engine) Close() error {
 	defer e.mu.Unlock()
 	if e.closed { return nil }
 	e.closed = true
+	for key := range e.writers { delete(e.writers, key) }
 	dbErr := e.db.Close()
 	var lockErr error
 	if e.processLock != nil {
@@ -182,6 +184,15 @@ func (e *Engine) Close() error {
 	if dbErr != nil && lockErr != nil { return fmt.Errorf("close Couchbase Lite: %v; release process lock: %w", dbErr, lockErr) }
 	if dbErr != nil { return dbErr }
 	return lockErr
+}
+
+func writerNodeKey(account, nodeID string) string { return "node:"+account+":"+nodeID }
+func writerNameKey(account, parentID, name string) string { return "name:"+account+":"+parentID+":"+name }
+
+func (e *Engine) releaseWriter(key string) {
+	e.mu.Lock()
+	delete(e.writers, key)
+	e.mu.Unlock()
 }
 
 func (e *Engine) transact(fn func() error) (err error) {
@@ -260,12 +271,15 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 			changed:=false
 			now := time.Now().UnixNano()
 			if n.Writer != nil && n.Writer.Expires <= now {
-				if _, deleteErr := f.engine.db.Delete(n.Writer.StageID); deleteErr != nil { return deleteErr }
-				n.Writer = nil
-				changed = true
+				if _, active := f.engine.writers[writerNodeKey(f.account,n.ID)]; !active {
+					if _, deleteErr := f.engine.db.Delete(n.Writer.StageID); deleteErr != nil { return deleteErr }
+					n.Writer = nil
+					changed = true
+				}
 			}
 			for name, reservation := range n.Reservations {
 				if reservation.Expires > now { continue }
+				if _, active := f.engine.writers[writerNameKey(f.account,n.ID,name)]; active { continue }
 				if _, deleteErr := f.engine.db.Delete(reservation.StageID); deleteErr != nil { return deleteErr }
 				delete(n.Reservations, name)
 				changed = true
@@ -470,45 +484,61 @@ func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 	if done<int64(len(p)){return int(done),io.EOF};return int(done),nil
 }
 
-func (f *Filesystem) BeginWrite(ctx context.Context,name string,options storage.WriteOptions)(storage.Writer,error){
-	if err:=ctx.Err();err!=nil{return nil,err}
-	writerID,err:=newID();if err!=nil{return nil,err}
-	var w *Writer
-	err=f.engine.transact(func()error{
-		parent,base,e:=f.parent(name);if e!=nil{return e}
-		nodeDocID:=parent.Children[base]
-		var current *node
-		if nodeDocID!="" {current,_,e=f.get(nodeDocID);if e!=nil{return e};if current.Directory{return errors.New("is a directory")}}
-		if options.Exclusive&&current!=nil{return os.ErrExist}
-		if reservation,ok:=parent.Reservations[base];ok{if reservation.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")};_,_=f.engine.db.Delete(reservation.StageID);delete(parent.Reservations,base)}
-		if current!=nil&&current.Writer!=nil{if current.Writer.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")};_,_=f.engine.db.Delete(current.Writer.StageID);current.Writer=nil}
-		stageID:=f.stageID(writerID);expires:=time.Now().Add(writerLease).UnixNano()
-		var baseReader *native.Reader
-		var chunks map[uint64]json.RawMessage
-		var extents []blobExtent
-		var size int64
-		var revision uint64
-		var mode, uid, gid uint32
-		var nodeID string
-		if current!=nil {
-			nodeID=current.ID;revision=current.Revision;mode=current.Mode;uid=current.UID;gid=current.GID
-			if options.PreserveExisting {chunks=make(map[uint64]json.RawMessage,len(current.Chunks));for index,ref:=range current.Chunks{chunks[index]=append(json.RawMessage(nil),ref...)};extents=append([]blobExtent(nil),current.Extents...);size=current.Size
-				baseReader,_,_,e=f.engine.db.OpenReader(nodeDocID);if e!=nil{return e}
-			} else {chunks=map[uint64]json.RawMessage{}}
-			current.Writer=&writerReservation{ID:writerID,Expires:expires,StageID:stageID}
-			if e=f.put(nodeDocID,current);e!=nil{if baseReader!=nil{baseReader.Close()};return e}
-		}else{
-			nodeID,e=newID();if e!=nil{return e};mode=uint32(options.Mode.Perm());chunks=map[uint64]json.RawMessage{}
-			if parent.Reservations==nil{parent.Reservations=map[string]writerReservation{}}
-			parent.Reservations[base]=writerReservation{ID:writerID,Expires:expires,StageID:stageID}
-			if e=f.put(f.docID(parent.ID),parent);e!=nil{return e}
+func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storage.WriteOptions) (storage.Writer, error) {
+	if err := ctx.Err(); err != nil { return nil, err }
+	id, err := newID()
+	if err != nil { return nil, err }
+
+	e := f.engine
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed { return nil, errors.New("Couchbase Lite engine is closed") }
+
+	parent, base, err := f.parent(name)
+	if err != nil { return nil, err }
+	var current *node
+	if currentID := parent.Children[base]; currentID != "" {
+		var found bool
+		current, found, err = f.get(currentID)
+		if err != nil { return nil, err }
+		if !found { return nil, os.ErrNotExist }
+		if current.Directory { return nil, errors.New("cannot open a directory for writing") }
+	}
+	if options.Exclusive && current != nil { return nil, os.ErrExist }
+
+	newFile := current == nil
+	leaseKey := writerNameKey(f.account, parent.ID, base)
+	if current != nil { leaseKey = writerNodeKey(f.account, current.ID) }
+	if _, exists := e.writers[leaseKey]; exists { return nil, errors.New("concurrent write conflict") }
+	if e.writers == nil { e.writers = make(map[string]struct{}) }
+	e.writers[leaseKey] = struct{}{}
+
+	nodeID := ""
+	mode, uid, gid := uint32(options.Mode.Perm()), options.UID, options.GID
+	var size int64
+	baseRevision := uint64(0)
+	chunks := make(map[uint64]json.RawMessage)
+	var extents []blobExtent
+	var baseReader *native.Reader
+	if current != nil {
+		nodeID = current.ID
+		baseRevision = current.Revision
+		mode, uid, gid = current.Mode, current.UID, current.GID
+		if options.PreserveExisting {
+			size = current.Size
+			for index, ref := range current.Chunks { chunks[index] = append(json.RawMessage(nil), ref...) }
+			extents = append([]blobExtent(nil), current.Extents...)
+			reader, _, exists, openErr := e.db.OpenReader(f.nodeID(current.ID))
+			if openErr != nil { delete(e.writers, leaseKey); return nil, openErr }
+			if !exists { delete(e.writers, leaseKey); return nil, os.ErrNotExist }
+			baseReader = reader
 		}
-		w=&Writer{fs:f,id:writerID,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:revision,mode:mode,size:size,chunks:chunks,extents:extents,dirty:map[int64][]byte{},baseReader:baseReader,appendOnly:options.Append,newFile:current==nil,uid:uid,gid:gid}
-		return nil
-	})
-	if err!=nil{return nil,err}
-	w.startLeaseHeartbeat()
-	return w,nil
+	} else {
+		nodeID = id
+	}
+	stageID := f.docID("stage:"+id)
+	w := &Writer{fs:f,id:id,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:baseRevision,mode:mode,uid:uid,gid:gid,size:size,chunks:chunks,extents:extents,dirty:make(map[int64][]byte),appendOnly:options.AppendOnly,newFile:newFile,baseReader:baseReader,leaseKey:leaseKey}
+	return w, nil
 }
 
 type Writer struct{
@@ -523,50 +553,9 @@ type Writer struct{
 	dirty map[int64][]byte
 	baseReader,stageReader *native.Reader
 	appendOnly,newFile,closed bool
-	stageValid bool
-	leaseStop chan struct{}
-	leaseDone chan struct{}
+	stageValid, stagePersisted bool
+	leaseKey string
 	modTime,accessTime time.Time
-}
-
-func(w *Writer) startLeaseHeartbeat() {
-	w.leaseStop=make(chan struct{})
-	w.leaseDone=make(chan struct{})
-	go func() {
-		defer close(w.leaseDone)
-		ticker:=time.NewTicker(writerLease/3)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-w.leaseStop: return
-			case <-ticker.C: _ = w.refreshLease()
-			}
-		}
-	}()
-}
-
-func(w *Writer) stopLeaseHeartbeat() {
-	if w.leaseStop==nil { return }
-	close(w.leaseStop)
-	<-w.leaseDone
-	w.leaseStop=nil
-	w.leaseDone=nil
-}
-
-func(w *Writer) refreshLease() error {
-	expires:=time.Now().Add(writerLease).UnixNano()
-	return w.fs.engine.transact(func() error {
-		if w.newFile {
-			parent,ok,err:=w.fs.get(w.fs.docID(w.parentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
-			reservation,found:=parent.Reservations[w.name];if !found||reservation.ID!=w.id{return errors.New("writer lease lost")}
-			reservation.Expires=expires;parent.Reservations[w.name]=reservation
-			return w.fs.put(w.fs.docID(parent.ID),parent)
-		}
-		current,ok,err:=w.fs.get(w.fs.nodeID(w.nodeID));if err!=nil{return err};if !ok{return os.ErrNotExist}
-		if current.Writer==nil||current.Writer.ID!=w.id{return errors.New("writer lease lost")}
-		current.Writer.Expires=expires
-		return w.fs.put(w.fs.nodeID(current.ID),current)
-	})
 }
 
 func(w *Writer) readChunk(index int64)([]byte,error){
@@ -705,27 +694,28 @@ func(w *Writer) flushDirtyChunksLocked()error{
 
 func(w *Writer) syncLocked()error{
 	if w.closed{return os.ErrClosed}
-	// A successful Sync already persisted the exact current writer snapshot.
-	// Repeated explicit Sync calls therefore need no additional stage write.
 	if w.stageValid{return nil}
-	expires := time.Now().Add(writerLease).UnixNano()
+	expires:=time.Now().Add(writerLease).UnixNano()
 	err:=w.fs.engine.transact(func()error{
-		if w.newFile {
-			parent, ok, err := w.fs.get(w.fs.docID(w.parentID)); if err != nil { return err }; if !ok { return os.ErrNotExist }
-			reservation, found := parent.Reservations[w.name]; if !found || reservation.ID != w.id { return errors.New("writer lease lost") }
-			reservation.Expires = expires; parent.Reservations[w.name] = reservation
-			if err := w.fs.put(w.fs.docID(parent.ID), parent); err != nil { return err }
-		} else {
-			current, ok, err := w.fs.get(w.fs.nodeID(w.nodeID)); if err != nil { return err }; if !ok { return os.ErrNotExist }
-			if current.Writer == nil || current.Writer.ID != w.id { return errors.New("writer lease lost") }
-			current.Writer.Expires = expires
-			if err := w.fs.put(w.fs.nodeID(current.ID), current); err != nil { return err }
+		if w.newFile{
+			parent,ok,err:=w.fs.get(w.fs.docID(w.parentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
+			if parent.Children[w.name]!=""{return os.ErrExist}
+			if parent.Reservations==nil{parent.Reservations=map[string]writerReservation{}}
+			parent.Reservations[w.name]=writerReservation{ID:w.id,StageID:w.stageID,Expires:expires}
+			if err:=w.fs.put(w.fs.docID(parent.ID),parent);err!=nil{return err}
+		}else{
+			current,ok,err:=w.fs.get(w.fs.nodeID(w.nodeID));if err!=nil{return err};if !ok{return os.ErrNotExist}
+			if current.Revision!=w.baseRevision{return errors.New("concurrent write conflict")}
+			current.Writer=&writerReservation{ID:w.id,StageID:w.stageID,Expires:expires}
+			if err:=w.fs.put(w.fs.nodeID(current.ID),current);err!=nil{return err}
 		}
-				if err:=w.flushDirtyChunksLocked();err!=nil{return err}
+		if err:=w.flushDirtyChunksLocked();err!=nil{return err}
 		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks,Extents:w.extents}
-		body,err:=json.Marshal(stage);if err!=nil{return err};return w.fs.engine.db.PutJSON(w.stageID,body)
+		body,err:=json.Marshal(stage);if err!=nil{return err}
+		return w.fs.engine.db.PutJSON(w.stageID,body)
 	})
 	if err!=nil{return err}
+	w.stagePersisted=true
 	var nextReader *native.Reader
 	err=w.fs.engine.read(func()error{
 		reader,_,ok,err:=w.fs.engine.db.OpenReader(w.stageID);if err!=nil{return err};if !ok{return os.ErrNotExist};nextReader=reader;return nil
@@ -744,21 +734,15 @@ func(w *Writer) publishInTransaction(flushDirty bool)error{
 	targetParentID,targetName:=w.parentID,w.name
 	if !w.newFile{
 		current,ok,e=w.fs.get(nodeDocID);if e!=nil{return e};if !ok{return os.ErrNotExist}
-		if current.Revision!=w.baseRevision||current.Writer==nil||current.Writer.ID!=w.id{return errors.New("concurrent write conflict")}
-		// Node identity survives rename; publish through its current namespace location.
+		if current.Revision!=w.baseRevision{return errors.New("concurrent write conflict")}
+		if w.stagePersisted&&(current.Writer==nil||current.Writer.ID!=w.id){return errors.New("writer stage lease lost")}
 		targetParentID,targetName=current.ParentID,current.Name
 	}
 	parent,ok,e:=w.fs.get(w.fs.docID(targetParentID));if e!=nil{return e};if !ok{return os.ErrNotExist}
-	if w.newFile {
-		reservation,found:=parent.Reservations[w.name]
-		if !found||reservation.ID!=w.id{return errors.New("concurrent write conflict")}
-		if reservation.TargetParentID!="" {targetParentID=reservation.TargetParentID;targetName=reservation.TargetName;parent,ok,e=w.fs.get(w.fs.docID(targetParentID));if e!=nil{return e};if !ok{return os.ErrNotExist}}
+	if w.newFile{
 		if parent.Children[targetName]!=""{return os.ErrExist}
-		if other,exists:=parent.Reservations[targetName];exists&&other.ID!=w.id&&other.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")}
+		if w.stagePersisted{reservation,found:=parent.Reservations[w.name];if !found||reservation.ID!=w.id{return errors.New("writer stage lease lost")}}
 	}
-	// Ordinary Close publishes directly. Only an explicit SFTP Sync needs a
-	// durable staging document; avoiding it removes one fullSync transaction
-	// and one document write from the normal upload path.
 	if flushDirty{if err:=w.flushDirtyChunksLocked();err!=nil{return err}}
 	now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
 	n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:targetParentID,Name:targetName,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks,Extents:w.extents}
@@ -766,15 +750,9 @@ func(w *Writer) publishInTransaction(flushDirty bool)error{
 	if !w.modTime.IsZero(){n.ModTime=w.modTime.UnixNano()}
 	if !w.accessTime.IsZero(){n.AccessTime=w.accessTime.UnixNano()}
 	if e=w.fs.put(nodeDocID,n);e!=nil{return e}
-	if w.newFile {
-		originalParent,found,lookupErr:=w.fs.get(w.fs.docID(w.parentID));if lookupErr!=nil{return lookupErr};if !found{return os.ErrNotExist}
-		delete(originalParent.Reservations,w.name)
+	if w.newFile{
 		delete(parent.Reservations,w.name)
 		parent.Children[targetName]=nodeDocID
-		parent.Revision++;parent.ChangeTime=now
-		if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}
-		if originalParent.ID!=parent.ID {originalParent.Revision++;originalParent.ChangeTime=now;if e=w.fs.put(w.fs.docID(originalParent.ID),originalParent);e!=nil{return e}}
-	} else {
 		parent.Revision++;parent.ChangeTime=now
 		if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}
 	}
@@ -785,15 +763,32 @@ func(w *Writer) Close()error{
 	flushDirty:=!w.stageValid
 	err:=w.fs.engine.transact(func()error{return w.publishInTransaction(flushDirty)})
 	if err!=nil{return err}
-	w.closed=true;w.stopLeaseHeartbeat();if w.baseReader!=nil{w.fs.engine.closeReader(w.baseReader)};if w.stageReader!=nil{w.fs.engine.closeReader(w.stageReader)};return nil
+	w.closed=true
+	if w.baseReader!=nil{w.fs.engine.closeReader(w.baseReader);w.baseReader=nil}
+	if w.stageReader!=nil{w.fs.engine.closeReader(w.stageReader);w.stageReader=nil}
+	w.fs.engine.releaseWriter(w.leaseKey)
+	return nil
 }
 func(w *Writer) Abort()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
-	err:=w.fs.engine.transact(func()error{
-		if w.newFile{parent,ok,e:=w.fs.get(w.fs.docID(w.parentID));if e!=nil{return e};if ok{if reservation,found:=parent.Reservations[w.name];found&&reservation.ID==w.id{delete(parent.Reservations,w.name);if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}}}}else{n,ok,e:=w.fs.get(w.fs.nodeID(w.nodeID));if e!=nil{return e};if ok&&n.Writer!=nil&&n.Writer.ID==w.id{n.Writer=nil;if e=w.fs.put(w.fs.nodeID(n.ID),n);e!=nil{return e}}}
-		_,e:=w.fs.engine.db.Delete(w.stageID);return e
-	})
-	if err!=nil{return err};w.closed=true;w.stopLeaseHeartbeat();if w.baseReader!=nil{w.fs.engine.closeReader(w.baseReader);w.baseReader=nil};if w.stageReader!=nil{w.fs.engine.closeReader(w.stageReader);w.stageReader=nil};return nil
+	if w.stagePersisted{
+		err:=w.fs.engine.transact(func()error{
+			if w.newFile{
+				parent,ok,e:=w.fs.get(w.fs.docID(w.parentID));if e!=nil{return e}
+				if ok{if reservation,found:=parent.Reservations[w.name];found&&reservation.ID==w.id{delete(parent.Reservations,w.name);if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}}}
+			}else{
+				current,ok,e:=w.fs.get(w.fs.nodeID(w.nodeID));if e!=nil{return e}
+				if ok&&current.Writer!=nil&&current.Writer.ID==w.id{current.Writer=nil;if e=w.fs.put(w.fs.nodeID(current.ID),current);e!=nil{return e}}
+			}
+			_,e:=w.fs.engine.db.Delete(w.stageID);return e
+		})
+		if err!=nil{return err}
+	}
+	w.closed=true
+	if w.baseReader!=nil{w.fs.engine.closeReader(w.baseReader);w.baseReader=nil}
+	if w.stageReader!=nil{w.fs.engine.closeReader(w.stageReader);w.stageReader=nil}
+	w.fs.engine.releaseWriter(w.leaseKey)
+	return nil
 }
 func(*Filesystem) DurabilityPolicy()string{return "Couchbase Lite C fullSync=true; transaction commit uses full synchronous durability on local stable media"}
 func(f *Filesystem) Close()error{return nil}
