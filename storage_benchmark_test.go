@@ -27,7 +27,7 @@ func newStorageBenchmark(b *testing.B) *storageBenchmark {
 
 func (s *storageBenchmark) prepareDir(name string) error {
 	if _, err := s.fs.Stat(context.Background(), name); err == nil { return nil } else if !os.IsNotExist(err) { return err }
-	return s.fs.Mkdir(testContext(), name, 0755)
+	return s.fs.Mkdir(context.Background(), name, 0755)
 }
 
 func (s *storageBenchmark) write(name string, payload []byte) error {
