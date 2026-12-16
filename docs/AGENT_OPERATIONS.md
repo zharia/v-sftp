@@ -56,9 +56,7 @@ v-sftp storage inspect
 v-sftp --json storage inspect
 ```
 
-The report includes the selected backend, database driver and connectivity, database latency, account count, filesystem-root availability, and integrity status. Where the database-backed virtual filesystem is selected, it also reports virtual-file count, logical payload bytes, staged chunk count, writer-lease count, expired-lease count and filesystem schema version.
-
-Metrics that cannot be measured for the selected backend are marked unavailable rather than inferred. PostgreSQL connectivity is not misrepresented as a physical integrity check. Inspection is read-only: it does not reclaim expired leases, remove staging data, delete files or repair storage.
+The report identifies Couchbase Lite as the filesystem engine and reports the SQL account database driver, connectivity, latency and account count. It does not report filesystem-root paths, virtual-file counts, payload sizes, blob counts or physical integrity metrics because those are not currently exposed by the Couchbase Lite adapter. Inspection is read-only: it does not reclaim expired writer stages, delete files or repair storage.
 
 ### Account administration
 
