@@ -749,7 +749,7 @@ func(w *Writer) syncLocked()error{
 	if err!=nil{return err}
 	w.stagePersisted=true
 	var nextReader *native.Reader
-	reader,_,ok,err:=w.db.OpenReader(w.stageID);if err!=nil{return err};if !ok{return os.ErrNotExist};nextReader:=reader
+	reader,_,ok,err:=w.db.OpenReader(w.stageID);if err!=nil{return err};if !ok{return os.ErrNotExist};nextReader=reader
 	if err!=nil{return err}
 	if w.stageReader!=nil{w.stageReader.Close()}
 	w.stageReader=nextReader
