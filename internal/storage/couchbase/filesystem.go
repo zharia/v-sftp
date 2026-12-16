@@ -825,7 +825,7 @@ func(w *Writer) Abort()error{
 	w.closed=true
 	if w.baseReader!=nil{w.fs.engine.closeReader(w.baseReader);w.baseReader=nil}
 	if w.stageReader!=nil{w.fs.engine.closeReader(w.stageReader);w.stageReader=nil}
-	w.fs.engine.releaseWriter(w.leaseKey)
+	w.fs.engine.releaseWriter(w)
 	return nil
 }
 func(*Filesystem) DurabilityPolicy()string{return "Couchbase Lite C fullSync=true; transaction commit uses full synchronous durability on local stable media"}
