@@ -1,0 +1,66 @@
+//go:build linux
+
+package main
+
+import (
+	"errors"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/hanwen/go-fuse/v2/fuse"
+)
+
+func validFuseName(name string) bool {
+	return name != "" && name != "." && name != ".." &&
+		path.Base(name) == name && !strings.ContainsAny(name, `/\\`) &&
+		!strings.ContainsRune(name, 0)
+}
+
+func fuseErr(err error) syscall.Errno {
+	switch {
+	case err == nil: return 0
+	case errors.Is(err, os.ErrNotExist): return syscall.ENOENT
+	case errors.Is(err, os.ErrPermission): return syscall.EACCES
+	case errors.Is(err, os.ErrExist): return syscall.EEXIST
+	case errors.Is(err, os.ErrInvalid): return syscall.EINVAL
+	case err.Error() == "directory not empty": return syscall.ENOTEMPTY
+	case err.Error() == "is a directory": return syscall.EISDIR
+	case err.Error() == "not a directory": return syscall.ENOTDIR
+	case err.Error() == "append conflict" || strings.Contains(strings.ToLower(err.Error()), "concurrent write conflict"): return syscall.EAGAIN
+	default: return syscall.EIO
+	}
+}
+
+func fuseMode(info os.FileInfo) uint32 {
+	mode := uint32(info.Mode().Perm())
+	if info.IsDir() { return mode | syscall.S_IFDIR }
+	return mode | syscall.S_IFREG
+}
+
+func populateFuseAttr(out *fuse.Attr, info os.FileInfo) {
+	modTime := info.ModTime()
+	out.Mode = fuseMode(info)
+	out.Size = uint64(info.Size())
+	out.Mtime = uint64(modTime.Unix())
+	out.Atime, out.Ctime = out.Mtime, out.Mtime
+	out.Uid, out.Gid = uint32(os.Getuid()), uint32(os.Getgid())
+	out.Nlink = 1
+	if info.IsDir() { out.Nlink = 2 }
+}
+
+func prepareDatabaseFuseMountpoint(mountpoint string) (string, error) {
+	if mountpoint == "" { return "", errors.New("FUSE mountpoint is required") }
+	absolute, err := filepath.Abs(mountpoint)
+	if err != nil { return "", err }
+	if err := os.MkdirAll(absolute, 0755); err != nil { return "", err }
+	info, err := os.Stat(absolute)
+	if err != nil { return "", err }
+	if !info.IsDir() { return "", errors.New("FUSE mountpoint is not a directory") }
+	entries, err := os.ReadDir(absolute)
+	if err != nil { return "", err }
+	if len(entries) != 0 { return "", errors.New("FUSE mountpoint must be empty") }
+	return absolute, nil
+}
