@@ -1,10 +1,1 @@
-Benchmark batch approved after all acceptance workflows passed on 53ab69321897c11c4a973a4b5b22aa926eba49b3.
-Run the identical end-to-end SFTP workload against v-sftp/Couchbase Lite and OpenSSH/file-backed storage.
-
-Retry benchmark batch after correcting locked OpenSSH benchmark account authentication and GitHub artifact naming.
-
-Run the full benchmark batch after all acceptance workflows passed on 3d2e639488eb40dc0a42c9102c87de21ee844763. The OpenSSH internal-sftp ForceCommand and Subsystem now explicitly start in the writable benchmark home; verify every workload and artifact before reporting comparisons.
-
-benchmark rerun after explicit workspace path fix
-
-Full SFTP benchmark suite rerun after the cold Couchbase backup/restore implementation, disposable Kubernetes PVC restore acceptance, package integration, and CI cache/runtime updates. Retain raw results for v-sftp/Couchbase Lite and OpenSSH comparison.
+Benchmark batch approved after all acceptance workflows passed on 79851973a2206965d24bd9d5e3fd0433b3714eed. Run the full SFTP and Couchbase Lite benchmark batch against v-sftp and OpenSSH; retain raw results and environment metadata.
