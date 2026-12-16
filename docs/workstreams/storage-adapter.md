@@ -62,7 +62,7 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Add cold Couchbase Lite whole-data-directory backup/restore utilities, checksum/path validation, and a real database round-trip test covering live-lock refusal, payload rewind, SQLite account DB and host-key restoration, and tampered-archive rejection (Core CI pass).
 - [x] Add disposable kind-cluster deployment, PVC binding, SFTP account/file creation, cold PVC backup, post-backup mutation, full restore, and verification of the original file/account/host-key (live Kubernetes acceptance pass).
 - [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual CSI/storage provider; repository kind acceptance does not validate that external environment.
-- [ ] Run the repeated loopback SFTP comparison and Couchbase Lite storage microbenchmarks against this final operational implementation; retain raw artifacts.
+- [x] Run the full loopback SFTP comparison and Couchbase Lite storage microbenchmark batch against this operational implementation; both v-sftp and OpenSSH benchmark suites passed on CI (Ubuntu 24.04, Go 1.25.0, Intel Xeon 6975P-C, Couchbase Lite 4.1.3-2). Raw artifact: [benchmark run 49900919453](https://github.com/zharia/v-sftp/actions/runs/49900919453).
 - [ ] Repeat performance and capacity tests on intended production hardware before making service-level commitments.
 
 ## Constraints
