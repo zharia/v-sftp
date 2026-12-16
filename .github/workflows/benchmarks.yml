@@ -1,8 +1,8 @@
 name: Storage benchmarks
 
 on:
-  schedule:
-    - cron: '23 4 * * 1'
+  # Benchmarks are deliberately manual: run the full batch only after all
+  # correctness, packaging, FUSE and operational acceptance gates have passed.
   workflow_dispatch:
 
 permissions:
