@@ -38,7 +38,7 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - Sync persists recoverable staged state without publishing.
 - Close atomically publishes complete content and metadata.
 - Abort never publishes.
-- Startup recovery reclaims abandoned writer stages.
+- Startup recovery reclaims abandoned writer stages only after exclusive database-directory ownership is acquired.\n- The embedded Couchbase Lite deployment is single-process per database directory; a kernel advisory lock prevents a second v-sftp process from opening the same directory or running recovery concurrently.
 - Unsupported UID/GID updates fail explicitly.
 - Full-sync durability unless measured results and documented guarantees justify another setting.
 
@@ -52,9 +52,9 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Remove SQL filesystem schema, runtime implementation, staging tables and migration machinery.
 - [x] Add focused sparse extension, truncate/re-extend, stable-reader-after-unlink, and expired replacement-writer recovery tests; core CI #1166 passed on 2728bc61dac9.
 - [ ] Complete remaining storage-contract concurrency and multi-process lease tests.
-- [x] Verify staged-writer restart recovery, explicit abort, and stable reader lifecycle in storage contract tests (Core CI #1166 and current Core CI pass).\n- [x] Renew active staged-writer leases during long idle sessions; focused tests cover new and replacement writer reservations.\n- [ ] Verify multi-process recovery safety and prove lease reclamation cannot delete a live writer in another process.
+- [x] Verify staged-writer restart recovery, explicit abort, and stable reader lifecycle in storage contract tests (Core CI #1166 and current Core CI pass).\n- [x] Renew active staged-writer leases during long idle sessions; focused tests cover new and replacement writer reservations.\n- [x] Enforce single-process database-directory ownership with a kernel advisory lock; a separate-process acceptance test proves a second process is denied while the owner is alive and can acquire ownership after clean shutdown. Multi-process concurrent access is deliberately unsupported.
 - [x] Verify SFTP upload/download, random-offset writes, append, truncate, exclusive create, rename, delete, disconnect rollback, and OpenSSH client interoperability (Integration and End-to-end acceptance pass).\n- [x] Verify SFTP and FUSE adapters observe the same Couchbase documents and blobs through real adapter handles (Core CI pass; kernel-mounted FUSE operations remain to be exercised on a Linux host).
-- [ ] Complete packaging, release and deployment validation.
+- [ ] Complete kernel-mounted FUSE acceptance, clean-host package installation, backup/restore and deployment rehearsal.
 - [ ] Benchmark realistic file sizes and concurrent clients; tune chunking only from evidence.
 
 ## Constraints
