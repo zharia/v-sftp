@@ -153,8 +153,18 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 		var walk func(*node)error
 		walk=func(n *node)error{
 			changed:=false
-			if n.Writer!=nil{_,_ = f.engine.db.Delete(n.Writer.StageID);n.Writer=nil;changed=true}
-			for name,reservation:=range n.Reservations{_,_ = f.engine.db.Delete(reservation.StageID);delete(n.Reservations,name);changed=true}
+			now := time.Now().UnixNano()
+			if n.Writer != nil && n.Writer.Expires <= now {
+				if _, deleteErr := f.engine.db.Delete(n.Writer.StageID); deleteErr != nil { return deleteErr }
+				n.Writer = nil
+				changed = true
+			}
+			for name, reservation := range n.Reservations {
+				if reservation.Expires > now { continue }
+				if _, deleteErr := f.engine.db.Delete(reservation.StageID); deleteErr != nil { return deleteErr }
+				delete(n.Reservations, name)
+				changed = true
+			}
 			for _,childID:=range n.Children{
 				child,found,e:=f.get(childID);if e!=nil{return e};if !found{return fmt.Errorf("directory references missing node %q",childID)}
 				if e=walk(child);e!=nil{return e}
@@ -450,9 +460,21 @@ func(w *Writer) State()storage.WriterState{
 }
 func(w *Writer) Sync()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed}
+	expires := time.Now().Add(writerLease).UnixNano()
 	err:=w.fs.engine.transact(func()error{
+		if w.newFile {
+			parent, ok, err := w.fs.get(w.fs.docID(w.parentID)); if err != nil { return err }; if !ok { return os.ErrNotExist }
+			reservation, found := parent.Reservations[w.name]; if !found || reservation.ID != w.id { return errors.New("writer lease lost") }
+			reservation.Expires = expires; parent.Reservations[w.name] = reservation
+			if err := w.fs.put(w.fs.docID(parent.ID), parent); err != nil { return err }
+		} else {
+			current, ok, err := w.fs.get(w.fs.nodeID(w.nodeID)); if err != nil { return err }; if !ok { return os.ErrNotExist }
+			if current.Writer == nil || current.Writer.ID != w.id { return errors.New("writer lease lost") }
+			current.Writer.Expires = expires
+			if err := w.fs.put(w.fs.nodeID(current.ID), current); err != nil { return err }
+		}
 		for idx,data:=range w.dirty{blob,err:=w.fs.engine.db.CreateBlob(data);if err!=nil{return err};for int64(len(w.chunks))<=idx{w.chunks=append(w.chunks,nil)};w.chunks[idx]=json.RawMessage(blob)}
-		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Chunks:w.chunks}
+		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,ModTime:expires,Chunks:w.chunks}
 		body,err:=json.Marshal(stage);if err!=nil{return err};return w.fs.engine.db.PutJSON(w.stageID,body)
 	})
 	if err!=nil{return err}
