@@ -4,3 +4,4 @@ Run the identical end-to-end SFTP workload against v-sftp/Couchbase Lite and Ope
 Retry benchmark batch after correcting locked OpenSSH benchmark account authentication and GitHub artifact naming.
 
 Run the full benchmark batch after all acceptance workflows passed on 3d2e639488eb40dc0a42c9102c87de21ee844763. The OpenSSH internal-sftp ForceCommand and Subsystem now explicitly start in the writable benchmark home; verify every workload and artifact before reporting comparisons.
+
