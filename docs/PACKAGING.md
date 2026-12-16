@@ -2,9 +2,11 @@
 
 ## Release artifacts
 
-A version tag (vX.Y.Z) starts the Release packages workflow. GoReleaser builds
-Linux, macOS and Windows archives for supported architectures, generates
-SHA-256 checksums, and publishes Debian and RPM packages for Linux. Linux
+A version tag (vX.Y.Z) starts the Release packages workflow. GoReleaser builds the supported Linux amd64 archive and Debian/RPM packages
+with CGo enabled and the pinned Couchbase Lite C native dependency installed.
+The current release target is intentionally Linux amd64; macOS, Windows and
+other architectures are not release targets until their native Couchbase Lite
+runtime and packaging are validated. SHA-256 checksums are generated. Linux
 packages include the systemd unit, an example environment file, and both
 manual pages.
 
@@ -26,9 +28,10 @@ sudo systemctl enable --now v-sftp
 sudo systemctl status v-sftp
 ```
 
-The service defaults to filesystem storage under /var/lib/v-sftp/files, a
-SQLite database at /var/lib/v-sftp/sftp.db, a persistent host key under
-/var/lib/v-sftp, and logs under /var/log/v-sftp. Change the environment file
+The service stores filesystem documents and file blobs in Couchbase Lite under
+/var/lib/v-sftp/storage, account records in SQLite at
+/var/lib/v-sftp/sftp.db, the SSH host key under /var/lib/v-sftp, and logs under
+/var/log/v-sftp. Change the environment file
 before exposing the service. Package removal stops the service but preserves
 configuration and data.
 
