@@ -14,6 +14,7 @@ Environment=DB_DSN=/var/lib/v-sftp/sftp.db
 Environment=LISTEN_ADDR=0.0.0.0:2022
 Environment=HEALTH_ADDR=127.0.0.1:8081
 Environment=HOST_KEY_PATH=/var/lib/v-sftp/host_key
+Environment=ADMIN_SOCKET_PATH=/var/lib/v-sftp/admin.sock
 Environment=STORAGE_DB_DIR=/var/lib/v-sftp/storage
 Environment=STORAGE_DB_NAME=v-sftp
 Environment=LOG_PATH=/var/log/v-sftp/sftp.log
