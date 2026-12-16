@@ -222,9 +222,13 @@ int vs_cbl_reader_open(vs_cbl_db *db, const char *document_id, vs_cbl_reader **o
 int vs_cbl_reader_read(vs_cbl_reader *reader, uint64_t chunk_index, uint64_t offset, void *dst, size_t length, char *error, size_t error_cap) {
     FLDict properties = CBLDocument_Properties(reader->document);
     FLValue chunks_value = FLDict_Get(properties, FLSTR("chunks"));
-    FLArray chunks = FLValue_AsArray(chunks_value);
-    if (!chunks || chunk_index >= FLArray_Count(chunks)) return 0;
-    FLValue chunk_value = FLArray_Get(chunks, (uint32_t)chunk_index);
+    FLDict chunks = FLValue_AsDict(chunks_value);
+    if (!chunks) return 0;
+    char index_key[32];
+    int key_length = snprintf(index_key, sizeof(index_key), "%llu", (unsigned long long)chunk_index);
+    if (key_length <= 0 || (size_t)key_length >= sizeof(index_key)) return 0;
+    FLSlice key = { index_key, (size_t)key_length };
+    FLValue chunk_value = FLDict_Get(chunks, key);
     const CBLBlob *blob = FLValue_GetBlob(chunk_value);
     if (!blob) return 0;
     CBLError cbl_error = {0};
