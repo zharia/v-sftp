@@ -303,3 +303,34 @@ func TestExpiredReplacementRecoveryAfterEngineRestart(t *testing.T) {
 	if err := next.Abort(); err != nil { t.Fatal(err) }
 }
 
+func TestTruncateRemovesReferencesFromOlderWriterSnapshots(t *testing.T) {
+	engine, err := Open(t.TempDir(), "truncate-snapshot-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(37)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	w, err := fs.BeginWrite(ctx, "snapshot.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	for index, value := range []byte{'A', 'B', 'C'} {
+		if _, err := w.WriteAt([]byte{value}, int64(index)*chunkSize); err != nil { t.Fatal(err) }
+	}
+	if err := w.Sync(); err != nil { t.Fatal(err) }
+	if err := w.Truncate(1); err != nil { t.Fatal(err) }
+	if err := w.Truncate(3*chunkSize); err != nil { t.Fatal(err) }
+
+	probe := make([]byte, 3)
+	if n, err := w.ReadAt(probe, chunkSize); err != nil || n != len(probe) { t.Fatalf("read after truncate/extend: n=%d err=%v", n, err) }
+	if !bytes.Equal(probe, []byte{0, 0, 0}) { t.Fatalf("old staged chunk data resurfaced: %v", probe) }
+	if _, err := w.WriteAt([]byte("D"), int64(chunkSize)+1); err != nil { t.Fatal(err) }
+	if err := w.Close(); err != nil { t.Fatal(err) }
+
+	reader, err := fs.Read(ctx, "snapshot.bin")
+	if err != nil { t.Fatal(err) }
+	defer reader.Close()
+	probe = make([]byte, 3)
+	if n, err := reader.ReadAt(probe, chunkSize); err != nil || n != len(probe) { t.Fatalf("published sparse chunk read: n=%d err=%v", n, err) }
+	if !bytes.Equal(probe, []byte{0, 'D', 0}) { t.Fatalf("published sparse chunk=%v", probe) }
+}
+
