@@ -74,6 +74,10 @@ func (e *Engine) ForUser(userID int) *Filesystem {
 	return &Filesystem{engine:e, account:fmt.Sprintf("%d", userID)}
 }
 
+func (e *Engine) Ping() error {
+	return e.read(func() error { _, _, err := e.db.GetJSON("v-sftp:health"); return err })
+}
+
 func (e *Engine) Close() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
