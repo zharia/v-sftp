@@ -35,9 +35,7 @@ ENV LISTEN_ADDR=0.0.0.0:2022 \
     HOST_KEY_PATH=/var/lib/v-sftp/host_key \
     DB_TYPE=sqlite \
     DB_DSN=/var/lib/v-sftp/sftp.db \
-    STORAGE_BACKEND=couchbase \
     STORAGE_DB_DIR=/var/lib/v-sftp/storage \
-    BASE_FS_ROOT=/var/lib/v-sftp/files \
     LOG_PATH=/var/lib/v-sftp/logs/sftp.log \
     LOG_LEVEL=info
 USER 10001:10001
