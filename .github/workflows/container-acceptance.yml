@@ -1,0 +1,92 @@
+name: Container deployment acceptance
+
+on:
+  push:
+    branches: [main, workstream/storage-adapter]
+    paths:
+      - "Dockerfile"
+      - "main.go"
+      - "store.go"
+      - "internal/**"
+      - ".dockerignore"
+      - ".github/workflows/container-acceptance.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  persistent-single-replica:
+    name: Non-root container and persistent-state restart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the production container image
+        run: docker build --pull --tag v-sftp:acceptance .
+      - name: Start with hardened runtime settings and persistent state
+        run: |
+          set -euo pipefail
+          docker volume create v-sftp-acceptance-data
+          docker run --detach --name v-sftp-acceptance \
+            --publish 127.0.0.1:18081:8081 \
+            --volume v-sftp-acceptance-data:/var/lib/v-sftp \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            --env ADMIN_SOCKET_PATH=/var/lib/v-sftp/admin.sock \
+            --env LOG_PATH=/var/lib/v-sftp/logs/sftp.log \
+            v-sftp:acceptance
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:18081/readyz | grep -q '"status":"ready"'; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            docker logs v-sftp-acceptance
+            exit 1
+          fi
+          docker exec v-sftp-acceptance sh -c 'test "$(id -u)" = 10001'
+          docker exec v-sftp-acceptance test -s /var/lib/v-sftp/host_key
+          docker exec v-sftp-acceptance test -d /var/lib/v-sftp/storage
+          docker exec v-sftp-acceptance test -s /var/lib/v-sftp/sftp.db
+          docker exec v-sftp-acceptance sha256sum /var/lib/v-sftp/host_key | awk '{print $1}' > /tmp/v-sftp-host-key.before
+      - name: Restart against the same persistent volume
+        run: |
+          set -euo pipefail
+          docker stop v-sftp-acceptance
+          docker rm v-sftp-acceptance
+          docker run --detach --name v-sftp-acceptance \
+            --publish 127.0.0.1:18081:8081 \
+            --volume v-sftp-acceptance-data:/var/lib/v-sftp \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            --env ADMIN_SOCKET_PATH=/var/lib/v-sftp/admin.sock \
+            --env LOG_PATH=/var/lib/v-sftp/logs/sftp.log \
+            v-sftp:acceptance
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:18081/readyz | grep -q '"status":"ready"'; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            docker logs v-sftp-acceptance
+            exit 1
+          fi
+          docker exec v-sftp-acceptance sha256sum /var/lib/v-sftp/host_key | awk '{print $1}' > /tmp/v-sftp-host-key.after
+          cmp /tmp/v-sftp-host-key.before /tmp/v-sftp-host-key.after
+          docker exec v-sftp-acceptance sh -c 'test "$(id -u)" = 10001'
+      - name: Clean up acceptance resources
+        if: always()
+        run: |
+          docker rm --force v-sftp-acceptance 2>/dev/null || true
+          docker volume rm v-sftp-acceptance-data 2>/dev/null || true
