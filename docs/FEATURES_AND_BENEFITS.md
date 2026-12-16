@@ -1,20 +1,18 @@
 # v-sftp — capabilities, engineering progress and benefits
 
-v-sftp is an open-source, self-hosted SFTP service written in Go. It keeps the familiar SSH File Transfer Protocol at the boundary while allowing the operator to choose conventional filesystem storage or a SQL-backed virtual filesystem.
+v-sftp is an open-source, self-hosted SFTP service written in Go. It retains SSH/SFTP at the protocol boundary and uses **Couchbase Lite C as its sole filesystem persistence engine**. File metadata is stored in documents; payload bytes are stored as Couchbase Lite blobs. SQL (SQLite or PostgreSQL) is reserved for account and authentication records.
 
-This document describes what the project provides, why the design matters, and where implementation must still be distinguished from production acceptance.
+This document distinguishes implemented capability from production acceptance. The current project posture remains **not approved for production** until the release gates are closed for an exact release candidate.
 
 ## The proposition
 
-Secure file exchange should not require surrendering custody of data to an opaque managed platform. v-sftp is designed to be run on infrastructure selected and controlled by its operator.
-
-The practical proposition is simple:
+Secure file exchange should not require surrendering custody of data to an opaque managed platform. v-sftp is designed to run on infrastructure selected and controlled by its operator.
 
 - Keep the SFTP clients, scripts and automation already in use.
-- Isolate accounts behind per-user virtual roots and explicit permissions.
-- Choose host filesystem storage or database-backed storage.
-- Operate SQLite or PostgreSQL using familiar backup, monitoring and administration practices.
-- Deploy as a conventional process, a hardened container, or a single-replica Kubernetes workload.
+- Isolate accounts behind virtual roots and explicit permissions.
+- Keep filesystem metadata and file contents together in an embedded document database.
+- Retain familiar SQL tooling for account and authentication records, without making SQL the filesystem data plane.
+- Deploy as a conventional Linux process, hardened container or single-replica Kubernetes workload.
 - Inspect the implementation, test strategy and production gates rather than relying on marketing assurances.
 
 ## Capabilities
@@ -22,116 +20,97 @@ The practical proposition is simple:
 ### Protocol and identity
 
 - SSH transport and standard SFTP operations.
-- Password authentication using bcrypt password hashes.
+- Password authentication using bcrypt hashes.
 - SSH public-key authentication.
-- Per-user virtual filesystem roots.
+- Per-user virtual filesystem roots keyed by account ID.
 - Explicit read, list, write and delete permissions.
-- Host-key persistence so clients can recognise the service identity across restarts.
+- Persistent SSH host identity across restarts.
 
-### Storage choices
+### Filesystem storage
 
-**Filesystem backend**
-- Uses ordinary host directories and files.
-- Keeps data accessible to existing filesystem tools and backup systems.
-- Roots filesystem operations beneath the configured base directory.
+- Couchbase Lite C is the sole filesystem persistence engine.
+- One document represents each filesystem node; directories are represented as parent/child relationships.
+- File payloads are stored as chunk-indexed Couchbase Lite blob references.
+- Missing chunk indices represent zero-filled sparse regions; large logical sparse files do not require dense arrays of empty chunk references.
+- Unchanged chunk references are reused when files are modified.
+- Random-offset writes, append, truncate, sparse extension and read-your-writes are implemented in the storage adapter.
+- Writers persist recoverable staging state on Sync and atomically publish complete content and metadata on successful Close.
+- Open readers retain a stable document/blob snapshot across replacement and unlink.
+- Couchbase Lite full-sync durability is enabled.
+- SQL filesystem storage, backend selection, host-directory roots and migration/import machinery are out of scope.
 
-**Database backend**
-- Supports SQLite and PostgreSQL.
-- Stores virtual directory entries and file metadata in SQL.
-- Stores file content in independently addressable chunks rather than requiring every file to be handled as one monolithic in-memory object.
-- Supports bounded range reads and targeted chunk updates.
-- Stages writes separately from the published file state.
-- Publishes a completed file atomically when the write handle closes successfully.
+### Linux FUSE
 
-The storage backend is selected for the service deployment. Changing the backend setting does not migrate existing files.
+The Linux FUSE adapter exposes one account's virtual root as a local mount. It uses the same storage contract and Couchbase Lite database as SFTP. Implemented operations include metadata lookup, directory listing, chunk-backed reads, staged writes, read-your-writes, append, truncate, metadata updates, directory operations and transactional rename.
 
-### Linux database FUSE
-
-The Linux FUSE adapter exposes an account's database-backed virtual root as a local mount. Its implemented operation set includes metadata lookup, directory listing, chunk-backed reads, staged writes, read-your-writes, append handling with stale-writer rejection, truncate and extension, metadata updates, directory operations, rename/replacement, and exclusive-create reservations.
-
-FUSE remains a separately gated capability. Host-level mounted acceptance, forced-unmount recovery, concurrent SFTP/FUSE workloads and other lifecycle checks must be completed before writable FUSE is treated as production-approved. It is not enabled inside the standard SFTP container.
+Writable FUSE remains separately gated. Mounted-kernel acceptance, forced-unmount recovery and concurrent SFTP/FUSE workloads must pass before it is treated as production-ready. FUSE is not enabled inside the standard SFTP container.
 
 ### Operations and deployment
 
-- HTTP `/livez` liveness endpoint.
-- HTTP `/readyz` readiness endpoint, with database or filesystem-root checks appropriate to the selected backend.
-- Separate liveness and readiness semantics: a temporary database outage should remove the instance from service without automatically causing a process restart.
-- Graceful SIGINT/SIGTERM handling: stop accepting new sessions, mark readiness false, drain active sessions for a bounded interval, then close remaining transports.
-- Multi-stage OCI image build, non-root runtime user, read-only root filesystem compatibility, dropped Linux capabilities and minimal runtime permissions.
-- Multi-architecture image workflow configured for GHCR publication on main and version tags.
-- Kustomize Kubernetes base deployment and PostgreSQL overlay.
-- Persistent volume for service state and SSH host identity.
-- Startup, liveness and readiness probes.
-- Single-replica deployment profile with a Recreate strategy while shared-writer and host-key coordination remain gated.
+- HTTP `/livez` liveness and `/readyz` readiness endpoints.
+- Readiness checks both SQL account storage and Couchbase Lite filesystem storage.
+- Graceful SIGINT/SIGTERM handling with bounded session shutdown.
+- Non-root OCI runtime with a read-only root filesystem, dropped capabilities and minimal permissions.
+- Kustomize Kubernetes base deployment with persistent Couchbase Lite state, SQL account storage and SSH host identity.
+- Single-process/single-replica deployment profile while cross-process writer fencing and recovery remain unproven.
 
 ### Administration and agent integration
 
-The administration workstream adds a daemon-owned management plane intended to make the service operable by both people and automation without creating a second database authority.
+The administration workstream provides a daemon-owned management plane so people and automation share one authority for account changes.
 
-- **Interactive administration TUI:** service overview, credential-free user inventory, active SSH connections, recent logs, staged permission editing, and account creation.
-- **Operational CLI:** version and capability discovery, service status, doctor checks, configuration inspection, storage diagnostics, connection inventory, log tailing, and account administration.
-- **Machine-readable output:** versioned JSON envelopes with request correlation and structured errors; human diagnostics remain on standard error.
-- **Local management protocol:** bounded, versioned requests over a permission-restricted Unix socket. Linux mutation attribution uses kernel peer credentials, not a caller-supplied actor name.
-- **MCP adapter:** stdio JSON-RPC tools for account administration and read-only storage diagnostics. The adapter is a client of the daemon and never opens the database itself.
-- **Retry safety:** caller request IDs allow identical mutation retries to replay the original result during the daemon lifetime; reusing an ID with different content is rejected.
+- TUI for service overview, credential-free user inventory, active SSH connections, recent logs, permission editing and account creation.
+- CLI for capabilities, service status, health, configuration inspection, storage diagnostics, connections, logs and account administration.
+- Versioned JSON envelopes with request correlation and structured errors.
+- Permission-restricted local Unix socket; Linux mutation attribution uses kernel peer credentials.
+- MCP stdio adapter for account operations and read-only diagnostics. It does not open the database directly.
+- Explicit confirmation for mutations and idempotent request IDs for safe retries.
 
-Account mutations require confirmation in the CLI or MCP adapter. Passwords supplied to the CLI are read from standard input rather than command-line arguments. MCP password creation necessarily places the password in tool arguments, so it should be used only with a trusted local MCP host that protects tool arguments and transcripts. Disabling an account prevents future authentication; it does not terminate already-established SSH transports.
-
-This administration and agent integration is currently implemented on the `workstream/admin-tui` development branch. It is not represented as part of a released production build. See the [agent operations guide](AGENT_OPERATIONS.md) and [local management protocol](ADMIN_CONTROL_PROTOCOL.md).
+Password creation through MCP places the password in tool arguments; use only with a trusted local MCP host that protects tool arguments and transcripts. The administration and agent integration is developed on its own workstream and is not automatically part of a released production build.
 
 ## Why these choices matter
 
 | Benefit | Practical consequence |
 |---|---|
 | Data custody | Keep files, database, host keys and backups within infrastructure you control. |
-| Less platform dependence | Use a focused SFTP service instead of adopting a much larger managed transfer platform for a narrow requirement. |
-| Client compatibility | Retain existing SFTP clients, scheduled jobs, scripts and integration tooling. |
-| Operational familiarity | Use filesystem tools, SQLite or PostgreSQL rather than introducing an opaque storage dependency. |
-| Account separation | Give each account a virtual root and explicit permissions instead of relying on informal shared-directory discipline. |
-| Bounded data movement | Chunked payloads and range reads support targeted access without requiring whole-file buffering. |
-| Safer publication | Staged writes keep incomplete replacements separate from the currently published file. |
-| Deployment choice | Run from source, in a container, or as a Kubernetes workload. |
-| Inspectability | Architecture, test tiers, operational semantics and release gates are documented in the repository. |
+| Protocol compatibility | Retain existing SFTP clients, scripts and automation. |
+| Account separation | Give each account an isolated virtual root and explicit permissions. |
+| Database-resident payloads | Keep metadata and file contents inside Couchbase Lite rather than scattering payload files across host paths. |
+| Bounded data movement | Chunk-indexed blobs support targeted reads and updates without whole-file buffering. |
+| Safer publication | Staging keeps incomplete uploads separate from the published file. |
+| Inspectability | Architecture, tests, operational semantics and release gates are documented. |
 
 ## Engineering status
 
-Implemented does not mean production-approved. The current project posture is **not approved for production** until the relevant release gates are closed with evidence for the exact release candidate.
+Implemented does not mean production-approved.
 
 | Area | Implementation status | Acceptance boundary |
 |---|---|---|
-| Core SFTP service and authentication | Implemented | Continue protocol interoperability and security acceptance |
-| Filesystem backend | Implemented | Complete adversarial confinement and platform acceptance |
-| SQLite and PostgreSQL storage | Implemented | Complete cross-process lease, crash-recovery and parity gates |
-| Chunked I/O and staged publication | Implemented | Complete failure-injection and concurrent-writer evidence |
-| Health and readiness endpoints | Implemented | Extend operational monitoring and deployment acceptance |\n| CLI, TUI, local management protocol and MCP adapter | Implemented on development workstream | Complete security review and release integration before general availability |\n| Storage diagnostics | Implemented on development workstream | Validate against supported deployment profiles and document remediation boundaries |
-| Graceful process shutdown | Implemented | Verify under real client/session and active-write termination |
-| OCI container | Build validated in CI | Publish and verify release images from main/tags |
-| Kubernetes manifests | Schema-validated in CI | Live-cluster install, upgrade, rollback and PVC restore acceptance |
-| Writable Linux FUSE | Implemented, experimental | Host-level lifecycle and concurrency acceptance |
-| Horizontal scaling | Not enabled | Requires cross-process PostgreSQL lease/reaper/recovery and shared host-key coordination |
+| SFTP service and authentication | Implemented | Protocol interoperability and security acceptance |
+| Couchbase Lite document/blob filesystem | Implemented | Crash recovery, cross-process fencing and capacity acceptance |
+| Sparse chunk references and staged publication | Implemented | Failure injection and concurrency evidence |
+| Stable readers and rename semantics | Implemented | Full lifecycle acceptance |
+| Linux FUSE adapter | Implemented, experimental | Mounted-kernel lifecycle and concurrent access acceptance |
+| Health and readiness | Implemented | Deployment acceptance |
+| OCI container | Build workflow configured | Clean-host runtime dependency and release-image acceptance |
+| Kubernetes | Manifests provided | Live-cluster install, restore and rollback acceptance |
+| Horizontal scaling | Not enabled | Cross-process Couchbase Lite coordination and shared host-key proof |
 
 ## Deployment profiles
 
-### Local or conventional host
+### Linux host
 
-Build with Go 1.25.0 or later, configure the service through environment variables or the supported `.env` file, choose a storage backend, and run the binary. The health listener defaults to loopback.
+Build with Go 1.25 or later, CGo enabled, a C compiler, and the pinned Couchbase Lite C development/runtime library. Configure through process environment variables or an optional `.env` file. SQL account storage defaults to SQLite; filesystem persistence uses `STORAGE_DB_DIR` and `STORAGE_DB_NAME`.
 
-### Container
+### Container and Kubernetes
 
-The repository includes a multi-stage Dockerfile. The runtime uses an unprivileged UID/GID 10001 and keeps application state beneath `/var/lib/v-sftp`. The image build is exercised in CI. GHCR publication is configured for main and version tags; a configured workflow is not, by itself, evidence that a package has already been published.
+The container build installs the Couchbase Lite C native runtime and builds with CGo enabled. Kubernetes persists the Couchbase Lite database directory (including blobs), SQL account database and SSH host key on one persistent volume. The default profile is single replica.
 
-### Kubernetes
+PostgreSQL changes only account/authentication persistence; it does not replace Couchbase Lite for filesystem data. Multiple processes or replicas are not supported until cross-process storage and lease/recovery behaviour is proven.
 
-The Kustomize base is a single-replica deployment using a persistent volume and a ClusterIP service. The health listener is reachable by kubelet but is not exposed through the Service. The PostgreSQL overlay uses a Secret for the connection string.
-
-The base profile deliberately does not enable horizontal scaling. PostgreSQL support alone does not establish safe multi-instance operation. FUSE is not enabled in the SFTP Pod.
-
-See [Kubernetes deployment](../deploy/kubernetes/README.md), [health checks](HEALTH_CHECKS.md), [database FUSE](DATABASE_FUSE.md), [test strategy](TESTING.md), and the [production go-live checklist](PRODUCTION_GO_LIVE.md).
+See [Kubernetes deployment](../deploy/kubernetes/README.md), [health checks](HEALTH_CHECKS.md), [Couchbase FUSE](COUCHBASE_FUSE.md), [test strategy](TESTING.md), [packaging](PACKAGING.md) and the [production go-live checklist](PRODUCTION_GO_LIVE.md).
 
 ## The larger benefit
 
-Infrastructure is most useful when its operators can understand it, host it, recover it and change it. v-sftp is an attempt to make one unglamorous but essential piece of digital infrastructure more tractable: secure file exchange under the operator's own control.
+Infrastructure is most useful when its operators can understand it, host it, recover it and change it. v-sftp aims to make secure file exchange more tractable through a familiar protocol, explicit identity boundaries, database-resident file content and visible operational limits.
 
-The achievement is not merely another SFTP daemon. It is the combination of a familiar protocol, explicit identity boundaries, two storage models, a chunk-oriented database data path, staged publication, a local FUSE integration, health semantics, graceful shutdown and a hardened deployment route—all accompanied by an explicit account of what remains to be proven.
-
-That is the standard worth being proud of: useful capability, visible engineering, and honest operational boundaries.
+The standard is useful capability, visible engineering and honest acceptance boundaries.
