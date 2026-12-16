@@ -1,0 +1,30 @@
+.TH V-SFTP-MOUNT-DB-FUSE 1 "December 2026" "v-sftp" "User Commands"
+.SH NAME
+v-sftp-mount-couchbase-fuse \- mount a v-sftp Couchbase Lite-backed user filesystem
+.SH SYNOPSIS
+.B v-sftp mount-couchbase-fuse
+.I USERNAME MOUNTPOINT
+.SH DESCRIPTION
+Mounts the selected account's database-backed virtual root at
+.I MOUNTPOINT
+using Linux FUSE. The command runs in the foreground until unmounted or terminated by SIGINT, SIGTERM, or SIGHUP. The mountpoint must be an empty directory. The mount uses kernel default permission checking and does not enable allow_other. It uses the same DB_TYPE and DB_DSN configuration as the SFTP server. A .env file is loaded when present; process environment variables take precedence.
+.SH ARGUMENTS
+.TP
+.I USERNAME
+Existing v-sftp account to mount.
+.TP
+.I MOUNTPOINT
+Existing directory at which to mount the virtual filesystem.
+.SH REQUIREMENTS
+Linux kernel FUSE support, accessible /dev/fuse, and permission to access the configured database. The account must have read/list permissions; mutation additionally requires corresponding write/delete permissions.
+.SH EXAMPLES
+.nf
+mkdir -p /mnt/v-sftp/alice
+v-sftp mount-couchbase-fuse alice /mnt/v-sftp/alice
+fusermount3 -u /mnt/v-sftp/alice
+.fi
+.SH NOTES
+Writes are staged and completed files are published on successful handle release. Fsync and flush persist staging; release performs publication. Failed or stale concurrent updates return an I/O or retryable conflict error rather than silently merging data. File ownership is presented as the mounting daemon UID/GID; chown is unsupported. Rename replacement is atomic for files and empty directories; non-empty directory replacement and rename-exchange are unsupported. O_EXCL creates reserve their path in the database lease table across processes. Unmount the filesystem before stopping the database service.
+.SH SEE ALSO
+.BR v-sftp (1),
+.BR fusermount3 (1)
