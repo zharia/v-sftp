@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	native "codelabs.co.zm/v-sftp/internal/couchbase"
@@ -54,6 +55,7 @@ type Engine struct {
 	processLock func() error
 	mu sync.Mutex
 	closed bool
+	closedFlag atomic.Bool
 	writers map[string]*Writer
 }
 
@@ -203,6 +205,7 @@ func (e *Engine) Close() error {
 	e.mu.Lock()
 	if e.closed { e.mu.Unlock(); return nil }
 	e.closed = true
+	e.closedFlag.Store(true)
 	active:=make([]*Writer,0,len(e.writers))
 	for _,writer:=range e.writers{active=append(active,writer)}
 	e.mu.Unlock()
@@ -600,7 +603,7 @@ func(r *Reader)Metadata()storage.Metadata{return r.meta}
 func(r *Reader)Close()error{r.mu.Lock();defer r.mu.Unlock();if r.reader!=nil{r.engine.closeReader(r.reader);r.reader=nil};return nil}
 func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 	r.mu.Lock();defer r.mu.Unlock()
-	if r.reader==nil{return 0,os.ErrClosed}
+	if r.reader==nil||r.engine.closedFlag.Load(){return 0,os.ErrClosed}
 	if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=r.meta.Size{return 0,io.EOF}
 	want:=int64(len(p));if rem:=r.meta.Size-off;want>rem{want=rem};clear(p[:want]);done:=int64(0)
 	for done<want{
