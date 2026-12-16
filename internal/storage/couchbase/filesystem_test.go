@@ -275,6 +275,8 @@ func TestExpiredReplacementRecoveryAfterEngineRestart(t *testing.T) {
 
 	writer, err := fs.BeginWrite(ctx, "restart.bin", storage.WriteOptions{PreserveExisting:true})
 	if err != nil { t.Fatal(err) }
+	concrete, ok := writer.(*Writer)
+	if !ok { t.Fatalf("unexpected writer implementation %T", writer) }
 	if _, err := writer.WriteAt([]byte("unpublished new version"), 0); err != nil { t.Fatal(err) }
 	if err := writer.Sync(); err != nil { t.Fatal(err) }
 	nodeID, err := fs.resolve("restart.bin")
@@ -282,8 +284,8 @@ func TestExpiredReplacementRecoveryAfterEngineRestart(t *testing.T) {
 	nodeID.Writer.Expires = time.Now().Add(-time.Minute).UnixNano()
 	if err := fs.put(fs.docID(nodeID.ID), nodeID); err != nil { t.Fatal(err) }
 
-	if writer.baseReader != nil { writer.baseReader.Close(); writer.baseReader = nil }
-	if writer.stageReader != nil { writer.stageReader.Close(); writer.stageReader = nil }
+	if concrete.baseReader != nil { concrete.baseReader.Close(); concrete.baseReader = nil }
+	if concrete.stageReader != nil { concrete.stageReader.Close(); concrete.stageReader = nil }
 	if err := engine.Close(); err != nil { t.Fatal(err) }
 
 	reopened, err := Open(dir, "restart-recovery-test")
