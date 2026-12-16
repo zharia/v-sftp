@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: sftp-performance-batch-\${{ github.ref }}
+  group: sftp-performance-batch-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -45,6 +45,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y openssh-server
           sudo useradd --create-home --home-dir /srv/v-sftp-openssh --shell /usr/sbin/nologin vbench
+          # Ubuntu sshd rejects public-key logins for accounts with a locked password.
+          # Give this isolated benchmark-only account a random, unusable password hash.
+          sudo usermod --password "$(openssl passwd -6 "$(openssl rand -hex 32)")" vbench
           sudo chown vbench:vbench /srv/v-sftp-openssh
           sudo install -d -m 0755 /etc/ssh/authorized_keys
           ssh-keygen -q -t ed25519 -N '' -f /tmp/v-sftp-benchmark-key
@@ -107,7 +110,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sftp-benchmarks-\${{ github.sha }}
+          name: sftp-benchmarks-${{ github.sha }}
           path: |
             benchmark-environment.txt
             benchmark-resource-usage.txt
