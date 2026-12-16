@@ -33,7 +33,6 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      - uses: ./.github/actions/setup-couchbase-lite
 
       - name: Download modules
         run: go mod download

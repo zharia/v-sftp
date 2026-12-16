@@ -21,13 +21,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-couchbase-lite
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - name: Install OpenSSH client
         run: |
           sudo apt-get update
@@ -47,6 +47,7 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - name: Prepare FUSE device
         run: |
           sudo apt-get update

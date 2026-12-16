@@ -19,13 +19,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-couchbase-lite
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - name: Benchmark Go storage backends
         run: go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=1s -count=3

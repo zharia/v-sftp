@@ -37,13 +37,13 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-couchbase-lite
 
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - name: Exercise PostgreSQL storage and independent-pool lease behaviour
         run: go test -run '^TestPostgresDatabaseFilesystemChunkedPayload$' -count=1 -timeout=12m .
@@ -59,6 +59,7 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - name: Exercise database/filesystem SFTP protocol and interrupted transfers
         run: go test -tags=integration -run '^TestSFTP' -count=1 -timeout=10m .
@@ -74,6 +75,7 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - name: Exercise FUSE operation contracts
         run: go test -tags=integration -run '^(TestDatabaseFuse|TestPrepareDatabaseFuse)' -count=1 -timeout=10m .
