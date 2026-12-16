@@ -39,8 +39,9 @@ nfpms:
     maintainer: v-sftp contributors
     description: Self-hosted SFTP server with Couchbase Lite document-and-blob filesystem storage and SQL account records.
     license: MIT
-    formats: [deb, rpm]
+    formats: [deb]
     builds: [v-sftp]
+    depends: [libcblite-community]
     bindir: /usr/bin
     contents:
       - src: packaging/v-sftp.service
