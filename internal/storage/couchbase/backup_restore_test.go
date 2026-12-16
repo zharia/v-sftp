@@ -117,16 +117,16 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	// A damaged archive must be rejected before any live data is replaced.
 	corruptDir := t.TempDir()
 	corruptArchive := filepath.Join(corruptDir, filepath.Base(archive))
-	archiveBytes, err := os.ReadFile(archive)
+	archiveBytes, err := exec.Command("sudo", "cat", archive).Output()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("read protected backup archive: %v", err)
 	}
 	if err := os.WriteFile(corruptArchive, append(archiveBytes, []byte("tamper")...), 0600); err != nil {
 		t.Fatal(err)
 	}
-	checksumBytes, err := os.ReadFile(archive + ".sha256")
+	checksumBytes, err := exec.Command("sudo", "cat", archive+".sha256").Output()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("read protected checksum sidecar: %v", err)
 	}
 	if err := os.WriteFile(corruptArchive+".sha256", checksumBytes, 0600); err != nil {
 		t.Fatal(err)
