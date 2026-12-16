@@ -10,7 +10,9 @@ A v-sftp installation has three durable local components:
 
 The supported backup is a **cold backup of the complete data directory**. Couchbase Lite C explicitly requires the database to be closed before copying its complete `.cblite2` directory; copying a live database directory or selected files is not supported. The backup scripts therefore acquire the same advisory process lock as the server and FUSE mount, and refuse to proceed while an owner holds it. <https://production.docs.couchbase.com/couchbase-lite/current/c/database.html>
 
-For the scripts to produce a complete local backup, `STORAGE_DB_DIR`, `HOST_KEY_PATH`, and (for SQLite) `DB_DSN` must resolve to paths inside `V_SFTP_DATA_DIR`. SQLite `DB_DSN` must be a plain file path (a `file:` prefix is accepted; URI query options are not). The scripts refuse to create or restore an incomplete backup when these paths are outside the data directory.\n\nFor PostgreSQL account storage, PostgreSQL is external to this data directory. Back it up separately using PostgreSQL-native backup tooling and coordinate the backup point with the v-sftp data-directory backup. The two backups must represent a consistent recovery point.
+For the scripts to produce a complete local backup, `STORAGE_DB_DIR`, `HOST_KEY_PATH`, and (for SQLite) `DB_DSN` must resolve to paths inside `V_SFTP_DATA_DIR`. SQLite `DB_DSN` must be a plain file path (a `file:` prefix is accepted; URI query options are not). The scripts refuse to create or restore an incomplete backup when these paths are outside the data directory.
+
+For PostgreSQL account storage, PostgreSQL is external to this data directory. Back it up separately using PostgreSQL-native backup tooling and coordinate the backup point with the v-sftp data-directory backup. The two backups must represent a consistent recovery point.
 
 ## Linux host backup
 

@@ -6,3 +6,5 @@ Retry benchmark batch after correcting locked OpenSSH benchmark account authenti
 Run the full benchmark batch after all acceptance workflows passed on 3d2e639488eb40dc0a42c9102c87de21ee844763. The OpenSSH internal-sftp ForceCommand and Subsystem now explicitly start in the writable benchmark home; verify every workload and artifact before reporting comparisons.
 
 benchmark rerun after explicit workspace path fix
+
+Full SFTP benchmark suite rerun after the cold Couchbase backup/restore implementation, disposable Kubernetes PVC restore acceptance, package integration, and CI cache/runtime updates. Retain raw results for v-sftp/Couchbase Lite and OpenSSH comparison.
