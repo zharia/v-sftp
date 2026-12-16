@@ -213,7 +213,7 @@ jobs:
           kubectl wait --for=condition=Ready pod/v-sftp-maintenance --timeout=120s
           (cd "$RUNNER_TEMP" && sha256sum --check v-sftp-cold-backup.tar.gz.sha256)
           kubectl exec v-sftp-maintenance -- sh -ec 'find /data -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +'
-          kubectl exec -i v-sftp-maintenance -- tar -xzf - -C /data < "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
+          kubectl exec -i v-sftp-maintenance -- tar --extract --gzip --file=- --no-overwrite-dir --directory=/data < "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
           kubectl delete pod v-sftp-maintenance --wait=true
 
           # Bring the application back and verify the original payload and identity.
