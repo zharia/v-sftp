@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"strconv"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
 )
@@ -27,7 +28,9 @@ type sqlStorageReader struct {
 
 func (r *sqlStorageReader) ReadAt(p []byte, off int64) (int, error) { return r.reader.ReadAt(p, off) }
 func (r *sqlStorageReader) Metadata() storage.Metadata             { return r.meta }
-func (r *sqlStorageReader) Close() error                           { return nil }
+// Close is intentionally a no-op: dbBlobReaderAt is a lazy value and holds
+// no open rows, transactions or pooled connections between ReadAt calls.
+func (r *sqlStorageReader) Close() error { return nil }
 
 type sqlStorageWriter struct{ writer *dbWriter }
 
@@ -76,11 +79,21 @@ func (a *sqlFilesystemAdapter) Stat(ctx context.Context, name string) (storage.M
 }
 func (a *sqlFilesystemAdapter) Read(ctx context.Context, name string) (storage.Reader, error) {
 	if err := ctx.Err(); err != nil { return nil, err }
-	reader, err := a.backend.read(name)
+	snapshot, err := a.backend.readSnapshot(name)
 	if err != nil { return nil, err }
-	info, err := a.backend.stat(name)
+	clean, err := a.backend.clean(name)
 	if err != nil { return nil, err }
-	return &sqlStorageReader{reader:reader, meta:metadataFromFileInfo(name, info)}, nil
+	meta := storage.Metadata{
+		ID: strconv.FormatInt(snapshot.rowID, 10),
+		Name: path.Base(clean),
+		Mode: snapshot.mode,
+		Size: snapshot.size,
+		ModTime: snapshot.modTime,
+		AccessTime: snapshot.accessTime,
+		Revision: snapshot.revision,
+	}
+	if clean == "" { meta.Name = "" }
+	return &sqlStorageReader{reader:snapshot.reader, meta:meta}, nil
 }
 func (a *sqlFilesystemAdapter) List(ctx context.Context, name string) ([]storage.Entry, error) {
 	if err := ctx.Err(); err != nil { return nil, err }
