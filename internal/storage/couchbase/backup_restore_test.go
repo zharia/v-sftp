@@ -114,6 +114,27 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A damaged archive must be rejected before any live data is replaced.
+	corruptDir := t.TempDir()
+	corruptArchive := filepath.Join(corruptDir, filepath.Base(archive))
+	archiveBytes, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(corruptArchive, append(archiveBytes, []byte("tamper")...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	checksumBytes, err := os.ReadFile(archive + ".sha256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(corruptArchive+".sha256", checksumBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(restoreScript, corruptArchive); err == nil {
+		t.Fatal("restore unexpectedly accepted an archive with an invalid checksum")
+	}
+
 	if err := run(restoreScript, archive); err != nil {
 		t.Fatal(err)
 	}
