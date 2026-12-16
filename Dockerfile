@@ -32,6 +32,7 @@ COPY --from=build --chown=10001:10001 /src/sqlite_ddl.sql /src/postgres_ddl.sql 
 ENV LISTEN_ADDR=0.0.0.0:2022 \
     HEALTH_ADDR=0.0.0.0:8081 \
     HOST_KEY_PATH=/var/lib/v-sftp/host_key \
+    ADMIN_SOCKET_PATH=/var/lib/v-sftp/admin.sock \
     DB_TYPE=sqlite \
     DB_DSN=/var/lib/v-sftp/sftp.db \
     STORAGE_DB_DIR=/var/lib/v-sftp/storage \
