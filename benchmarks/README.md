@@ -1,0 +1,33 @@
+# SFTP performance benchmark batch
+
+The benchmark workflow compares the same Go SFTP client workload against:
+
+1. **v-sftp** — the project's SSH/SFTP server backed by Couchbase Lite C documents and database-resident blobs.
+2. **OpenSSH** — OpenSSH `sshd` using `internal-sftp` and ordinary file-backed storage on the same GitHub-hosted runner.
+
+Both endpoints are loopback TCP services on the same runner. This deliberately removes WAN variance and makes the result a local server/storage comparison, not an Internet throughput claim. The same client library, payload generator, operation ordering, benchmark durations, repetition count and CPU settings are used for both endpoints.
+
+## Workload coverage
+
+- Sequential upload and download: 4 KiB, 64 KiB, 1 MiB and 16 MiB.
+- Metadata/namespace workload: create, write, close, stat, rename and remove.
+- Random-offset overwrite against a 1 MiB file.
+- Append workload.
+- Parallel independent 64 KiB uploads.
+- Couchbase Lite storage-layer write, read, range-read and namespace microbenchmarks.
+
+The OpenSSH comparison runs the end-to-end SFTP workload set. The storage microbenchmarks are intentionally labelled separately; they are not presented as an apples-to-apples comparison with filesystem syscalls.
+
+## Execution and evidence
+
+The batch is gated behind the correctness and deployment acceptance workflows. It records the commit, UTC timestamp, Go version, kernel, CPU, memory, filesystem capacity and Couchbase Lite package versions. Raw Go benchmark output and process resource-usage reports are uploaded as a 90-day workflow artifact.
+
+Benchmark command parameters are fixed at three repetitions, 300 ms per benchmark sample and CPU settings 1 and 2. These are a comparative CI baseline, not a substitute for a dedicated production hardware soak. Repeat on the intended deployment hardware before making capacity or latency commitments.
+
+## Interpretation cautions
+
+- Loopback removes network distance and congestion; production network performance will differ.
+- OpenSSH's filesystem cache and Couchbase Lite's page/blob caches are both part of the measured systems. The workflow does not claim cold-cache performance.
+- The CI runner is shared infrastructure; small differences should not be over-interpreted.
+- Compare throughput, ns/op, bytes/op and allocations/op together. A faster transfer result alone does not establish superior durability, crash semantics or operational reliability.
+- The full-sync durability configuration remains in force; benchmark results must not be obtained by weakening durability guarantees.
