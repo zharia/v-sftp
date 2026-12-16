@@ -3,6 +3,8 @@ name: Core CI
 on:
   push:
     branches:
+    paths-ignore:
+      - "benchmarks/trigger.txt"
       - main
       - development
       - workstream/admin-tui
