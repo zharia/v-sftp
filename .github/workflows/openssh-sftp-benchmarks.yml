@@ -20,6 +20,11 @@ on:
         required: false
         type: boolean
         default: false
+      profile_cpu:
+        description: Capture a Go CPU profile of the v-sftp server during the benchmark
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -89,6 +94,7 @@ jobs:
           LOG_PATH: ${{ runner.temp }}/v-sftp-benchmark.log
           LOG_LEVEL: debug
           SFTP_DB_WRITE_DIAGNOSTICS: "1"
+          SFTP_CPU_PROFILE_PATH: ${{ (inputs.profile_cpu || contains(github.event.head_commit.message, '[cpu-profile]')) && format('{0}/v-sftp-cpu.pprof', runner.temp) || '' }}
           AUTH_ATTEMPT_LIMIT: "2000"
           ADMIN_SOCKET_PATH: ${{ runner.temp }}/v-sftp-admin.sock
         run: |
@@ -389,6 +395,7 @@ jobs:
           install -m 0644 "$RUNNER_TEMP/v-sftp-benchmark.log" "$RUNNER_TEMP/sftp-storage-comparison/v-sftp-benchmark.log" 2>/dev/null || true
           install -m 0644 "$RUNNER_TEMP/v-sftp.stdout.log" "$RUNNER_TEMP/sftp-storage-comparison/v-sftp.stdout.log" 2>/dev/null || true
           install -m 0644 "$RUNNER_TEMP/sqlite-syscalls.log" "$RUNNER_TEMP/sftp-storage-comparison/sqlite-syscalls.log" 2>/dev/null || true
+          install -m 0644 "$RUNNER_TEMP/v-sftp-cpu.pprof" "$RUNNER_TEMP/sftp-storage-comparison/v-sftp-cpu.pprof" 2>/dev/null || true
       - name: Upload raw results and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
