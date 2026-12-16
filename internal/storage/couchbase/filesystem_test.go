@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
+	"fmt"\n\t"os/exec"
 	"io"
 	"os"
 	"sync"
@@ -472,4 +472,40 @@ func TestEngineEnforcesSingleProcessDatabaseOwnership(t *testing.T) {
 	second, err := Open(dir, "single-owner")
 	if err != nil { t.Fatalf("database lock was not released after close: %v", err) }
 	if err := second.Close(); err != nil { t.Fatal(err) }
+}
+
+func TestProcessLockHelper(t *testing.T) {
+	dir := os.Getenv("V_SFTP_PROCESS_LOCK_TEST_DIR")
+	if dir == "" { t.Skip("subprocess helper") }
+	wantLocked := os.Getenv("V_SFTP_PROCESS_LOCK_EXPECT_LOCKED") == "1"
+	release, err := acquireProcessLock(dir)
+	if wantLocked {
+		if err == nil {
+			_ = release()
+			t.Fatal("separate process acquired a database directory already owned by another process")
+		}
+		return
+	}
+	if err != nil { t.Fatalf("separate process could not acquire released database directory: %v", err) }
+	if err := release(); err != nil { t.Fatal(err) }
+}
+
+func TestProcessLockExcludesSeparateProcess(t *testing.T) {
+	dir := t.TempDir()
+	engine, err := Open(dir, "process-lock")
+	if err != nil { t.Fatal(err) }
+	runHelper := func(wantLocked bool) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestProcessLockHelper$")
+		cmd.Env = append(os.Environ(),
+			"V_SFTP_PROCESS_LOCK_TEST_DIR="+dir,
+			"V_SFTP_PROCESS_LOCK_EXPECT_LOCKED="+map[bool]string{true:"1",false:"0"}[wantLocked],
+		)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("process lock helper (wantLocked=%t): %v\n%s", wantLocked, err, output)
+		}
+	}
+	runHelper(true)
+	if err := engine.Close(); err != nil { t.Fatal(err) }
+	runHelper(false)
 }
