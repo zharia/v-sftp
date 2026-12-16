@@ -799,8 +799,8 @@ func(w *Writer) syncLocked()error{
 	if w.closed{return os.ErrClosed}
 	if w.stageValid{return nil}
 	expires:=time.Now().Add(writerLease).UnixNano()
+	w.pathMu.RLock();parentID,name:=w.parentID,w.name
 	err:=w.transact(func()error{
-		parentID,name,_:=w.pathSnapshot()
 		if w.newFile{
 			parent,ok,err:=w.fs.getFrom(w.db,w.fs.docID(parentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
 			if parent.Children[name]!=""{return os.ErrExist}
@@ -809,22 +809,22 @@ func(w *Writer) syncLocked()error{
 			if err:=w.fs.putTo(w.db,w.fs.docID(parent.ID),parent);err!=nil{return err}
 		}else{
 			current,ok,err:=w.fs.getFrom(w.db,w.fs.nodeID(w.nodeID));if err!=nil{return err};if !ok{return os.ErrNotExist}
-			if current.Revision!=w.baseRevision{return errors.New("concurrent write conflict")}
+			if current.Revision!=w.baseRevision{return errConcurrentWriteConflict}
 			current.Writer=&writerReservation{ID:w.id,StageID:w.stageID,Expires:expires}
 			if err:=w.fs.putTo(w.db,w.fs.nodeID(current.ID),current);err!=nil{return err}
 		}
-		if err:=w.flushDirtyChunksLocked();err!=nil{return err}
+		if err:=w.flushDirtyChunksWithDB(w.db);err!=nil{return err}
 		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks,Extents:w.extents}
 		body,err:=json.Marshal(stage);if err!=nil{return err}
 		return w.db.PutJSON(w.stageID,body)
 	})
+	w.pathMu.RUnlock()
 	if err!=nil{return err}
+	w.clearDirtyChunksLocked()
 	w.stagePersisted=true
-	var nextReader *native.Reader
-	reader,_,ok,err:=w.db.OpenReader(w.stageID);if err!=nil{return err};if !ok{return os.ErrNotExist};nextReader=reader
-	if err!=nil{return err}
+	reader,_,ok,err:=w.db.OpenReader(w.stageID);if err!=nil{return err};if !ok{return os.ErrNotExist}
 	if w.stageReader!=nil{w.stageReader.Close()}
-	w.stageReader=nextReader
+	w.stageReader=reader
 	w.stageValid=true
 	return nil
 }
