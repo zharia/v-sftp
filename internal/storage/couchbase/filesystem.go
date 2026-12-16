@@ -196,7 +196,15 @@ func (e *Engine) Close() error {
 	}
 	e.writerWG.Wait()
 	e.mu.Lock()
-	for i:=0;i<cap(e.writerPool);i++{writerDB:=<-e.writerPool;if writerDB!=nil{if err:=writerDB.Close();err!=nil&&closeErr==nil{closeErr=fmt.Errorf("close Couchbase Lite writer connection: %w",err)}}}
+	for {
+		select {
+		case writerDB:=<-e.writerPool:
+			if writerDB!=nil{if err:=writerDB.Close();err!=nil&&closeErr==nil{closeErr=fmt.Errorf("close Couchbase Lite writer connection: %w",err)}}
+		default:
+			goto writerPoolDrained
+		}
+	}
+writerPoolDrained:
 	dbErr:=e.db.Close()
 	var lockErr error
 	if e.processLock!=nil{lockErr=e.processLock();e.processLock=nil}
