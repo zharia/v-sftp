@@ -87,3 +87,40 @@ func TestDatabaseTransactionRollback(t *testing.T) {
 		t.Fatalf("rolled-back document exists=%t err=%v", exists, err)
 	}
 }
+
+
+func TestDatabaseReadsCoalescedBlobChunkOffsets(t *testing.T) {
+	db, err := Open(t.TempDir(), "coalesced-blob-test")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+
+	blob, err := db.CreateBlob([]byte("alpha--beta"))
+	if err != nil { t.Fatal(err) }
+	chunks := map[string]json.RawMessage{
+		"0": blob,
+		"1": mustJSON(t, map[string]any{"blob": json.RawMessage(blob), "offset": 7}),
+	}
+	body, err := json.Marshal(map[string]any{"type":"file", "size":11, "chunks":chunks})
+	if err != nil { t.Fatal(err) }
+	if err := db.PutJSON("coalesced-node", body); err != nil { t.Fatal(err) }
+
+	reader, _, exists, err := db.OpenReader("coalesced-node")
+	if err != nil || !exists { t.Fatalf("open coalesced reader: exists=%t err=%v", exists, err) }
+	defer reader.Close()
+
+	first := make([]byte, 5)
+	if n, err := reader.ReadChunk(0, 0, first); err != nil || n != 5 || !bytes.Equal(first, []byte("alpha")) {
+		t.Fatalf("legacy direct blob reference: n=%d data=%q err=%v", n, first, err)
+	}
+	second := make([]byte, 4)
+	if n, err := reader.ReadChunk(1, 0, second); err != nil || n != 4 || !bytes.Equal(second, []byte("beta")) {
+		t.Fatalf("coalesced blob offset: n=%d data=%q err=%v", n, second, err)
+	}
+}
+
+func mustJSON(t *testing.T, value any) json.RawMessage {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil { t.Fatal(err) }
+	return encoded
+}
