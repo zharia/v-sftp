@@ -56,7 +56,7 @@ However, `Reader.ReadAt`, writer read paths, and native reader close currently c
 
 ### 6. Reader and writer error handling can conceal damaged data
 
-The filesystem reader ignores the byte count returned by the native blob read and advances by the requested amount. The writer's `readChunk` also used to fall back to an older base reader after a staged-reader error, potentially hiding a broken staged reference by returning stale data. The fallback has been made strict: a present staged reference must be readable from the staged snapshot, and a referenced chunk with no backing reader is an error.
+The filesystem reader ignores the byte count returned by the native blob read and advances by the requested amount. The writer's `readChunk` also used to fall back to an older base reader after a staged-reader error, potentially hiding a broken staged reference by returning stale data. The fallback has been made strict: a present staged reference must be readable from the staged snapshot, and a referenced chunk with no backing reader is an error. Reader operations now also reject short reads from a present blob instead of silently advancing as though the full request had been satisfied.
 
 ## Target architecture
 
