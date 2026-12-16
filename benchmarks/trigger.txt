@@ -1,0 +1,2 @@
+Benchmark batch approved after all acceptance workflows passed on 53ab69321897c11c4a973a4b5b22aa926eba49b3.
+Run the identical end-to-end SFTP workload against v-sftp/Couchbase Lite and OpenSSH/file-backed storage.
