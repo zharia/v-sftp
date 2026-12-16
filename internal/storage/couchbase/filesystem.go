@@ -515,7 +515,7 @@ func(w *Writer) Close()error{
 func(w *Writer) Abort()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
 	err:=w.fs.engine.transact(func()error{
-		if w.newFile{parent,ok,e:=w.fs.get(w.fs.docID(w.parentID));if e!=nil{return e};if ok{if reservation,found:=parent.Reservations[w.name];found&&reservation.ID==w.id{delete(parent.Reservations,w.name);if e=w.fs.put(w.fs.nodeID(parent.ID),parent);e!=nil{return e}}}}else{n,ok,e:=w.fs.get(w.fs.nodeID(w.nodeID));if e!=nil{return e};if ok&&n.Writer!=nil&&n.Writer.ID==w.id{n.Writer=nil;if e=w.fs.put(w.fs.nodeID(n.ID),n);e!=nil{return e}}}
+		if w.newFile{parent,ok,e:=w.fs.get(w.fs.docID(w.parentID));if e!=nil{return e};if ok{if reservation,found:=parent.Reservations[w.name];found&&reservation.ID==w.id{delete(parent.Reservations,w.name);if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}}}}else{n,ok,e:=w.fs.get(w.fs.nodeID(w.nodeID));if e!=nil{return e};if ok&&n.Writer!=nil&&n.Writer.ID==w.id{n.Writer=nil;if e=w.fs.put(w.fs.nodeID(n.ID),n);e!=nil{return e}}}
 		_,e:=w.fs.engine.db.Delete(w.stageID);return e
 	})
 	if err!=nil{return err};w.closed=true;if w.baseReader!=nil{w.baseReader.Close()};if w.stageReader!=nil{w.stageReader.Close()};return nil
