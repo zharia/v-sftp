@@ -26,6 +26,12 @@ The ConfigMap configures SQLite at `/var/lib/v-sftp/sftp.db` for account/authent
 
 The included Service is ClusterIP and does not expose SFTP publicly. Configure a LoadBalancer Service, TCP-capable ingress controller or controlled external TCP mapping for client access. The health port 8081 is not exposed by a Service.
 
+## Live deployment acceptance
+
+Repository CI includes a disposable kind cluster rehearsal in `.github/workflows/kubernetes-live-acceptance.yml`. It builds the production image, deploys the rendered base manifests to a real Kubernetes API server, waits for PVC binding and readiness, checks the non-root runtime and Couchbase Lite database directory, restarts the Deployment, and verifies that the same persistent volume retains the SSH host-key fingerprint. This is a repeatable deployment acceptance test, not a substitute for testing the target cluster's CSI driver, storage class, ingress/TCP exposure, network policy, secrets integration, resource limits or failure domains.
+
+Before production rollout, repeat the documented install on the target cluster and record its Kubernetes version, CSI/storage class, PVC binding and reclaim policy, node placement, network path, backup target, and restore result. Use an immutable image digest rather than `latest`.
+
 ## PostgreSQL accounts
 
 The PostgreSQL overlay changes only the account/authentication database. Filesystem metadata and payloads remain in the Couchbase Lite database on the persistent volume. It does not install or manage PostgreSQL; provision a separately operated service with TLS verification, backups, monitoring and a least-privilege database role.
