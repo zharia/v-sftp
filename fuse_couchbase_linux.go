@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/signal"
 	"path"
@@ -147,7 +148,7 @@ func (n *couchbaseFuseNode) Rename(ctx context.Context,name string,newParent fs.
 	return fuseErr(n.store.Rename(ctx,n.child(name),dest.child(newName)))
 }
 func (n *couchbaseFuseNode) Unlink(ctx context.Context,name string)syscall.Errno{
-	if n.perms&PermDelete==0{return syscall.EACCES};if e:=n.checkMode(0300);e!=0{return e};if !validFuseName(name){return syscall.EINVAL};return fuseErr(n.store.Remove(ctx,n.child(name),false))
+	if n.perms&PermDelete==0{return syscall.EACCES};if e:=n.checkMode(0300);e!=0{return e};if !validFuseName(name){return syscall.EINVAL};if err := n.store.Remove(ctx, n.child(name), false); err != nil { log.Printf("FUSE unlink %q failed: %v", n.child(name), err); return fuseErr(err) }; return 0
 }
 func (n *couchbaseFuseNode) Rmdir(ctx context.Context,name string)syscall.Errno{
 	if n.perms&PermDelete==0{return syscall.EACCES};if e:=n.checkMode(0300);e!=0{return e};if !validFuseName(name){return syscall.EINVAL};return fuseErr(n.store.Remove(ctx,n.child(name),true))
