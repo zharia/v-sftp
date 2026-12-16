@@ -167,7 +167,7 @@ func (s *UserStore) FetchUserByUsername(ctx context.Context, username string) (*
     if strings.EqualFold(s.dbType, "postgres") {
         placeholder = "$1"
     }
-    query := fmt.Sprintf(`SELECT id, display_name, group_name, username, password_hash, public_key, perms, disabled WHERE username = %s`, placeholder)
+    query := fmt.Sprintf(`SELECT id, display_name, group_name, username, password_hash, public_key, perms, disabled FROM sftp_users WHERE username = %s`, placeholder)
 
     row := s.db.QueryRowContext(ctx, query, username)
     var user User
