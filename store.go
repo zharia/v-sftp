@@ -51,20 +51,32 @@ type UserStore struct {
 
 const sqliteBusyTimeoutMilliseconds = 10000
 
-// sqliteDSNWithBusyTimeout configures every physical modernc SQLite
-// connection, rather than setting a PRAGMA on only one pooled connection.
-func sqliteDSNWithBusyTimeout(dsn string) string {
+// sqliteDSNWithOptions configures every physical modernc SQLite connection,
+// rather than setting connection-local PRAGMAs on only one pooled connection.
+func sqliteDSNWithOptions(dsn, journalMode string) (string, error) {
+	mode := strings.ToUpper(strings.TrimSpace(journalMode))
+	if mode != "" && mode != "DELETE" && mode != "WAL" {
+		return "", fmt.Errorf("unsupported SQLITE_JOURNAL_MODE %q: expected DELETE or WAL", journalMode)
+	}
 	separator := "?"
 	if strings.Contains(dsn, "?") {
 		separator = "&"
 	}
-	return dsn + separator + "_pragma=busy_timeout(" + fmt.Sprint(sqliteBusyTimeoutMilliseconds) + ")"
+	dsn += separator + "_pragma=busy_timeout(" + fmt.Sprint(sqliteBusyTimeoutMilliseconds) + ")"
+	if mode != "" {
+		dsn += "&_pragma=journal_mode(" + mode + ")"
+	}
+	return dsn, nil
 }
 
 func NewUserStore(dsn string) *UserStore {
 	dbType := getEnvOrDefault("DB_TYPE", "sqlite")
 	if strings.EqualFold(dbType, "sqlite") {
-		dsn = sqliteDSNWithBusyTimeout(dsn)
+		var err error
+		dsn, err = sqliteDSNWithOptions(dsn, os.Getenv("SQLITE_JOURNAL_MODE"))
+		if err != nil {
+			log.Fatalf("Invalid SQLite configuration: %v", err)
+		}
 	}
 	db, err := sql.Open(dbType, dsn)
 	if err != nil {
