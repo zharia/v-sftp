@@ -289,6 +289,7 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 		err:=request.writer.publishInTransaction(e.commitDB)
 		if err!=nil{
 			if isWriterCommitConflict(err){request.result<-err;continue}
+			request.result<-err
 			for _,done:=range succeeded{done.result<-err}
 			for _,pending:=range batch[i+1:]{pending.result<-err}
 			return
