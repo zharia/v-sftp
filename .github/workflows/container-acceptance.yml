@@ -3,6 +3,8 @@ name: Container deployment acceptance
 on:
   push:
     branches: [main, workstream/storage-adapter]
+    paths-ignore:
+      - "benchmarks/trigger.txt"
   workflow_dispatch: {}
 
 permissions:
