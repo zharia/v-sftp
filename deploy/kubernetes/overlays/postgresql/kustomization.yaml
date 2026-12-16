@@ -6,13 +6,12 @@ configMapGenerator:
   - name: v-sftp-config
     behavior: replace
     literals:
-      - STORAGE_BACKEND=database
       - DB_TYPE=postgres
-      - DB_DSN=postgres://REPLACED_BY_SECRET
+      - STORAGE_DB_DIR=/var/lib/v-sftp/storage
+      - STORAGE_DB_NAME=v-sftp
       - LISTEN_ADDR=0.0.0.0:2022
       - HEALTH_ADDR=0.0.0.0:8081
       - HOST_KEY_PATH=/var/lib/v-sftp/host_key
-      - BASE_FS_ROOT=/var/lib/v-sftp/files
       - LOG_PATH=/var/lib/v-sftp/logs/sftp.log
       - LOG_LEVEL=info
 generatorOptions:
