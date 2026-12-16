@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"sync"
 	"time"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
@@ -24,6 +25,71 @@ type SftpHandler struct {
 	user *User
 	logger *zap.SugaredLogger
 	fs storage.Filesystem
+	writerMu sync.Mutex
+	writers map[*sessionWriter]struct{}
+}
+
+type sessionWriter struct {
+	storage.Writer
+	handler *SftpHandler
+	mu sync.Mutex
+}
+
+func (h *SftpHandler) trackWriter(writer storage.Writer) *sessionWriter {
+	tracked := &sessionWriter{Writer: writer, handler: h}
+	h.writerMu.Lock()
+	if h.writers == nil { h.writers = make(map[*sessionWriter]struct{}) }
+	h.writers[tracked] = struct{}{}
+	h.writerMu.Unlock()
+	return tracked
+}
+
+func (w *sessionWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	err := w.Writer.Close()
+	if err == nil { w.handler.untrackWriter(w) }
+	return err
+}
+
+func (w *sessionWriter) Abort() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	err := w.Writer.Abort()
+	if err == nil { w.handler.untrackWriter(w) }
+	return err
+}
+
+func (h *SftpHandler) untrackWriter(writer *sessionWriter) {
+	h.writerMu.Lock()
+	delete(h.writers, writer)
+	h.writerMu.Unlock()
+}
+
+func (h *SftpHandler) abortOpenWriters() {
+	h.writerMu.Lock()
+	writers := make([]*sessionWriter, 0, len(h.writers))
+	for writer := range h.writers { writers = append(writers, writer) }
+	h.writerMu.Unlock()
+	for _, writer := range writers {
+		if err := writer.Abort(); err != nil && h.logger != nil {
+			h.logger.Errorf("Failed to abort disconnected SFTP writer: %v", err)
+		}
+	}
+}
+
+// abortOnDisconnectConn aborts staged writes before RequestServer's cleanup
+// closes its handles. A protocol CLOSE still commits through sessionWriter.Close.
+type abortOnDisconnectConn struct {
+	io.ReadWriteCloser
+	handler *SftpHandler
+	once sync.Once
+}
+
+func (c *abortOnDisconnectConn) Read(p []byte) (int, error) {
+	n, err := c.ReadWriteCloser.Read(p)
+	if err != nil { c.once.Do(c.handler.abortOpenWriters) }
+	return n, err
 }
 
 func (h *SftpHandler) hasPermission(perm Permission) bool {
@@ -64,12 +130,14 @@ func (h *SftpHandler) openWriter(r *sftp.Request, flags sftp.FileOpenFlags) (sto
 	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) { return nil, statErr }
 	if flags.Excl && flags.Creat && exists { return nil, os.ErrExist }
 	if !exists && !flags.Creat { return nil, os.ErrNotExist }
-	return fs.BeginWrite(context.Background(), name, storage.WriteOptions{
+	writer, err := fs.BeginWrite(context.Background(), name, storage.WriteOptions{
 		Mode: 0666,
 		PreserveExisting: exists && !flags.Trunc,
 		Exclusive: flags.Creat && flags.Excl,
 		Append: flags.Append,
 	})
+	if err != nil { return nil, err }
+	return h.trackWriter(writer), nil
 }
 
 func (h *SftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
