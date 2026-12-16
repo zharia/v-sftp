@@ -211,3 +211,46 @@ All six persistent-session samples report `sha256_verified: true`. OpenSSH leads
 The post-workload storage report measured 257,974,272 bytes of OpenSSH payload. SQLite's live table pages occupied 262,373,376 bytes, approximately 1.71% more than that payload. The SQLite database file itself occupied 296,505,344 bytes, including 34,131,968 bytes on the freelist (reusable pages). SQLite `integrity_check` returned `ok`. The physical database-file size therefore overstates live data by including reusable free pages; it should not be used as the direct payload-overhead comparison.
 
 Artifact `openssh-sftp-storage-comparison-22` contains `raw.csv`, `summary.json`, `storage-footprint.json`, and server diagnostics. The full report is the authoritative source for individual samples and page accounting.
+
+
+## Controlled SQLite WAL experiment — run #39
+
+Run [#39](https://github.com/zharia/v-sftp/actions/runs/49695745372), commit `ebe1e208ebf4a30074df42345e84050dbb66ad5d`, completed successfully on 2026-12-16 from `experiment/sqlite-wal`. It changes only the benchmark journal mode relative to the DELETE-mode run [#38](https://github.com/zharia/v-sftp/actions/runs/49694333220): WAL was confirmed in both the concurrency summary and SQLite PRAGMA inspection. The production branch and its DELETE default were not changed.
+
+All 80 fresh-session downloads, 20 persistent-session batch downloads, and 60 concurrent downloads passed SHA-256 verification. The run produced 360 write-diagnostic samples covering 3,869,614,080 uploaded bytes. SQLite `integrity_check` returned `ok`; no `SQLITE_BUSY`, `SQLITE_LOCKED`, database-locked, panic, or error strings appeared in the v-sftp stdout log.
+
+### WAL versus DELETE
+
+Median aggregate throughput (MiB/s):
+
+| Workers | Backend | DELETE upload | WAL upload | DELETE download | WAL download |
+|---:|---|---:|---:|---:|---:|
+| 1 | v-sftp / SQLite | 100.70 | 83.26 | 138.24 | 138.13 |
+| 2 | v-sftp / SQLite | 109.31 | 76.76 | 179.72 | 180.93 |
+| 4 | v-sftp / SQLite | 112.55 | 54.73 | 190.86 | 219.19 |
+| 1 | OpenSSH / filesystem | 130.30 | 131.11 | 173.65 | 169.99 |
+| 2 | OpenSSH / filesystem | 227.21 | 229.14 | 273.94 | 269.79 |
+| 4 | OpenSSH / filesystem | 327.12 | 324.13 | 378.44 | 380.04 |
+
+WAL did not improve SQLite upload throughput in this workload. At four workers, its median upload rate was 54.73 MiB/s versus 112.55 MiB/s in DELETE mode (51.4% lower); at one worker it was 17.3% lower. Four-worker download throughput was higher under WAL (219.19 versus 190.86 MiB/s), but this does not offset the write regression for an SFTP storage backend.
+
+The fresh-session 32 MiB SQLite upload median fell from 100.22 to 80.44 MiB/s; the persistent-session aggregate upload median fell from 105.44 to 89.61 MiB/s. OpenSSH measurements remained broadly stable between runs, which argues against a general runner-wide slowdown as the explanation.
+
+### Write-path diagnostics and storage
+
+The 360 diagnostic samples show the principal regression in commit work:
+
+| Accumulated diagnostic phase | DELETE #38 | WAL #39 |
+|---|---:|---:|
+| Staging flush lease fence | 22.42 s | 25.55 s |
+| Staging upsert execution | 9.59 s | 10.47 s |
+| Staging transaction commits | 6.75 s | 22.05 s |
+| Final publication SQL | 7.82 s | 8.59 s |
+| Final publication commits | 2.63 s | 15.95 s |
+| Total WriteAt duration | 40.16 s | 59.79 s |
+
+These are accumulated per-upload phase durations, not wall-clock elapsed time. Fence timings include SQLite write-lock acquisition delay plus the lease-fencing UPDATE; they are not pure lock-wait measurements. WAL's staging and publication commit totals were substantially higher in this run.
+
+After the workload, WAL mode left a 216,979,832-byte `-wal` file and a 425,984-byte `-shm` file alongside the 3,969,146,880-byte database. The total SQLite footprint was 4,186,552,696 bytes. The WAL had not been checkpointed/truncated at the point of measurement. The live table pages were 1.0169× the OpenSSH payload size, the same ratio as DELETE; the extra footprint was principally the retained WAL.
+
+**Decision:** reject WAL as the default for this workload. Keep production on DELETE mode. This is a workload-specific result, not a claim that WAL is universally slower; WAL's reader/writer concurrency benefit does not create multiple simultaneous SQLite writers, and this upload-heavy path is commit-sensitive. Any later reconsideration should include explicit checkpoint policy and checkpointed-footprint measurement.
