@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +32,26 @@ import (
 	_ "github.com/lib/pq"
 	_ "modernc.org/sqlite"
 )
+
+func startCPUProfile(path string) (func(), error) {
+	if strings.TrimSpace(path) == "" {
+		return func() {}, nil
+	}
+	file, err := os.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := pprof.StartCPUProfile(file); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return func() {
+		pprof.StopCPUProfile()
+		if err := file.Close(); err != nil {
+			log.Printf("close CPU profile: %v", err)
+		}
+	}, nil
+}
 
 func getEnvOrDefault(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
@@ -223,6 +244,11 @@ func main() {
 	logger.Infof("Local administrative control socket listening at %s", adminSocketPath)
 	var sessions sync.WaitGroup
 	connectionSlots := make(chan struct{}, 256)
+	stopCPUProfile, profileErr := startCPUProfile(os.Getenv("SFTP_CPU_PROFILE_PATH"))
+	if profileErr != nil {
+		logger.Fatalf("Failed to start CPU profile: %v", profileErr)
+	}
+	defer stopCPUProfile()
 	for {
 		nConn, err := listener.Accept()
 		if err != nil {
