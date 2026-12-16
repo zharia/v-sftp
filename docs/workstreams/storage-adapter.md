@@ -60,10 +60,14 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Verify SFTP and FUSE adapters observe the same Couchbase documents and blobs through real adapter handles, including kernel-mounted FUSE acceptance on GitHub-hosted Linux.
 - [x] Complete kernel-mounted FUSE acceptance and clean-host Debian package installation (CI acceptance passed on 402aa726).
 - [x] Add cold Couchbase Lite whole-data-directory backup/restore utilities, checksum/path validation, and a real database round-trip test covering live-lock refusal, payload rewind, SQLite account DB and host-key restoration, and tampered-archive rejection (Core CI pass).
-- [x] Add disposable kind-cluster deployment, PVC binding, SFTP account/file creation, cold PVC backup, post-backup mutation, full restore, and verification of the original file/account/host-key (live Kubernetes acceptance pass).
+- [x] Add disposable kind-cluster deployment, PVC binding, SFTP account/file creation, cold PVC backup, post-backup mutation, full restore, and verification of the original file/account/host-key (live Kubernetes acceptance pass; latest run [#49903326003](https://github.com/zharia/v-sftp/actions/runs/49903326003)).
 - [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual CSI/storage provider; repository kind acceptance does not validate that external environment.
 - [x] Run the full loopback SFTP comparison and Couchbase Lite storage microbenchmark batch against this operational implementation; both v-sftp and OpenSSH benchmark suites passed on CI (Ubuntu 24.04, Go 1.25.0, Intel Xeon 6975P-C, Couchbase Lite 4.1.3-2). Raw artifact: [benchmark run 49900919453](https://github.com/zharia/v-sftp/actions/runs/49900919453).
 - [ ] Repeat performance and capacity tests on intended production hardware before making service-level commitments.
+
+## Remaining external acceptance
+
+The repository implementation and automated acceptance workstream is complete. The only unchecked items above require the intended production host/cluster, its actual CSI/storage provider and the target production hardware; they cannot be truthfully completed by the disposable kind runner. The release-wide gates, evidence ledger and remaining P0/P1/P2 checks are tracked in [Production Go-Live Checklist](../PRODUCTION_GO_LIVE.md). Do not promote this branch as production-approved until those environment-specific gates have passing evidence and an explicit release approval.
 
 ## Constraints
 
