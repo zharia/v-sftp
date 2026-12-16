@@ -528,6 +528,7 @@ func(w *Writer) Close()error{
 		if w.newFile {
 			originalParent,found,lookupErr:=w.fs.get(w.fs.docID(w.parentID));if lookupErr!=nil{return lookupErr};if !found{return os.ErrNotExist}
 			delete(originalParent.Reservations,w.name)
+			delete(parent.Reservations,w.name)
 			parent.Children[targetName]=nodeDocID
 			parent.Revision++;parent.ChangeTime=now
 			if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}
