@@ -74,6 +74,36 @@ func (e *Engine) ForUser(userID int) *Filesystem {
 	return &Filesystem{engine:e, account:fmt.Sprintf("%d", userID)}
 }
 
+type SQLMigrationMarker struct {
+	UserID int
+	SourceFingerprint string
+	Files int64
+	Directories int64
+	Bytes int64
+	CompletedAt time.Time
+}
+
+func (e *Engine) SQLMigrationStatus(userID int) (*SQLMigrationMarker, bool, error) {
+	var marker *SQLMigrationMarker
+	var found bool
+	err := e.read(func() error {
+		body, ok, err := e.db.GetJSON(fmt.Sprintf("migration::sql::%d", userID))
+		if err != nil || !ok { return err }
+		var value SQLMigrationMarker
+		if err := json.Unmarshal(body, &value); err != nil { return err }
+		marker, found = &value, true
+		return nil
+	})
+	return marker, found, err
+}
+
+func (e *Engine) CompleteSQLMigration(marker SQLMigrationMarker) error {
+	marker.CompletedAt = time.Now().UTC()
+	body, err := json.Marshal(marker)
+	if err != nil { return err }
+	return e.transact(func() error { return e.db.PutJSON(fmt.Sprintf("migration::sql::%d", marker.UserID), body) })
+}
+
 func (e *Engine) Ping() error {
 	return e.read(func() error { _, _, err := e.db.GetJSON("v-sftp:health"); return err })
 }
@@ -132,6 +162,27 @@ func (f *Filesystem) EnsureRoot(ctx context.Context) error {
 		now := time.Now().UnixNano()
 		root := &node{Type:"fsnode",Account:f.account,ID:f.rootID(),Name:"",Directory:true,Mode:0755,ModTime:now,AccessTime:now,ChangeTime:now,Revision:1,Children:map[string]string{},Reservations:map[string]writerReservation{}}
 		return f.put(f.rootID(),root)
+	})
+}
+
+func (f *Filesystem) Recover(ctx context.Context) error {
+	if err:=ctx.Err();err!=nil{return err}
+	return f.engine.transact(func()error{
+		root,ok,err:=f.get(f.rootID());if err!=nil{return err};if !ok{return os.ErrNotExist}
+		now:=time.Now().UnixNano()
+		var walk func(*node)error
+		walk=func(n *node)error{
+			changed:=false
+			if n.Writer!=nil&&n.Writer.Expires<=now{_,_ = f.engine.db.Delete(n.Writer.StageID);n.Writer=nil;changed=true}
+			for name,reservation:=range n.Reservations{if reservation.Expires<=now{_,_ = f.engine.db.Delete(reservation.StageID);delete(n.Reservations,name);changed=true}}
+			for _,childID:=range n.Children{
+				child,found,e:=f.get(childID);if e!=nil{return e};if !found{return fmt.Errorf("directory references missing node %q",childID)}
+				if child.Directory{if e=walk(child);e!=nil{return e}}
+			}
+			if changed{return f.put(f.nodeID(n.ID),n)}
+			return nil
+		}
+		return walk(root)
 	})
 }
 
@@ -306,8 +357,8 @@ func (f *Filesystem) BeginWrite(ctx context.Context,name string,options storage.
 		var current *node
 		if nodeDocID!="" {current,_,e=f.get(nodeDocID);if e!=nil{return e};if current.Directory{return errors.New("is a directory")}}
 		if options.Exclusive&&current!=nil{return os.ErrExist}
-		if reservation,ok:=parent.Reservations[base];ok&&reservation.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")}
-		if current!=nil&&current.Writer!=nil&&current.Writer.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")}
+		if reservation,ok:=parent.Reservations[base];ok{if reservation.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")};_,_=f.engine.db.Delete(reservation.StageID);delete(parent.Reservations,base)}
+		if current!=nil&&current.Writer!=nil{if current.Writer.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")};_,_=f.engine.db.Delete(current.Writer.StageID);current.Writer=nil}
 		stageID:=f.stageID(writerID);expires:=time.Now().Add(writerLease).UnixNano()
 		var baseReader *native.Reader
 		var chunks []json.RawMessage
@@ -436,6 +487,8 @@ func(w *Writer) Close()error{
 		now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
 		n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:targetParentID,Name:targetName,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks}
 		if current!=nil{n.Directory=false;if w.modTime.IsZero(){n.ModTime=current.ModTime};if w.accessTime.IsZero(){n.AccessTime=current.AccessTime}}
+		if !w.modTime.IsZero(){n.ModTime=w.modTime.UnixNano()}
+		if !w.accessTime.IsZero(){n.AccessTime=w.accessTime.UnixNano()}
 		if e=w.fs.put(nodeDocID,n);e!=nil{return e}
 		if w.newFile{parent.Children[targetName]=nodeDocID;delete(parent.Reservations,targetName)}
 		parent.Revision++;parent.ChangeTime=now
