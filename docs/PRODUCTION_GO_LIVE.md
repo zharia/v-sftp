@@ -125,20 +125,23 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 ## Evidence ledger
 
-Record commit, workflow run, test name, platform and result. A checkbox without reproducible evidence is not complete.
+Record commit, workflow run, test name, platform and result. A checkbox is complete only when the evidence covers the stated invariant on the exact commit being promoted. The current repository acceptance baseline is commit `3dd99970f322ff74a23183e316d713cfa5d10484` on `workstream/storage-adapter`.
 
 | Gate | Commit | CI run / test | Environment | Result |
 |---|---|---|---|---|
-| Virtual path confinement and account isolation | ce58d61e26f6a6d050f472a5ff167d8927ef2617 | Core CI #49870598398; `TestFilesystemAccountIsolation`, `TestFilesystemRejectsTraversalAndPreservesUnicodeNames` | Ubuntu 24.04; Couchbase Lite C 4.1.3 | Unit acceptance passed; broader protocol-level adversarial path coverage remains open |
-| Stable reader and namespace semantics | ce58d61e26f6a6d050f472a5ff167d8927ef2617 | Core CI #49870598398; storage contract suite | Ubuntu 24.04; Couchbase Lite C 4.1.3 | Passed in storage contract tests; concurrency/operational soak remains open |
-| Single-process database ownership | f3f6e771d1813fdde76b14fd63a659e64e6e9659 | Separate-process lock test in Core CI #49870510861 (earlier identical native setup) | Ubuntu 24.04 | Passed; multiple server processes sharing one DB remain explicitly unsupported |
-| Atomic publication / staged recovery / backup copy | ce58d61e26f6a6d050f472a5ff167d8927ef2617 | Integration #49870598469 and Core #49870598398; database-directory backup/restore test | Ubuntu 24.04; Couchbase Lite C 4.1.3 | Storage recovery and document/blob copy-restore passed; full account DB + host-key + off-host restore rehearsal remains open |
-| Native dependency / clean package install | ce58d61e26f6a6d050f472a5ff167d8927ef2617 | Package validation #49870598416 | Ubuntu 24.04 builder; clean Debian Bookworm container | Passed; RPM/Nix and other target distributions remain unvalidated |
-| SFTP protocol and OpenSSH interoperability | ce58d61e26f6a6d050f472a5ff167d8927ef2617 | Integration #49870598469; End-to-end #49870598435 | Ubuntu 24.04; OpenSSH client | Passed; broader multi-client/concurrency soak remains open |
-| Kernel-mounted FUSE lifecycle | 5959a04e4d1a99f7e68ebe4fa67e220858020e94 | Kernel FUSE acceptance #49868677574 | Ubuntu 24.04 with /dev/fuse | Passed: mount, file operations, fsync, sparse/truncate, rename/unlink, recovery and remount persistence |
-| Container persistence and restart | 750308d2b5b42db08c2d27cf19e569fafb13bc72 | Container acceptance #49868527085 | Ubuntu 24.04 Docker runner | Passed: hardened non-root image and persistent host-key/database state across restart |
-| Kubernetes manifest and image validation | 3f880428469f027f404aebe0d80b6bc0184b0924 | Kubernetes validation #49868914881 | Kustomize and Kubernetes schema validation | Passed; live-cluster install/upgrade/rollback rehearsal remains open |
-| Full SFTP performance baseline | — | Deferred manual benchmark workflow | Controlled runner/environment to be recorded | Not run; run only after outstanding correctness and operational gates close |
+| Storage contract, persistence, recovery, process ownership and concurrency | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Core CI #49903326010](https://github.com/zharia/v-sftp/actions/runs/49903326010) | GitHub-hosted Linux; Couchbase Lite C 4.1.3 | Passed. Includes competing exclusive create, mkdir, rename destination and replacement-writer reservation tests; process-level shared database access remains unsupported and fenced. |
+| SFTP integration and storage adapter behaviour | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Integration tests #49903325974](https://github.com/zharia/v-sftp/actions/runs/49903325974) | GitHub-hosted Linux; OpenSSH integration | Passed. |
+| End-to-end SFTP protocol acceptance | `3dd99970f322ff74a23183e316d713cfa5d10484` | [End-to-end acceptance #49903326004](https://github.com/zharia/v-sftp/actions/runs/49903326004) | GitHub-hosted Linux | Passed. |
+| Kernel-mounted FUSE lifecycle | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Kernel-mounted FUSE acceptance #49903326049](https://github.com/zharia/v-sftp/actions/runs/49903326049) | GitHub-hosted Linux with kernel FUSE | Passed. |
+| Clean Debian package installation and package contents | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Package validation #49903325949](https://github.com/zharia/v-sftp/actions/runs/49903325949) | Clean Debian Bookworm environment | Passed. This does not establish RPM or Nix package support. |
+| Hardened container and persistent-volume restart | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Container deployment acceptance #49903325985](https://github.com/zharia/v-sftp/actions/runs/49903325985) | GitHub-hosted Docker runner | Passed. |
+| Kubernetes manifests and deployment configuration | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Kubernetes deployment validation #49903326048](https://github.com/zharia/v-sftp/actions/runs/49903326048) | Kubernetes schema and deployment validation | Passed. |
+| Live Kubernetes PVC backup and restore | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Kubernetes live deployment and backup/restore #49903326003](https://github.com/zharia/v-sftp/actions/runs/49903326003) | Disposable kind cluster | Passed. Validates the repository's single-PVC recovery workflow; it does not validate the production CSI driver, storage class, backup target or cluster policy. |
+| Full SFTP and Couchbase Lite performance benchmark batch | `67abcd51774974393a3c09a97f1866338daae495` | [Benchmark batch #49900919453](https://github.com/zharia/v-sftp/actions/runs/49900919453) | Controlled GitHub-hosted benchmark runner | Passed on the recorded benchmark commit. Raw samples and environment metadata are retained in the workflow artifact. This is a baseline, not a production-hardware SLO or capacity certification. |
+| Production host / production Kubernetes CSI restore rehearsal | — | Not run | Intended production environment not connected to this workstream | Outstanding external acceptance; do not infer completion from kind. |
+| Production-hardware performance, capacity and soak validation | — | Not run | Intended production hardware not available to CI | Outstanding external acceptance; no production SLO is asserted. |
+
+The eight automated workflows above all passed on the stated current repository acceptance commit. The benchmark batch passed on its separately stated commit; it is deliberately not represented as having run on `3dd99970`.
 
 ## Change-control rule
 
