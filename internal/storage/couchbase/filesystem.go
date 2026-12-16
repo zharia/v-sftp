@@ -399,9 +399,13 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 				if reservation,exists:=oldParent.Reservations[oldBase];exists{
 					if other,exists:=newParent.Reservations[newBase];exists&&other.ID!=reservation.ID&&other.Expires>time.Now().UnixNano(){return os.ErrExist}
 					delete(oldParent.Reservations,oldBase)
-					newParent.Reservations[newBase]=reservation
 					now:=time.Now().UnixNano()
-					if oldParent.ID==newParent.ID{oldParent.Revision++;oldParent.ChangeTime=now;if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}}else{
+					if oldParent.ID==newParent.ID{
+						oldParent.Reservations[newBase]=reservation
+						oldParent.Revision++;oldParent.ChangeTime=now
+						if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
+					}else{
+						newParent.Reservations[newBase]=reservation
 						oldParent.Revision++;oldParent.ChangeTime=now;newParent.Revision++;newParent.ChangeTime=now
 						if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
 						if e=f.put(f.docID(newParent.ID),newParent);e!=nil{return e}
