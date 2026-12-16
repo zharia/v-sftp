@@ -95,7 +95,11 @@ func TestRecoverReclaimsExpiredWriterStage(t *testing.T) {
 	reservation:=parent.Reservations["expired.bin"];reservation.Expires=time.Now().Add(-time.Minute).UnixNano();parent.Reservations["expired.bin"]=reservation
 	if err=fs.put(fs.rootID(),parent);err!=nil{t.Fatal(err)}
 	concrete:=old.(*Writer)
-	if concrete.stageReader!=nil{engine.closeReader(concrete.stageReader);concrete.stageReader=nil}
+	if concrete.stageReader!=nil{concrete.stageReader.Close();concrete.stageReader=nil}
+	// Simulate process loss: close the checked-out database handle without
+	// running Writer.Abort, leaving the durable stage for startup recovery.
+	writerDB:=concrete.db;concrete.db=nil
+	if writerDB!=nil{if err=writerDB.Close();err!=nil{t.Fatal(err)}}
 	if err=engine.Close();err!=nil{t.Fatal(err)}
 
 	reopened,err:=Open(dir,"recover-expired-test");if err!=nil{t.Fatal(err)};defer reopened.Close()
@@ -105,7 +109,7 @@ func TestRecoverReclaimsExpiredWriterStage(t *testing.T) {
 	replacement,err:=recovered.BeginWrite(ctx,"expired.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatalf("expired reservation not reclaimed: %v",err)}
 	if _,err=replacement.WriteAt([]byte("fresh"),0);err!=nil{t.Fatal(err)}
 	if err=replacement.Close();err!=nil{t.Fatal(err)}
-	if err=old.Close();err==nil{t.Fatal("writer from closed engine unexpectedly published")}
+	if err=old.Close();err!=nil{t.Fatalf("writer handle should be inert after simulated process loss: %v",err)}
 }
 func TestUnsupportedUIDGIDUpdatesFailExplicitly(t *testing.T) {
 	engine,err:=Open(t.TempDir(),"unsupported-metadata-test");if err!=nil{t.Fatal(err)};defer engine.Close()
