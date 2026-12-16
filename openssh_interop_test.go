@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	"strings"
 	"testing"
 	"time"
@@ -25,14 +27,13 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	sftpBinary, err := exec.LookPath("sftp")
 	if err != nil { t.Skip("OpenSSH sftp client is not installed") }
 	base := t.TempDir()
-	t.Setenv("BASE_FS_ROOT", base)
-	userRoot := filepath.Join(base, "user-root")
-	if err := os.MkdirAll(userRoot, 0750); err != nil { t.Fatal(err) }
-	user := &User{Username: "interop", RootPath: userRoot, Perms: PermRead | PermList | PermWrite | PermDelete}
-	root, err := openUserFilesystemRoot(user)
+	engine, err := couchbasestorage.Open(filepath.Join(base, "storage"), "openssh-interop")
 	if err != nil { t.Fatal(err) }
-	defer root.Close()
-	handler := &SftpHandler{user: user, logger: zap.NewNop().Sugar(), storageBackend: "filesystem", root: root}
+	defer engine.Close()
+	user := &User{ID: 1, Username: "interop", Perms: PermRead | PermList | PermWrite | PermDelete}
+	filesystem := engine.ForUser(user.ID)
+	if err := filesystem.EnsureRoot(context.Background()); err != nil { t.Fatal(err) }
+	handler := &SftpHandler{user: user, logger: zap.NewNop().Sugar(), fs: filesystem}
 
 	_, clientPrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil { t.Fatal(err) }
@@ -71,7 +72,7 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 				var payload struct { Name string }
 				if err := ssh.Unmarshal(request.Payload, &payload); err != nil || payload.Name != "sftp" { _ = request.Reply(false, nil); continue }
 				if err := request.Reply(true, nil); err != nil { _ = channel.Close(); serverDone <- err; return }
-				sftpServer := sftp.NewRequestServer(channel, sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler})
+				sftpServer := sftp.NewRequestServer(&abortOnDisconnectConn{ReadWriteCloser: channel, handler: handler}, sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler})
 				serveErr := sftpServer.Serve()
 				_ = sftpServer.Close()
 				serverDone <- serveErr
