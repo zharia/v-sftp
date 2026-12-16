@@ -60,9 +60,11 @@ The contract intentionally has no `database/sql`, SQL statement, transaction, ro
 - [x] Audit SQL coupling and identify application persistence operations.
 - [x] Refine the engine-neutral contract: remove SFTP transfer-error hooks and writer-side rename/exclusive-reservation methods; expose writer state as a domain value; make exclusive creation a BeginWrite option; reject unsupported ownership updates.
 - [x] Adapt the provisional SQLite/PostgreSQL bridge to the refined interface (still not wired into protocol call sites and not yet contract-conformant in identity/snapshot consistency).
-- [ ] Make the SQL backend provide stable node IDs, atomic reader+metadata snapshots and context-aware operations before treating the bridge as conformant.
+- [x] Make SQL reads return content identity and metadata from one `UPDATE ... RETURNING` snapshot; preserve the numeric SQL row ID as the reader's opaque identity.
+- [ ] Extend stable identity to `Stat`/`List`, and make blocking SQL operations context-aware before treating the bridge as conformant.
 - [ ] Make SFTP handlers depend on the contract rather than `*databaseFileSystem` / `*dbWriter`.
 - [ ] Make FUSE depend on the same contract.
+- [x] Add a SQL-adapter regression test proving an open reader retains the original content and metadata across replacement.
 - [ ] Add reusable backend contract tests for namespace, read/write, random offsets, truncation, append, conflicts, sync/close, abort, rename and recovery.
 - [ ] Separate SQL account/authentication storage lifecycle from filesystem storage lifecycle.
 - [ ] Document configuration, migration and durability behaviour.
@@ -137,3 +139,14 @@ This is a contract refinement, not completion of the adapter. The current bridge
 5. Verify no SQL types or statements escape into protocol/FUSE packages.
 6. Run core CI and the unchanged OpenSSH comparison.
 7. Implement SlateDB only after the compatibility adapter passes the same contract tests.
+
+
+### Consistent read snapshot milestone (16 December 2026)
+
+The SQL backend now has a `readSnapshot` operation. A single `UPDATE sftp_files ... RETURNING` statement obtains the row ID, size, mode, modification/access times and revision while updating access time. The lazy chunk reader then addresses content by that immutable row ID. The adapter no longer performs a second path-based `Stat` after opening a reader, eliminating the replacement/rename race where bytes and metadata could refer to different files.
+
+The row ID is exposed as an opaque decimal string in `Reader.Metadata().ID`. This is stable across rename and changes when a file is replaced with a newly inserted row. `Stat` and `List` still use the older `os.FileInfo` path-based conversion and are not yet identity-conformant.
+
+Added `storage_adapter_test.go` to verify that an already-open reader continues returning the original bytes and metadata after the pathname is replaced, while a new reader observes the replacement identity, size and revision.
+
+The Core CI workflow now includes `workstream/storage-adapter` in its push branch filter. The workflow update itself did not produce a run because the preceding workflow revision did not yet include this branch; the next branch commit should trigger it. No passing test result is claimed until that run completes.
