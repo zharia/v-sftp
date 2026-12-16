@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	cblstorage "codelabs.co.zm/v-sftp/internal/storage"
+	"codelabs.co.zm/v-sftp/internal/storage"
 	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	"github.com/pkg/sftp"
 )
