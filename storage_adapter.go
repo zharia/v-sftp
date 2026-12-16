@@ -158,7 +158,3 @@ func (a *sqlFilesystemAdapter) Close() error {
 func (a *sqlFilesystemAdapter) DurabilityPolicy() string {
 	return "database transaction commit using the configured SQLite/PostgreSQL durability settings"
 }
-
-// Compile-time assertion that the adapter's metadata conversion remains
-// timestamp-compatible with the application domain.
-var _ = time.Time{}
