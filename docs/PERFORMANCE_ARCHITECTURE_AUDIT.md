@@ -62,6 +62,9 @@ The filesystem reader ignores the byte count returned by the native blob read an
 
 ### A. Preserve sparse-file semantics while coalescing sequential writes
 
+**First optimisation implemented:** dirty adjacent 32 KiB chunks are now sorted and coalesced into bounded blobs of up to 4 MiB. The existing sparse chunk index is retained; each logical chunk stores a reference to the shared blob plus its byte offset. Native reads support both this representation and the legacy direct-blob references, so existing data remains readable. A 16 MiB contiguous write should therefore require at most four blob creations rather than 512. This is an architectural reduction in operation count; the new benchmark run must establish its actual throughput, allocation, and disk-write effect.
+
+
 Do not merely increase the fixed chunk size. That would reduce blob count for sequential uploads but multiply read-modify-write amplification for tiny random writes and sparse files.
 
 Replace the per-chunk blob map with a versioned extent representation:
