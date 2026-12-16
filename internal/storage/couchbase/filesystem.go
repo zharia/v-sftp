@@ -116,17 +116,23 @@ func (e *Engine) Close() error {
 	return e.db.Close()
 }
 
-func (e *Engine) transact(fn func() error) error {
+func (e *Engine) transact(fn func() error) (err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed { return errors.New("Couchbase Lite engine is closed") }
 	if err := e.db.Begin(); err != nil { return err }
-	if err := fn(); err != nil {
-		rollbackErr := e.db.End(false)
-		if rollbackErr != nil { return fmt.Errorf("%w (rollback failed: %v)", err, rollbackErr) }
-		return err
-	}
-	return e.db.End(true)
+	finished := false
+	defer func() {
+		if !finished {
+			if rollbackErr := e.db.End(false); rollbackErr != nil && err != nil {
+				err = fmt.Errorf("%w (rollback failed: %v)", err, rollbackErr)
+			}
+		}
+	}()
+	if err = fn(); err != nil { return err }
+	if err = e.db.End(true); err != nil { return err }
+	finished = true
+	return nil
 }
 
 func (e *Engine) read(fn func() error) error {
@@ -145,6 +151,8 @@ func (f *Filesystem) get(id string) (*node, bool, error) {
 	if err != nil || !ok { return nil, ok, err }
 	var n node
 	if err := json.Unmarshal(body, &n); err != nil { return nil, false, fmt.Errorf("decode filesystem document %q: %w", id, err) }
+	if n.Children == nil { n.Children = map[string]string{} }
+	if n.Reservations == nil { n.Reservations = map[string]writerReservation{} }
 	if n.Account != f.account { return nil, false, os.ErrPermission }
 	return &n, true, nil
 }
