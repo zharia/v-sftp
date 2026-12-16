@@ -1,0 +1,444 @@
+// Package couchbase implements the application storage contract on Couchbase Lite C.
+// File bytes are stored as Couchbase Lite blobs; filesystem nodes and chunk maps
+// are Couchbase Lite documents.
+package couchbase
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	native "codelabs.co.zm/v-sftp/internal/couchbase"
+	"codelabs.co.zm/v-sftp/internal/storage"
+)
+
+const chunkSize = 32 * 1024
+const writerLease = 2 * time.Minute
+
+type Engine struct {
+	db *native.Database
+	mu sync.Mutex
+	closed bool
+}
+
+type Filesystem struct {
+	engine *Engine
+	account string
+}
+
+type node struct {
+	Type string `json:"type"`
+	Account string `json:"account"`
+	ID string `json:"id"`
+	ParentID string `json:"parentId,omitempty"`
+	Name string `json:"name"`
+	Directory bool `json:"directory"`
+	Mode uint32 `json:"mode"`
+	UID uint32 `json:"uid"`
+	GID uint32 `json:"gid"`
+	Size int64 `json:"size"`
+	ModTime int64 `json:"modTime"`
+	AccessTime int64 `json:"accessTime"`
+	ChangeTime int64 `json:"changeTime"`
+	Revision uint64 `json:"revision"`
+	Chunks []json.RawMessage `json:"chunks,omitempty"`
+	Children map[string]string `json:"children,omitempty"`
+	Reservations map[string]writerReservation `json:"reservations,omitempty"`
+	Writer *writerReservation `json:"writer,omitempty"`
+}
+
+type writerReservation struct {
+	ID string `json:"id"`
+	Expires int64 `json:"expires"`
+	StageID string `json:"stageId"`
+}
+
+func Open(directory, databaseName string) (*Engine, error) {
+	if err := os.MkdirAll(directory, 0700); err != nil { return nil, fmt.Errorf("create Couchbase Lite directory: %w", err) }
+	db, err := native.Open(directory, databaseName)
+	if err != nil { return nil, err }
+	return &Engine{db: db}, nil
+}
+
+func (e *Engine) ForUser(userID int) *Filesystem {
+	return &Filesystem{engine:e, account:fmt.Sprintf("%d", userID)}
+}
+
+func (e *Engine) Close() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed { return nil }
+	e.closed = true
+	return e.db.Close()
+}
+
+func (e *Engine) transact(fn func() error) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed { return errors.New("Couchbase Lite engine is closed") }
+	if err := e.db.Begin(); err != nil { return err }
+	if err := fn(); err != nil {
+		rollbackErr := e.db.End(false)
+		if rollbackErr != nil { return fmt.Errorf("%w (rollback failed: %v)", err, rollbackErr) }
+		return err
+	}
+	return e.db.End(true)
+}
+
+func (e *Engine) read(fn func() error) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed { return errors.New("Couchbase Lite engine is closed") }
+	return fn()
+}
+
+func (f *Filesystem) rootID() string { return "root::" + f.account }
+func (f *Filesystem) nodeID(id string) string { return "node::" + f.account + "::" + id }
+func (f *Filesystem) stageID(id string) string { return "stage::" + f.account + "::" + id }
+
+func (f *Filesystem) get(id string) (*node, bool, error) {
+	body, ok, err := f.engine.db.GetJSON(id)
+	if err != nil || !ok { return nil, ok, err }
+	var n node
+	if err := json.Unmarshal(body, &n); err != nil { return nil, false, fmt.Errorf("decode filesystem document %q: %w", id, err) }
+	if n.Account != f.account { return nil, false, os.ErrPermission }
+	return &n, true, nil
+}
+
+func (f *Filesystem) put(id string, n *node) error {
+	body, err := json.Marshal(n)
+	if err != nil { return err }
+	return f.engine.db.PutJSON(id, body)
+}
+
+func (f *Filesystem) EnsureRoot(ctx context.Context) error {
+	if err := ctx.Err(); err != nil { return err }
+	return f.engine.transact(func() error {
+		if _, ok, err := f.get(f.rootID()); err != nil { return err } else if ok { return nil }
+		now := time.Now().UnixNano()
+		root := &node{Type:"fsnode",Account:f.account,ID:f.rootID(),Name:"",Directory:true,Mode:0755,ModTime:now,AccessTime:now,ChangeTime:now,Revision:1,Children:map[string]string{},Reservations:map[string]writerReservation{}}
+		return f.put(f.rootID(),root)
+	})
+}
+
+func cleanPath(name string) (string,error) {
+	if strings.ContainsRune(name,0) { return "",os.ErrInvalid }
+	name = strings.ReplaceAll(name,"\\","/")
+	for _,part := range strings.Split(name,"/") { if part==".." { return "",os.ErrPermission } }
+	name = strings.TrimLeft(name,"/")
+	clean := path.Clean("/"+name)
+	if clean=="/" { return "",nil }
+	if strings.HasPrefix(clean,"/../") { return "",os.ErrPermission }
+	return strings.TrimPrefix(clean,"/"),nil
+}
+
+func (f *Filesystem) resolve(name string) (*node,error) {
+	clean,err:=cleanPath(name);if err!=nil{return nil,err}
+	current,ok,err:=f.get(f.rootID());if err!=nil{return nil,err};if !ok{return nil,os.ErrNotExist}
+	if clean=="" { return current,nil }
+	for _,part:=range strings.Split(clean,"/") {
+		if !current.Directory { return nil,errors.New("not a directory") }
+		id:=current.Children[part];if id=="" { return nil,os.ErrNotExist }
+		current,ok,err=f.get(id);if err!=nil{return nil,err};if !ok{return nil,os.ErrNotExist}
+	}
+	return current,nil
+}
+
+func (f *Filesystem) parent(name string) (*node,string,error) {
+	clean,err:=cleanPath(name);if err!=nil{return nil,"",err}
+	if clean=="" { return nil,"",os.ErrPermission }
+	parentName,base:=path.Dir(clean),path.Base(clean)
+	if parentName=="." { parentName="" }
+	p,err:=f.resolve(parentName);if err!=nil{return nil,"",err}
+	if !p.Directory{return nil,"",errors.New("not a directory")}
+	return p,base,nil
+}
+
+func metadata(n *node) storage.Metadata {
+	return storage.Metadata{ID:n.ID,ParentID:n.ParentID,Name:n.Name,Directory:n.Directory,Mode:os.FileMode(n.Mode),UID:n.UID,GID:n.GID,Size:n.Size,ModTime:time.Unix(0,n.ModTime),AccessTime:time.Unix(0,n.AccessTime),ChangeTime:time.Unix(0,n.ChangeTime),Revision:n.Revision}
+}
+
+func (f *Filesystem) Stat(ctx context.Context,name string)(storage.Metadata,error){
+	if err:=ctx.Err();err!=nil{return storage.Metadata{},err}
+	var result storage.Metadata
+	err:=f.engine.read(func()error{n,e:=f.resolve(name);if e!=nil{return e};result=metadata(n);return nil})
+	return result,err
+}
+
+func (f *Filesystem) List(ctx context.Context,name string)([]storage.Entry,error){
+	if err:=ctx.Err();err!=nil{return nil,err}
+	var entries []storage.Entry
+	err:=f.engine.read(func()error{
+		dir,e:=f.resolve(name);if e!=nil{return e};if !dir.Directory{return errors.New("not a directory")}
+		names:=make([]string,0,len(dir.Children));for child:=range dir.Children{names=append(names,child)};sort.Strings(names)
+		entries=make([]storage.Entry,0,len(names))
+		for _,child:=range names{n,ok,e:=f.get(dir.Children[child]);if e!=nil{return e};if !ok{return fmt.Errorf("directory entry %q references a missing node",child)};entries=append(entries,storage.Entry{Name:child,Metadata:metadata(n)})}
+		return nil
+	})
+	return entries,err
+}
+
+func newID()(string,error){var b [16]byte;if _,err:=rand.Read(b[:]);err!=nil{return "",err};return hex.EncodeToString(b[:]),nil}
+
+func (f *Filesystem) Mkdir(ctx context.Context,name string,mode os.FileMode)error{
+	if err:=ctx.Err();err!=nil{return err}
+	id,err:=newID();if err!=nil{return err}
+	return f.engine.transact(func()error{
+		parent,base,e:=f.parent(name);if e!=nil{return e}
+		if parent.Children[base]!="" {return os.ErrExist}
+		if reservation,ok:=parent.Reservations[base];ok&&reservation.Expires>time.Now().UnixNano(){return os.ErrExist}
+		now:=time.Now().UnixNano()
+		child:=&node{Type:"fsnode",Account:f.account,ID:id,ParentID:parent.ID,Name:base,Directory:true,Mode:uint32(mode.Perm()),ModTime:now,AccessTime:now,ChangeTime:now,Revision:1,Children:map[string]string{},Reservations:map[string]writerReservation{}}
+		if e=f.put(f.nodeID(id),child);e!=nil{return e}
+		parent.Children[base]=f.nodeID(id);parent.Revision++;parent.ChangeTime=now
+		return f.put(f.nodeID(parent.ID),parent)
+	})
+}
+
+func (f *Filesystem) Remove(ctx context.Context,name string,directory bool)error{
+	if err:=ctx.Err();err!=nil{return err}
+	return f.engine.transact(func()error{
+		parent,base,e:=f.parent(name);if e!=nil{return e}
+		id:=parent.Children[base];if id==""{return os.ErrNotExist}
+		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
+		if child.Directory!=directory {if child.Directory{return errors.New("is a directory")};return errors.New("not a directory")}
+		if child.Directory&&len(child.Children)>0{return errors.New("directory not empty")}
+		if child.Writer!=nil&&child.Writer.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")}
+		delete(parent.Children,base);parent.Revision++;parent.ChangeTime=time.Now().UnixNano()
+		if e=f.put(f.nodeID(parent.ID),parent);e!=nil{return e}
+		_,e=f.engine.db.Delete(id);return e
+	})
+}
+
+func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
+	if err:=ctx.Err();err!=nil{return err}
+	return f.engine.transact(func()error{
+		oldParent,oldBase,e:=f.parent(oldName);if e!=nil{return e}
+		newParent,newBase,e:=f.parent(newName);if e!=nil{return e}
+		id:=oldParent.Children[oldBase];if id==""{return os.ErrNotExist}
+		if newParent.Children[newBase]!=""{return os.ErrExist}
+		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
+		if child.Directory {
+			for p:=newParent;p!=nil;{
+				if p.ID==child.ID{return os.ErrInvalid}
+				if p.ParentID==""{break}
+				p,_,e=f.get(f.nodeID(p.ParentID));if e!=nil{return e}
+			}
+		}
+		delete(oldParent.Children,oldBase);newParent.Children[newBase]=id
+		now:=time.Now().UnixNano();oldParent.Revision++;oldParent.ChangeTime=now
+		if oldParent.ID==newParent.ID {oldParent.Children[newBase]=id;newParent=oldParent} else {newParent.Revision++;newParent.ChangeTime=now}
+		child.ParentID=newParent.ID;child.Name=newBase;child.ChangeTime=now;child.Revision++
+		if e=f.put(id,child);e!=nil{return e}
+		if e=f.put(f.nodeID(oldParent.ID),oldParent);e!=nil{return e}
+		if oldParent.ID!=newParent.ID{return f.put(f.nodeID(newParent.ID),newParent)}
+		return nil
+	})
+}
+
+func (f *Filesystem) SetMetadata(ctx context.Context,name string,update storage.MetadataUpdate)error{
+	if err:=ctx.Err();err!=nil{return err}
+	if update.Size!=nil {
+		w,err:=f.BeginWrite(ctx,name,storage.WriteOptions{PreserveExisting:true})
+		if err!=nil{return err}
+		if err=w.Truncate(*update.Size);err!=nil{_ = w.Abort();return err}
+		if err=w.SetMetadata(update);err!=nil{_ = w.Abort();return err}
+		return w.Close()
+	}
+	return f.engine.transact(func()error{
+		n,e:=f.resolve(name);if e!=nil{return e}
+		if update.Mode!=nil{n.Mode=uint32(update.Mode.Perm())}
+		if update.UID!=nil{n.UID=*update.UID};if update.GID!=nil{n.GID=*update.GID}
+		if update.ModTime!=nil{n.ModTime=update.ModTime.UnixNano()}
+		if update.AccessTime!=nil{n.AccessTime=update.AccessTime.UnixNano()}
+		n.ChangeTime=time.Now().UnixNano();n.Revision++
+		return f.put(f.nodeID(n.ID),n)
+	})
+}
+
+func (f *Filesystem) Read(ctx context.Context,name string)(storage.Reader,error){
+	if err:=ctx.Err();err!=nil{return nil,err}
+	var reader *Reader
+	err:=f.engine.read(func()error{
+		n,e:=f.resolve(name);if e!=nil{return e};if n.Directory{return errors.New("is a directory")}
+		nativeReader,body,ok,e:=f.engine.db.OpenReader(f.nodeID(n.ID));if e!=nil{return e};if !ok{return os.ErrNotExist}
+		var snapshot node;if e=json.Unmarshal(body,&snapshot);e!=nil{nativeReader.Close();return e}
+		reader=&Reader{reader:nativeReader,meta:metadata(&snapshot)}
+		return nil
+	})
+	return reader,err
+}
+
+type Reader struct{reader *native.Reader;meta storage.Metadata}
+func(r *Reader)Metadata()storage.Metadata{return r.meta}
+func(r *Reader)Close()error{r.reader.Close();return nil}
+func(r *Reader)ReadAt(p []byte,off int64)(int,error){
+	if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=r.meta.Size{return 0,io.EOF}
+	want:=int64(len(p));if rem:=r.meta.Size-off;want>rem{want=rem}
+	clear(p[:want]);done:=int64(0)
+	for done<want{absolute:=off+done;index:=uint64(absolute/chunkSize);within:=uint64(absolute%chunkSize);amount:=int64(chunkSize)-int64(within);if amount>want-done{amount=want-done}
+		n,err:=r.reader.ReadChunk(index,within,p[done:done+amount]);if err!=nil{return int(done),err};if n>0{done+=amount}else{done+=amount}
+	}
+	if done<int64(len(p)){return int(done),io.EOF};return int(done),nil
+}
+
+func (f *Filesystem) BeginWrite(ctx context.Context,name string,options storage.WriteOptions)(storage.Writer,error){
+	if err:=ctx.Err();err!=nil{return nil,err}
+	writerID,err:=newID();if err!=nil{return nil,err}
+	var w *Writer
+	err=f.engine.transact(func()error{
+		parent,base,e:=f.parent(name);if e!=nil{return e}
+		nodeDocID:=parent.Children[base]
+		var current *node
+		if nodeDocID!="" {current,_,e=f.get(nodeDocID);if e!=nil{return e};if current.Directory{return errors.New("is a directory")}}
+		if options.Exclusive&&current!=nil{return os.ErrExist}
+		if reservation,ok:=parent.Reservations[base];ok&&reservation.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")}
+		if current!=nil&&current.Writer!=nil&&current.Writer.Expires>time.Now().UnixNano(){return errors.New("concurrent write conflict")}
+		stageID:=f.stageID(writerID);expires:=time.Now().Add(writerLease).UnixNano()
+		var baseReader *native.Reader
+		var chunks []json.RawMessage
+		var size int64
+		var revision uint64
+		var mode uint32
+		var nodeID string
+		if current!=nil {
+			nodeID=current.ID;revision=current.Revision;mode=current.Mode
+			if options.PreserveExisting {chunks=append([]json.RawMessage(nil),current.Chunks...);size=current.Size
+				baseReader,_,_,e=f.engine.db.OpenReader(nodeDocID);if e!=nil{return e}
+			} else {chunks=[]json.RawMessage{}}
+			current.Writer=&writerReservation{ID:writerID,Expires:expires,StageID:stageID}
+			if e=f.put(nodeDocID,current);e!=nil{if baseReader!=nil{baseReader.Close()};return e}
+		}else{
+			nodeID,e=newID();if e!=nil{return e};mode=uint32(options.Mode.Perm());chunks=[]json.RawMessage{}
+			if parent.Reservations==nil{parent.Reservations=map[string]writerReservation{}}
+			parent.Reservations[base]=writerReservation{ID:writerID,Expires:expires,StageID:stageID}
+			if e=f.put(f.nodeID(parent.ID),parent);e!=nil{return e}
+		}
+		w=&Writer{fs:f,id:writerID,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:revision,mode:mode,size:size,chunks:chunks,dirty:map[int64][]byte{},baseReader:baseReader,appendOnly:options.Append,newFile:current==nil,uid:0,gid:0}
+		return nil
+	})
+	if err!=nil{return nil,err};return w,nil
+}
+
+type Writer struct{
+	fs *Filesystem
+	mu sync.Mutex
+	id,stageID,nodeID,parentID,name string
+	baseRevision uint64
+	mode,uid,gid uint32
+	size int64
+	chunks []json.RawMessage
+	dirty map[int64][]byte
+	baseReader,stageReader *native.Reader
+	appendOnly,newFile,closed bool
+	modTime,accessTime time.Time
+}
+
+func(w *Writer) readChunk(index int64)([]byte,error){
+	chunk:=make([]byte,chunkSize)
+	if w.stageReader!=nil {_,err:=w.stageReader.ReadChunk(uint64(index),0,chunk);if err==nil{return chunk,nil}}
+	if w.baseReader!=nil {_,err:=w.baseReader.ReadChunk(uint64(index),0,chunk);if err!=nil{return nil,err}}
+	return chunk,nil
+}
+
+func(w *Writer) WriteAt(p []byte,off int64)(int,error){
+	w.mu.Lock();defer w.mu.Unlock();if w.closed{return 0,os.ErrClosed};if off<0{return 0,os.ErrInvalid}
+	if w.appendOnly{off=w.size}
+	if len(p)==0{return 0,nil}
+	if off>int64(^uint64(0)>>1)-int64(len(p)){return 0,os.ErrInvalid}
+	done:=0
+	for done<len(p){absolute:=off+int64(done);idx:=absolute/chunkSize;within:=int(absolute%chunkSize);n:=chunkSize-within;if n>len(p)-done{n=len(p)-done}
+		buf:=w.dirty[idx];if buf==nil{var err error;buf,err=w.readChunk(idx);if err!=nil{return done,err};w.dirty[idx]=buf}
+		copy(buf[within:within+n],p[done:done+n]);done+=n
+	}
+	if end:=off+int64(done);end>w.size{w.size=end}
+	return done,nil
+}
+func(w *Writer) Append(p []byte)(int,error){w.mu.Lock();off:=w.size;w.mu.Unlock();return w.WriteAt(p,off)}
+func(w *Writer) ReadAt(p []byte,off int64)(int,error){
+	w.mu.Lock();defer w.mu.Unlock();if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=w.size{return 0,io.EOF}
+	want:=int64(len(p));if rem:=w.size-off;want>rem{want=rem};clear(p[:want]);done:=int64(0)
+	for done<want{absolute:=off+done;idx:=absolute/chunkSize;within:=int(absolute%chunkSize);amount:=int64(chunkSize-within);if amount>want-done{amount=want-done}
+		if dirty:=w.dirty[idx];dirty!=nil{copy(p[done:done+amount],dirty[within:within+int(amount)])}else if w.stageReader!=nil{_,err:=w.stageReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount]);if err!=nil{return int(done),err}}else if w.baseReader!=nil{_,err:=w.baseReader.ReadChunk(uint64(idx),uint64(within),p[done:done+amount]);if err!=nil{return int(done),err}}
+		done+=amount
+	}
+	if done<int64(len(p)){return int(done),io.EOF};return int(done),nil
+}
+func(w *Writer) Truncate(size int64)error{
+	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed};if size<0{return os.ErrInvalid};if size==w.size{return nil}
+	if size<w.size{
+		last:=size/chunkSize;within:=size%chunkSize
+		keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++}
+		if keep<len(w.chunks){w.chunks=w.chunks[:keep]}
+		for idx:=range w.dirty{if idx>=keep{delete(w.dirty,idx)}}
+	}else if need:=int((size+chunkSize-1)/chunkSize);need>len(w.chunks){w.chunks=append(w.chunks,make([]json.RawMessage,need-len(w.chunks))...)}
+	w.size=size;return nil
+}
+func(w *Writer) SetMetadata(u storage.MetadataUpdate)error{
+	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed}
+	if u.Mode!=nil{w.mode=uint32(u.Mode.Perm())};if u.UID!=nil{w.uid=*u.UID};if u.GID!=nil{w.gid=*u.GID}
+	if u.ModTime!=nil{w.modTime=*u.ModTime};if u.AccessTime!=nil{w.accessTime=*u.AccessTime}
+	if u.Size!=nil{return w.truncateLocked(*u.Size)};return nil
+}
+func(w *Writer) truncateLocked(size int64)error{
+	if size<0{return os.ErrInvalid};if size==w.size{return nil}
+	if size<w.size{last:=size/chunkSize;within:=size%chunkSize;keep:=int(last);if within>0{buf,err:=w.readChunk(last);if err!=nil{return err};clear(buf[within:]);w.dirty[last]=buf;keep++};if keep<len(w.chunks){w.chunks=w.chunks[:keep]};for i:=range w.dirty{if i>=keep{delete(w.dirty,i)}}}else if need:=int((size+chunkSize-1)/chunkSize);need>len(w.chunks){w.chunks=append(w.chunks,make([]json.RawMessage,need-len(w.chunks))...)}
+	w.size=size;return nil
+}
+func(w *Writer) State()storage.WriterState{
+	w.mu.Lock();defer w.mu.Unlock()
+	now:=time.Now();meta:=storage.Metadata{ID:w.nodeID,ParentID:w.parentID,Name:w.name,Mode:os.FileMode(w.mode),UID:w.uid,GID:w.gid,Size:w.size,ModTime:w.modTime,AccessTime:w.accessTime,Revision:w.baseRevision}
+	if meta.ModTime.IsZero(){meta.ModTime=now};return storage.WriterState{Metadata:meta,Active:!w.closed}
+}
+func(w *Writer) Sync()error{
+	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed}
+	return w.fs.engine.transact(func()error{
+		for idx,data:=range w.dirty{blob,err:=w.fs.engine.db.CreateBlob(data);if err!=nil{return err};for int64(len(w.chunks))<=idx{w.chunks=append(w.chunks,nil)};w.chunks[idx]=json.RawMessage(blob)}
+		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Chunks:w.chunks}
+		body,err:=json.Marshal(stage);if err!=nil{return err};if err=w.fs.engine.db.PutJSON(w.stageID,body);err!=nil{return err}
+		for idx:=range w.dirty{delete(w.dirty,idx)}
+		if w.stageReader!=nil{w.stageReader.Close();w.stageReader=nil}
+		reader,_,ok,err:=w.fs.engine.db.OpenReader(w.stageID);if err!=nil{return err};if ok{w.stageReader=reader}
+		return nil
+	})
+}
+func(w *Writer) Close()error{
+	if err:=w.Sync();err!=nil{return err}
+	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
+	err:=w.fs.engine.transact(func()error{
+		parent,ok,e:=w.fs.get(w.fs.nodeID(w.parentID));if e!=nil{return e};if !ok{return os.ErrNotExist}
+		var current *node
+		nodeDocID:=w.fs.nodeID(w.nodeID)
+		if !w.newFile{current,ok,e=w.fs.get(nodeDocID);if e!=nil{return e};if !ok{return os.ErrNotExist};if current.Revision!=w.baseRevision||current.Writer==nil||current.Writer.ID!=w.id{return errors.New("concurrent write conflict")}}
+		if w.newFile{reservation,ok:=parent.Reservations[w.name];if !ok||reservation.ID!=w.id{return errors.New("concurrent write conflict")};if parent.Children[w.name]!=""{return os.ErrExist}}
+		now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
+		n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:w.parentID,Name:w.name,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks}
+		if current!=nil{n.Directory=false;if w.modTime.IsZero(){n.ModTime=current.ModTime};if w.accessTime.IsZero(){n.AccessTime=current.AccessTime}}
+		if e=w.fs.put(nodeDocID,n);e!=nil{return e}
+		parent.Children[w.name]=nodeDocID;delete(parent.Reservations,w.name);parent.Revision++;parent.ChangeTime=now
+		if e=w.fs.put(w.fs.nodeID(parent.ID),parent);e!=nil{return e}
+		_,e=w.fs.engine.db.Delete(w.stageID);return e
+	})
+	if err!=nil{return err}
+	w.closed=true;if w.baseReader!=nil{w.baseReader.Close()};if w.stageReader!=nil{w.stageReader.Close()};return nil
+}
+func(w *Writer) Abort()error{
+	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
+	err:=w.fs.engine.transact(func()error{
+		if w.newFile{parent,ok,e:=w.fs.get(w.fs.nodeID(w.parentID));if e!=nil{return e};if ok{if reservation,found:=parent.Reservations[w.name];found&&reservation.ID==w.id{delete(parent.Reservations,w.name);if e=w.fs.put(w.fs.nodeID(parent.ID),parent);e!=nil{return e}}}}else{n,ok,e:=w.fs.get(w.fs.nodeID(w.nodeID));if e!=nil{return e};if ok&&n.Writer!=nil&&n.Writer.ID==w.id{n.Writer=nil;if e=w.fs.put(w.fs.nodeID(n.ID),n);e!=nil{return e}}}
+		_,e:=w.fs.engine.db.Delete(w.stageID);return e
+	})
+	if err!=nil{return err};w.closed=true;if w.baseReader!=nil{w.baseReader.Close()};if w.stageReader!=nil{w.stageReader.Close()};return nil
+}
+func(*Filesystem) DurabilityPolicy()string{return "Couchbase Lite C fullSync=true; transaction commit uses full synchronous durability on local stable media"}
+func(f *Filesystem) Close()error{return nil}
