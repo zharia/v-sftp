@@ -63,8 +63,10 @@ func sqliteDSNWithOptions(dsn, journalMode string) (string, error) {
 		separator = "&"
 	}
 	dsn += separator + "_pragma=busy_timeout(" + fmt.Sprint(sqliteBusyTimeoutMilliseconds) + ")"
-	if mode != "" {
-		dsn += "&_pragma=journal_mode(" + mode + ")"
+	// DELETE is SQLite's default and is left untouched so ordinary
+	// connections do not repeatedly attempt to change persistent journal state.
+	if mode == "WAL" {
+		dsn += "&_pragma=journal_mode(WAL)"
 	}
 	return dsn, nil
 }
