@@ -52,6 +52,11 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 	name := filepath.Join(dir, "payload.bin")
 	payload := []byte("kernel-mounted FUSE write")
 	if err := os.WriteFile(name, payload, 0600); err != nil { t.Fatalf("kernel create/write: %v", err) }
+	// Verify the committed database namespace independently of the kernel lookup.
+	if _, err := store.Stat(ctx, "資料/payload.bin"); err != nil { t.Fatalf("database stat after kernel create/write: %v", err) }
+	entries, err := store.List(ctx, "資料")
+	if err != nil { t.Fatalf("database list after kernel create/write: %v", err) }
+	if len(entries) != 1 || entries[0].Name != "payload.bin" { t.Fatalf("database directory entries after kernel create/write: %+v", entries) }
 
 	file, err := os.OpenFile(name, os.O_RDWR, 0)
 	if err != nil { t.Fatalf("kernel open: %v", err) }
