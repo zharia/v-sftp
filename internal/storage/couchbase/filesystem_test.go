@@ -460,3 +460,16 @@ func TestConcurrentAppendPublishesEveryRecordExactlyOnce(t *testing.T) {
 	for i:=0;i<count;i++{key:=fmt.Sprintf("%02d",i);if seen[key]!=1{t.Fatalf("record %s occurred %d times",key,seen[key])}}
 }
 
+
+func TestEngineEnforcesSingleProcessDatabaseOwnership(t *testing.T) {
+	dir := t.TempDir()
+	first, err := Open(dir, "single-owner")
+	if err != nil { t.Fatal(err) }
+	if _, err := Open(dir, "single-owner"); err == nil {
+		t.Fatal("second engine opened the same database directory while it was owned")
+	}
+	if err := first.Close(); err != nil { t.Fatal(err) }
+	second, err := Open(dir, "single-owner")
+	if err != nil { t.Fatalf("database lock was not released after close: %v", err) }
+	if err := second.Close(); err != nil { t.Fatal(err) }
+}
