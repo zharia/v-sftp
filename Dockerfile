@@ -25,7 +25,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* couchbase-release-1.0-noarch.deb \
     && groupadd --system --gid 10001 v-sftp \
     && useradd --system --uid 10001 --gid v-sftp --home-dir /var/lib/v-sftp --no-create-home v-sftp \
-    && mkdir -p /var/lib/v-sftp/files /var/lib/v-sftp/logs /var/lib/v-sftp/storage \
+    && mkdir -p /var/lib/v-sftp/logs /var/lib/v-sftp/storage \
     && chown -R 10001:10001 /var/lib/v-sftp
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /out/v-sftp /usr/local/bin/v-sftp
