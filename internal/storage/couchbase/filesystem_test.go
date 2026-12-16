@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"io"
@@ -971,4 +972,56 @@ func TestConcurrentReaderAccessAndClosedReaderError(t *testing.T) {
 	if _, err := reader.ReadAt(make([]byte, 1), 0); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("ReadAt after Close error=%v, want os.ErrClosed", err)
 	}
+}
+
+
+func TestSequentialWriteCoalescesAdjacentChunksIntoOneBlob(t *testing.T) {
+	engine, err := Open(t.TempDir(), "coalesced-write-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(92)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	payload := make([]byte, 1<<20)
+	for i := range payload { payload[i] = byte(i * 17) }
+	writer, err := fs.BeginWrite(ctx, "sequential.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) { t.Fatalf("write: n=%d err=%v", n, err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+
+	var stored *node
+	if err := engine.read(func() error { var getErr error; stored, _, getErr = fs.get(fs.nodeID(mustResolveID(t, fs, "sequential.bin"))); return getErr }); err != nil {
+		t.Fatal(err)
+	}
+	type chunkReference struct {
+		Blob struct { Digest string `json:"digest"` } `json:"blob"`
+		Offset int64 `json:"offset"`
+	}
+	if len(stored.Chunks) != len(payload)/chunkSize { t.Fatalf("stored chunks=%d, want %d", len(stored.Chunks), len(payload)/chunkSize) }
+	digests := map[string]struct{}{}
+	for index := 0; index < len(payload)/chunkSize; index++ {
+		raw, ok := stored.Chunks[uint64(index)]
+		if !ok { t.Fatalf("missing chunk reference %d", index) }
+		var ref chunkReference
+		if err := json.Unmarshal(raw, &ref); err != nil { t.Fatalf("decode chunk %d reference: %v", index, err) }
+		if ref.Blob.Digest == "" { t.Fatalf("chunk %d has no shared blob digest", index) }
+		if ref.Offset != int64(index*chunkSize) { t.Fatalf("chunk %d offset=%d", index, ref.Offset) }
+		digests[ref.Blob.Digest] = struct{}{}
+	}
+	if len(digests) != 1 { t.Fatalf("sequential upload created %d distinct blobs, want 1", len(digests)) }
+
+	reader, err := fs.Read(ctx, "sequential.bin")
+	if err != nil { t.Fatal(err) }
+	defer reader.Close()
+	got := make([]byte, len(payload))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read coalesced file: n=%d err=%v", n, err) }
+	if !bytes.Equal(got, payload) { t.Fatal("coalesced file contents differ from uploaded payload") }
+}
+
+func mustResolveID(t *testing.T, fs *Filesystem, name string) string {
+	t.Helper()
+	n, err := fs.resolve(name)
+	if err != nil { t.Fatal(err) }
+	return n.ID
 }
