@@ -944,6 +944,7 @@ func(w *Writer) Abort()error{
 func(w *Writer) forceClose()error{
 	w.mu.Lock();if w.closed{w.mu.Unlock();return nil}
 	if w.baseReader!=nil{w.baseReader.Close();w.baseReader=nil};if w.stageReader!=nil{w.stageReader.Close();w.stageReader=nil}
+	w.clearDirtyChunksLocked()
 	writerDB:=w.db;w.db=nil;w.closed=true;w.mu.Unlock()
 	var err error;if writerDB!=nil{err=writerDB.Close()}
 	w.fs.engine.releaseWriter(w);w.fs.engine.writerPool<-nil;w.fs.engine.writerWG.Done();return err
