@@ -43,6 +43,8 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+
+      - uses: ./.github/actions/setup-couchbase-lite
       - uses: ./.github/actions/setup-couchbase-lite
       - name: Install OpenSSH and SQLite tooling
         run: |

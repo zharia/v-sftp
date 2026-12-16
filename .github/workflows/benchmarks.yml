@@ -25,6 +25,8 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+
+      - uses: ./.github/actions/setup-couchbase-lite
       - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - name: Benchmark Go storage backends

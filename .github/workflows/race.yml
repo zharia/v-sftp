@@ -25,6 +25,8 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+
+      - uses: ./.github/actions/setup-couchbase-lite
       - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - run: go test -race -count=1 -timeout=18m ./...
@@ -40,6 +42,8 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+
+      - uses: ./.github/actions/setup-couchbase-lite
       - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - run: go test -race -tags=integration -run '^TestSFTP' -count=1 -timeout=12m .
@@ -55,6 +59,8 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+
+      - uses: ./.github/actions/setup-couchbase-lite
       - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - run: go test -race -tags=integration -run '^(TestDatabaseFuse|TestPrepareDatabaseFuse)' -count=1 -timeout=12m .
@@ -86,6 +92,8 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+
+      - uses: ./.github/actions/setup-couchbase-lite
       - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - run: go test -race -run '^TestPostgresDatabaseFilesystemChunkedPayload$' -count=1 -timeout=18m .
