@@ -28,6 +28,7 @@ import (
 
 	"codelabs.co.zm/v-sftp/adminui"
 	"codelabs.co.zm/v-sftp/internal/admincontrol"
+	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 
 	_ "github.com/lib/pq"
 	_ "modernc.org/sqlite"
@@ -140,7 +141,7 @@ func main() {
 	}
 	// Ensure base users root exists (where user root dirs will be created)
 	storageBackend := strings.ToLower(getEnvOrDefault("STORAGE_BACKEND", "filesystem"))
-	if storageBackend != "filesystem" && storageBackend != "database" { logger.Fatalf("Invalid STORAGE_BACKEND %q: expected filesystem or database", storageBackend) }
+	if storageBackend != "filesystem" && storageBackend != "database" && storageBackend != "couchbase" { logger.Fatalf("Invalid STORAGE_BACKEND %q: expected filesystem, database (legacy), or couchbase", storageBackend) }
 	storageRoot := ""
 	if storageBackend == "filesystem" {
 		storageRoot = getEnvOrDefault("BASE_FS_ROOT", "./data/fs")
@@ -156,6 +157,14 @@ func main() {
 		logger.Fatal("Failed to connect to the user store.")
 	}
 	defer store.db.Close()
+
+	var storageEngine *couchbasestorage.Engine
+	if storageBackend == "couchbase" {
+		storageDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
+		storageEngine, err = couchbasestorage.Open(storageDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
+		if err != nil { logger.Fatalf("Failed to open Couchbase Lite storage engine: %v", err) }
+		defer storageEngine.Close()
+	}
 
 	hostSigner, err := loadOrCreateHostKey(hostKeyPath)
 	if err != nil {
@@ -189,6 +198,7 @@ func main() {
 			if err != nil { return err }
 			if !info.IsDir() { return os.ErrInvalid }
 		}
+		if storageBackend == "couchbase" { if storageEngine == nil { return errors.New("Couchbase storage engine is not initialised") }; if err := storageEngine.Ping(); err != nil { return err } }
 		return nil
 	})
 	healthListener, err := net.Listen("tcp", healthAddr)
@@ -328,10 +338,13 @@ func main() {
 								return
 							}
 							handler := &SftpHandler{user: user, logger: logger, storageBackend: storageBackend}
-							if storageBackend == "database" {
+							if storageBackend == "couchbase" {
+								handler.fs = storageEngine.ForUser(user.ID)
+								if err := handler.fs.EnsureRoot(context.Background()); err != nil { logger.Errorf("Failed to initialise Couchbase virtual root for %s: %v", username, err); channel.Close(); return }
+							} else if storageBackend == "database" {
 								handler.dbFS = &databaseFileSystem{db: store.db, dbType: store.dbType, userID: user.ID}
 								defer handler.dbFS.close()
-								if err := handler.dbFS.ensureRoot(); err != nil { logger.Errorf("Failed to initialise virtual root for %s: %v", username, err); channel.Close(); return }
+								if err := handler.dbFS.ensureRoot(); err != nil { logger.Errorf("Failed to initialise legacy SQL virtual root for %s: %v", username, err); channel.Close(); return }
 							} else {
 								handler.root, err = openUserFilesystemRoot(user)
 								if err != nil { logger.Errorf("Failed to open confined filesystem root for %s: %v", username, err); channel.Close(); return }
