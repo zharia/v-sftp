@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define VS_CBL_CHUNK_SIZE 32768ULL
+
 struct vs_cbl_db {
     CBLDatabase *database;
     CBLCollection *collection;
@@ -221,32 +223,86 @@ int vs_cbl_reader_open(vs_cbl_db *db, const char *document_id, vs_cbl_reader **o
 
 int vs_cbl_reader_read(vs_cbl_reader *reader, uint64_t chunk_index, uint64_t offset, void *dst, size_t length, char *error, size_t error_cap) {
     FLDict properties = CBLDocument_Properties(reader->document);
-    FLValue chunks_value = FLDict_Get(properties, FLSTR("chunks"));
-    FLDict chunks = FLValue_AsDict(chunks_value);
-    if (!chunks) return 0;
-    char index_key[32];
-    int key_length = snprintf(index_key, sizeof(index_key), "%llu", (unsigned long long)chunk_index);
-    if (key_length <= 0 || (size_t)key_length >= sizeof(index_key)) return 0;
-    FLSlice key = { index_key, (size_t)key_length };
-    FLValue chunk_value = FLDict_Get(chunks, key);
-    if (!chunk_value) return 0;
-    const CBLBlob *blob = FLValue_GetBlob(chunk_value);
+    const CBLBlob *blob = NULL;
     uint64_t blob_offset = 0;
-    if (!blob) {
-        // New coalesced-chunk representation: each logical chunk references
-        // one shared blob plus its byte offset. Legacy direct blob references
-        // remain readable without migration.
-        FLDict chunk_dict = FLValue_AsDict(chunk_value);
-        if (!chunk_dict) return 0;
-        FLValue blob_value = FLDict_Get(chunk_dict, FLSTR("blob"));
-        blob = FLValue_GetBlob(blob_value);
-        int64_t signed_offset = FLValue_AsInt(FLDict_Get(chunk_dict, FLSTR("offset")));
-        if (signed_offset < 0) {
-            snprintf(error, error_cap, "invalid negative blob offset");
-            return -1;
+    int extent_found = 0;
+
+    // New documents store sorted sparse extents. One native read can span
+    // multiple logical chunks in the same blob, avoiding a stream open per
+    // 32 KiB chunk. Legacy chunk maps remain supported below.
+    FLArray extents = FLValue_AsArray(FLDict_Get(properties, FLSTR("extents")));
+    if (extents) {
+        uint32_t low = 0;
+        uint32_t high = FLArray_Count(extents);
+        while (low < high) {
+            uint32_t mid = low + (high - low) / 2;
+            FLDict extent = FLValue_AsDict(FLArray_Get(extents, mid));
+            if (!extent) {
+                snprintf(error, error_cap, "invalid file blob extent");
+                return -1;
+            }
+            int64_t start = FLValue_AsInt(FLDict_Get(extent, FLSTR("start")));
+            int64_t count = FLValue_AsInt(FLDict_Get(extent, FLSTR("count")));
+            int64_t base_offset = FLValue_AsInt(FLDict_Get(extent, FLSTR("offset")));
+            if (start < 0 || count <= 0 || start > INT64_MAX - count || base_offset < 0) {
+                snprintf(error, error_cap, "invalid file blob extent bounds");
+                return -1;
+            }
+            uint64_t extent_start = (uint64_t)start;
+            uint64_t extent_end = extent_start + (uint64_t)count;
+            if (chunk_index < extent_start) {
+                high = mid;
+            } else if (chunk_index >= extent_end) {
+                low = mid + 1;
+            } else {
+                blob = FLValue_GetBlob(FLDict_Get(extent, FLSTR("blob")));
+                if (!blob) {
+                    snprintf(error, error_cap, "file blob extent has no valid blob");
+                    return -1;
+                }
+                uint64_t relative = chunk_index - extent_start;
+                if (relative > (uint64_t)INT64_MAX / VS_CBL_CHUNK_SIZE) {
+                    snprintf(error, error_cap, "file blob extent offset exceeds supported range");
+                    return -1;
+                }
+                uint64_t delta = relative * VS_CBL_CHUNK_SIZE;
+                if (delta > (uint64_t)(INT64_MAX - base_offset)) {
+                    snprintf(error, error_cap, "file blob extent offset exceeds supported range");
+                    return -1;
+                }
+                blob_offset = (uint64_t)base_offset + delta;
+                extent_found = 1;
+                break;
+            }
         }
-        blob_offset = (uint64_t)signed_offset;
     }
+
+    if (!extent_found) {
+        FLValue chunks_value = FLDict_Get(properties, FLSTR("chunks"));
+        FLDict chunks = FLValue_AsDict(chunks_value);
+        if (!chunks) return 0;
+        char index_key[32];
+        int key_length = snprintf(index_key, sizeof(index_key), "%llu", (unsigned long long)chunk_index);
+        if (key_length <= 0 || (size_t)key_length >= sizeof(index_key)) return 0;
+        FLSlice key = { index_key, (size_t)key_length };
+        FLValue chunk_value = FLDict_Get(chunks, key);
+        if (!chunk_value) return 0;
+        blob = FLValue_GetBlob(chunk_value);
+        if (!blob) {
+            // Transitional shared-blob chunk references from the first
+            // coalescing format remain readable as well.
+            FLDict chunk_dict = FLValue_AsDict(chunk_value);
+            if (!chunk_dict) return 0;
+            blob = FLValue_GetBlob(FLDict_Get(chunk_dict, FLSTR("blob")));
+            int64_t signed_offset = FLValue_AsInt(FLDict_Get(chunk_dict, FLSTR("offset")));
+            if (signed_offset < 0) {
+                snprintf(error, error_cap, "invalid negative blob offset");
+                return -1;
+            }
+            blob_offset = (uint64_t)signed_offset;
+        }
+    }
+
     if (!blob) return 0;
     if (offset > INT64_MAX || blob_offset > (uint64_t)(INT64_MAX - (int64_t)offset)) {
         snprintf(error, error_cap, "blob read offset exceeds supported range");
