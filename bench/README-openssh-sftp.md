@@ -29,6 +29,68 @@ Raw samples and summaries are written to `concurrency-raw.csv` and `concurrency-
 
 ## Latest verified ten-repetition CI result
 
+Run [#32](https://github.com/zharia/v-sftp/actions/runs/49690067234), commit `fa5a75c0f7c327e04d91e2da4588f2d2045a1e9e`, completed successfully on 2026-12-16. Core CI [#956](https://github.com/zharia/v-sftp/actions/runs/49690067039) passed on the same commit. The benchmark artifact is `openssh-sftp-storage-comparison-32`. All 80 fresh-session downloads, 20 persistent-session batch downloads and 60 concurrent-client downloads passed SHA-256 verification. Each concurrency/backend combination has ten samples. SQLite reports journal mode `delete` and `integrity_check: ok`; neither `SQLITE_BUSY`, `SQLITE_LOCKED`, nor database-locked errors appeared in the v-sftp logs.
+
+### Fresh session per transfer
+
+Median throughput in MiB/s (minimum–maximum across ten samples):
+
+| Payload | Backend | Upload median (range) | Download median (range) |
+|---:|---|---:|---:|
+| 4 KiB | v-sftp / SQLite | 0.040 (0.026–0.067) | 0.042 (0.041–0.042) |
+| 4 KiB | OpenSSH / filesystem | 0.023 (0.023–0.023) | 0.023 (0.022–0.023) |
+| 1 MiB | v-sftp / SQLite | 9.159 (1.950–14.342) | 9.795 (9.683–10.051) |
+| 1 MiB | OpenSSH / filesystem | 5.631 (5.605–5.693) | 5.734 (5.683–5.749) |
+| 8 MiB | v-sftp / SQLite | 38.328 (37.634–47.376) | 58.345 (56.776–83.084) |
+| 8 MiB | OpenSSH / filesystem | 30.531 (30.229–30.724) | 42.651 (41.540–42.975) |
+| 32 MiB | v-sftp / SQLite | 60.159 (23.747–66.109) | 126.375 (125.110–149.696) |
+| 32 MiB | OpenSSH / filesystem | 107.644 (103.612–108.676) | 140.836 (128.819–148.220) |
+
+SQLite leads the medians at 1 MiB and 8 MiB, while OpenSSH leads at 32 MiB. The 1 MiB SQLite upload and 32 MiB SQLite upload ranges are wide; the median alone conceals meaningful run-to-run variability.
+
+### Persistent SFTP session
+
+Each sample transfers 42,995,712 bytes in one upload session and one download session. Median aggregate throughput across ten samples:
+
+| Backend | Upload | Download |
+|---|---:|---:|
+| v-sftp / SQLite | 61.698 MiB/s | 133.516 MiB/s |
+| OpenSSH / filesystem | 131.617 MiB/s | 169.694 MiB/s |
+
+OpenSSH is approximately 2.13× faster on upload and 1.27× on download for this mixed-size persistent batch.
+
+### Concurrent SFTP sessions
+
+Median aggregate throughput in MiB/s, ten repetitions at each level:
+
+| Concurrent workers | Backend | Upload | Download |
+|---:|---|---:|---:|
+| 1 | v-sftp / SQLite | 61.318 | 132.685 |
+| 1 | OpenSSH / filesystem | 131.773 | 163.428 |
+| 2 | v-sftp / SQLite | 56.023 | 171.885 |
+| 2 | OpenSSH / filesystem | 230.664 | 268.569 |
+| 4 | v-sftp / SQLite | 63.292 | 184.801 |
+| 4 | OpenSSH / filesystem | 332.817 | 389.338 |
+
+From one to four workers, SQLite aggregate upload throughput rises only about 3.2%, and download throughput about 39.3%. OpenSSH rises about 152.7% on upload and 138.3% on download. At four workers, OpenSSH's aggregate throughput is approximately 5.26× SQLite on upload and 2.11× on download. SQLite's two-worker upload median is lower than its one-worker median, consistent with a write-side contention ceiling; this benchmark does not isolate lock waiting from SQL execution or chunk staging.
+
+The busy-timeout correction has therefore achieved reliable completion for this workload, but it has not resolved the write-scaling deficit. No journal-mode optimisation is demonstrated by this run: the storage report confirms `DELETE` mode. WAL remains an unexecuted manual experiment, not a performance claim or production recommendation.
+
+### Storage footprint
+
+Post-workload measurement includes both baseline and concurrent test files:
+
+| Measurement | SQLite | OpenSSH filesystem |
+|---|---:|---:|
+| Logical/allocated bytes | 3,969,052,672 | 3,869,614,080 |
+| Files | 1 database | 360 files |
+
+SQLite used 4 KiB pages, 969,007 total pages and 8,333 freelist pages (34,131,968 bytes). Live table/index pages occupied 3,934,916,608 bytes, approximately 1.69% above the OpenSSH payload. The physical database file was approximately 2.57% larger. SQLite `integrity_check` returned `ok`.
+
+Artifact `openssh-sftp-storage-comparison-32` contains raw fresh-session and concurrent samples, summaries, storage accounting and server diagnostics. Run #27 below is retained as the preceding verified comparison.
+
+## Previous verified ten-repetition CI result
+
 Run [#27](https://github.com/zharia/v-sftp/actions/runs/49671057248), commit `429f706d7f31e0e562645bb6c3bf44a9517bf134`, completed successfully on 2026-12-15. It includes the fresh-session, persistent-session and concurrent-client workloads. All 80 fresh-session downloads, 20 persistent-session batch downloads and 60 concurrent-client downloads passed SHA-256 verification. The concurrent workload completed ten repetitions for each backend at 1, 2 and 4 workers. SQLite `integrity_check` returned `ok`.
 
 ### Fresh session per transfer
