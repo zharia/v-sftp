@@ -242,6 +242,65 @@ func (e *Engine) releaseWriter(writer *Writer) {
 	e.mu.Unlock()
 }
 
+func(e *Engine) commitWriter(w *Writer)error{
+	request:=&writerCommitRequest{writer:w,result:make(chan error,1)}
+	e.commitQueue<-request
+	return <-request.result
+}
+
+func(e *Engine) runWriterCommitter(){
+	defer close(e.commitDone)
+	for{
+		first,ok:=<-e.commitQueue
+		if !ok{return}
+		batch:=[]*writerCommitRequest{first}
+		e.mu.Lock();activeWriters:=len(e.writers);e.mu.Unlock()
+		queueClosed:=false
+		if activeWriters>1{
+			timer:=time.NewTimer(writerCommitBatchWindow)
+		collect:
+			for len(batch)<writerCommitBatchSize{
+				select{
+				case request,ok:=<-e.commitQueue:
+					if !ok{queueClosed=true;break collect}
+					batch=append(batch,request)
+				case <-timer.C:
+					break collect
+				}
+			}
+			if !timer.Stop(){select{case <-timer.C:default:}}
+		}
+		e.commitWriterBatch(batch)
+		if queueClosed{return}
+	}
+}
+
+func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
+	e.mu.Lock();defer e.mu.Unlock()
+	if err:=e.commitDB.Begin();err!=nil{for _,request:=range batch{request.result<-err};return}
+	finished:=false
+	defer func(){if !finished{_ = e.commitDB.End(false)}}()
+	succeeded:=make([]*writerCommitRequest,0,len(batch))
+	for i,request:=range batch{
+		err:=request.writer.publishInTransaction(e.commitDB)
+		if err!=nil{
+			if isWriterCommitConflict(err){request.result<-err;continue}
+			for _,done:=range succeeded{done.result<-err}
+			for _,pending:=range batch[i+1:]{pending.result<-err}
+			return
+		}
+		succeeded=append(succeeded,request)
+	}
+	if len(succeeded)==0{return}
+	if err:=e.commitDB.End(true);err!=nil{for _,request:=range succeeded{request.result<-err};return}
+	finished=true
+	for _,request:=range succeeded{request.writer.clearDirtyChunksLocked();request.result<-nil}
+}
+
+func isWriterCommitConflict(err error)bool{
+	return errors.Is(err,os.ErrExist)||errors.Is(err,os.ErrNotExist)||errors.Is(err,errConcurrentWriteConflict)||errors.Is(err,errWriterStageLeaseLost)
+}
+
 func (e *Engine) transact(fn func() error) (err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
