@@ -23,11 +23,25 @@ DATA_PARENT=$(dirname "$DATA_DIR")
 mkdir -p "$DATA_PARENT"
 DATA_PARENT=$(realpath -e "$DATA_PARENT")
 DATA_DIR="$DATA_PARENT/$(basename "$DATA_DIR")"
+STORAGE_DB_DIR=$(realpath -m "$STORAGE_DB_DIR")
+case "$STORAGE_DB_DIR/" in "$DATA_DIR/"*) ;; *) echo "STORAGE_DB_DIR must be inside V_SFTP_DATA_DIR" >&2; exit 1;; esac
 STORAGE_REL=${STORAGE_DB_DIR#"$DATA_DIR"/}
-if [[ "$STORAGE_DB_DIR" == "$DATA_DIR" || "$STORAGE_REL" == "$STORAGE_DB_DIR" || "$STORAGE_REL" == ../* || "$STORAGE_REL" == *"/../"* ]]; then
-  echo "STORAGE_DB_DIR must be a child of V_SFTP_DATA_DIR" >&2
-  exit 1
-fi
+HOST_KEY_PATH=$(realpath -m "${HOST_KEY_PATH:-$DATA_DIR/host_key}")
+case "$HOST_KEY_PATH" in "$DATA_DIR"/*) ;; *) echo "HOST_KEY_PATH must be inside V_SFTP_DATA_DIR" >&2; exit 1;; esac
+HOST_KEY_REL=${HOST_KEY_PATH#"$DATA_DIR"/}
+DB_TYPE=${DB_TYPE:-sqlite}
+case "$DB_TYPE" in
+  sqlite)
+    ACCOUNT_DB_PATH=${DB_DSN:-$DATA_DIR/sftp.db}
+    ACCOUNT_DB_PATH=${ACCOUNT_DB_PATH#file:}
+    [[ "$ACCOUNT_DB_PATH" != *\?* ]] || { echo "SQLite URI options are not supported by the restore script; configure a plain database path" >&2; exit 1; }
+    ACCOUNT_DB_PATH=$(realpath -m "$ACCOUNT_DB_PATH")
+    case "$ACCOUNT_DB_PATH" in "$DATA_DIR"/*) ;; *) echo "SQLite DB_DSN must be inside V_SFTP_DATA_DIR" >&2; exit 1;; esac
+    ACCOUNT_DB_REL=${ACCOUNT_DB_PATH#"$DATA_DIR"/}
+    ;;
+  postgres) ;;
+  *) echo "unsupported DB_TYPE for restore: $DB_TYPE" >&2; exit 1;;
+esac
 [[ -d "$DATA_DIR" ]] || { echo "existing data directory is required: $DATA_DIR" >&2; exit 1; }
 
 # Refuse to restore over a live service. systemd is stopped before the process
@@ -56,7 +70,7 @@ if tar --list --gzip --file="$ARCHIVE" | awk '
 fi
 
 stage=$(mktemp -d "$DATA_PARENT/.v-sftp-restore.XXXXXX")
-old="$DATA_DIR.pre-restore.$(date -u +%Y%m%dT%H%M%SZ)"
+old="$DATA_DIR.pre-restore.$(date -u +%Y%m%dT%H%M%SZ)-$"
 cleanup() {
   [[ -z "${stage:-}" ]] || rm -rf "$stage"
 }
@@ -66,7 +80,8 @@ tar --extract --gzip --file="$ARCHIVE" --directory="$stage" --numeric-owner --sa
 [[ -d "$stage/$STORAGE_REL" ]] || { echo "archive is missing Couchbase Lite storage directory: $STORAGE_REL" >&2; exit 1; }
 DB_NAME=${STORAGE_DB_NAME:-v-sftp}
 [[ -d "$stage/$STORAGE_REL/$DB_NAME.cblite2" ]] || { echo "archive is missing Couchbase Lite database $DB_NAME.cblite2" >&2; exit 1; }
-[[ -s "$stage/host_key" ]] || { echo "archive is missing the SSH host key" >&2; exit 1; }
+[[ -s "$stage/$HOST_KEY_REL" ]] || { echo "archive is missing the SSH host key: $HOST_KEY_REL" >&2; exit 1; }
+if [[ "$DB_TYPE" == sqlite ]]; then [[ -f "$stage/$ACCOUNT_DB_REL" ]] || { echo "archive is missing SQLite account database: $ACCOUNT_DB_REL" >&2; exit 1; }; fi
 
 # Keep the pre-restore tree for rollback; the restored tree is swapped into place.
 mv "$DATA_DIR" "$old"
