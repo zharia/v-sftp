@@ -67,7 +67,6 @@ func TestListUsersReturnsCredentialFreeSortedInventory(t *testing.T) {
 		username TEXT NOT NULL,
 		password_hash TEXT,
 		public_key TEXT,
-		root_path TEXT NOT NULL,
 		perms INTEGER NOT NULL,
 		disabled BOOLEAN NOT NULL,
 		created_at DATETIME NOT NULL
@@ -76,8 +75,8 @@ func TestListUsersReturnsCredentialFreeSortedInventory(t *testing.T) {
 	_, err = db.Exec(`INSERT INTO sftp_users
 		(id, display_name, group_name, username, password_hash, public_key, perms, disabled, created_at)
 		VALUES
-		(2, 'Zed', 'ops', 'zed', 'secret-hash', 'ssh-ed25519 SECRET', '/srv/private/zed', 15, 0, '2026-12-15 12:00:00'),
-		(1, 'Ada', 'finance', 'ada', 'another-hash', NULL, '/srv/private/ada', 3, 1, '2026-12-14 09:30:00')`)
+		(2, 'Zed', 'ops', 'zed', 'secret-hash', 'ssh-ed25519 SECRET', 15, 0, '2026-12-15 12:00:00'),
+		(1, 'Ada', 'finance', 'ada', 'another-hash', NULL, 3, 1, '2026-12-14 09:30:00')`)
 	if err != nil { t.Fatal(err) }
 
 	store := &UserStore{db: db, dbType: "sqlite"}
@@ -205,7 +204,7 @@ func TestCreatePasswordUserStoresOnlyBcryptHash(t *testing.T) {
 	_, err = db.Exec(`CREATE TABLE sftp_users (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
-		password_hash TEXT, public_key TEXT, root_path TEXT NOT NULL, perms INTEGER NOT NULL,
+		password_hash TEXT, public_key TEXT, perms INTEGER NOT NULL,
 		disabled BOOLEAN NOT NULL DEFAULT FALSE
 	)`)
 	if err != nil { t.Fatal(err) }
@@ -235,7 +234,7 @@ func TestCreatePasswordUserStoresOnlyBcryptHash(t *testing.T) {
 }
 
 
-func TestCreatePasswordUserDatabaseBackend(t *testing.T) {
+func TestCreatePasswordUserAccount(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil { t.Fatal(err) }
 	db.SetMaxOpenConns(1)
@@ -257,7 +256,7 @@ func TestCreatePasswordUserDatabaseBackend(t *testing.T) {
 	var perms int
 	var disabled bool
 	if err := db.QueryRow("SELECT username,password_hash,public_key,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&username,&passwordHash,&publicKey,&perms,&disabled); err != nil { t.Fatal(err) }
-	if username != "alice" || rootPath != "database://alice" || !passwordHash.Valid || publicKey.Valid || perms != 3 || disabled {
+	if username != "alice" || !passwordHash.Valid || publicKey.Valid || perms != 3 || disabled {
 		t.Fatalf("unexpected password account fields: username=%q hash=%t key=%t perms=%d disabled=%t", username,passwordHash.Valid,publicKey.Valid,perms,disabled)
 	}
 	if string(passwordHash.String) == password { t.Fatal("plaintext password was persisted") }
