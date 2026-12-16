@@ -514,7 +514,7 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 	e.writers[leaseKey] = struct{}{}
 
 	nodeID := ""
-	mode, uid, gid := uint32(options.Mode.Perm()), options.UID, options.GID
+	mode, uid, gid := uint32(options.Mode.Perm()), uint32(0), uint32(0)
 	var size int64
 	baseRevision := uint64(0)
 	chunks := make(map[uint64]json.RawMessage)
@@ -537,7 +537,7 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 		nodeID = id
 	}
 	stageID := f.docID("stage:"+id)
-	w := &Writer{fs:f,id:id,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:baseRevision,mode:mode,uid:uid,gid:gid,size:size,chunks:chunks,extents:extents,dirty:make(map[int64][]byte),appendOnly:options.AppendOnly,newFile:newFile,baseReader:baseReader,leaseKey:leaseKey}
+	w := &Writer{fs:f,id:id,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:baseRevision,mode:mode,uid:uid,gid:gid,size:size,chunks:chunks,extents:extents,dirty:make(map[int64][]byte),appendOnly:options.Append,newFile:newFile,baseReader:baseReader,leaseKey:leaseKey}
 	return w, nil
 }
 
