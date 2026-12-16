@@ -43,10 +43,10 @@ func newAuthTestStore(t *testing.T) (*UserStore, []byte, ssh.Signer) {
 	if err != nil { t.Fatal(err) }
 	authorized := string(ssh.MarshalAuthorizedKey(publicKey))
 	_, err = db.Exec(`INSERT INTO sftp_users(id,display_name,group_name,username,password_hash,public_key,perms,disabled) VALUES
-		(1,'Alice','users','alice',?,?, '/srv/alice',15,FALSE),
-		(2,'Disabled','users','disabled',?,?, '/srv/disabled',15,TRUE),
-		(3,'Key Only','users','key-only',NULL,?, '/srv/key-only',15,FALSE),
-		(4,'Malformed','users','malformed',NULL,'not-an-authorized-key','/srv/malformed',15,FALSE)`,
+		(1,'Alice','users','alice',?,?,15,FALSE),
+		(2,'Disabled','users','disabled',?,?,15,TRUE),
+		(3,'Key Only','users','key-only',NULL,?,15,FALSE),
+		(4,'Malformed','users','malformed',NULL,'not-an-authorized-key',15,FALSE)`,
 		string(passwordHash), authorized, string(passwordHash), authorized, authorized)
 	if err != nil { t.Fatal(err) }
 	store := &UserStore{dbType: "sqlite", db: db, logger: zap.NewNop().Sugar()}
