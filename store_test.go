@@ -173,7 +173,7 @@ func TestCreatePublicKeyUserDatabaseBackend(t *testing.T) {
 		disabled BOOLEAN NOT NULL DEFAULT FALSE
 	)`)
 	if err != nil { t.Fatal(err) }
-	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "database"}
+	store := &UserStore{db: db, dbType: "sqlite"}
 	id, err := store.CreatePublicKeyUser(context.Background(), "alice", "Alice Example", "operators", testAuthorizedPublicKey(t), 3)
 	if err != nil { t.Fatal(err) }
 	var username, rootPath, publicKey string
@@ -209,7 +209,7 @@ func TestCreatePasswordUserStoresOnlyBcryptHash(t *testing.T) {
 		disabled BOOLEAN NOT NULL DEFAULT FALSE
 	)`)
 	if err != nil { t.Fatal(err) }
-	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "database"}
+	store := &UserStore{db: db, dbType: "sqlite"}
 	const password = "correct horse battery staple"
 	id, err := store.CreatePasswordUser(context.Background(), "alice", "Alice Example", "operators", password, 3)
 	if err != nil { t.Fatal(err) }
@@ -247,7 +247,7 @@ func TestCreatePasswordUserDatabaseBackend(t *testing.T) {
 		disabled BOOLEAN NOT NULL DEFAULT FALSE
 	)`)
 	if err != nil { t.Fatal(err) }
-	store := &UserStore{db: db, dbType: "sqlite", storageBackend: "database"}
+	store := &UserStore{db: db, dbType: "sqlite"}
 	password := "correct horse battery staple"
 	id, err := store.CreatePasswordUser(context.Background(), "alice", "Alice Example", "operators", password, 3)
 	if err != nil { t.Fatal(err) }
