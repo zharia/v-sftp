@@ -111,6 +111,7 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 	if err := os.Rename(name, renamed); err != nil { t.Fatalf("kernel rename: %v", err) }
 	open, err := os.Open(renamed)
 	if err != nil { t.Fatal(err) }
+	defer open.Close()
 	if err := os.Remove(renamed); err != nil { t.Fatalf("kernel unlink: %v", err) }
 	if _, err := open.Read(make([]byte, 8)); err != nil { t.Fatalf("open handle after unlink: %v", err) }
 	if err := open.Close(); err != nil { t.Fatal(err) }
