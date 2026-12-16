@@ -27,9 +27,8 @@ jobs:
           cache-dependency-path: go.sum
 
       - uses: ./.github/actions/setup-couchbase-lite
-      - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
-      - name: Benchmark Go storage backends
+      - name: Benchmark Couchbase Lite storage contract
         run: go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=1s -count=3
 
   lwext4-benchmark:
