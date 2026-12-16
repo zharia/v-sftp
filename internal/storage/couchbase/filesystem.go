@@ -362,10 +362,12 @@ func (f *Filesystem) Read(ctx context.Context,name string)(storage.Reader,error)
 	return reader,err
 }
 
-type Reader struct{engine *Engine;reader *native.Reader;meta storage.Metadata}
+type Reader struct{mu sync.Mutex;engine *Engine;reader *native.Reader;meta storage.Metadata}
 func(r *Reader)Metadata()storage.Metadata{return r.meta}
-func(r *Reader)Close()error{r.engine.closeReader(r.reader);r.reader=nil;return nil}
+func(r *Reader)Close()error{r.mu.Lock();defer r.mu.Unlock();if r.reader!=nil{r.engine.closeReader(r.reader);r.reader=nil};return nil}
 func(r *Reader)ReadAt(p []byte,off int64)(int,error){
+	r.mu.Lock();defer r.mu.Unlock()
+	if r.reader==nil{return 0,os.ErrClosed}
 	if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=r.meta.Size{return 0,io.EOF}
 	want:=int64(len(p));if rem:=r.meta.Size-off;want>rem{want=rem}
 	clear(p[:want]);done:=int64(0)
@@ -641,7 +643,7 @@ func(w *Writer) Abort()error{
 		if w.newFile{parent,ok,e:=w.fs.get(w.fs.docID(w.parentID));if e!=nil{return e};if ok{if reservation,found:=parent.Reservations[w.name];found&&reservation.ID==w.id{delete(parent.Reservations,w.name);if e=w.fs.put(w.fs.docID(parent.ID),parent);e!=nil{return e}}}}else{n,ok,e:=w.fs.get(w.fs.nodeID(w.nodeID));if e!=nil{return e};if ok&&n.Writer!=nil&&n.Writer.ID==w.id{n.Writer=nil;if e=w.fs.put(w.fs.nodeID(n.ID),n);e!=nil{return e}}}
 		_,e:=w.fs.engine.db.Delete(w.stageID);return e
 	})
-	if err!=nil{return err};w.closed=true;w.stopLeaseHeartbeat();if w.baseReader!=nil{w.baseReader.Close()};if w.stageReader!=nil{w.stageReader.Close()};return nil
+	if err!=nil{return err};w.closed=true;w.stopLeaseHeartbeat();if w.baseReader!=nil{w.fs.engine.closeReader(w.baseReader);w.baseReader=nil};if w.stageReader!=nil{w.fs.engine.closeReader(w.stageReader);w.stageReader=nil};return nil
 }
 func(*Filesystem) DurabilityPolicy()string{return "Couchbase Lite C fullSync=true; transaction commit uses full synchronous durability on local stable media"}
 func(f *Filesystem) Close()error{return nil}
