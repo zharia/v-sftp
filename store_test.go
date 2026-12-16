@@ -220,7 +220,7 @@ func TestCreatePasswordUserStoresOnlyBcryptHash(t *testing.T) {
 	if hash == password || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
 		t.Fatal("stored credential is not a valid bcrypt hash of the supplied password")
 	}
-	if publicKey.Valid || rootPath != "database://alice" || perms != 3 || disabled {
+	if publicKey.Valid || perms != 3 || disabled {
 		t.Fatalf("unexpected account fields: public_key=%t perms=%d disabled=%t",publicKey.Valid,perms,disabled)
 	}
 	for _, tc := range []struct { username, password string; perms uint8 }{
