@@ -66,8 +66,8 @@ jobs:
           PermitRootLogin no
           AllowUsers vbench
           UsePAM no
-          Subsystem sftp internal-sftp
-          ForceCommand internal-sftp
+          Subsystem sftp internal-sftp -d /srv/v-sftp-openssh
+          ForceCommand internal-sftp -d /srv/v-sftp-openssh
           X11Forwarding no
           AllowTcpForwarding no
           PermitTunnel no
