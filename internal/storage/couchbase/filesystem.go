@@ -48,6 +48,7 @@ type node struct {
 	GID uint32 `json:"gid"`
 	Size int64 `json:"size"`
 	ModTime int64 `json:"modTime"`
+	Expires int64 `json:"expires,omitempty"`
 	AccessTime int64 `json:"accessTime"`
 	ChangeTime int64 `json:"changeTime"`
 	Revision uint64 `json:"revision"`
@@ -474,7 +475,7 @@ func(w *Writer) Sync()error{
 			if err := w.fs.put(w.fs.nodeID(current.ID), current); err != nil { return err }
 		}
 		for idx,data:=range w.dirty{blob,err:=w.fs.engine.db.CreateBlob(data);if err!=nil{return err};for int64(len(w.chunks))<=idx{w.chunks=append(w.chunks,nil)};w.chunks[idx]=json.RawMessage(blob)}
-		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,ModTime:expires,Chunks:w.chunks}
+		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks}
 		body,err:=json.Marshal(stage);if err!=nil{return err};return w.fs.engine.db.PutJSON(w.stageID,body)
 	})
 	if err!=nil{return err}
