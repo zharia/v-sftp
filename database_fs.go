@@ -112,28 +112,42 @@ func (fs *databaseFileSystem) mkdir(name string, mode os.FileMode) error {
 	return nil
 }
 
-func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
+type dbReadSnapshot struct {
+	reader io.ReaderAt
+	rowID int64
+	size int64
+	mode os.FileMode
+	modTime time.Time
+	accessTime time.Time
+	revision uint64
+}
+
+// readSnapshot obtains the file identity and metadata from the same
+// UPDATE..RETURNING statement that establishes the reader's immutable row ID.
+// Subsequent reads address chunks by that ID, so a concurrent rename or
+// replacement cannot pair bytes from one file with metadata from another.
+func (fs *databaseFileSystem) readSnapshot(name string) (*dbReadSnapshot, error) {
 	name, err := fs.clean(name)
-	if err != nil {
-		return nil, err
-	}
-	var rowID int64
+	if err != nil { return nil, err }
+	var rowID, size, mode, revision int64
 	var isDirectory bool
-	var size int64
-	// Update access time and retrieve only metadata. File contents are fetched
-	// on demand by dbBlobReaderAt, in the exact ranges requested by SFTP.
-	err = fs.db.QueryRow(fs.q("UPDATE sftp_files SET access_time=CURRENT_TIMESTAMP WHERE user_id=? AND path=? RETURNING id,is_directory,size"), fs.userID, name).
-		Scan(&rowID, &isDirectory, &size)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, os.ErrNotExist
-	}
-	if err != nil {
-		return nil, err
-	}
-	if isDirectory {
-		return nil, errors.New("is a directory")
-	}
-	return &dbBlobReaderAt{fs: fs, rowID: rowID, size: size}, nil
+	var modTime, accessTime time.Time
+	err = fs.db.QueryRow(fs.q("UPDATE sftp_files SET access_time=CURRENT_TIMESTAMP WHERE user_id=? AND path=? RETURNING id,is_directory,size,mode,mod_time,access_time,revision"), fs.userID, name).
+		Scan(&rowID, &isDirectory, &size, &mode, &modTime, &accessTime, &revision)
+	if errors.Is(err, sql.ErrNoRows) { return nil, os.ErrNotExist }
+	if err != nil { return nil, err }
+	if isDirectory { return nil, errors.New("is a directory") }
+	return &dbReadSnapshot{
+		reader: &dbBlobReaderAt{fs:fs, rowID:rowID, size:size},
+		rowID:rowID, size:size, mode:os.FileMode(mode), modTime:modTime,
+		accessTime:accessTime, revision:uint64(revision),
+	}, nil
+}
+
+func (fs *databaseFileSystem) read(name string) (io.ReaderAt, error) {
+	snapshot, err := fs.readSnapshot(name)
+	if err != nil { return nil, err }
+	return snapshot.reader, nil
 }
 
 // dbBlobReaderAt reads only the independently stored chunks intersecting
