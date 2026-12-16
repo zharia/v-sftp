@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"crypto/ed25519"
 	"crypto/rand"
-	"os"
-	"path/filepath"
 	"strings"
 	"database/sql"
 	"reflect"
