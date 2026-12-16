@@ -42,15 +42,105 @@ jobs:
             df -h .
             dpkg-query -W libcblite-community libcblite-dev-community
           } | tee benchmark-environment.txt
-      - name: Run full storage and end-to-end SFTP benchmark batch
+      - name: Prepare isolated OpenSSH file-backed SFTP baseline
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-server
+          sudo useradd --create-home --home-dir /srv/v-sftp-openssh --shell /usr/sbin/nologin vbench
+          sudo chown vbench:vbench /srv/v-sftp-openssh
+          sudo install -d -m 0755 /etc/ssh/authorized_keys
+          ssh-keygen -q -t ed25519 -N '' -f /tmp/v-sftp-benchmark-key
+          sudo install -o root -g root -m 0644 /tmp/v-sftp-benchmark-key.pub /etc/ssh/authorized_keys/vbench
+          sudo ssh-keygen -A
+          sudo install -d -m 0755 /run/sshd
+          sudo tee /tmp/sshd-v-sftp-benchmark.conf >/dev/null <<'EOF'
+          Port 2222
+          ListenAddress 127.0.0.1
+          HostKey /etc/ssh/ssh_host_ed25519_key
+          PidFile /run/sshd-v-sftp-benchmark.pid
+          AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+          PubkeyAuthentication yes
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+          AllowUsers vbench
+          UsePAM no
+          Subsystem sftp internal-sftp
+          ForceCommand internal-sftp
+          X11Forwarding no
+          AllowTcpForwarding no
+          PermitTunnel no
+          EOF
+          sudo /usr/sbin/sshd -t -f /tmp/sshd-v-sftp-benchmark.conf
+          sudo /usr/sbin/sshd -D -e -f /tmp/sshd-v-sftp-benchmark.conf >/tmp/sshd-v-sftp-benchmark.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if ssh-keyscan -p 2222 127.0.0.1 >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/sshd-v-sftp-benchmark.log
+          exit 1
+      - name: Run full database-backed SFTP benchmark batch
         shell: bash
         run: |
           set -o pipefail
           /usr/bin/time -v -o benchmark-resource-usage.txt \
-            go test -tags=sftpbench -run '^$' \
-              -bench '^(BenchmarkSFTP|BenchmarkStorage)' \
+            go test -tags=sftpbench -run '^
+      - name: Preserve raw benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-benchmarks-${{ github.sha }}
+          path: |
+            benchmark-environment.txt
+            benchmark-resource-usage.txt
+            sftp-benchmark-results.txt\n            sftp-benchmark-v-sftp.txt\n            sftp-benchmark-openssh.txt\n            storage-benchmark-couchbase.txt\n            openssh-resource-usage.txt
+          if-no-files-found: warn
+          retention-days: 90
+ \
+              -bench '^BenchmarkSFTP' \
               -benchmem -benchtime=300ms -count=3 -cpu=1,2 \
-              -timeout=35m . | tee sftp-benchmark-results.txt
+              -timeout=35m . | tee sftp-benchmark-v-sftp.txt
+          go test -tags=sftpbench -run '^
+      - name: Preserve raw benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-benchmarks-${{ github.sha }}
+          path: |
+            benchmark-environment.txt
+            benchmark-resource-usage.txt
+            sftp-benchmark-results.txt
+          if-no-files-found: warn
+          retention-days: 90
+ \
+            -bench '^BenchmarkStorage' \
+            -benchmem -benchtime=300ms -count=3 -cpu=1,2 \
+            -timeout=15m . | tee storage-benchmark-couchbase.txt
+      - name: Run identical SFTP workloads against OpenSSH
+        shell: bash
+        env:
+          SFTP_BENCH_TARGET: 127.0.0.1:2222
+          SFTP_BENCH_USER: vbench
+          SFTP_BENCH_KEY: /tmp/v-sftp-benchmark-key
+        run: |
+          set -o pipefail
+          /usr/bin/time -v -o openssh-resource-usage.txt \
+            go test -tags=sftpbench -run '^
+      - name: Preserve raw benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-benchmarks-${{ github.sha }}
+          path: |
+            benchmark-environment.txt
+            benchmark-resource-usage.txt
+            sftp-benchmark-results.txt
+          if-no-files-found: warn
+          retention-days: 90
+ \
+              -bench '^BenchmarkSFTP' \
+              -benchmem -benchtime=300ms -count=3 -cpu=1,2 \
+              -timeout=35m . | tee sftp-benchmark-openssh.txt
       - name: Preserve raw benchmark evidence
         if: always()
         uses: actions/upload-artifact@v4
