@@ -640,3 +640,287 @@ func copyDatabaseDirectory(source, destination string) error {
 		return nil
 	})
 }
+
+
+func TestConcurrentExclusiveCreateHasSingleWinner(t *testing.T) {
+	engine, err := Open(t.TempDir(), "concurrent-exclusive-create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+
+	ctx := context.Background()
+	fs := engine.ForUser(501)
+	if err := fs.EnsureRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	const contenders = 24
+	start := make(chan struct{})
+	writers := make(chan storage.Writer, contenders)
+	errs := make(chan error, contenders)
+	var wg sync.WaitGroup
+	for i := 0; i < contenders; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			writer, err := fs.BeginWrite(ctx, "exclusive.bin", storage.WriteOptions{
+				Mode:      0600,
+				Exclusive: true,
+			})
+			if err != nil {
+				errs <- err
+				return
+			}
+			// Keep the winning reservation alive until every contender has
+			// attempted the same namespace operation.
+			writers <- writer
+		}()
+	}
+
+	close(start)
+	wg.Wait()
+	close(writers)
+	close(errs)
+
+	var winners []storage.Writer
+	for writer := range writers {
+		winners = append(winners, writer)
+	}
+	if len(winners) != 1 {
+		for _, writer := range winners {
+			_ = writer.Abort()
+		}
+		t.Fatalf("exclusive create winners=%d, want exactly one", len(winners))
+	}
+	errorCount := 0
+	for err := range errs {
+		if err == nil {
+			t.Fatal("losing exclusive create returned a nil error")
+		}
+		errorCount++
+	}
+	if errorCount != contenders-1 {
+		_ = winners[0].Abort()
+		t.Fatalf("exclusive create conflicts=%d, want %d", errorCount, contenders-1)
+	}
+	if err := winners[0].Abort(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.Stat(ctx, "exclusive.bin"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("aborted exclusive create became visible: %v", err)
+	}
+}
+
+func TestConcurrentMkdirHasSingleNamespaceWinner(t *testing.T) {
+	engine, err := Open(t.TempDir(), "concurrent-mkdir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+
+	ctx := context.Background()
+	fs := engine.ForUser(502)
+	if err := fs.EnsureRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	const contenders = 24
+	start := make(chan struct{})
+	errs := make(chan error, contenders)
+	var wg sync.WaitGroup
+	for i := 0; i < contenders; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs <- fs.Mkdir(ctx, "one-directory", 0700)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	winners, conflicts := 0, 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			winners++
+		case errors.Is(err, os.ErrExist):
+			conflicts++
+		default:
+			t.Fatalf("unexpected concurrent mkdir error: %v", err)
+		}
+	}
+	if winners != 1 || conflicts != contenders-1 {
+		t.Fatalf("mkdir winners=%d conflicts=%d, want 1 and %d", winners, conflicts, contenders-1)
+	}
+	meta, err := fs.Stat(ctx, "one-directory")
+	if err != nil || !meta.Directory {
+		t.Fatalf("winning directory missing or invalid: metadata=%+v err=%v", meta, err)
+	}
+}
+
+func TestConcurrentRenameHasSingleDestinationWinner(t *testing.T) {
+	engine, err := Open(t.TempDir(), "concurrent-rename")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+
+	ctx := context.Background()
+	fs := engine.ForUser(503)
+	if err := fs.EnsureRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.Mkdir(ctx, "source", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"first": "first source", "second": "second source"} {
+		writer, err := fs.BeginWrite(ctx, "source/"+name, storage.WriteOptions{Mode: 0600})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.WriteAt([]byte(content), 0); err != nil {
+			_ = writer.Abort()
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	for _, source := range []string{"first", "second"} {
+		wg.Add(1)
+		go func(source string) {
+			defer wg.Done()
+			<-start
+			errs <- fs.Rename(ctx, "source/"+source, "source/destination")
+		}(source)
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	winners, conflicts := 0, 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			winners++
+		case errors.Is(err, os.ErrExist):
+			conflicts++
+		default:
+			t.Fatalf("unexpected concurrent rename error: %v", err)
+		}
+	}
+	if winners != 1 || conflicts != 1 {
+		t.Fatalf("rename winners=%d conflicts=%d, want one each", winners, conflicts)
+	}
+	reader, err := fs.Read(ctx, "source/destination")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	content := make([]byte, len("second source"))
+	n, readErr := reader.ReadAt(content, 0)
+	if readErr != nil || n == 0 {
+		t.Fatalf("read winning rename: n=%d err=%v", n, readErr)
+	}
+	if string(content) != "first source" && string(content) != "second source" {
+		t.Fatalf("destination contains unexpected source content: %q", content)
+	}
+	firstErr := fs.Stat(ctx, "source/first")
+	secondErr := fs.Stat(ctx, "source/second")
+	if (firstErr == nil) == (secondErr == nil) {
+		t.Fatalf("expected exactly one source path to remain; first=%v second=%v", firstErr, secondErr)
+	}
+}
+
+func TestConcurrentReplacementWriterReservationHasSingleWinner(t *testing.T) {
+	engine, err := Open(t.TempDir(), "concurrent-replacement-writer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+
+	ctx := context.Background()
+	fs := engine.ForUser(504)
+	if err := fs.EnsureRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := fs.BeginWrite(ctx, "replace.bin", storage.WriteOptions{Mode: 0600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := initial.WriteAt([]byte("published version"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := initial.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	const contenders = 2
+	start := make(chan struct{})
+	writers := make(chan storage.Writer, contenders)
+	errs := make(chan error, contenders)
+	var wg sync.WaitGroup
+	for i := 0; i < contenders; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			writer, err := fs.BeginWrite(ctx, "replace.bin", storage.WriteOptions{PreserveExisting: true})
+			if err != nil {
+				errs <- err
+				return
+			}
+			writers <- writer
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(writers)
+	close(errs)
+
+	var winners []storage.Writer
+	for writer := range writers {
+		winners = append(winners, writer)
+	}
+	if len(winners) != 1 {
+		for _, writer := range winners {
+			_ = writer.Abort()
+		}
+		t.Fatalf("replacement writer winners=%d, want exactly one", len(winners))
+	}
+	errorCount := 0
+	for err := range errs {
+		if err == nil {
+			t.Fatal("losing replacement writer returned a nil error")
+		}
+		errorCount++
+	}
+	if errorCount != 1 {
+		_ = winners[0].Abort()
+		t.Fatalf("replacement writer conflicts=%d, want 1", errorCount)
+	}
+	if err := winners[0].Abort(); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := fs.Read(ctx, "replace.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	got := make([]byte, len("published version"))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) {
+		t.Fatalf("read preserved published version: n=%d err=%v", n, err)
+	}
+	if string(got) != "published version" {
+		t.Fatalf("aborted competing replacement changed published data: %q", got)
+	}
+}

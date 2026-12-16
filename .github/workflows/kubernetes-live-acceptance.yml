@@ -153,7 +153,7 @@ jobs:
           timeout 120s kubectl exec v-sftp-maintenance -- sh -ec 'cd /data && find . -mindepth 1 -maxdepth 1 -print0 | tar --null --files-from=- --create --gzip --file=-' > "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz"
           tar -tzf "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz" >/dev/null
           sha256sum "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz" > "$RUNNER_TEMP/v-sftp-cold-backup.tar.gz.sha256"
-          kubectl delete pod v-sftp-maintenance --wait=true --timeout=60s --timeout=60s
+          kubectl delete pod v-sftp-maintenance --wait=true --timeout=60s
 
           # Restart, change the SFTP payload, then quiesce again and restore the cold archive.
           kubectl scale deployment/v-sftp --replicas=1

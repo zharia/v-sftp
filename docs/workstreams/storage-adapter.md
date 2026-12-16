@@ -52,7 +52,7 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Route SFTP and Linux FUSE through the storage contract.
 - [x] Remove SQL filesystem schema, runtime implementation, staging tables and migration machinery.
 - [x] Add focused sparse extension, truncate/re-extend, stable-reader-after-unlink, and expired replacement-writer recovery tests; core CI #1166 passed on 2728bc61dac9.
-- [ ] Complete remaining storage-contract concurrency tests; concurrent multi-process access is intentionally unsupported and fenced by the process lock.
+- [x] Complete storage-contract concurrency acceptance for competing exclusive creates, directory creation, rename destinations and replacement writers; concurrent multi-process access remains intentionally unsupported and fenced by the process lock.
 - [x] Verify staged-writer restart recovery, explicit abort, and stable reader lifecycle in storage contract tests (Core CI #1166 and current Core CI pass).
 - [x] Renew active staged-writer leases during long idle sessions; focused tests cover new and replacement writer reservations.
 - [x] Enforce single-process database-directory ownership with a kernel advisory lock; a separate-process acceptance test proves a second process is denied while the owner is alive and can acquire ownership after clean shutdown. Multi-process concurrent access is deliberately unsupported.
