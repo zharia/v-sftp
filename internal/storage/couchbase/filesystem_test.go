@@ -166,3 +166,40 @@ func TestOpenReaderSurvivesUnlink(t *testing.T) {
 	if string(got) != "reader survives unlink" { t.Fatalf("reader content after unlink=%q", got) }
 }
 
+func TestRecoverReclaimsExpiredReplacementWithoutLosingPublishedFile(t *testing.T) {
+	engine, err := Open(t.TempDir(), "recover-replacement-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(33)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	initial, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := initial.WriteAt([]byte("published"), 0); err != nil { t.Fatal(err) }
+	if err := initial.Close(); err != nil { t.Fatal(err) }
+
+	replacement, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{PreserveExisting:true})
+	if err != nil { t.Fatal(err) }
+	if _, err := replacement.WriteAt([]byte("unpublished"), 0); err != nil { t.Fatal(err) }
+	if err := replacement.Sync(); err != nil { t.Fatal(err) }
+
+	nodeID, err := fs.resolve("existing.bin")
+	if err != nil { t.Fatal(err) }
+	nodeID.Writer.Expires = time.Now().Add(-time.Minute).UnixNano()
+	if err := fs.put(fs.docID(nodeID.ID), nodeID); err != nil { t.Fatal(err) }
+	if err := fs.Recover(ctx); err != nil { t.Fatal(err) }
+
+	reader, err := fs.Read(ctx, "existing.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len("published"))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) { t.Fatalf("read published version: n=%d err=%v", n, err) }
+	_ = reader.Close()
+	if string(got) != "published" { t.Fatalf("recovery changed published content: %q", got) }
+
+	next, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{PreserveExisting:true})
+	if err != nil { t.Fatalf("expired replacement lease was not reclaimed: %v", err) }
+	if err := next.Abort(); err != nil { t.Fatal(err) }
+	if err := replacement.Close(); err == nil { t.Fatal("expired replacement unexpectedly published") }
+}
+
