@@ -83,7 +83,7 @@ That is a modest ambition, but a consequential one: **more control over data, fe
                      staged atomic writes
 ```
 
-The selected storage backend applies to the server as a whole; users do not independently choose a backend. Changing the setting does not migrate existing files.
+Couchbase Lite is the sole filesystem persistence engine. There is no backend selector, SQL filesystem implementation, migration path, or host-directory fallback.
 
 ## Getting started
 
@@ -91,7 +91,8 @@ The selected storage backend applies to the server as a whole; users do not inde
 
 - Go **1.25.0** or later.
 - An optional `.env` configuration file, or equivalent process environment variables.
-- Couchbase Lite C native runtime (installed by the build/package workflow).
+- Couchbase Lite C native runtime and development headers (provisioned by the CI/package build).
+- A C compiler and CGo enabled for source builds.
 - SQLite (default) or a reachable PostgreSQL instance for account records.
 - A host key path writable by the service.
 
@@ -208,7 +209,7 @@ Global `--json` (or `--output json`) may appear before or after the command. JSO
 
 This initial CLI is read-only. User mutations and agent-facing management tools will follow once the daemon owns a shared management service and versioned control protocol; the CLI will not independently update SQL records.
 
-Storage diagnostics are exposed through `v-sftp storage status`, `v-sftp storage inspect`, `doctor`, and the MCP read-only tools `storage_status` / `storage_inspect`. Filesystem reports include virtual-node counts, logical payload bytes, staged blob counts and writer-stage recovery status. Account-database diagnostics remain separate from filesystem persistence. These operations do not clean up staging or expired leases.
+Storage diagnostics are exposed through `v-sftp storage status`, `v-sftp storage inspect`, `doctor`, and the MCP read-only tools `storage_status` / `storage_inspect`. Filesystem diagnostics identify the Couchbase Lite engine separately from the SQL account database. They do not expose file contents or perform staging cleanup.
 
 The default listener is 0.0.0.0:2022. Choose an address appropriate to your network and firewall configuration.
 
@@ -224,7 +225,7 @@ A non-root OCI image and Kustomize deployment are provided. The supported initia
 
 User records are stored in sftp_users. The schema is bootstrapped from sqlite_ddl.sql for SQLite or postgres_ddl.sql for PostgreSQL.
 
-The main fields include username, display and group names, bcrypt password hash, optional OpenSSH public key, root path, permissions, and disabled status.
+The main fields include username, display and group names, bcrypt password hash, optional OpenSSH public key, permissions, and disabled status. Filesystem roots are virtual and keyed by account ID in Couchbase Lite; no host root path is stored in the account record.
 
 | Value | Permission |
 |---:|---|
@@ -241,7 +242,7 @@ Illustrative SQLite account:
 INSERT INTO sftp_users
   (display_name, group_name, username, password_hash, public_key, perms, disabled)
 VALUES
-  ('Alice Doe', 'default', 'alice', '$2y$...bcrypt-hash...', NULL, '', 7, 0);
+  ('Alice Doe', 'default', 'alice', '$2y$...bcrypt-hash...', NULL, 7, 0);
 ```
 
 Use a real bcrypt hash and an appropriately provisioned account. Public keys should be supplied in the standard single-line OpenSSH authorized-key format. Virtual filesystem roots are keyed by account ID in Couchbase Lite.
@@ -327,7 +328,7 @@ See **[BENCHMARKS.md](BENCHMARKS.md)** for methodology, caveats, reproducible co
 
 ## Roadmap
 
-The immediate objective is a robust storage foundation: cross-database parity, race-safe staging reclamation, concurrent access semantics, end-to-end SFTP coverage, failure recovery, and useful operational diagnostics.
+The immediate objective is to finish the Couchbase Lite storage contract: crash-safe staged writes, stable reader lifetimes, SFTP/FUSE interoperability against the same database, packaging the native runtime, and measured performance.
 
 Policy engines and external storage/data-plane adapters are deliberately deferred until those foundation exit criteria are met.
 
@@ -350,7 +351,9 @@ See **[ROADMAP.md](ROADMAP.md)** for current priorities and acceptance criteria.
 ├── main.go
 ├── handlers.go
 ├── store.go
-├── database_fs.go
+├── internal/
+│   ├── couchbase/       # Project-owned CGo bridge
+│   └── storage/         # Storage contract and Couchbase Lite adapter
 ├── sqlite_ddl.sql
 ├── postgres_ddl.sql
 ├── bench/
