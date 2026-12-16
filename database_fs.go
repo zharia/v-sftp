@@ -402,7 +402,6 @@ func (w *dbWriter) abortLocked() error {
 func (w *dbWriter) flushStagedLocked() error {
 	if err := w.checkLease(); err != nil { return err }
 	if len(w.chunks) == 0 { return nil }
-	started := time.Now()
 	beginStarted := time.Now()
 	tx, err := w.fs.db.Begin()
 	w.flushBeginDuration += time.Since(beginStarted)
@@ -413,6 +412,7 @@ func (w *dbWriter) flushStagedLocked() error {
 	w.flushFenceDuration += time.Since(fenceStarted)
 	indexes := make([]int64, 0, len(w.chunks))
 	for index := range w.chunks { indexes = append(indexes, index) }
+	execStarted := time.Now()
 	for first := 0; first < len(indexes); first += 128 {
 		last := first + 128
 		if last > len(indexes) { last = len(indexes) }
@@ -426,7 +426,7 @@ func (w *dbWriter) flushStagedLocked() error {
 		query := "INSERT INTO sftp_file_write_staging(user_id,stage_id,chunk_index,content) VALUES " +
 			strings.Join(values, ",") +
 			" ON CONFLICT(user_id,stage_id,chunk_index) DO UPDATE SET content=excluded.content,updated_at=CURRENT_TIMESTAMP"
-		if _, err := tx.Exec(w.fs.q(query), args...); err != nil { w.flushExecDuration += time.Since(started); return err }
+		if _, err := tx.Exec(w.fs.q(query), args...); err != nil { w.flushExecDuration += time.Since(execStarted); return err }
 	}
 	w.flushExecDuration += time.Since(started)
 	commitStarted := time.Now()
@@ -690,7 +690,6 @@ func (w *dbWriter) Close() error {
 	if err := w.fenceLeaseTx(tx); err != nil { w.publishFenceDuration += time.Since(fenceStarted); return fmt.Errorf("refusing publication without a valid writer lease: %w", err) }
 	w.publishFenceDuration += time.Since(fenceStarted)
 	publishSQLStarted := time.Now()
-	defer func() { w.publishSQLDuration += time.Since(publishSQLStarted) }()
 	parent := w.fs.parent(w.name)
 	var parentOK int
 	if err = tx.QueryRow(w.fs.q("SELECT 1 FROM sftp_files WHERE user_id=? AND path=? AND is_directory=TRUE"), w.fs.userID, parent).Scan(&parentOK); err != nil {
@@ -741,6 +740,7 @@ func (w *dbWriter) Close() error {
 			WHERE user_id=? AND stage_id=?`), fileID, w.fs.userID, w.stageID); err != nil { return err }
 	}
 	// Publish the remaining bounded in-memory chunks in the same transaction.
+	finalChunks := len(w.chunks)
 	indexes := make([]int64, 0, len(w.chunks))
 	for index := range w.chunks { indexes = append(indexes, index) }
 	for first := 0; first < len(indexes); first += 128 {
@@ -762,7 +762,6 @@ func (w *dbWriter) Close() error {
 	if _, err = tx.Exec(w.fs.q("DELETE FROM sftp_file_writer_leases WHERE user_id=? AND stage_id=?"), w.fs.userID, w.stageID); err != nil { return err }
 	// Stop SQL-phase accounting before measuring commit latency.
 	w.publishSQLDuration += time.Since(publishSQLStarted)
-	publishSQLStarted = time.Now()
 	commitStarted := time.Now()
 	if err = tx.Commit(); err != nil { w.publishCommitDuration += time.Since(commitStarted); return err }
 	w.publishCommitDuration += time.Since(commitStarted)
@@ -776,7 +775,7 @@ func (w *dbWriter) Close() error {
 			float64(w.flushBeginDuration)/float64(time.Millisecond), float64(w.flushFenceDuration)/float64(time.Millisecond),
 			float64(w.flushExecDuration)/float64(time.Millisecond), float64(w.flushCommitDuration)/float64(time.Millisecond),
 			float64(w.publishBeginDuration)/float64(time.Millisecond), float64(w.publishFenceDuration)/float64(time.Millisecond),
-			float64(w.publishSQLDuration)/float64(time.Millisecond), float64(w.publishCommitDuration)/float64(time.Millisecond), len(w.chunks))
+			float64(w.publishSQLDuration)/float64(time.Millisecond), float64(w.publishCommitDuration)/float64(time.Millisecond), finalChunks)
 	}
 	return nil
 }
