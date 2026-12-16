@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit@sha256:8733a13224e377fe2559853a728b8fe73f07aa810a159bfd8120b0e83750c483
 
       - name: Build the production container image
         uses: docker/build-push-action@v7
