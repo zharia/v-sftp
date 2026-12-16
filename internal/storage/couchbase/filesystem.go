@@ -695,11 +695,6 @@ func(w *Writer) flushDirtyChunksLocked()error{
 				}
 			}
 			blob,err:=w.fs.engine.db.CreateBlob(payload);if err!=nil{return err}
-			for i:=first;i<last;i++{
-				// New writes are stored as compact extents rather than one document
-			// entry per 32 KiB chunk.
-			_ = i
-			}
 			start:=uint64(indices[first])
 			w.extents=replaceExtentRange(w.extents,start,uint64(runChunks),blobExtent{Start:start,Count:uint64(runChunks),Blob:json.RawMessage(blob)})
 			for i:=first;i<last;i++{delete(w.chunks,uint64(indices[i]));delete(w.dirty,indices[i])}
