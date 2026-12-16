@@ -391,6 +391,27 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 		newParent,newBase,e:=f.parent(newName);if e!=nil{return e}
 		id:=oldParent.Children[oldBase]
 		if id=="" {
+			activeKey:=writerNameKey(f.account,oldParent.ID,oldBase)
+			if active:=f.engine.writers[activeKey];active!=nil{
+				if newParent.Children[newBase]!=""{return os.ErrExist}
+				newKey:=writerNameKey(f.account,newParent.ID,newBase)
+				if other:=f.engine.writers[newKey];other!=nil&&other!=active{return os.ErrExist}
+				if reservation,exists:=oldParent.Reservations[oldBase];exists{
+					if other,exists:=newParent.Reservations[newBase];exists&&other.ID!=reservation.ID&&other.Expires>time.Now().UnixNano(){return os.ErrExist}
+					delete(oldParent.Reservations,oldBase)
+					newParent.Reservations[newBase]=reservation
+					now:=time.Now().UnixNano()
+					if oldParent.ID==newParent.ID{oldParent.Revision++;oldParent.ChangeTime=now;if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}}else{
+						oldParent.Revision++;oldParent.ChangeTime=now;newParent.Revision++;newParent.ChangeTime=now
+						if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
+						if e=f.put(f.docID(newParent.ID),newParent);e!=nil{return e}
+					}
+				}
+				delete(f.engine.writers,activeKey)
+				f.engine.writers[newKey]=active
+				active.setPath(newParent.ID,newBase,newKey)
+				return nil
+			}
 			reservation,exists:=oldParent.Reservations[oldBase]
 			if !exists||reservation.Expires<=time.Now().UnixNano(){return os.ErrNotExist}
 			if newParent.Children[newBase]!="" {return os.ErrExist}
@@ -416,6 +437,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 		now:=time.Now().UnixNano();oldParent.Revision++;oldParent.ChangeTime=now
 		if oldParent.ID==newParent.ID {oldParent.Children[newBase]=id;newParent=oldParent} else {newParent.Revision++;newParent.ChangeTime=now}
 		child.ParentID=newParent.ID;child.Name=newBase;child.ChangeTime=now;child.Revision++
+		if active:=f.engine.writers[writerNodeKey(f.account,child.ID)];active!=nil{active.setPath(newParent.ID,newBase,writerNodeKey(f.account,child.ID))}
 		if e=f.put(id,child);e!=nil{return e}
 		if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
 		if oldParent.ID!=newParent.ID{return f.put(f.docID(newParent.ID),newParent)}
