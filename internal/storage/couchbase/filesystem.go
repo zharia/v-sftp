@@ -192,6 +192,14 @@ func replaceExtentRange(extents []blobExtent, start, count uint64, replacement b
 }
 
 
+type directoryEntry struct {
+    Type string `json:"type"`
+    Account string `json:"account"`
+    ParentID string `json:"parentId"`
+    Name string `json:"name"`
+    NodeID string `json:"nodeId"`
+}
+
 type writerReservation struct {
 	ID string `json:"id"`
 	Expires int64 `json:"expires"`
@@ -421,6 +429,25 @@ func (e *Engine) closeReader(reader *native.Reader) {
 	reader.Close()
 }
 
+func (f *Filesystem) entryDocID(parentID, name string) string {
+    digest := sha256.Sum256([]byte(name))
+    return fmt.Sprintf("entry::%s::%s::%x", f.account, parentID, digest[:])
+}
+func (f *Filesystem) childIDFrom(db *native.Database, parentID, name string) (string, bool, error) {
+    id, isDirectory, found, err := db.GetChildID(f.docID(parentID), f.entryDocID(parentID, name), name)
+    if err != nil { return "", false, err }
+    if !isDirectory { return "", false, errors.New("not a directory") }
+    return id, found, nil
+}
+func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID string) error {
+    entry := directoryEntry{Type:"fsentry", Account:f.account, ParentID:parentID, Name:name, NodeID:nodeID}
+    body, err := json.Marshal(entry); if err != nil { return err }
+    return db.PutJSON(f.entryDocID(parentID, name), body)
+}
+func (f *Filesystem) deleteEntryFrom(db *native.Database, parentID, name string) error {
+    _, err := db.Delete(f.entryDocID(parentID, name)); return err
+}
+
 func (f *Filesystem) rootID() string { return "root::" + f.account }
 func (f *Filesystem) nodeID(id string) string { return "node::" + f.account + "::" + id }
 func (f *Filesystem) docID(id string) string { if id == f.rootID() { return f.rootID() }; return f.nodeID(id) }
@@ -472,7 +499,16 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 				delete(n.Reservations, name)
 				changed = true
 			}
-			for _,childID:=range n.Children{
+			legacyChildren:=n.Children
+			childIDs:=make([]string,0,len(legacyChildren))
+			for name,childID:=range legacyChildren{
+				childIDs=append(childIDs,childID)
+				entry:=directoryEntry{Type:"fsentry",Account:f.account,ParentID:n.ID,Name:name,NodeID:childID}
+				body,e:=json.Marshal(entry);if e!=nil{return e}
+				if e=f.engine.db.PutJSON(f.entryDocID(n.ID,name),body);e!=nil{return e}
+			}
+			if len(legacyChildren)>0{n.Children=map[string]string{};changed=true}
+			for _,childID:=range childIDs{
 				child,found,e:=f.get(childID);if e!=nil{return e};if !found{return fmt.Errorf("directory references missing node %q",childID)}
 				if e=walk(child);e!=nil{return e}
 			}
@@ -500,14 +536,16 @@ func (f *Filesystem) resolve(name string) (*node,error) {
 
 func (f *Filesystem) resolveFrom(db *native.Database,name string) (*node,error) {
 	clean,err:=cleanPath(name);if err!=nil{return nil,err}
-	current,ok,err:=f.getFrom(db,f.rootID());if err!=nil{return nil,err};if !ok{return nil,os.ErrNotExist}
-	if clean=="" { return current,nil }
-	for _,part:=range strings.Split(clean,"/") {
-		if !current.Directory { return nil,errors.New("not a directory") }
-		id:=current.Children[part];if id=="" { return nil,os.ErrNotExist }
-		current,ok,err=f.getFrom(db,id);if err!=nil{return nil,err};if !ok{return nil,os.ErrNotExist}
+	currentID:=f.rootID()
+	if clean!="" {
+		for _,part:=range strings.Split(clean,"/") {
+			id,found,e:=f.childIDFrom(db,currentID,part);if e!=nil{return nil,e};if !found{return nil,os.ErrNotExist}
+			prefix:="node::"+f.account+"::"
+			if !strings.HasPrefix(id,prefix){return nil,fmt.Errorf("directory entry %q contains an invalid node ID",part)}
+			currentID=strings.TrimPrefix(id,prefix)
+		}
 	}
-	return current,nil
+	return f.getFrom(db,f.docID(currentID))
 }
 
 func (f *Filesystem) parent(name string) (*node,string,error) {
@@ -540,9 +578,19 @@ func (f *Filesystem) List(ctx context.Context,name string)([]storage.Entry,error
 	var entries []storage.Entry
 	err:=f.engine.read(func()error{
 		dir,e:=f.resolve(name);if e!=nil{return e};if !dir.Directory{return errors.New("not a directory")}
-		names:=make([]string,0,len(dir.Children));for child:=range dir.Children{names=append(names,child)};sort.Strings(names)
-		entries=make([]storage.Entry,0,len(names))
-		for _,child:=range names{n,ok,e:=f.get(dir.Children[child]);if e!=nil{return e};if !ok{return fmt.Errorf("directory entry %q references a missing node",child)};entries=append(entries,storage.Entry{Name:child,Metadata:metadata(n)})}
+		children,e:=f.engine.db.ListChildren(f.account,dir.ID);if e!=nil{return e}
+		seen:=make(map[string]struct{},len(children)+len(dir.Children))
+		entries=make([]storage.Entry,0,len(children)+len(dir.Children))
+		for _,child:=range children{
+			n,ok,e:=f.get(child.NodeID);if e!=nil{return e};if !ok{return fmt.Errorf("directory entry %q references a missing node",child.Name)}
+			seen[child.Name]=struct{}{};entries=append(entries,storage.Entry{Name:child.Name,Metadata:metadata(n)})
+		}
+		for child,id:=range dir.Children{
+			if _,ok:=seen[child];ok{continue}
+			n,found,e:=f.get(id);if e!=nil{return e};if !found{return fmt.Errorf("legacy directory entry %q references a missing node",child)}
+			entries=append(entries,storage.Entry{Name:child,Metadata:metadata(n)})
+		}
+		sort.Slice(entries,func(i,j int)bool{return entries[i].Name<entries[j].Name})
 		return nil
 	})
 	return entries,err
@@ -555,12 +603,13 @@ func (f *Filesystem) Mkdir(ctx context.Context,name string,mode os.FileMode)erro
 	id,err:=newID();if err!=nil{return err}
 	return f.engine.transact(func()error{
 		parent,base,e:=f.parent(name);if e!=nil{return e}
-		if parent.Children[base]!="" {return os.ErrExist}
+		if _,found,e:=f.childIDFrom(f.engine.db,parent.ID,base);e!=nil{return e}else if found{return os.ErrExist}
 		if reservation,ok:=parent.Reservations[base];ok&&reservation.Expires>time.Now().UnixNano(){return os.ErrExist}
 		now:=time.Now().UnixNano()
 		child:=&node{Type:"fsnode",Account:f.account,ID:id,ParentID:parent.ID,Name:base,Directory:true,Mode:uint32(mode.Perm()),ModTime:now,AccessTime:now,ChangeTime:now,Revision:1,Children:map[string]string{},Reservations:map[string]writerReservation{}}
 		if e=f.put(f.nodeID(id),child);e!=nil{return e}
-		parent.Children[base]=f.nodeID(id);parent.Revision++;parent.ChangeTime=now
+		if e=f.putEntryTo(f.engine.db,parent.ID,base,f.nodeID(id));e!=nil{return e}
+		parent.Revision++;parent.ChangeTime=now
 		return f.put(f.docID(parent.ID),parent)
 	})
 }
@@ -569,13 +618,18 @@ func (f *Filesystem) Remove(ctx context.Context,name string,directory bool)error
 	if err:=ctx.Err();err!=nil{return err}
 	return f.engine.transact(func()error{
 		parent,base,e:=f.parent(name);if e!=nil{return e}
-		id:=parent.Children[base];if id==""{return os.ErrNotExist}
+		id,found,e:=f.childIDFrom(f.engine.db,parent.ID,base);if e!=nil{return e};if !found{return os.ErrNotExist}
 		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
 		if child.Directory!=directory {if child.Directory{return errors.New("is a directory")};return errors.New("not a directory")}
-		if child.Directory&&(len(child.Children)>0||len(child.Reservations)>0){return errors.New("directory not empty")}
+		if child.Directory{
+			children,e:=f.engine.db.ListChildren(f.account,child.ID);if e!=nil{return e}
+			if len(children)>0||len(child.Children)>0||len(child.Reservations)>0{return errors.New("directory not empty")}
+		}
 		if child.Writer!=nil&&child.Writer.Expires>time.Now().UnixNano(){return errConcurrentWriteConflict}
 		if _,active:=f.engine.writers[writerNodeKey(f.account,child.ID)];active{return errConcurrentWriteConflict}
-		delete(parent.Children,base);parent.Revision++;parent.ChangeTime=time.Now().UnixNano()
+		if e=f.deleteEntryFrom(f.engine.db,parent.ID,base);e!=nil{return e}
+		delete(parent.Children,base)
+		parent.Revision++;parent.ChangeTime=time.Now().UnixNano()
 		if e=f.put(f.docID(parent.ID),parent);e!=nil{return e}
 		_,e=f.engine.db.Delete(id);return e
 	})
@@ -586,11 +640,11 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 	return f.engine.transact(func()error{
 		oldParent,oldBase,e:=f.parent(oldName);if e!=nil{return e}
 		newParent,newBase,e:=f.parent(newName);if e!=nil{return e}
-		id:=oldParent.Children[oldBase]
+		id,entryFound,e:=f.childIDFrom(f.engine.db,oldParent.ID,oldBase);if e!=nil{return e};if !entryFound{id=""}
 		if id=="" {
 			activeKey:=writerNameKey(f.account,oldParent.ID,oldBase)
 			if active:=f.engine.writers[activeKey];active!=nil{
-				if newParent.Children[newBase]!=""{return os.ErrExist}
+				if _,found,e:=f.childIDFrom(f.engine.db,newParent.ID,newBase);e!=nil{return e}else if found{return os.ErrExist}
 				newKey:=writerNameKey(f.account,newParent.ID,newBase)
 				if other:=f.engine.writers[newKey];other!=nil&&other!=active{return os.ErrExist}
 				if reservation,exists:=oldParent.Reservations[oldBase];exists{
@@ -615,7 +669,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 			}
 			reservation,exists:=oldParent.Reservations[oldBase]
 			if !exists||reservation.Expires<=time.Now().UnixNano(){return os.ErrNotExist}
-			if newParent.Children[newBase]!="" {return os.ErrExist}
+			if _,found,e:=f.childIDFrom(f.engine.db,newParent.ID,newBase);e!=nil{return e}else if found{return os.ErrExist}
 			if other,exists:=newParent.Reservations[newBase];exists&&other.Expires>time.Now().UnixNano(){return os.ErrExist}
 			reservation.TargetParentID=newParent.ID
 			reservation.TargetName=newBase
@@ -625,7 +679,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 			if oldParent.ID!=newParent.ID {newParent.Revision++;newParent.ChangeTime=now;return f.put(f.docID(newParent.ID),newParent)}
 			return nil
 		}
-		if newParent.Children[newBase]!=""{return os.ErrExist}
+		if _,found,e:=f.childIDFrom(f.engine.db,newParent.ID,newBase);e!=nil{return e}else if found{return os.ErrExist}
 		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
 		if child.Directory {
 			for p:=newParent;p!=nil;{
@@ -634,9 +688,14 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 				p,_,e=f.get(f.docID(p.ParentID));if e!=nil{return e}
 			}
 		}
-		delete(oldParent.Children,oldBase);newParent.Children[newBase]=id
+		if e=f.deleteEntryFrom(f.engine.db,oldParent.ID,oldBase);e!=nil{return e}
+		if e=f.putEntryTo(f.engine.db,newParent.ID,newBase,id);e!=nil{return e}
+		if _,legacy:=oldParent.Children[oldBase];legacy{
+			delete(oldParent.Children,oldBase)
+			if oldParent.ID==newParent.ID{oldParent.Children[newBase]=id}else{newParent.Children[newBase]=id}
+		}
 		now:=time.Now().UnixNano();oldParent.Revision++;oldParent.ChangeTime=now
-		if oldParent.ID==newParent.ID {oldParent.Children[newBase]=id;newParent=oldParent} else {newParent.Revision++;newParent.ChangeTime=now}
+		if oldParent.ID==newParent.ID {newParent=oldParent} else {newParent.Revision++;newParent.ChangeTime=now}
 		child.ParentID=newParent.ID;child.Name=newBase;child.ChangeTime=now;child.Revision++
 		if active:=f.engine.writers[writerNodeKey(f.account,child.ID)];active!=nil{active.setPath(newParent.ID,newBase,writerNodeKey(f.account,child.ID))}
 		if e=f.put(id,child);e!=nil{return e}
@@ -730,8 +789,7 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 	parent,base,err:=f.parentFrom(writerDB,name)
 	if err!=nil{return fail(err,nil)}
 	var current *node
-	if currentID:=parent.Children[base];currentID!=""{
-		var found bool
+	if currentID,found,lookupErr:=f.childIDFrom(writerDB,parent.ID,base);lookupErr!=nil{return fail(lookupErr,nil)}else if found{
 		current,found,err=f.getFrom(writerDB,currentID)
 		if err!=nil{return fail(err,nil)}
 		if !found{return fail(os.ErrNotExist,nil)}
@@ -974,7 +1032,7 @@ func(w *Writer) syncLocked()error{
 		parentID,name:=w.parentID,w.name
 		if w.newFile{
 			parent,ok,err:=w.fs.getFrom(w.db,w.fs.docID(parentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
-			if parent.Children[name]!=""{return os.ErrExist}
+			if _,found,e:=w.fs.childIDFrom(w.db,parentID,name);e!=nil{return e}else if found{return os.ErrExist}
 			if parent.Reservations==nil{parent.Reservations=map[string]writerReservation{}}
 			parent.Reservations[name]=writerReservation{ID:w.id,StageID:w.stageID,Expires:expires}
 			if err:=w.fs.putTo(w.db,w.fs.docID(parent.ID),parent);err!=nil{return err}
@@ -1039,7 +1097,7 @@ func(w *Writer) publishInTransaction(db *native.Database,parents map[string]pend
 			parentUpdate=pendingParentUpdate{fs:w.fs,value:parent}
 		}
 		parent:=parentUpdate.value
-		if parent.Children[targetName]!=""{return os.ErrExist}
+		if _,found,e:=w.fs.childIDFrom(db,targetParentID,targetName);e!=nil{return e}else if found{return os.ErrExist}
 		if w.stagePersisted{reservation,found:=parent.Reservations[targetName];if !found||reservation.ID!=w.id{return errWriterStageLeaseLost}}
 	}
 	now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
@@ -1049,9 +1107,9 @@ func(w *Writer) publishInTransaction(db *native.Database,parents map[string]pend
 	if !w.accessTime.IsZero(){n.AccessTime=w.accessTime.UnixNano()}
 	if err=w.fs.putTo(db,nodeDocID,n);err!=nil{return err}
 	if w.newFile{
+		if err=w.fs.putEntryTo(db,targetParentID,targetName,nodeDocID);err!=nil{return err}
 		parent:=parentUpdate.value
 		delete(parent.Reservations,targetName)
-		parent.Children[targetName]=nodeDocID
 		parent.Revision++;parent.ChangeTime=now
 		parents[parentDocID]=parentUpdate
 		changedParents[parentDocID]=struct{}{}

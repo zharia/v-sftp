@@ -10,6 +10,8 @@ int vs_cbl_open(const char *directory, const char *name, int full_sync, vs_cbl_d
 int vs_cbl_close(vs_cbl_db *db, char *error, size_t error_cap);
 int vs_cbl_begin(vs_cbl_db *db, char *error, size_t error_cap);
 int vs_cbl_end(vs_cbl_db *db, int commit, char *error, size_t error_cap);
+int vs_cbl_get_child_id(vs_cbl_db *db, const char *parent_document_id, const char *entry_document_id, const char *child_name, char **node_id, size_t *node_id_len, int *is_directory, char *error, size_t error_cap);
+int vs_cbl_list_children(vs_cbl_db *db, const char *account, const char *parent_id, char **json, size_t *json_len, char *error, size_t error_cap);
 int vs_cbl_get_json(vs_cbl_db *db, const char *document_id, char **json, size_t *json_len, char *error, size_t error_cap);
 int vs_cbl_put_json(vs_cbl_db *db, const char *document_id, const char *json, size_t json_len, char *error, size_t error_cap);
 int vs_cbl_delete(vs_cbl_db *db, const char *document_id, char *error, size_t error_cap);

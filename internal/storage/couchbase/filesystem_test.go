@@ -1128,3 +1128,43 @@ func TestConcurrentReadsDuringBatchedWriterCommits(t *testing.T) {
 	defer errMu.Unlock()
 	if firstErr != nil { t.Fatal(firstErr) }
 }
+
+func TestDirectoryEntriesMigrateAndRemainSeparate(t *testing.T) {
+    engine, err := Open(t.TempDir(), "directory-entry-index")
+    if err != nil { t.Fatal(err) }
+    defer engine.Close()
+    fs := engine.ForUser(808)
+    ctx := context.Background()
+    if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+    if err := fs.Mkdir(ctx, "legacy", 0755); err != nil { t.Fatal(err) }
+
+    parent, err := fs.resolve("legacy")
+    if err != nil { t.Fatal(err) }
+    childID, err := newID()
+    if err != nil { t.Fatal(err) }
+    now := time.Now().UnixNano()
+    legacyChild := &node{Type:"fsnode",Account:fs.account,ID:childID,ParentID:parent.ID,Name:"old.txt",Mode:0600,Size:3,ModTime:now,AccessTime:now,ChangeTime:now,Revision:1}
+    if err := fs.put(fs.nodeID(childID), legacyChild); err != nil { t.Fatal(err) }
+    parent.Children["old.txt"] = fs.nodeID(childID)
+    if err := fs.put(fs.docID(parent.ID), parent); err != nil { t.Fatal(err) }
+
+    if err := fs.Recover(ctx); err != nil { t.Fatal(err) }
+    migrated, ok, err := fs.get(fs.docID(parent.ID))
+    if err != nil || !ok { t.Fatalf("read migrated directory: ok=%v err=%v",ok,err) }
+    if len(migrated.Children) != 0 { t.Fatalf("legacy child map was not cleared: %d entries",len(migrated.Children)) }
+
+    writer, err := fs.BeginWrite(ctx, "legacy/new.txt", storage.WriteOptions{Mode:0600})
+    if err != nil { t.Fatal(err) }
+    if n, err := writer.WriteAt([]byte("new"),0); err != nil || n != 3 { t.Fatalf("write n=%d err=%v",n,err) }
+    if err := writer.Close(); err != nil { t.Fatal(err) }
+
+    entries, err := fs.List(ctx,"legacy")
+    if err != nil { t.Fatal(err) }
+    if len(entries) != 2 { t.Fatalf("expected two directory entries, got %d",len(entries)) }
+
+    if err := fs.Rename(ctx,"legacy/old.txt","legacy/moved.txt"); err != nil { t.Fatal(err) }
+    if _, err := fs.Stat(ctx,"legacy/old.txt"); !errors.Is(err,os.ErrNotExist) { t.Fatalf("old path should not exist, got %v",err) }
+    if _, err := fs.Stat(ctx,"legacy/moved.txt"); err != nil { t.Fatalf("renamed path missing: %v",err) }
+    if err := fs.Remove(ctx,"legacy/moved.txt",false); err != nil { t.Fatal(err) }
+    if err := fs.Remove(ctx,"legacy/new.txt",false); err != nil { t.Fatal(err) }
+}

@@ -20,6 +20,39 @@ type Database struct {
 	handle *C.vs_cbl_db
 }
 
+
+type DirectoryEntry struct {
+    Name string `json:"name"`
+    NodeID string `json:"nodeId"`
+}
+
+func (db *Database) GetChildID(parentDocumentID, entryDocumentID, childName string) (string, bool, bool, error) {
+    parent := C.CString(parentDocumentID); entry := C.CString(entryDocumentID); name := C.CString(childName)
+    defer C.free(unsafe.Pointer(parent)); defer C.free(unsafe.Pointer(entry)); defer C.free(unsafe.Pointer(name))
+    var output *C.char; var outputLen C.size_t; var isDirectory C.int; var message [1024]C.char
+    rc := C.vs_cbl_get_child_id(db.handle, parent, entry, name, &output, &outputLen, &isDirectory, &message[0], C.size_t(len(message)))
+    if rc == 1 { return "", false, false, nil }
+    if rc == 2 { return "", false, true, nil }
+    if rc == 3 { return "", true, false, nil }
+    if rc != 0 { return "", false, false, nativeError(&message) }
+    defer C.vs_cbl_free(unsafe.Pointer(output))
+    return C.GoStringN(output, C.int(outputLen)), true, true, nil
+}
+
+func (db *Database) ListChildren(account, parentID string) ([]DirectoryEntry, error) {
+    caccount := C.CString(account); cparent := C.CString(parentID)
+    defer C.free(unsafe.Pointer(caccount)); defer C.free(unsafe.Pointer(cparent))
+    var output *C.char; var outputLen C.size_t; var message [1024]C.char
+    if C.vs_cbl_list_children(db.handle, caccount, cparent, &output, &outputLen, &message[0], C.size_t(len(message))) != 0 {
+        return nil, nativeError(&message)
+    }
+    defer C.vs_cbl_free(unsafe.Pointer(output))
+    body := C.GoBytes(unsafe.Pointer(output), C.int(outputLen))
+    var entries []DirectoryEntry
+    if err := json.Unmarshal(body, &entries); err != nil { return nil, fmt.Errorf("decode Couchbase Lite directory query: %w", err) }
+    return entries, nil
+}
+
 type Reader struct {
 	handle *C.vs_cbl_reader
 }
