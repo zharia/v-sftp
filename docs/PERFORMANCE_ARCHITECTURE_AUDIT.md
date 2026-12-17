@@ -456,3 +456,14 @@ The storage contract now includes `WriteOptions.RequireExisting`. The SFTP adapt
 Regression coverage verifies that opening a missing path without create fails with `os.ErrNotExist`, an existing path opens and preserves its content, exclusive create against an existing path fails with `os.ErrExist`, and the SFTP protocol does not create a missing file when `O_CREATE` is absent.
 
 Core CI, race detection, storage integration, OpenSSH interoperability, FUSE, package, container and Kubernetes manifest acceptance passed on commit `320dac577c572bf49a893b256d8f305f793fb6d3`. The live Kubernetes PVC backup/restore workflow also passed on that commit. A fresh paired benchmark is now being triggered; the expected effect must be measured rather than inferred from the reduced call path.
+
+
+## 19. Writer-open optimisation benchmark result and remaining namespace cost
+
+The follow-up paired run completed successfully in [workflow #50028102782](https://github.com/zharia/v-sftp/actions/runs/50028102782) on commit `997bab821ce02a93e4450c445d3c699a2a3f8875`. It ran on Ubuntu 24.04 / AMD EPYC 7763 (4 vCPU), Go 1.25.0 and Couchbase Lite C 4.1.3. All eight acceptance workflows also passed on that commit.
+
+The no-Stat writer-open path is now validated end-to-end. In the paired run, 4 KiB upload reached 3.25–3.28 MB/s versus 7.47–7.92 MB/s OpenSSH (2.3–2.4× latency gap); 64 KiB reached 41.92–42.90 MB/s versus 80.03–84.08 MB/s (1.9–2.0×). Metadata lifecycle remained 3.08–3.19 ms versus 0.76–0.80 ms (about 4×), random-offset overwrite 2.11–2.13 ms versus 0.34–0.37 ms (5.8–6.2×), and append 1.33–1.36 ms versus 0.34–0.37 ms (3.7–3.9×).
+
+The separate no-Full-Sync diagnostics measured only about 0.3–0.4 ms of Full Sync cost on 4 KiB and 64 KiB writes. Metadata improved by roughly 1.4× without Full Sync, while random-offset and append improved by about 1.2× and 1.35× respectively. The default Full Sync policy therefore remains justified; the residual gap is not simply a durability switch.
+
+The storage-only namespace benchmark is about 2.0 ms for create/write/stat/rename/remove, close to the SFTP metadata lifecycle's 3.1 ms. The next optimisation should therefore target the Couchbase namespace path itself, particularly repeated `GetEntryID` / `GetJSON` / `PutJSON` / `Delete` and transaction boundaries. The short CPU profiles still show material `runtime.cgocall` and syscall cost, but profile sample sizes are limited and must not be treated as production attribution. Prefer a combined native lookup or typed Fleece access only if it reduces measured crossings/copies without weakening transactional correctness or cache invalidation.

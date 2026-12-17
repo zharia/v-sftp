@@ -1,7 +1,7 @@
 # Workstream: unified Couchbase Lite persistence
 
 **Branch:** `workstream/storage-adapter`  
-**Status:** Unified Couchbase Lite account, authentication and filesystem implementation, including SFTP writer-open preflight removal, passed all eight repository-hosted acceptance workflows on commit `320dac577c572bf49a893b256d8f305f793fb6d3`. The paired benchmark baseline is documented in [BENCHMARKS.md](../../BENCHMARKS.md); a fresh run is pending after the preflight optimisation.
+**Status:** Unified Couchbase Lite account, authentication and filesystem implementation, including SFTP writer-open preflight removal, passed all eight repository-hosted acceptance workflows and the paired benchmark on commit `997bab821ce02a93e4450c445d3c699a2a3f8875`. Results and remaining namespace performance work are documented in [BENCHMARKS.md](../../BENCHMARKS.md).
 
 ## Decision
 
@@ -67,12 +67,13 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual CSI/storage provider; repository kind acceptance does not validate that external environment.
 - [x] Preserve the earlier full loopback SFTP/OpenSSH and Couchbase Lite microbenchmark baseline (run [#49900919453](https://github.com/zharia/v-sftp/actions/runs/49900919453)); this is historical evidence from before the account-store and shared-blob changes, not a benchmark of the current head.
 - [x] Run and review paired SFTP/OpenSSH benchmark baseline #50023866321, including raw output and allocation/CPU profiles; results and remaining performance gaps are recorded in [BENCHMARKS.md](../../BENCHMARKS.md).
-- [ ] Re-run paired SFTP/OpenSSH benchmarks after removing the duplicate SFTP writer-open Stat preflight; include no-Full-Sync 4 KiB and 64 KiB upload diagnostics.
+- [x] Re-run paired SFTP/OpenSSH benchmarks after removing the duplicate SFTP writer-open Stat preflight; include no-Full-Sync 4 KiB and 64 KiB upload diagnostics (workflow #50028102782).
+- [ ] Reduce Couchbase Lite namespace-operation latency and repeated native document lookups without weakening transactional correctness or Full Sync durability.
 - [ ] Repeat performance and capacity tests on intended production hardware before making service-level commitments.
 
 ## Remaining external acceptance
 
-The unified account-store migration, sparse-ID inventory and shared-blob batching passed all eight repository-hosted acceptance workflows on commit 097edf766796c61920d25db19c4dbdb822d98981. The previous paired benchmark completed successfully as workflow #50023866321 on commit `4c1daaf887c3b12e2bf0fe1932b04f551d7a6c83`. It confirmed 16 MiB upload parity but left significant small-file and metadata latency gaps; a follow-up run after the writer-open optimisation is pending. The unchecked production items also require the intended host/cluster, its actual CSI/storage provider and target hardware, which cannot be truthfully completed by the disposable kind runner. The release-wide gates, evidence ledger and remaining P0/P1/P2 checks are tracked in [Production Go-Live Checklist](../PRODUCTION_GO_LIVE.md). Do not promote this branch as production-approved until those environment-specific gates have passing evidence and an explicit release approval.
+The unified account-store migration, sparse-ID inventory, shared-blob batching and writer-open preflight removal passed all eight repository-hosted acceptance workflows on commit `997bab821ce02a93e4450c445d3c699a2a3f8875`. The paired benchmark #50028102782 confirmed a materially narrower small-file gap; the remaining priority is Couchbase Lite namespace-operation overhead. The unchecked production items also require the intended host/cluster, its actual CSI/storage provider and target hardware, which cannot be truthfully completed by the disposable kind runner. The release-wide gates, evidence ledger and remaining P0/P1/P2 checks are tracked in [Production Go-Live Checklist](../PRODUCTION_GO_LIVE.md). Do not promote this branch as production-approved until those environment-specific gates have passing evidence and an explicit release approval.
 
 ## Constraints
 

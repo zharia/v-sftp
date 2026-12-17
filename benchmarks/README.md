@@ -26,11 +26,11 @@ Benchmark command parameters are fixed at three repetitions, 300 ms per benchmar
 
 ## Latest benchmark evidence
 
-The latest successful paired run is [workflow #50023866321](https://github.com/zharia/v-sftp/actions/runs/50023866321), benchmark commit `4c1daaf887c3b12e2bf0fe1932b04f551d7a6c83`. It ran on Ubuntu 24.04 / AMD EPYC 9V74 (4 vCPU), Go 1.25.0 and Couchbase Lite C 4.1.3. The raw artifact contains the full sample output, environment, resource usage, commit-batch statistics and client/server CPU and allocation profiles.
+The latest successful paired run is [workflow #50028102782](https://github.com/zharia/v-sftp/actions/runs/50028102782), benchmark commit `997bab821ce02a93e4450c445d3c699a2a3f8875`. It ran on Ubuntu 24.04 / AMD EPYC 7763 (4 vCPU), Go 1.25.0 and Couchbase Lite C 4.1.3. The raw artifact contains the full sample output, environment, resource usage, commit-batch statistics and client/server CPU and allocation profiles.
 
-The principal result is near parity for 16 MiB uploads (152–160 MB/s v-sftp versus 151–156 MB/s OpenSSH), while 4 KiB uploads remain 9–16× slower by latency. Metadata lifecycle is 5–9.5× slower, random-offset writes 7.7–9.1× slower, and append 5.1–5.5× slower. Large downloads are 10–13% slower. The detailed medians and profiling interpretation are recorded in [BENCHMARKS.md](../BENCHMARKS.md).
+The writer-open preflight removal narrowed the paired 4 KiB upload gap to 2.3–2.4× and 64 KiB to 1.9–2.0×. Metadata lifecycle remains about 4× slower, random-offset writes 5.8–6.2×, and append 3.7–3.9×. 16 MiB uploads are 21–22% slower and downloads 10–11% slower on this runner. The previous baseline ran on a different EPYC model, so cross-run comparisons are directional only. The detailed medians and profiling interpretation are recorded in [BENCHMARKS.md](../BENCHMARKS.md).
 
-The separate Full Sync diagnostic is deliberately non-production and is not part of the primary OpenSSH comparison. It now includes 4 KiB and 64 KiB sequential uploads alongside metadata, random-write, append and concurrent-upload workloads. Full Sync remains enabled in the supported runtime configuration.
+The separate Full Sync diagnostic is deliberately non-production and is not part of the primary OpenSSH comparison. It now includes 4 KiB and 64 KiB sequential uploads alongside metadata, random-write, append and concurrent-upload workloads. On the latest run, Full Sync added about 0.3–0.4 ms to 4 KiB and 64 KiB uploads; disabling it did not eliminate the remaining namespace/metadata gap. Full Sync remains enabled in the supported runtime configuration.
 
 ## Interpretation cautions
 

@@ -34,7 +34,7 @@ The only remaining gates are environment-specific and cannot be truthfully compl
 - Repeat performance, capacity and soak testing on the intended production hardware before making service-level commitments.
 - Complete release-owner approval, security/dependency review, release artefacts and rollback rehearsal as recorded in [the production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
 
-The paired SFTP/OpenSSH baseline completed successfully as workflow [#50023866321](https://github.com/zharia/v-sftp/actions/runs/50023866321) against commit `4c1daaf887c3b12e2bf0fe1932b04f551d7a6c83`. It confirms 16 MiB upload parity but shows substantial small-file and metadata latency gaps. A follow-up run is being triggered after removing the duplicate SFTP writer-open Stat preflight; detailed baseline results are in [BENCHMARKS.md](BENCHMARKS.md). Repository CI success is not production approval. Writable FUSE remains experimental until separately accepted on the target host.
+The paired SFTP/OpenSSH benchmark completed successfully as workflow [#50028102782](https://github.com/zharia/v-sftp/actions/runs/50028102782) against commit `997bab821ce02a93e4450c445d3c699a2a3f8875`. Removing the duplicate writer-open Stat preflight narrowed the small-file gap; Couchbase Lite namespace-operation latency remains the next optimisation target. Detailed results and profiles are in [BENCHMARKS.md](BENCHMARKS.md). Repository CI success is not production approval. Writable FUSE remains experimental until separately accepted on the target host.
 
 ## Explicitly out of scope
 
