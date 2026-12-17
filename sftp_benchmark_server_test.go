@@ -58,6 +58,7 @@ func startIsolatedSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 		"V_SFTP_BENCH_ROOT="+root,
 		"V_SFTP_BENCH_READY="+filepath.Join(root, "server.ready"),
 		"V_SFTP_BENCH_PUBLIC_KEY="+base64.StdEncoding.EncodeToString(ssh.MarshalAuthorizedKey(signer.PublicKey())),
+		"V_SFTP_BENCH_SERVER_LABEL="+b.Name(),
 	)
 		if err := cmd.Start(); err != nil {
 		_ = listenerFile.Close(); _ = listener.Close(); b.Fatal(err)
@@ -76,7 +77,7 @@ func startIsolatedSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 		if openErr != nil { b.Errorf("open server resource report: %v", openErr); return }
 		userSeconds := float64(usage.Utime.Sec) + float64(usage.Utime.Usec)/1e6
 		systemSeconds := float64(usage.Stime.Sec) + float64(usage.Stime.Usec)/1e6
-		_, writeErr := fmt.Fprintf(file, "pid=%d maxrss_kb=%d user_sec=%.3f system_sec=%.3f inblock=%d oublock=%d\n", cmd.Process.Pid, usage.Maxrss, userSeconds, systemSeconds, usage.Inblock, usage.Oublock)
+		_, writeErr := fmt.Fprintf(file, "label=%s pid=%d maxrss_kb=%d user_sec=%.3f system_sec=%.3f inblock=%d oublock=%d\n", b.Name(), cmd.Process.Pid, usage.Maxrss, userSeconds, systemSeconds, usage.Inblock, usage.Oublock)
 		closeErr := file.Close()
 		if writeErr != nil { b.Errorf("write server resource report: %v", writeErr) }
 		if closeErr != nil { b.Errorf("close server resource report: %v", closeErr) }
@@ -226,5 +227,14 @@ func TestSFTPBenchmarkServerProcess(t *testing.T) {
 	_ = listener.Close()
 	<-stopped
 	sessions.Wait()
+	if statsPath := os.Getenv("V_SFTP_BENCH_SERVER_STATS"); statsPath != "" {
+		batches, writers, maxBatch := engine.BenchmarkCommitStats()
+		file, openErr := os.OpenFile(statsPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if openErr != nil { t.Fatal(openErr) }
+		_, writeErr := fmt.Fprintf(file, "label=%s pid=%d commit_batches=%d committed_writers=%d max_batch=%d\n", os.Getenv("V_SFTP_BENCH_SERVER_LABEL"), os.Getpid(), batches, writers, maxBatch)
+		closeErr := file.Close()
+		if writeErr != nil { t.Fatal(writeErr) }
+		if closeErr != nil { t.Fatal(closeErr) }
+	}
 	if err := engine.Close(); err != nil { t.Fatal(fmt.Errorf("close benchmark storage: %w", err)) }
 }

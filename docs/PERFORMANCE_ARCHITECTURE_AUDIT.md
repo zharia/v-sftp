@@ -233,3 +233,12 @@ Client allocations remain comparable with OpenSSH. The outstanding issue is serv
 The writer commit coordinator uses a dedicated CBLDatabase connection and `dbWriteMu` to serialize transactions across database handles. Holding the engine's primary-handle mutex throughout the entire commit unnecessarily blocked independent reads and admission of other writers. The commit path now holds the engine state mutex only long enough to update its batch statistic, then uses `dbWriteMu` for the transaction. A concurrency regression test exercises stable reads while batched writes commit.
 
 The primary CBLDatabase handle remains serialized: LiteCore's underlying database objects are not safe for concurrent calls on the same instance. Further concurrency should use independent CBLDatabase connections, not an unsafe RWMutex around one handle.
+
+
+## 13. Commit-lock benchmark follow-up
+
+Run [49990416421](https://github.com/zharia/v-sftp/actions/runs/49990416421) validates the narrowed commit lock and the packet allocator. Core CI, race-check, integration, FUSE, end-to-end, package, container and Kubernetes acceptance passed.
+
+This runner was materially noisier than the prior batch. The same-run results still show large-transfer upload close to OpenSSH and download roughly 13–20% behind, but metadata and random/append latencies varied substantially across repeats. The benchmark-only Full Sync-off run was materially faster in this batch (roughly 50–60% on metadata and several-fold on small writes), while remaining slower than OpenSSH. The earlier batch measured a smaller Full Sync delta. This variation is why a single percentage should not be treated as a stable constant.
+
+The next batch records per-server commit coordinator statistics: total commit batches, total writers committed, and maximum writers per batch, labelled by benchmark case. This will determine whether concurrent-upload throughput is limited by ineffective batching (batch size near one) or by the cost of each CBL batch itself. No further batch-window tuning will be made until those measurements are available.

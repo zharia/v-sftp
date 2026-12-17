@@ -8,3 +8,9 @@ package couchbase
 func OpenBenchmark(directory, databaseName string, fullSync bool) (*Engine, error) {
 	return open(directory, databaseName, fullSync)
 }
+
+func (e *Engine) BenchmarkCommitStats() (batches, writers uint64, maxBatch int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.commitBatchCount, e.committedWriterCount, e.maxCommitBatchSize
+}
