@@ -3,43 +3,52 @@
 v-sftp \- self-hosted SSH File Transfer Protocol server
 .SH SYNOPSIS
 .B v-sftp
+.RI [ options ]
+.RI [ command ]
 .SH DESCRIPTION
 .B v-sftp
-starts an SSH server exposing the SFTP subsystem. It authenticates users with passwords or SSH public keys and confines each account to its isolated Couchbase Lite virtual filesystem. File metadata and payload blobs reside in the same embedded database; SQL is used only for account records.
+starts an SSH server exposing the SFTP subsystem. It authenticates users with passwords or SSH public keys and confines each account to its isolated Couchbase Lite virtual filesystem.
+.PP
+One Couchbase Lite database stores account documents, username indexes, filesystem metadata and payload blobs. The daemon has no SQL runtime backend. Existing SQLite or PostgreSQL account records can be imported once with
+.BR v-sftp-migrate-accounts (1).
 .PP
 A
 .B .env
 file in the current working directory is loaded when present. Process environment variables take precedence over file values.
 .SH CONFIGURATION
 .TP
-.B DB_TYPE
-Database driver: sqlite (default) or postgres.
-.TP
-.B DB_DSN
-Database path or PostgreSQL connection string. Default: ./data/sftp.db.
-.TP
 .B LISTEN_ADDR
-TCP listener. Default: 0.0.0.0:2022.
+SSH/SFTP TCP listener. Default: 0.0.0.0:2022.
+.TP
+.B HEALTH_ADDR
+HTTP liveness and readiness listener. Default: 127.0.0.1:8081.
 .TP
 .B HOST_KEY_PATH
 SSH host private-key path. Generated on first start when absent; preserve it to retain server identity.
 .TP
 .B STORAGE_DB_DIR
-filesystem (default) or database.
+Couchbase Lite database directory. Default: ./data/storage.
 .TP
 .B STORAGE_DB_NAME
-Base directory for filesystem-backed user roots. Default: ./data/fs.
+Couchbase Lite database name. Default: v-sftp.
+.TP
+.B ADMIN_SOCKET_PATH
+Local administrative Unix-domain socket. Default: ./data/admin.sock.
 .TP
 .B LOG_PATH
 Rotating log file. Default: ./logs/sftp.log.
 .TP
 .B LOG_LEVEL
 info (default) or debug.
+.SH ADMINISTRATION
+Use
+.B "v-sftp users"
+to list and manage accounts through the daemon's local management socket. The CLI does not open the database directly.
 .SH FILES
 .I /etc/v-sftp/v-sftp.env
 is the optional environment file used by packaged Linux services.
 .SH SECURITY
-Use public-key authentication where practical. Restrict network exposure, protect the host key and database, and configure PostgreSQL TLS verification for remote connections. The default listener binds all interfaces.
+Use public-key authentication where practical. Restrict network exposure, protect the host key and the complete Couchbase Lite data directory, and keep the health listener private. The default SSH listener binds all interfaces.
 .SH SEE ALSO
-.BR v-sftp-mount-couchbase-fuse (1)
-\n.\\\" Distribution artifacts are produced by the release workflow.\n
+.BR v-sftp-mount-couchbase-fuse (1),
+.BR v-sftp-migrate-accounts (1)
