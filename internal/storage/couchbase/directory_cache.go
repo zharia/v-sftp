@@ -11,7 +11,7 @@ import (
 const (
 	directoryListingCacheCapacity = 512
 	maxCachedDirectoryListingEntries = 4096
-	maxCachedDirectoryEntries = 16384
+	maxCachedDirectoryListingEntriesTotal = 16384
 	directoryListingCacheTTL = time.Second
 )
 
@@ -91,7 +91,7 @@ func (c *directoryListingCache) SetIfUnchanged(account, directoryID string, epoc
 	}
 	c.items[key] = c.lru.PushFront(entry)
 	c.entryCount += len(entry.entries)
-	for c.lru.Len() > directoryListingCacheCapacity || c.entryCount > maxCachedDirectoryEntries {
+	for c.lru.Len() > directoryListingCacheCapacity || c.entryCount > maxCachedDirectoryListingEntriesTotal {
 		oldest := c.lru.Back()
 		if oldest == nil {
 			break
