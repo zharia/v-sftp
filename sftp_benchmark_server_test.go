@@ -41,7 +41,14 @@ func startIsolatedSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 	listenerFile, err := listener.(*net.TCPListener).File()
 	if err != nil { _ = listener.Close(); b.Fatal(err) }
 
-	cmd := exec.Command(os.Args[0], "-test.run=^TestSFTPBenchmarkServerProcess$")
+	args := []string{"-test.run=^TestSFTPBenchmarkServerProcess$"}
+	if profile := os.Getenv("V_SFTP_BENCH_SERVER_MEMPROFILE"); profile != "" {
+		args = append(args, "-test.memprofile="+profile, "-test.memprofilerate=1")
+	}
+	if profile := os.Getenv("V_SFTP_BENCH_SERVER_CPUPROFILE"); profile != "" {
+		args = append(args, "-test.cpuprofile="+profile)
+	}
+	cmd := exec.Command(os.Args[0], args...)
 	cmd.ExtraFiles = []*os.File{listenerFile}
 	cmd.Env = append(os.Environ(),
 		"V_SFTP_BENCH_CHILD=1",
@@ -184,11 +191,11 @@ func TestSFTPBenchmarkServerProcess(t *testing.T) {
 		}
 	}()
 
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
 	if err := os.WriteFile(readyPath, []byte(listener.Addr().String()), 0600); err != nil {
 		_ = listener.Close(); <-stopped; sessions.Wait(); _ = engine.Close(); t.Fatal(err)
 	}
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
 	<-signals
 	signal.Stop(signals)
 	_ = listener.Close()
