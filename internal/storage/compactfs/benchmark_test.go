@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"sync/atomic"
 	"time"
 	"testing"
@@ -209,3 +210,99 @@ func BenchmarkCompactFSEngineOpenNamespaceScale(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkCompactFSDirectoryListStages separates namespace page traversal,
+// adapter metadata conversion, and the complete public List operation. The
+// fixture and flattened metadata entries are prepared before each timed loop.
+func BenchmarkCompactFSDirectoryListStages(b *testing.B) {
+	fs := newAdapterBenchmark(b)
+	ctx := context.Background()
+	if err := fs.Mkdir(ctx, "listing", 0o755); err != nil {
+		b.Fatal(err)
+	}
+	const count = 5000
+	for i := 0; i < count; i++ {
+		name := fmt.Sprintf("listing/entry-%06d", i)
+		writer, err := fs.BeginWrite(ctx, name, storage.WriteOptions{Mode: 0o644})
+		if err != nil {
+			b.Fatalf("create listing entry %d/%d: %v", i, count, err)
+		}
+		if err := writer.Close(); err != nil {
+			b.Fatalf("publish listing entry %d/%d: %v", i, count, err)
+		}
+	}
+
+	dir, err := fs.access.Lookup(ctx, RootInode, "listing")
+	if err != nil {
+		b.Fatal(err)
+	}
+	var raw []meta.Entry
+	cursor := ""
+	for {
+		page, err := fs.access.ReadDirectory(ctx, dir.Inode, cursor, directoryPageSize)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		raw = append(raw, page...)
+		cursor = page[len(page)-1].Name
+	}
+	if len(raw) != count {
+		b.Fatalf("fixture traversal returned %d entries, want %d", len(raw), count)
+	}
+	parentID := strconv.FormatUint(dir.Inode, 10)
+
+	b.Run("RawPageTraversal", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			cursor := ""
+			seen := 0
+			for {
+				page, err := fs.access.ReadDirectory(ctx, dir.Inode, cursor, directoryPageSize)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if len(page) == 0 {
+					break
+				}
+				seen += len(page)
+				cursor = page[len(page)-1].Name
+			}
+			if seen != count {
+				b.Fatalf("page traversal returned %d entries, want %d", seen, count)
+			}
+		}
+	})
+
+	b.Run("MetadataConversion", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			converted := make([]storage.Entry, 0, len(raw))
+			for _, entry := range raw {
+				converted = append(converted, storage.Entry{
+					Name: entry.Name,
+					Metadata: toStorageMetadataWithParent(entry, parentID),
+				})
+			}
+			if len(converted) != count {
+				b.Fatalf("metadata conversion returned %d entries, want %d", len(converted), count)
+			}
+		}
+	})
+
+	b.Run("FullAdapterList", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			entries, err := fs.List(ctx, "listing")
+			if err != nil {
+				b.Fatal(err)
+			}
+			if len(entries) != count {
+				b.Fatalf("adapter list returned %d entries, want %d", len(entries), count)
+			}
+		}
+	})
+}
+
