@@ -292,7 +292,7 @@ The coordinator is configured for a maximum batch of 16 writers and a 1 ms colle
 - Single-writer workloads correctly commit with batch size one.
 - Concurrent upload reaches a maximum observed batch size of only two, despite the configured maximum of 16.
 
-The coordinator is therefore not yet amortising transactions as intended under the measured workload. The collection window has been increased to 4 ms in the next revision, without changing the maximum batch size or production durability policy. Run [49991927754](https://github.com/zharia/v-sftp/actions/runs/49991927754) measures the effect. Its result must be evaluated for both throughput and tail latency; a larger batch is not automatically better.
+The coordinator is therefore not yet amortising transactions as intended under the measured workload. A 4 ms collection-window experiment was run in [49991927754](https://github.com/zharia/v-sftp/actions/runs/49991927754). It still reached a maximum batch size of only two, exactly as the 1 ms configuration did, and did not improve concurrent-upload throughput. The 4 ms change has been reverted; increasing the wait without increasing actual batch size merely adds latency.
 
 ### 14.5 Architectural conclusions from the profiles
 
@@ -301,3 +301,23 @@ The coordinator is therefore not yet amortising transactions as intended under t
 3. Full Sync has a measurable but bounded cost. It is not a credible single explanation for the concurrent-upload deficit.
 4. The most urgent remaining issue is per-file commit latency and the coordinator's failure to build useful batches. The application-level write mutex is a serialisation point, but Couchbase Lite's own database writer coordination also needs to be distinguished from that mutex before changing lock semantics.
 5. Metadata operations repeatedly materialise complete JSON documents through `GetJSON`, `C.GoBytes` and `json.Unmarshal`. A typed Fleece metadata path or batched query is the next likely allocation/latency optimisation, provided it preserves snapshot consistency and namespace atomicity.
+
+## 15. Wider commit-window experiment: no gain
+
+Run [49991927754](https://github.com/zharia/v-sftp/actions/runs/49991927754) completed successfully on the 4 ms collection-window revision.
+
+### 15.1 Result
+
+The 4 ms window did not increase the maximum observed batch size. Concurrent-upload statistics still showed a maximum batch of two; most commits remained single-writer transactions. The measured v-sftp concurrent-upload throughput varied from about 20.7 to 47.9 MB/s, compared with about 41–48 MB/s in the preceding 1 ms run. The OpenSSH paired baseline was about 155–269 MB/s. The wider wait therefore provided no repeatable improvement and introduced additional latency in some runs.
+
+The same run's large sequential uploads were approximately 208–248 MB/s (one noisy sample was 67.8 MB/s), ahead of the paired OpenSSH upload baseline of approximately 178–192 MB/s. Downloads were approximately 679–741 MB/s against 724–846 MB/s for OpenSSH. Metadata remained approximately 1.83–2.02 ms against 0.38–0.42 ms; random writes approximately 1.07–1.17 ms against 0.17–0.19 ms; append approximately 0.85–0.94 ms against 0.17–0.20 ms. These results reinforce that small metadata/commit operations and concurrent uploads—not large sequential blob throughput—are the remaining weaknesses.
+
+### 15.2 Decision
+
+The 4 ms experiment has been reverted to the previous 1 ms collection window. No evidence supports a longer batching delay. The next optimisation must address why concurrent writers are not becoming ready together and why each small file commit remains expensive. Candidate investigations are:
+- trace SFTP request scheduling and the number of concurrently active storage writers at Close;
+- measure time waiting for `dbWriteMu` separately from CBL Begin/End, blob creation and Full Sync;
+- record per-commit queue wait, batch collection time, transaction duration and batch cardinality as histograms, not only aggregate counters;
+- avoid treating the four-handle pool as write parallelism while a single application mutex serializes every database transaction.
+
+The reverted baseline is being revalidated in [the follow-up benchmark run](https://github.com/zharia/v-sftp/actions/runs/49991927754) only as historical evidence; the new run after the revert will confirm the current branch state.
