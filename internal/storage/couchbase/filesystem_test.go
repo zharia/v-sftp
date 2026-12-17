@@ -1183,6 +1183,42 @@ func TestDirectoryEntriesMigrateAndRemainSeparate(t *testing.T) {
     if err := fs.Remove(ctx,"legacy/moved.txt",false); err != nil { t.Fatal(err) }
     if err := fs.Remove(ctx,"legacy/new.txt",false); err != nil { t.Fatal(err) }
 }
+func TestLegacyDirectoryRenamePreservesDocumentIDAcrossParents(t *testing.T) {
+	engine, err := Open(t.TempDir(), "legacy-cross-parent-rename")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	fs := engine.ForUser(809)
+	ctx := context.Background()
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	if err := fs.Mkdir(ctx, "legacy", 0755); err != nil { t.Fatal(err) }
+	if err := fs.Mkdir(ctx, "destination", 0755); err != nil { t.Fatal(err) }
+
+	oldParent, err := fs.resolve("legacy")
+	if err != nil { t.Fatal(err) }
+	newParent, err := fs.resolve("destination")
+	if err != nil { t.Fatal(err) }
+	childID, err := newID()
+	if err != nil { t.Fatal(err) }
+	now := time.Now().UnixNano()
+	child := &node{Type:"fsnode",Account:fs.account,ID:childID,ParentID:oldParent.ID,Name:"old.txt",Mode:0600,Size:3,ModTime:now,AccessTime:now,ChangeTime:now,Revision:1}
+	if err := fs.put(fs.nodeID(childID), child); err != nil { t.Fatal(err) }
+	oldParent.Children["old.txt"] = fs.nodeID(childID)
+	if err := fs.put(fs.docID(oldParent.ID), oldParent); err != nil { t.Fatal(err) }
+
+	if err := fs.Rename(ctx, "legacy/old.txt", "destination/moved.txt"); err != nil { t.Fatal(err) }
+	movedParent, ok, err := fs.get(fs.docID(newParent.ID))
+	if err != nil || !ok { t.Fatalf("read destination directory: ok=%v err=%v", ok, err) }
+	if got, want := movedParent.Children["moved.txt"], fs.nodeID(childID); got != want {
+		t.Fatalf("legacy destination map contains %q, want stable document ID %q", got, want)
+	}
+	if _, err := fs.Stat(ctx, "destination/moved.txt"); err != nil { t.Fatalf("stat moved legacy file: %v", err) }
+	if err := fs.Recover(ctx); err != nil { t.Fatalf("recover renamed legacy namespace: %v", err) }
+	if _, err := fs.Stat(ctx, "destination/moved.txt"); err != nil { t.Fatalf("stat migrated file: %v", err) }
+	if _, err := fs.Stat(ctx, "legacy/old.txt"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old legacy path should not exist, got %v", err)
+	}
+}
+
 func TestRecoverOnceSerializesConcurrentSessions(t *testing.T) {
     engine, err := Open(t.TempDir(), "recover-once")
     if err != nil { t.Fatal(err) }
