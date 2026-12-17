@@ -82,7 +82,7 @@ func (s *UserStore) InspectStorage(ctx context.Context) (admincontrol.StorageRep
 	if err != nil {
 		return report, err
 	}
-	report.UserCount = count
+	report.UserCount = int64(count)
 	report.IntegrityStatus = "not_applicable"
 	return report, nil
 }
