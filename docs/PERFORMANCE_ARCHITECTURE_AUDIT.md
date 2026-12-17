@@ -522,3 +522,12 @@ The next optimisation work should therefore distinguish:
 All nine push-triggered workflows passed on the benchmark commit: core CI, storage/SFTP integration, OpenSSH end-to-end interoperability, container deployment/restart, Kubernetes manifest validation and image build, live Kubernetes backup/restore, kernel-mounted FUSE, package/manual-page validation, and the benchmark batch itself. Individual run links and step-level scope are recorded in [BENCHMARKS.md](../BENCHMARKS.md#206-acceptance-matrix-for-the-benchmark-commit).
 
 These are hosted acceptance results. Production-host/CSI restore, production hardware capacity and sustained soak testing remain external release gates.
+
+
+### 17.5 Directory-listing native-fetch result (2026-12-17)
+
+The 256-entry paired storage benchmark on `e1412ccd723d8f87d91402ef3457020ab3cb45d2` shows that moving the per-child document fetch into C is not yet a latency optimisation. The native path records approximately 3.83 / 3.77 ms at CPU 1 / CPU 2, against 3.64 / 3.52 ms for the former Go per-child fetch. It does reduce allocated bytes by approximately 17.3% and allocation count by 12.9%, but costs approximately 5.3–7.1% in median latency.
+
+At the SFTP layer, v-sftp directory listing measures approximately 4.81 / 4.82 ms, versus OpenSSH at 0.89 / 0.93 ms. The workload is loopback on a hosted four-vCPU runner; it is useful for paired diagnosis, not for projecting production capacity.
+
+The immediate candidate is a metadata-only native projection. The present native path retrieves and serialises the complete child document, after which Go unmarshals chunks, extents and other state that a directory listing does not consume. A projection should emit only the metadata fields required by `storage.Metadata`, while preserving account validation, missing-node errors, legacy-child handling and deterministic ordering. The native path remains experimental until the new paired run demonstrates a latency improvement.
