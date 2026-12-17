@@ -38,3 +38,4 @@ Benchmark cached-parent namespace lookups: avoid legacy parent-document fallback
 Benchmark native retained CBLBlob attachment in the publication transaction; compare commit latency, throughput and concurrent upload scaling: 2026-12-17.
 Benchmark parallel BlobWriter streams on one publication database handle; measure concurrent upload scaling and ensure no cross-database blob errors: 2026-12-17.
 Benchmark right-sized blob stream buffers and used-byte scrubbing; compare memory-clear CPU, small-file throughput and full SFTP suite: 2026-12-17.
+Benchmark transactional directory-entry cache: compare metadata, random-offset writes, append and concurrent upload with cache-warmed namespace resolution: 2026-12-17.
