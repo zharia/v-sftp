@@ -51,4 +51,3 @@ Paired benchmark after combined CGo entry+node lookup; include direct two-call v
 
 Paired SFTP/OpenSSH benchmark after replacing directory-list N+1 document fetches with a Couchbase Lite indexed self-join returning node snapshots; verify list/metadata latency, native crossings, correctness and full acceptance: 2026-12-17.
 
-Run paired SFTP/OpenSSH batch including the new 256-entry BenchmarkSFTPDirectoryList case; measure large-directory enumeration on the joined-node query path and preserve raw profiles: 2026-12-17.
