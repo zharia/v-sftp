@@ -254,7 +254,8 @@ Before upgrading an installation that still has the legacy SQLite or PostgreSQL 
 v-sftp-migrate-accounts --source-type sqlite --source-dsn ./data/sftp.db --storage-dir ./data/storage --storage-name v-sftp
 
 # PostgreSQL
-v-sftp-migrate-accounts --source-type postgres --source-dsn "$LEGACY_POSTGRES_DSN" --storage-dir ./data/storage --storage-name v-sftp
+export LEGACY_DB_DSN="$LEGACY_POSTGRES_DSN"
+v-sftp-migrate-accounts --source-type postgres --storage-dir ./data/storage --storage-name v-sftp
 ```
 
 The importer preserves account IDs, usernames, display/group names, bcrypt hashes, public keys, permissions, disabled flags and creation timestamps. Re-running an identical import is safe; conflicting IDs or usernames fail closed. Verify the imported inventory with `v-sftp users list` before starting the upgraded daemon. Retain a cold backup of the legacy database until authentication and account inventory have been verified. The daemon itself no longer reads `DB_TYPE` or `DB_DSN`.
