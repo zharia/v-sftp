@@ -171,9 +171,6 @@ func BenchmarkCompactFSEngineOpenNamespaceScale(b *testing.B) {
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
 				b.StopTimer()
-				if i > 0 {
-					// Keep each iteration's starting point identical.
-				}
 				b.StartTimer()
 				opened, err := Open(config)
 				b.StopTimer()
