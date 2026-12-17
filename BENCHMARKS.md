@@ -63,9 +63,8 @@ Metadata and small mutation operations are still the dominant deficit. Median op
 | Metadata lifecycle (create/write/close/stat/rename/remove) | 2.68 / 5.12 | 0.50 / 0.54 | 5.3× / 9.5× |
 | Random-offset overwrite | 2.02 / 1.89 | 0.22 / 0.25 | 9.1× / 7.7× |
 | Append | 1.18 / 1.23 | 0.21 / 0.24 | 5.5× / 5.1× |
-| Concurrent upload (8 / 16 clients) | 61.10 / 146.23 MB/s | 329.45 / 272.12 MB/s | 5.4× / 1.9× latency per operation |
 
-The 16 MiB upload result is strong: the database-backed implementation is at parity with OpenSSH on this runner. It does not generalise to small files: a 4 KiB upload takes roughly 9–16 times as long, and metadata, random-write and append operations remain several times slower. The CPU=2 1 MiB upload result is noisy and must not be treated as a stable regression estimate.
+Concurrent upload throughput was 61.10 / 146.23 MB/s for v-sftp versus 329.45 / 272.12 MB/s for OpenSSH with eight / sixteen clients respectively. The 16 MiB upload result is strong: the database-backed implementation is at parity with OpenSSH on this runner. It does not generalise to small files: a 4 KiB upload takes roughly 9–16 times as long, and metadata, random-write and append operations remain several times slower. The CPU=2 1 MiB upload result is noisy and must not be treated as a stable regression estimate.
 
 ### Profiling findings
 
@@ -93,3 +92,6 @@ The optional `bench/lwext4-ramfs` harness measures upstream lwext4 operating on 
 - Do not compare unlike operations or conflate storage API results with end-to-end SFTP throughput.
 - Tune chunk size, staging behaviour and lock granularity only from reproducible measurements.
 - Keep benchmarks separate from the fast correctness gate.
+
+
+The next paired run is being triggered after removing the redundant SFTP `Stat` preflight from writer opens. The new Full Sync isolation step also measures 4 KiB and 64 KiB uploads with Full Sync disabled diagnostically, allowing per-file durability cost to be estimated without changing the supported runtime policy.

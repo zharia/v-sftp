@@ -46,3 +46,4 @@ Benchmark after atomic SFTP writer-open removes duplicate Stat preflight; isolat
 Corrected benchmark workflow definition; rerun paired benchmark after writer-open RequireExisting optimisation: 2026-12-17
 Repair benchmark workflow and rerun paired batch after atomic writer-open RequireExisting optimisation: 2026-12-17
 Rerun full benchmark after repaired diagnostic workflow; include no-Full-Sync 4KiB/64KiB sequential upload samples: 2026-12-17.
+Paired SFTP/OpenSSH benchmark after removing duplicate SFTP writer-open Stat preflight; isolate Full Sync for 4KiB and 64KiB uploads: 2026-12-17

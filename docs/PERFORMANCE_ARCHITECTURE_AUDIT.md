@@ -445,3 +445,14 @@ The server profiles point to the next bottleneck:
 - Concurrent allocation is led by SSH packet decoding (66.4%), SFTP allocator pages (10.0%) and chunk-buffer pooling (9.2%).
 
 The profiles are short diagnostic captures, not stable production attribution. The evidence suggests reducing CGo crossings and repeated document fetches on the open/write/metadata path, with typed Fleece or combined native operations considered only where profiles demonstrate fewer calls/copies. A no-Full-Sync diagnostic improved some operations inconsistently and did not close the gap; Full Sync remains the runtime durability policy. The next benchmark revision should add small sequential uploads to the Full Sync isolation matrix.
+
+
+## 18. Remove duplicate SFTP writer-open metadata lookup
+
+The paired benchmark identified metadata and small-file open/close costs as the dominant remaining gap. Inspection of `SftpHandler.openWriter` found a redundant preflight: it called `Filesystem.Stat` to determine whether the path existed, then called `BeginWrite`, which independently resolved the parent, looked up the child and loaded the node. This duplicated path-resolution and document-fetch work and introduced a check-then-create race.
+
+The storage contract now includes `WriteOptions.RequireExisting`. The SFTP adapter passes `RequireExisting: !flags.Creat`, `PreserveExisting: !flags.Trunc` and the existing atomic `Exclusive` intent directly to `BeginWrite`. The Couchbase adapter enforces the missing-path condition while it owns the writer-open lookup, so there is one authoritative existence check. Other storage callers retain the old default create-capable behaviour.
+
+Regression coverage verifies that opening a missing path without create fails with `os.ErrNotExist`, an existing path opens and preserves its content, exclusive create against an existing path fails with `os.ErrExist`, and the SFTP protocol does not create a missing file when `O_CREATE` is absent.
+
+Core CI, race detection, storage integration, OpenSSH interoperability, FUSE, package, container and Kubernetes manifest acceptance passed on commit `320dac577c572bf49a893b256d8f305f793fb6d3`. The live Kubernetes PVC backup/restore workflow also passed on that commit. A fresh paired benchmark is now being triggered; the expected effect must be measured rather than inferred from the reduced call path.

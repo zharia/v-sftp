@@ -30,7 +30,7 @@ The latest successful paired run is [workflow #50023866321](https://github.com/z
 
 The principal result is near parity for 16 MiB uploads (152–160 MB/s v-sftp versus 151–156 MB/s OpenSSH), while 4 KiB uploads remain 9–16× slower by latency. Metadata lifecycle is 5–9.5× slower, random-offset writes 7.7–9.1× slower, and append 5.1–5.5× slower. Large downloads are 10–13% slower. The detailed medians and profiling interpretation are recorded in [BENCHMARKS.md](../BENCHMARKS.md).
 
-The separate Full Sync diagnostic is deliberately non-production and is not part of the primary OpenSSH comparison. Full Sync remains enabled in the supported runtime configuration.
+The separate Full Sync diagnostic is deliberately non-production and is not part of the primary OpenSSH comparison. It now includes 4 KiB and 64 KiB sequential uploads alongside metadata, random-write, append and concurrent-upload workloads. Full Sync remains enabled in the supported runtime configuration.
 
 ## Interpretation cautions
 
