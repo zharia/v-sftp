@@ -678,8 +678,14 @@ func (f *Filesystem) Remove(ctx context.Context,name string,directory bool)error
 func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 	if err:=ctx.Err();err!=nil{return err}
 	return f.engine.transact(func()error{
-		oldParent,oldBase,e:=f.parent(oldName);if e!=nil{return e}
-		newParent,newBase,e:=f.parent(newName);if e!=nil{return e}
+		oldClean,e:=cleanPath(oldName);if e!=nil{return e}
+		newClean,e:=cleanPath(newName);if e!=nil{return e}
+		oldParentPath,newParentPath:=path.Dir(oldClean),path.Dir(newClean)
+		if oldParentPath=="."{oldParentPath=""};if newParentPath=="."{newParentPath=""}
+		oldParent,oldBase,e:=f.parent(oldClean);if e!=nil{return e}
+		var newParent *node
+		newBase:=path.Base(newClean)
+		if oldParentPath==newParentPath{newParent=oldParent}else{newParent,_,e=f.parent(newClean);if e!=nil{return e}}
 		id,entryFound,e:=f.childIDFrom(f.engine.db,oldParent.ID,oldBase);if e!=nil{return e};if !entryFound{id=""}
 		if id=="" {
 			activeKey:=writerNameKey(f.account,oldParent.ID,oldBase)
