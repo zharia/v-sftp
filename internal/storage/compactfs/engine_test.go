@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"os/exec"
 	"testing"
 
 	"github.com/lfhy/compactfs/fs/meta"
@@ -170,5 +172,67 @@ func TestRenameReplacementPreservesOpenReaderAndNoReplaceIsAtomic(t *testing.T) 
 	}
 	if _, err := access.Lookup(ctx, RootInode, "contender"); err != nil {
 		t.Fatalf("failed no-replace rename consumed source: %v", err)
+	}
+}
+
+
+// TestCompactFSProcessCrashRecoveryHelper is launched as a subprocess by
+// TestProcessCrashAfterLocalSyncRecovers. It deliberately exits without
+// closing the DataFile, core or raw-writeback store.
+func TestCompactFSProcessCrashRecoveryHelper(t *testing.T) {
+	base := os.Getenv("V_SFTP_COMPACTFS_CRASH_ROOT")
+	if base == "" {
+		return
+	}
+	engine, err := Open(Config{BaseDir: base, AccountID: "process-crash", RawCacheBytes: 64 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := engine.Access().CreateData(context.Background(), RootInode, "acknowledged.bin", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []byte("acknowledged before abrupt process termination")
+	if n, err := data.WriteAt(context.Background(), want, 0); err != nil || n != len(want) {
+		t.Fatalf("WriteAt() = %d, %v", n, err)
+	}
+	if err := data.Sync(context.Background(), false); err != nil {
+		t.Fatalf("local durable sync: %v", err)
+	}
+	// Intentionally bypass all close and deferred cleanup paths.
+	os.Exit(0)
+}
+
+func TestProcessCrashAfterLocalSyncRecovers(t *testing.T) {
+	base := t.TempDir()
+	command := exec.Command(os.Args[0], "-test.run=^TestCompactFSProcessCrashRecoveryHelper$")
+	command.Env = append(os.Environ(), "V_SFTP_COMPACTFS_CRASH_ROOT="+base)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("crash-writer subprocess failed: %v\n%s", err, output)
+	}
+
+	engine, err := Open(Config{BaseDir: base, AccountID: "process-crash", RawCacheBytes: 64 << 20})
+	if err != nil {
+		t.Fatalf("open after abrupt process termination: %v", err)
+	}
+	defer engine.Close()
+	entry, err := engine.Access().Lookup(context.Background(), RootInode, "acknowledged.bin")
+	if err != nil {
+		t.Fatalf("lookup acknowledged file after recovery: %v", err)
+	}
+	reader, err := engine.Access().OpenData(context.Background(), entry.Inode)
+	if err != nil {
+		t.Fatalf("open recovered file: %v", err)
+	}
+	defer reader.CloseLocal(context.Background())
+	want := []byte("acknowledged before abrupt process termination")
+	got := make([]byte, len(want))
+	n, err := reader.ReadAt(context.Background(), got, 0)
+	if err != nil && err != io.EOF {
+		t.Fatalf("read recovered file: %v", err)
+	}
+	if n != len(want) || !bytes.Equal(got, want) {
+		t.Fatalf("recovered bytes = %q (%d), want %q (%d)", got[:n], n, want, len(want))
 	}
 }
