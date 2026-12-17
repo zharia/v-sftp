@@ -1000,12 +1000,27 @@ func TestIndependentWriterConnectionsCommitConcurrently(t *testing.T) {
 	wg.Wait();close(errs);for err:=range errs{t.Fatal(err)}
 	engine.mu.Lock();maxBatch:=engine.maxCommitBatchSize;engine.mu.Unlock()
 	if maxBatch<2{t.Fatalf("concurrent writers were not committed as a batch; maximum batch size=%d",maxBatch)}
+	sharedBlobCounts:=make(map[string]int)
+	sharedBlobOffsets:=make(map[string]map[int64]struct{})
 	for i,want:=range payloads{
-		reader,err:=fs.Read(ctx,fmt.Sprintf("parallel-%d.bin",i));if err!=nil{t.Fatal(err)}
+		name:=fmt.Sprintf("parallel-%d.bin",i)
+		reader,err:=fs.Read(ctx,name);if err!=nil{t.Fatal(err)}
 		got:=make([]byte,len(want));if n,err:=reader.ReadAt(got,0);err!=nil||n!=len(got){t.Fatalf("parallel file %d read: n=%d err=%v",i,n,err)}
 		if !bytes.Equal(got,want){t.Fatalf("parallel file %d content mismatch",i)}
 		_ = reader.Close()
+		meta,err:=fs.Stat(ctx,name);if err!=nil{t.Fatal(err)}
+		body,exists,err:=engine.db.GetJSON(fs.nodeID(meta.ID));if err!=nil||!exists{t.Fatalf("read committed node %d: exists=%t err=%v",i,exists,err)}
+		var stored node;if err:=json.Unmarshal(body,&stored);err!=nil{t.Fatal(err)}
+		if len(stored.Extents)!=1{t.Fatalf("parallel file %d has %d extents, want one coalesced extent",i,len(stored.Extents))}
+		blobKey:=string(stored.Extents[0].Blob)
+		sharedBlobCounts[blobKey]++
+		if sharedBlobOffsets[blobKey]==nil{sharedBlobOffsets[blobKey]=make(map[int64]struct{})}
+		if _,duplicate:=sharedBlobOffsets[blobKey][stored.Extents[0].Offset];duplicate{t.Fatalf("two files share blob offset %d",stored.Extents[0].Offset)}
+		sharedBlobOffsets[blobKey][stored.Extents[0].Offset]=struct{}{}
 	}
+	maxShared:=0
+	for _,count:=range sharedBlobCounts{if count>maxShared{maxShared=count}}
+	if maxShared<2{t.Fatalf("concurrent files did not share a batch blob; largest shared group=%d",maxShared)}
 }
 
 func TestSequentialWriteCoalescesAdjacentChunksIntoOneBlob(t *testing.T) {
