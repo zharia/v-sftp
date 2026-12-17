@@ -32,7 +32,11 @@ Repository CI includes a disposable kind cluster rehearsal in `.github/workflows
 
 Before production rollout, repeat the documented install on the target cluster and record its Kubernetes version, CSI/storage class, PVC binding and reclaim policy, node placement, network path, backup target, and restore result. Use an immutable image digest rather than `latest`.
 
-## Account migration\n\nFor an existing SQL-backed installation, run the packaged `v-sftp-migrate-accounts` utility against the legacy SQLite or PostgreSQL source while the daemon is stopped. Verify the account inventory with `v-sftp users list` before starting the upgraded service. The running daemon has no SQL account dependency.\n\n## Probes and shutdown
+## Account migration
+
+For an existing SQL-backed installation, run the packaged `v-sftp-migrate-accounts` utility against the legacy SQLite or PostgreSQL source while the daemon is stopped. Verify the account inventory with `v-sftp users list` before starting the upgraded service. The running daemon has no SQL account dependency.
+
+## Probes and shutdown
 
 - Startup and liveness use `/livez`, which does not depend on storage availability.
 - Readiness uses `/readyz`, which checks the unified Couchbase Lite database.
