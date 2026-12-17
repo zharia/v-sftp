@@ -56,7 +56,7 @@ v-sftp storage inspect
 v-sftp --json storage inspect
 ```
 
-The report identifies Couchbase Lite as the filesystem engine and reports the SQL account database driver, connectivity, latency and account count. It does not report filesystem-root paths, virtual-file counts, payload sizes, blob counts or physical integrity metrics because those are not currently exposed by the Couchbase Lite adapter. Inspection is read-only: it does not reclaim expired writer stages, delete files or repair storage.
+The report identifies the unified Couchbase Lite database, connectivity, latency and account count. Account documents, username indexes, filesystem metadata and payload blobs share the same database and process ownership boundary. Inspection is read-only: it does not expose credentials or file contents, reclaim expired writer stages, delete files or repair storage.
 
 ### Account administration
 
