@@ -14,10 +14,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  v-sftp:
-    name: V-SFTP throughput (Couchbase Lite)
+  comparison:
+    name: V-SFTP versus OpenSSH on the same runner
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -26,43 +26,10 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
       - uses: ./.github/actions/setup-couchbase-lite
-      - name: Capture environment
+      - name: Capture benchmark environment
         run: |
           { echo "commit=$(git rev-parse HEAD)"; go version; uname -a; lscpu; free -h; } | tee benchmark-environment.txt
-      - name: Benchmark V-SFTP
-        shell: bash
-        env:
-          V_SFTP_BENCH_SERVER_USAGE: v-sftp-server-resource-usage.txt
-          V_SFTP_BENCH_SERVER_STATS: v-sftp-server-commit-stats.txt
-        run: |
-          set -o pipefail
-          /usr/bin/time -v -o v-sftp-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTP' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee v-sftp-benchmark.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: v-sftp-throughput-${{ github.sha }}
-          path: |
-            benchmark-environment.txt
-            v-sftp-benchmark.txt
-            v-sftp-resource-usage.txt
-            v-sftp-server-resource-usage.txt
-            v-sftp-server-commit-stats.txt
-          if-no-files-found: warn
-          retention-days: 90
-
-  openssh:
-    name: OpenSSH file-backed SFTP baseline
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
-      - uses: ./.github/actions/setup-couchbase-lite
-      - name: Install and prepare isolated OpenSSH baseline
+      - name: Prepare isolated OpenSSH file-backed SFTP baseline
         run: |
           sudo apt-get update
           sudo apt-get install -y openssh-server
@@ -102,6 +69,14 @@ jobs:
           done
           cat /tmp/sshd-v-sftp-benchmark.log
           exit 1
+      - name: Benchmark V-SFTP (Couchbase Lite)
+        shell: bash
+        env:
+          V_SFTP_BENCH_SERVER_USAGE: v-sftp-server-resource-usage.txt
+          V_SFTP_BENCH_SERVER_STATS: v-sftp-server-commit-stats.txt
+        run: |
+          set -o pipefail
+          /usr/bin/time -v -o v-sftp-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTP' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee v-sftp-benchmark.txt
       - name: Benchmark identical workloads against OpenSSH
         shell: bash
         env:
@@ -114,8 +89,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: openssh-throughput-${{ github.sha }}
+          name: sftp-throughput-comparison-${{ github.sha }}
           path: |
+            benchmark-environment.txt
+            v-sftp-benchmark.txt
+            v-sftp-resource-usage.txt
+            v-sftp-server-resource-usage.txt
+            v-sftp-server-commit-stats.txt
             openssh-benchmark.txt
             openssh-resource-usage.txt
           if-no-files-found: warn
