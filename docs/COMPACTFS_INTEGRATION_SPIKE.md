@@ -855,3 +855,7 @@ Fixture creation and flattening of the source metadata are outside each timed lo
 
 The next decision is evidence-led: if raw page traversal dominates, investigate CompactFS page materialisation/index representation; if conversion dominates, reduce adapter-side per-entry formatting/allocation without changing metadata semantics; if the difference is mostly in full-list overhead, inspect path resolution and pagination coordination. Do not trade away complete enumeration or metadata fidelity for a lower allocation count.
 
+### Workflow correction note
+
+The first workflow-file update for the stage benchmark was malformed by the file-edit operation and produced an immediate failed workflow-dispatch record with no jobs: [run 50186090373](https://github.com/zharia/v-sftp/actions/runs/50186090373). This was a workflow-definition failure, not a benchmark or test failure. The workflow has since been restored from the last valid revision and the benchmark selector verified in the branch file at commit `d16017823b47d7e0898af6c22dd989992f859860`. The corrected storage run must complete before the stage measurements are accepted.
+
