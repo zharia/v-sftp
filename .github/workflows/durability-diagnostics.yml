@@ -1,6 +1,9 @@
 name: SFTP durability diagnostics
 
 on:
+  push:
+    branches: [workstream/storage-adapter]
+    paths: ["benchmarks/trigger-durability.txt"]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +26,6 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
       - uses: ./.github/actions/setup-couchbase-lite
-
       - name: Benchmark metadata and mutation workloads without Full Sync
         shell: bash
         env:
@@ -33,7 +35,6 @@ jobs:
         run: |
           set -o pipefail
           go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTP(Metadata|RandomOffsetWrite|Append|ConcurrentUpload)$' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee no-fullsync-benchmarks.txt
-
       - name: Benchmark small sequential uploads without Full Sync
         shell: bash
         env:
@@ -43,7 +44,6 @@ jobs:
         run: |
           set -o pipefail
           /usr/bin/time -v -o no-fullsync-small-upload-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTPTransfer$/^upload$/(4KiB|64KiB)' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee no-fullsync-small-upload.txt
-
       - name: Benchmark identical small sequential uploads with Full Sync enabled
         shell: bash
         env:
@@ -52,7 +52,6 @@ jobs:
         run: |
           set -o pipefail
           /usr/bin/time -v -o fullsync-small-upload-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTPTransfer$/^upload$/(4KiB|64KiB)' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee fullsync-small-upload.txt
-
       - uses: actions/upload-artifact@v4
         if: always()
         with:
