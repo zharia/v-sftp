@@ -474,3 +474,20 @@ This establishes that the current Couchbase-backed V-SFTP implementation remains
 The corrected artifact manifest worked: run [50142145201](https://github.com/zharia/v-sftp/actions/runs/50142145201) contains `directory-list-compactfs.txt`. Inspection found a second issue in the benchmark invocation rather than the adapter: it used `-benchtime=1x`, and Go emitted only a one-iteration allocation line (`0 B/op, 0 allocs/op`) without a usable elapsed-time result. The fixture setup completed for both 256 and 5,000 entries, and both cases passed, but this is not a latency measurement.
 
 The benchmark source correctly stops the timer while populating entries, then resets it before repeated calls to `Filesystem.List`. The workflow now runs this benchmark with `-benchtime=300ms -count=3`, so it will report meaningful ns/op and allocation measurements while retaining fixture setup outside the timed region. No directory-list performance claim is made from run 50142145201; the next artifact must supply the actual timing data.
+
+
+## 22. Benchmark workflow separation (17 December 2026)
+
+The former single benchmark workflow combined end-to-end SFTP throughput, OpenSSH baseline setup, Couchbase storage microbenchmarks, CompactFS adapter microbenchmarks, directory-list qualification, sparse-index measurements, Full Sync isolation, CPU/allocation profiling, and concurrent-upload profiling in one sequential 60-minute job. This made unrelated diagnostics serial dependencies and meant a late profiling or fixture problem could delay otherwise complete benchmark evidence.
+
+The monolithic workflow has been replaced by three focused workflows:
+
+- **SFTP throughput** (`.github/workflows/sftp-throughput.yml`): two independent jobs run V-SFTP and the OpenSSH file-backed baseline in parallel. This workflow is triggered by the existing benchmark trigger file or manually. It reports end-to-end SFTP performance only.
+- **Storage backend benchmarks** (`.github/workflows/storage-benchmarks.yml`): independent Couchbase Lite, CompactFS adapter, and CompactFS directory-list jobs. It is manually dispatched, so storage qualification does not run on every ordinary source commit.
+- **SFTP profiling diagnostics** (`.github/workflows/profiling.yml`): CPU/allocation profiles and concurrent-upload profiling are opt-in via manual dispatch. Profiling overhead is no longer imposed on routine throughput measurements.
+
+Each job has its own timeout and artifact. The SFTP comparison jobs can execute concurrently; storage and profiling suites are isolated from one another. The profiling workflow remains available when a benchmark regression warrants deeper investigation.
+
+This separation intentionally does not weaken correctness tests or alter durability semantics. It removes unrelated work from routine benchmark runs and makes the workflow name, result and artifact correspond to one testing concern. The previous long-running benchmark run is historical evidence from the old workflow; the new workflows must complete successfully before their execution time and output are considered validated.
+
+**Qualification status:** workflow refactor committed on `workstream/storage-adapter`; no branch was created, no merge was performed, and `main` remains untouched.
