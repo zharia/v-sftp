@@ -56,3 +56,5 @@ Run paired SFTP/OpenSSH batch including the new 256-entry BenchmarkSFTPDirectory
 Direct 256-entry Couchbase Lite directory-list A/B: compare joined node-snapshot query with former per-child GetJSON fetch loop, 5 samples at CPU 1/2; preserve allocations and latency: 2026-12-17.
 
 Benchmark native C-side per-child CBLCollection_GetDocument loop against the Go per-child GetJSON baseline and the previous SQL++ self-join; 256 entries, 5 samples, CPU 1/2: 2026-12-17.
+
+Paired 256-entry directory-list benchmark after metadata-only native C projection; compare native-c-document-fetch with per-child-document-fetch at five samples, CPU 1/2; retain allocation and latency data: 2026-12-17.
