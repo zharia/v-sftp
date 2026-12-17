@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
+	"github.com/lfhy/compactfs/fs/meta"
 )
 
 func newAdapterBenchmark(b *testing.B) *Filesystem {
@@ -134,6 +135,53 @@ func BenchmarkCompactFSAdapterDirectoryList(b *testing.B) {
 				}
 				if len(entries) != count {
 					b.Fatalf("directory returned %d entries, want %d", len(entries), count)
+				}
+			}
+		})
+	}
+}
+
+
+// BenchmarkCompactFSEngineOpenNamespaceScale isolates metadata-index loading
+// and startup allocation cost from namespace population. The dataset is built
+// once per sub-benchmark, closed cleanly, and then reopened under the timer.
+// Reported allocs/bytes are Go heap allocations, not process RSS.
+func BenchmarkCompactFSEngineOpenNamespaceScale(b *testing.B) {
+	for _, count := range []int{1_000, 10_000, 100_000} {
+		b.Run(fmt.Sprintf("entries-%d", count), func(b *testing.B) {
+			base := b.TempDir()
+			config := Config{BaseDir: base, AccountID: "namespace-open-scale", RawCacheBytes: 8 << 20, Workers: 1, WriteQueue: 8}
+			engine, err := Open(config)
+			if err != nil {
+				b.Fatalf("initial open: %v", err)
+			}
+			ctx := context.Background()
+			for i := 0; i < count; i++ {
+				name := fmt.Sprintf("entry-%06d", i)
+				if _, err := engine.Access().Create(ctx, RootInode, name, meta.KindFile, 0o644, 0, 0); err != nil {
+					_ = engine.Close()
+					b.Fatalf("populate namespace at entry %d: %v", i, err)
+				}
+			}
+			if err := engine.Close(); err != nil {
+				b.Fatalf("close populated namespace: %v", err)
+			}
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				if i > 0 {
+					// Keep each iteration's starting point identical.
+				}
+				b.StartTimer()
+				opened, err := Open(config)
+				b.StopTimer()
+				if err != nil {
+					b.Fatalf("reopen namespace with %d entries: %v", count, err)
+				}
+				if err := opened.Close(); err != nil {
+					b.Fatalf("close reopened namespace: %v", err)
 				}
 			}
 		})
