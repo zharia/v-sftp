@@ -94,21 +94,37 @@ func BenchmarkStorage(b *testing.B) {
 		db,err:=cblnative.Open(b.TempDir(),"entry-node-lookup")
 		if err!=nil{b.Fatal(err)}
 		b.Cleanup(func(){_ = db.Close()})
+		parentDocID:="root::1"
 		entryDocID:="entry::1::root::lookup"
 		nodeDocID:="node::1::lookup"
+		if err:=db.PutJSON(parentDocID,[]byte(`{"type":"fsnode","account":"1","id":"root","directory":true,"children":{}}`));err!=nil{b.Fatal(err)}
 		if err:=db.PutJSON(nodeDocID,[]byte(`{"type":"fsnode","account":"1","id":"lookup"}`));err!=nil{b.Fatal(err)}
 		if err:=db.PutJSON(entryDocID,[]byte(fmt.Sprintf(`{"type":"fsentry","nodeId":%q}`,nodeDocID)));err!=nil{b.Fatal(err)}
-		b.Run("two-cgo-calls",func(b *testing.B){
+		b.Run("existing/two-cgo-calls",func(b *testing.B){
 			b.ReportAllocs();b.ResetTimer()
 			for i:=0;i<b.N;i++{
-				id,found,err:=db.GetEntryID(entryDocID);if err!=nil||!found{b.Fatalf("entry lookup: found=%t err=%v",found,err)}
+				id,found,isDir,err:=db.GetChildID(parentDocID,entryDocID,"lookup");if err!=nil||!found||!isDir{b.Fatalf("entry lookup: found=%t dir=%t err=%v",found,isDir,err)}
 				body,found,err:=db.GetJSON(id);if err!=nil||!found||len(body)==0{b.Fatalf("node lookup: found=%t err=%v",found,err)}
 			}
 		})
-		b.Run("combined-cgo-call",func(b *testing.B){
+		b.Run("existing/combined-cgo-call",func(b *testing.B){
 			b.ReportAllocs();b.ResetTimer()
 			for i:=0;i<b.N;i++{
-				id,body,found,err:=db.GetEntryNodeJSON(entryDocID);if err!=nil||!found||id!=nodeDocID||len(body)==0{b.Fatalf("combined entry/node lookup: id=%q found=%t err=%v",id,found,err)}
+				id,body,found,isDir,err:=db.GetChildNodeJSON(parentDocID,entryDocID,"lookup");if err!=nil||!found||!isDir||id!=nodeDocID||len(body)==0{b.Fatalf("combined lookup: id=%q found=%t dir=%t err=%v",id,found,isDir,err)}
+			}
+		})
+		missingEntryID:="entry::1::root::missing"
+		b.Run("missing/two-cgo-calls",func(b *testing.B){
+			b.ReportAllocs();b.ResetTimer()
+			for i:=0;i<b.N;i++{
+				_,found,err:=db.GetEntryID(missingEntryID);if err!=nil||found{b.Fatalf("entry lookup: found=%t err=%v",found,err)}
+				_,found,isDir,err:=db.GetChildID(parentDocID,missingEntryID,"missing");if err!=nil||found||!isDir{b.Fatalf("legacy fallback: found=%t dir=%t err=%v",found,isDir,err)}
+			}
+		})
+		b.Run("missing/combined-cgo-call",func(b *testing.B){
+			b.ReportAllocs();b.ResetTimer()
+			for i:=0;i<b.N;i++{
+				_,body,found,isDir,err:=db.GetChildNodeJSON(parentDocID,missingEntryID,"missing");if err!=nil||found||!isDir||len(body)!=0{b.Fatalf("combined missing lookup: found=%t dir=%t err=%v",found,isDir,err)}
 			}
 		})
 	})

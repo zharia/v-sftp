@@ -55,24 +55,31 @@ func (db *Database) GetEntryID(entryDocumentID string) (string, bool, error) {
 }
 
 
-func (db *Database) GetEntryNodeJSON(entryDocumentID string) (string, []byte, bool, error) {
+func (db *Database) GetChildNodeJSON(parentDocumentID, entryDocumentID, childName string) (string, []byte, bool, bool, error) {
+	parent := C.CString(parentDocumentID)
 	entry := C.CString(entryDocumentID)
+	name := C.CString(childName)
+	defer C.free(unsafe.Pointer(parent))
 	defer C.free(unsafe.Pointer(entry))
+	defer C.free(unsafe.Pointer(name))
 	var nodeDocumentID *C.char
 	var nodeDocumentIDLen C.size_t
 	var body *C.char
 	var bodyLen C.size_t
+	var isDirectory C.int
 	var message [1024]C.char
-	rc := C.vs_cbl_get_entry_node_json(db.handle, entry, &nodeDocumentID, &nodeDocumentIDLen, &body, &bodyLen, &message[0], C.size_t(len(message)))
-	if rc == 1 {
-		return "", nil, false, nil
+	rc := C.vs_cbl_get_child_node_json(db.handle, parent, entry, name,
+		&nodeDocumentID, &nodeDocumentIDLen, &body, &bodyLen, &isDirectory,
+		&message[0], C.size_t(len(message)))
+	if rc == 1 || rc == 2 || rc == 3 {
+		return "", nil, false, isDirectory != 0, nil
 	}
 	if rc != 0 {
-		return "", nil, false, nativeError(&message)
+		return "", nil, false, isDirectory != 0, nativeError(&message)
 	}
 	defer C.vs_cbl_free(unsafe.Pointer(nodeDocumentID))
 	defer C.vs_cbl_free(unsafe.Pointer(body))
-	return C.GoStringN(nodeDocumentID, C.int(nodeDocumentIDLen)), C.GoBytes(unsafe.Pointer(body), C.int(bodyLen)), true, nil
+	return C.GoStringN(nodeDocumentID, C.int(nodeDocumentIDLen)), C.GoBytes(unsafe.Pointer(body), C.int(bodyLen)), true, isDirectory != 0, nil
 }
 
 func (db *Database) GetLegacyChildID(parentDocumentID, childName string) (string, bool, bool, error) {

@@ -705,19 +705,14 @@ func (f *Filesystem) getChildNodeFromParentID(db *native.Database,parentID,name 
 		n,found,err:=f.getFrom(db,cached)
 		return n,cached,found,err
 	}
-	docID,body,found,err:=db.GetEntryNodeJSON(key)
+	docID,body,found,isDirectory,err:=db.GetChildNodeJSON(f.docID(parentID),key,name)
 	if err!=nil{return nil,"",false,err}
-	if found {
-		if !f.validNodeDocumentID(docID){return nil,docID,false,fmt.Errorf("directory entry %q contains an invalid node ID",name)}
-		f.engine.cacheEntry(key,docID)
-		n,err:=f.decodeNode(docID,body)
-		return n,docID,err==nil,err
-	}
-	docID,found,err=f.childIDFrom(db,parentID,name)
-	if err!=nil||!found{return nil,docID,found,err}
+	if !isDirectory{return nil,"",false,errors.New("not a directory")}
+	if !found{return nil,"",false,nil}
 	if !f.validNodeDocumentID(docID){return nil,docID,false,fmt.Errorf("directory entry %q contains an invalid node ID",name)}
-	n,found,err:=f.getFrom(db,docID)
-	return n,docID,found,err
+	f.engine.cacheEntry(key,docID)
+	n,err:=f.decodeNode(docID,body)
+	return n,docID,err==nil,err
 }
 func (f *Filesystem) getChildNodeFromParent(db *native.Database,parent *node,name string) (*node,string,bool,error) {
 	if parent==nil||!parent.Directory{return nil,"",false,errors.New("not a directory")}
@@ -727,19 +722,14 @@ func (f *Filesystem) getChildNodeFromParent(db *native.Database,parent *node,nam
 		n,found,err:=f.getFrom(db,cached)
 		return n,cached,found,err
 	}
-	docID,body,found,err:=db.GetEntryNodeJSON(key)
+	docID,body,found,isDirectory,err:=db.GetChildNodeJSON(f.docID(parent.ID),key,name)
 	if err!=nil{return nil,"",false,err}
-	if found {
-		if !f.validNodeDocumentID(docID){return nil,docID,false,fmt.Errorf("directory entry %q contains an invalid node ID",name)}
-		f.engine.cacheEntry(key,docID)
-		n,err:=f.decodeNode(docID,body)
-		return n,docID,err==nil,err
-	}
-	docID,found,err=f.childIDFromParent(db,parent,name)
-	if err!=nil||!found{return nil,docID,found,err}
+	if !isDirectory{return nil,"",false,errors.New("not a directory")}
+	if !found{return nil,"",false,nil}
 	if !f.validNodeDocumentID(docID){return nil,docID,false,fmt.Errorf("directory entry %q contains an invalid node ID",name)}
-	n,found,err:=f.getFrom(db,docID)
-	return n,docID,found,err
+	f.engine.cacheEntry(key,docID)
+	n,err:=f.decodeNode(docID,body)
+	return n,docID,err==nil,err
 }
 func(f *Filesystem)get(id string)(*node,bool,error){return f.getFrom(f.engine.db,id)}
 func(f *Filesystem)putTo(db *native.Database,id string,n *node)error{body,err:=json.Marshal(n);if err!=nil{return err};return db.PutJSON(id,body)}

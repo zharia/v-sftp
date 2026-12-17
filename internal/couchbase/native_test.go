@@ -240,28 +240,40 @@ func TestPutJSONWithBlobsSupportsRepeatedSharedBlobReferences(t *testing.T) {
 }
 
 
-func TestDatabaseGetEntryNodeJSON(t *testing.T) {
-	db, err := Open(t.TempDir(), "entry-node-json-test")
+func TestDatabaseGetChildNodeJSON(t *testing.T) {
+	db, err := Open(t.TempDir(), "child-node-json-test")
 	if err != nil { t.Fatal(err) }
 	defer db.Close()
 
+	parentID := "root::account-1"
 	nodeID := "node::account-1::node-1"
+	if err := db.PutJSON(parentID, []byte(`{"type":"fsnode","account":"account-1","id":"root","directory":true,"children":{}}`)); err != nil { t.Fatal(err) }
 	if err := db.PutJSON(nodeID, []byte(`{"type":"fsnode","account":"account-1","id":"node-1"}`)); err != nil { t.Fatal(err) }
 	if err := db.PutJSON("entry-1", []byte(`{"type":"fsentry","nodeId":"node::account-1::node-1"}`)); err != nil { t.Fatal(err) }
 
-	gotID, body, found, err := db.GetEntryNodeJSON("entry-1")
-	if err != nil || !found { t.Fatalf("entry/node lookup: id=%q found=%t err=%v", gotID, found, err) }
+	gotID, body, found, isDirectory, err := db.GetChildNodeJSON(parentID, "entry-1", "file")
+	if err != nil || !found || !isDirectory { t.Fatalf("entry/node lookup: id=%q found=%t dir=%t err=%v", gotID, found, isDirectory, err) }
 	if gotID != nodeID { t.Fatalf("node document ID=%q, want %q", gotID, nodeID) }
 	if !json.Valid(body) || !bytes.Contains(body, []byte(`"account":"account-1"`)) {
 		t.Fatalf("node JSON is invalid or incomplete: %s", body)
 	}
 
-	if _, _, found, err := db.GetEntryNodeJSON("missing-entry"); err != nil || found {
-		t.Fatalf("missing entry: found=%t err=%v", found, err)
+	if _, _, found, isDirectory, err := db.GetChildNodeJSON(parentID, "missing-entry", "missing"); err != nil || found || !isDirectory {
+		t.Fatalf("missing entry: found=%t dir=%t err=%v", found, isDirectory, err)
+	}
+
+	if err := db.PutJSON("legacy-parent", []byte(`{"type":"fsnode","account":"account-1","id":"legacy-parent","directory":true,"children":{"legacy":"node::account-1::node-1"}}`)); err != nil { t.Fatal(err) }
+	if _, _, found, isDirectory, err := db.GetChildNodeJSON("legacy-parent", "missing-legacy-entry", "legacy"); err != nil || !found || !isDirectory {
+		t.Fatalf("legacy fallback: found=%t dir=%t err=%v", found, isDirectory, err)
+	}
+
+	if err := db.PutJSON("file-parent", []byte(`{"type":"fsnode","account":"account-1","id":"file-parent","directory":false,"children":{}}`)); err != nil { t.Fatal(err) }
+	if _, _, found, isDirectory, err := db.GetChildNodeJSON("file-parent", "missing-entry", "child"); err != nil || found || isDirectory {
+		t.Fatalf("non-directory parent: found=%t dir=%t err=%v", found, isDirectory, err)
 	}
 
 	if err := db.PutJSON("dangling-entry", []byte(`{"type":"fsentry","nodeId":"node::account-1::missing"}`)); err != nil { t.Fatal(err) }
-	if _, _, found, err := db.GetEntryNodeJSON("dangling-entry"); err == nil || found {
+	if _, _, found, _, err := db.GetChildNodeJSON(parentID, "dangling-entry", "dangling"); err == nil || found {
 		t.Fatalf("dangling entry: found=%t err=%v, want an error", found, err)
 	}
 }

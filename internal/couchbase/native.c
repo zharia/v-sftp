@@ -243,50 +243,34 @@ int vs_cbl_get_entry_id(vs_cbl_db *db, const char *entry_document_id,
 }
 
 
-int vs_cbl_get_entry_node_json(vs_cbl_db *db, const char *entry_document_id,
+int vs_cbl_get_child_node_json(vs_cbl_db *db, const char *parent_document_id,
+                               const char *entry_document_id, const char *child_name,
                                char **node_document_id, size_t *node_document_id_len,
-                               char **json, size_t *json_len,
+                               char **json, size_t *json_len, int *is_directory,
                                char *error, size_t error_cap) {
-    if (!db || !entry_document_id || !node_document_id || !node_document_id_len || !json || !json_len) {
-        snprintf(error, error_cap, "invalid entry/node lookup arguments");
+    if (!db || !parent_document_id || !entry_document_id || !child_name ||
+        !node_document_id || !node_document_id_len || !json || !json_len || !is_directory) {
+        snprintf(error, error_cap, "invalid child/node lookup arguments");
         return -1;
     }
     *node_document_id = NULL;
     *node_document_id_len = 0;
     *json = NULL;
     *json_len = 0;
+    *is_directory = 0;
+
+    char *child_id = NULL;
+    size_t child_id_len = 0;
+    int lookup = vs_cbl_get_child_id(db, parent_document_id, entry_document_id,
+                                     child_name, &child_id, &child_id_len,
+                                     is_directory, error, error_cap);
+    if (lookup != 0) return lookup;
 
     CBLError cbl_error = {0};
-    const CBLDocument *entry = CBLCollection_GetDocument(
-        db->collection, slice_of(entry_document_id), &cbl_error);
-    if (!entry) {
-        if (cbl_error.code == 0) return 1;
-        set_error(error, error_cap, &cbl_error);
-        return -1;
-    }
-
-    FLDict props = CBLDocument_Properties(entry);
-    FLString child = FLValue_AsString(FLDict_Get(props, FLSTR("nodeId")));
-    if (!child.buf || child.size == 0) {
-        CBLDocument_Release(entry);
-        return 1;
-    }
-
-    char *id_copy = (char *)malloc(child.size + 1);
-    if (!id_copy) {
-        CBLDocument_Release(entry);
-        snprintf(error, error_cap, "out of memory copying entry node ID");
-        return -1;
-    }
-    memcpy(id_copy, child.buf, child.size);
-    id_copy[child.size] = '\0';
-
-    cbl_error = (CBLError){0};
     const CBLDocument *node = CBLCollection_GetDocument(
-        db->collection, child, &cbl_error);
+        db->collection, slice_of(child_id), &cbl_error);
     if (!node) {
-        free(id_copy);
-        CBLDocument_Release(entry);
+        free(child_id);
         if (cbl_error.code == 0) {
             snprintf(error, error_cap, "directory entry references missing node document");
         } else {
@@ -299,15 +283,13 @@ int vs_cbl_get_entry_node_json(vs_cbl_db *db, const char *entry_document_id,
     int rc = copy_slice(body, json, json_len);
     FLSliceResult_Release(body);
     CBLDocument_Release(node);
-    CBLDocument_Release(entry);
     if (rc != 0) {
-        free(id_copy);
+        free(child_id);
         snprintf(error, error_cap, "out of memory copying node document JSON");
         return -1;
     }
-
-    *node_document_id = id_copy;
-    *node_document_id_len = child.size;
+    *node_document_id = child_id;
+    *node_document_id_len = child_id_len;
     return 0;
 }
 

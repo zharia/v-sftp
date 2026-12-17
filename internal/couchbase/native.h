@@ -13,7 +13,7 @@ int vs_cbl_begin(vs_cbl_db *db, char *error, size_t error_cap);
 int vs_cbl_end(vs_cbl_db *db, int commit, char *error, size_t error_cap);
 int vs_cbl_get_child_id(vs_cbl_db *db, const char *parent_document_id, const char *entry_document_id, const char *child_name, char **node_id, size_t *node_id_len, int *is_directory, char *error, size_t error_cap);
 int vs_cbl_get_entry_id(vs_cbl_db *db, const char *entry_document_id, char **node_id, size_t *node_id_len, char *error, size_t error_cap);
-int vs_cbl_get_entry_node_json(vs_cbl_db *db, const char *entry_document_id, char **node_document_id, size_t *node_document_id_len, char **json, size_t *json_len, char *error, size_t error_cap);
+int vs_cbl_get_child_node_json(vs_cbl_db *db, const char *parent_document_id, const char *entry_document_id, const char *child_name, char **node_document_id, size_t *node_document_id_len, char **json, size_t *json_len, int *is_directory, char *error, size_t error_cap);
 int vs_cbl_get_legacy_child_id(vs_cbl_db *db, const char *parent_document_id, const char *child_name, char **node_id, size_t *node_id_len, int *is_directory, char *error, size_t error_cap);
 int vs_cbl_list_children(vs_cbl_db *db, const char *account, const char *parent_id, char **json, size_t *json_len, char *error, size_t error_cap);
 int vs_cbl_get_json(vs_cbl_db *db, const char *document_id, char **json, size_t *json_len, char *error, size_t error_cap);
