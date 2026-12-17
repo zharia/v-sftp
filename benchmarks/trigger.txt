@@ -88,3 +88,4 @@ Bounded CompactFS benchmark rerun after separating directory fixture population 
 Rerun after replacing step timeout metadata with explicit shell timeout; verify workflow parsing and isolated CompactFS benchmark execution: 2026-12-17.
 
 2026-12-17 bounded directory benchmark workflow repaired; rerun
+2026-12-17 benchmark workflow restored from known-good baseline and bounded directory run
