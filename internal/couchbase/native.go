@@ -65,8 +65,8 @@ func (db *Database) GetLegacyChildID(parentDocumentID, childName string) (string
     var message [1024]C.char
     rc := C.vs_cbl_get_legacy_child_id(db.handle, parent, name, &output, &outputLen, &isDirectory, &message[0], C.size_t(len(message)))
     if rc == 1 { return "", false, false, nil }
-    if rc == 2 { return "", false, true, nil }
-    if rc == 3 { return "", true, false, nil }
+    if rc == 2 { return "", false, false, nil }
+    if rc == 3 { return "", false, true, nil }
     if rc != 0 { return "", false, false, nativeError(&message) }
     defer C.vs_cbl_free(unsafe.Pointer(output))
     return C.GoStringN(output, C.int(outputLen)), true, true, nil
