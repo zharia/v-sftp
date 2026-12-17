@@ -167,3 +167,20 @@ The exact raw-writeback configuration is not yet locked. In particular, `Config.
 - Selected the minimal temporary-inode compatibility experiment; the V-SFTP storage contract remains unchanged.
 
 **Implementation status:** source adapter, dependency pin, recovery lifecycle and benchmark harness are not yet committed. No production storage path has changed; Couchbase remains intact.
+
+## 11. Engine assembly and remaining implementation work
+
+The tagged README confirms that the embedding application assembles the chunk store directly; there is no separate `chunk.NewStore` constructor. The minimal local-engine assembly is therefore:
+
+1. Create the account's local immutable-object backend with `backend.NewLocal(accountRoot)`.
+2. Construct `&chunk.Store{Backend: objects, Codec: rawCodec}` using the pinned release's raw codec implementation.
+3. Open account-scoped metadata with `meta.Options{Path: ..., Engine: meta.EngineBolt, SyncPolicy: ...}`.
+4. Open the raw writer cache with `writer.Open(root, capacity, metadataOwner)`; its owner string must be stable and unique to the account metadata database.
+5. Pass the chunk store, metadata options, fixed 4 MiB chunk size, explicit read-cache policy and writer store to `core.New`.
+6. Verify the actual recovery path in `core.New`/startup before accepting sessions. On shutdown, stop SFTP handles, synchronize/drain the core as required, close the core, then release any externally owned cache/backend resources in the documented order.
+
+The exact raw codec symbol and metadata sync-policy constant must be imported from the tagged package source, not guessed from documentation. The implementation must not use a moving upstream revision.
+
+The adapter is not yet implemented. The next source milestone is a standalone account-scoped engine lifecycle plus a narrow temporary-inode Writer/Reader adapter, accompanied by focused tests for visibility, no-replace races, rename/unlink handle lifetime, abort, restart recovery and sync boundaries. Only after those tests pass should the dependency be added to the application module and end-to-end SFTP wiring be considered.
+
+This ordering deliberately avoids contaminating the existing Couchbase runtime while the semantic adapter is still unproven.
