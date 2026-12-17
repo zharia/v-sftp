@@ -5,7 +5,7 @@
 ## Release decision
 
 - [ ] Release and operational owners identified.
-- [ ] Supported deployment profile documented: Linux, one v-sftp process, Couchbase Lite filesystem database, and SQLite or PostgreSQL account database.
+- [ ] Supported deployment profile documented: Linux, one v-sftp process, unified Couchbase Lite database for accounts, filesystem metadata and blobs.
 - [ ] Every P0 gate below closed with reproducible evidence.
 - [ ] Applicable P1 gates closed or an explicit exception approved.
 - [ ] Clean installation, upgrade, backup and restore rehearsals completed.
@@ -22,7 +22,7 @@
 - [ ] Sparse files use chunk-indexed references; logical holes do not allocate dense chunk-reference arrays.
 - [ ] Unsupported UID/GID ownership changes fail explicitly.
 - [ ] Tests cover adversarial paths, Unicode names, large logical sparse files, concurrent directory operations and account isolation.
-- [ ] No filesystem payload bytes or host root paths are stored in SQL account records or ordinary payload files.
+- [ ] No filesystem payload bytes or host root paths are stored in account documents or ordinary payload files.
 
 ## P0 — Staged writes, durability and recovery
 
@@ -46,7 +46,7 @@
 - [ ] Account SQL storage is configured and backed up separately from filesystem persistence.
 - [ ] No SQL filesystem schema, backend selector, migration importer, host-directory fallback or legacy filesystem adapter remains.
 - [ ] Backup/restore preserves Couchbase Lite documents and blobs as one consistent database state.
-- [ ] Restore is tested together with the account database and SSH host identity.
+- [ ] Restore is tested together with account documents and SSH host identity.
 
 ## P0 — SFTP protocol and FUSE acceptance
 
@@ -72,7 +72,7 @@
 
 - [ ] OCI image builds reproducibly for every claimed architecture and is published with immutable tags, provenance and an SBOM.
 - [ ] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
-- [ ] Couchbase Lite state, SQL account database, host key and logs persist across container/Pod replacement.
+- [ ] Couchbase Lite state (accounts, metadata and blobs), host key and logs persist across container/Pod replacement.
 - [ ] SIGTERM stops new sessions and gives active handlers a bounded shutdown window.
 - [ ] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
