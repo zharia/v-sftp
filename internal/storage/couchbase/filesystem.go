@@ -357,7 +357,7 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 	for _,request:=range prepared{
 		w:=request.writer
 		if !w.commitPrepared{
-			if err:=w.flushDirtyChunksWithDB(e.commitDB,true);err!=nil{request.result<-err;continue}
+			if err:=w.flushDirtyChunksWithDB(e.commitDB);err!=nil{request.result<-err;continue}
 			w.commitPrepared=true
 		}
 		ready=append(ready,request)
@@ -1055,7 +1055,7 @@ func(w *Writer) Sync()error{
 	w.mu.Lock();defer w.mu.Unlock()
 	return w.syncLocked()
 }
-func(w *Writer) flushDirtyChunksWithDB(db *native.Database, deferBlobSave bool) (err error) {
+func(w *Writer) flushDirtyChunksWithDB(db *native.Database) (err error) {
 	if len(w.dirty)==0{return nil}
 	originalExtents:=append([]blobExtent(nil),w.extents...)
 	originalChunks:=make(map[uint64]json.RawMessage,len(w.chunks))
@@ -1103,15 +1103,10 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database, deferBlobSave bool) 
 			streamBuffer=buffer[:0]
 		}
 		if writeErr!=nil{blobWriter.Close();return writeErr}
-		var blobJSON []byte
-		if deferBlobSave {
-			prepared,finishErr:=blobWriter.FinishObject();if finishErr!=nil{return finishErr}
-			blobIndex:=len(w.pendingBlobs);w.pendingBlobs=append(w.pendingBlobs,prepared)
-			blobJSON,err=json.Marshal(struct{Index int `json:"__v_sftp_blob_index"`}{Index:blobIndex})
-			if err!=nil{return err}
-		}else{
-			blobJSON,err=blobWriter.Finish();if err!=nil{return err}
-		}
+		prepared,finishErr:=blobWriter.FinishObject();if finishErr!=nil{return finishErr}
+		blobIndex:=len(w.pendingBlobs);w.pendingBlobs=append(w.pendingBlobs,prepared)
+		blobJSON,err:=json.Marshal(struct{Index int `json:"__v_sftp_blob_index"`}{Index:blobIndex})
+		if err!=nil{return err}
 		start:=uint64(indices[first])
 		w.extents=replaceExtentRange(w.extents,start,uint64(runChunks),blobExtent{Start:start,Count:uint64(runChunks),Blob:json.RawMessage(blobJSON)})
 		for i:=first;i<last;i++{delete(w.chunks,uint64(indices[i]))}
@@ -1148,7 +1143,7 @@ func(w *Writer) syncLocked()error{
 			current.Writer=&writerReservation{ID:w.id,StageID:w.stageID,Expires:expires}
 			if err:=w.fs.putTo(w.db,w.fs.nodeID(current.ID),current);err!=nil{return err}
 		}
-		if err:=w.flushDirtyChunksWithDB(w.db,true);err!=nil{return err}
+		if err:=w.flushDirtyChunksWithDB(w.db);err!=nil{return err}
 		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks,Extents:w.extents}
 		body,err:=json.Marshal(stage);if err!=nil{return err}
 		if len(w.pendingBlobs)>0{return w.db.PutJSONWithBlobs(w.stageID,body,w.pendingBlobs)}
