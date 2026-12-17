@@ -395,9 +395,16 @@ int vs_cbl_put_json_with_blobs(vs_cbl_db *db, const char *document_id,
     }
 
     size_t attached = 0;
+    unsigned char *seen = blob_count ? (unsigned char *)calloc(blob_count, 1) : NULL;
+    if (blob_count && !seen) {
+        snprintf(error, error_cap, "out of memory tracking attached blob references");
+        CBLDocument_Release(document);
+        return -1;
+    }
     FLMutableDict properties = CBLDocument_MutableProperties(document);
     FLMutableArray extents = FLMutableDict_GetMutableArray(properties, FLSTR("extents"));
     if (blob_count && !extents) {
+        free(seen);
         snprintf(error, error_cap, "blob placeholders are missing from filesystem extents");
         CBLDocument_Release(document);
         return -1;
@@ -411,13 +418,18 @@ int vs_cbl_put_json_with_blobs(vs_cbl_db *db, const char *document_id,
         if (!index_value) continue;
         int64_t index = FLValue_AsInt(index_value);
         if (index < 0 || (uint64_t)index >= blob_count || !blobs[index] || !blobs[index]->blob) {
+            free(seen);
             snprintf(error, error_cap, "filesystem extent contains an invalid prepared blob index");
             CBLDocument_Release(document);
             return -1;
         }
         FLSlot_SetBlob(FLMutableDict_Set(extent, FLSTR("blob")), blobs[index]->blob);
-        attached++;
+        if (!seen[index]) {
+            seen[index] = 1;
+            attached++;
+        }
     }
+    free(seen);
     if (attached != blob_count) {
         snprintf(error, error_cap, "prepared blob count does not match filesystem extent placeholders");
         CBLDocument_Release(document);
