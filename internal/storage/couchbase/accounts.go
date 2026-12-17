@@ -24,6 +24,7 @@ var accountUsernamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63
 // Couchbase Lite database as the virtual filesystem. Empty credential fields
 // mean that the corresponding authentication method is not configured.
 type Account struct {
+	Type         string    `json:"type"`
 	ID           int       `json:"id"`
 	DisplayName  string    `json:"displayName"`
 	GroupName    string    `json:"groupName"`
@@ -101,7 +102,7 @@ func (s *AccountStore) getByID(id int) (*Account, bool, error) {
 	if err := json.Unmarshal(body, &account); err != nil {
 		return nil, false, fmt.Errorf("decode account %d: %w", id, err)
 	}
-	if account.ID != id {
+	if account.Type != "account" || account.ID != id {
 		return nil, false, fmt.Errorf("account document %d contains mismatched ID %d", id, account.ID)
 	}
 	return &account, true, nil
@@ -318,6 +319,7 @@ func (s *AccountStore) create(ctx context.Context, account Account) (int, error)
 		}
 		id = sequence.NextID + 1
 		account.ID = id
+		account.Type = "account"
 		account.CreatedAt = time.Now().UTC()
 		if err := s.putAccount(&account); err != nil {
 			return err
@@ -346,6 +348,7 @@ func (s *AccountStore) Import(ctx context.Context, account Account) error {
 	if account.ID <= 0 {
 		return errors.New("imported account ID must be positive")
 	}
+	account.Type = "account"
 	account.Username = strings.TrimSpace(account.Username)
 	account.DisplayName = strings.TrimSpace(account.DisplayName)
 	account.GroupName = strings.TrimSpace(account.GroupName)
@@ -410,6 +413,7 @@ func (s *AccountStore) Import(ctx context.Context, account Account) error {
 }
 
 func (s *AccountStore) putAccount(account *Account) error {
+	account.Type = "account"
 	body, err := json.Marshal(account)
 	if err != nil {
 		return err
@@ -418,7 +422,7 @@ func (s *AccountStore) putAccount(account *Account) error {
 }
 
 func accountsEqual(a, b Account) bool {
-	return a.ID == b.ID &&
+	return a.Type == b.Type && a.ID == b.ID &&
 		a.DisplayName == b.DisplayName &&
 		a.GroupName == b.GroupName &&
 		a.Username == b.Username &&
