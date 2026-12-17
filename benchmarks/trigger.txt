@@ -35,3 +35,4 @@ Benchmark indexed child-entry fast path: skip parent-document fetch on migrated 
 Benchmark split cgo entry lookup and same-directory rename parent reuse; validate lookup allocations and metadata latency: 2026-12-17.
 Re-run full benchmark after correcting indexed/legacy child lookup return semantics: 2026-12-17.
 Benchmark cached-parent namespace lookups: avoid legacy parent-document fallback when caller already has the directory node: 2026-12-17.
+Benchmark native retained CBLBlob attachment in the publication transaction; compare commit latency, throughput and concurrent upload scaling: 2026-12-17.
