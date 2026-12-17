@@ -34,7 +34,7 @@ sudo systemctl enable --now v-sftp
 sudo systemctl status v-sftp
 ```
 
-The service stores filesystem documents and blobs in Couchbase Lite under `/var/lib/v-sftp/storage`, account records in SQLite at `/var/lib/v-sftp/sftp.db`, the SSH host key under `/var/lib/v-sftp`, and logs under `/var/log/v-sftp`. Package removal stops the service but preserves configuration and data.
+The service stores account documents, username indexes, filesystem metadata and blobs in one Couchbase Lite database under `/var/lib/v-sftp/storage`, the SSH host key under `/var/lib/v-sftp`, and logs under `/var/log/v-sftp`. The package also installs `v-sftp-migrate-accounts` for one-time import from legacy SQLite or PostgreSQL deployments; the daemon has no SQL account backend. Package removal stops the service but preserves configuration and data.
 
 ## Linux archive
 
