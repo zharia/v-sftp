@@ -82,3 +82,5 @@ Corrected durability benchmark batch: 543db7986f2af9689ee24b4876c386cd277d201a
 CompactFS benchmark correction: include Writer.Sync in generic write timings and add 256/5000-entry adapter directory-list measurements. Run full paired benchmark and acceptance CI: 2026-12-17.
 
 Rerun corrected CompactFS synced-write and 256/5000-entry directory-list benchmarks on validated current head 32dbd3819f2f9475d06a1cae2f7014bd13eadf5b; preserve complete paired benchmark artifacts: 2026-12-17.
+
+Bounded CompactFS benchmark rerun after separating directory fixture population from storage microbenchmarks; 300ms x3 storage samples, isolated 1x 256/5000 directory-list cases, 60-minute job budget: 2026-12-17.
