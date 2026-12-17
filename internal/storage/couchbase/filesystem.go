@@ -70,7 +70,7 @@ type Engine struct {
 	commitDone chan struct{}
 	writerPool chan *native.Database
 	writerWG sync.WaitGroup
-	dbWriteMu sync.Mutex
+	dbWriteMu sync.RWMutex
 	maxCommitBatchSize int
 	commitBatchCount uint64
 	committedWriterCount uint64
@@ -382,10 +382,13 @@ func isWriterCommitConflict(err error)bool{
 }
 
 func (e *Engine) transact(fn func() error) (err error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	// Database write ownership precedes the engine state lock. BeginWrite
+	// takes a shared database lock while resolving paths on its leased handle,
+	// allowing concurrent opens without racing namespace mutations.
 	e.dbWriteMu.Lock()
 	defer e.dbWriteMu.Unlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.closed { return errors.New("Couchbase Lite engine is closed") }
 	if err := e.db.Begin(); err != nil { return err }
 	finished := false
@@ -492,23 +495,31 @@ func cleanPath(name string) (string,error) {
 }
 
 func (f *Filesystem) resolve(name string) (*node,error) {
+	return f.resolveFrom(f.engine.db,name)
+}
+
+func (f *Filesystem) resolveFrom(db *native.Database,name string) (*node,error) {
 	clean,err:=cleanPath(name);if err!=nil{return nil,err}
-	current,ok,err:=f.get(f.rootID());if err!=nil{return nil,err};if !ok{return nil,os.ErrNotExist}
+	current,ok,err:=f.getFrom(db,f.rootID());if err!=nil{return nil,err};if !ok{return nil,os.ErrNotExist}
 	if clean=="" { return current,nil }
 	for _,part:=range strings.Split(clean,"/") {
 		if !current.Directory { return nil,errors.New("not a directory") }
 		id:=current.Children[part];if id=="" { return nil,os.ErrNotExist }
-		current,ok,err=f.get(id);if err!=nil{return nil,err};if !ok{return nil,os.ErrNotExist}
+		current,ok,err=f.getFrom(db,id);if err!=nil{return nil,err};if !ok{return nil,os.ErrNotExist}
 	}
 	return current,nil
 }
 
 func (f *Filesystem) parent(name string) (*node,string,error) {
+	return f.parentFrom(f.engine.db,name)
+}
+
+func (f *Filesystem) parentFrom(db *native.Database,name string) (*node,string,error) {
 	clean,err:=cleanPath(name);if err!=nil{return nil,"",err}
 	if clean=="" { return nil,"",os.ErrPermission }
 	parentName,base:=path.Dir(clean),path.Base(clean)
 	if parentName=="." { parentName="" }
-	p,err:=f.resolve(parentName);if err!=nil{return nil,"",err}
+	p,err:=f.resolveFrom(db,parentName);if err!=nil{return nil,"",err}
 	if !p.Directory{return nil,"",errors.New("not a directory")}
 	return p,base,nil
 }
@@ -700,23 +711,74 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 	if err:=ctx.Err();err!=nil{return nil,err}
 	id,err:=newID();if err!=nil{return nil,err}
 	e:=f.engine
-	e.mu.Lock();if e.closed{e.mu.Unlock();return nil,errors.New("Couchbase Lite engine is closed")};e.writerWG.Add(1);e.mu.Unlock()
-	writerDB:=<-e.writerPool
 	e.mu.Lock()
-	if e.closed{e.mu.Unlock();if writerDB!=nil{e.writerPool<-writerDB};e.writerWG.Done();return nil,errors.New("Couchbase Lite engine is closed")}
-	fail:=func(err error)(storage.Writer,error){e.mu.Unlock();if writerDB!=nil{e.writerPool<-writerDB};e.writerWG.Done();return nil,err}
-	parent,base,err:=f.parent(name);if err!=nil{return fail(err)}
+	if e.closed{e.mu.Unlock();return nil,errors.New("Couchbase Lite engine is closed")}
+	e.writerWG.Add(1)
+	e.mu.Unlock()
+
+	writerDB:=<-e.writerPool
+	if writerDB==nil{e.writerWG.Done();return nil,errors.New("Couchbase Lite writer connection is unavailable")}
+	e.dbWriteMu.RLock()
+	fail:=func(err error,reader *native.Reader)(storage.Writer,error){
+		if reader!=nil{reader.Close()}
+		e.dbWriteMu.RUnlock()
+		e.writerPool<-writerDB
+		e.writerWG.Done()
+		return nil,err
+	}
+	if e.closedFlag.Load(){return fail(errors.New("Couchbase Lite engine is closed"),nil)}
+	parent,base,err:=f.parentFrom(writerDB,name)
+	if err!=nil{return fail(err,nil)}
 	var current *node
-	if currentID:=parent.Children[base];currentID!=""{var found bool;current,found,err=f.get(currentID);if err!=nil{return fail(err)};if !found{return fail(os.ErrNotExist)};if current.Directory{return fail(errors.New("cannot open a directory for writing"))}}
-	if options.Exclusive&&current!=nil{return fail(os.ErrExist)}
-	newFile:=current==nil;leaseKey:=writerNameKey(f.account,parent.ID,base);if current!=nil{leaseKey=writerNodeKey(f.account,current.ID)}
-	if _,exists:=e.writers[leaseKey];exists{return fail(errConcurrentWriteConflict)}
-	nodeID:="";mode,uid,gid:=uint32(options.Mode.Perm()),uint32(0),uint32(0);var size int64;baseRevision:=uint64(0)
-	chunks:=make(map[uint64]json.RawMessage);var extents []blobExtent;var baseReader *native.Reader
-	if current!=nil{nodeID=current.ID;baseRevision=current.Revision;mode,uid,gid=current.Mode,current.UID,current.GID;if options.PreserveExisting{size=current.Size;for index,ref:=range current.Chunks{chunks[index]=append(json.RawMessage(nil),ref...)};extents=append([]blobExtent(nil),current.Extents...);reader,_,exists,openErr:=writerDB.OpenReader(f.nodeID(current.ID));if openErr!=nil{return fail(openErr)};if !exists{return fail(os.ErrNotExist)};baseReader=reader}}else{nodeID=id}
+	if currentID:=parent.Children[base];currentID!=""{
+		var found bool
+		current,found,err=f.getFrom(writerDB,currentID)
+		if err!=nil{return fail(err,nil)}
+		if !found{return fail(os.ErrNotExist,nil)}
+		if current.Directory{return fail(errors.New("cannot open a directory for writing"),nil)}
+	}
+	if options.Exclusive&&current!=nil{return fail(os.ErrExist,nil)}
+	newFile:=current==nil
+	leaseKey:=writerNameKey(f.account,parent.ID,base)
+	if current!=nil{leaseKey=writerNodeKey(f.account,current.ID)}
+	nodeID:=""
+	mode,uid,gid:=uint32(options.Mode.Perm()),uint32(0),uint32(0)
+	var size int64
+	baseRevision:=uint64(0)
+	chunks:=make(map[uint64]json.RawMessage)
+	var extents []blobExtent
+	var baseReader *native.Reader
+	if current!=nil{
+		nodeID=current.ID
+		baseRevision=current.Revision
+		mode,uid,gid=current.Mode,current.UID,current.GID
+		if options.PreserveExisting{
+			size=current.Size
+			for index,ref:=range current.Chunks{chunks[index]=append(json.RawMessage(nil),ref...)}
+			extents=append([]blobExtent(nil),current.Extents...)
+			reader,_,exists,openErr:=writerDB.OpenReader(f.nodeID(current.ID))
+			if openErr!=nil{return fail(openErr,nil)}
+			if !exists{return fail(os.ErrNotExist,reader)}
+			baseReader=reader
+		}
+	}else{nodeID=id}
+
+	e.mu.Lock()
+	if e.closed{
+		e.mu.Unlock()
+		return fail(errors.New("Couchbase Lite engine is closed"),baseReader)
+	}
+	if _,exists:=e.writers[leaseKey];exists{
+		e.mu.Unlock()
+		return fail(errConcurrentWriteConflict,baseReader)
+	}
 	stageID:=f.docID("stage:"+id)
 	w:=&Writer{fs:f,db:writerDB,id:id,stageID:stageID,nodeID:nodeID,parentID:parent.ID,name:base,baseRevision:baseRevision,mode:mode,uid:uid,gid:gid,size:size,chunks:chunks,extents:extents,dirty:make(map[int64][]byte),appendOnly:options.Append,newFile:newFile,baseReader:baseReader,leaseKey:leaseKey}
-	if e.writers==nil{e.writers=make(map[string]*Writer)};e.writers[leaseKey]=w;e.mu.Unlock();return w,nil
+	if e.writers==nil{e.writers=make(map[string]*Writer)}
+	e.writers[leaseKey]=w
+	e.mu.Unlock()
+	e.dbWriteMu.RUnlock()
+	return w,nil
 }
 
 type Writer struct{
