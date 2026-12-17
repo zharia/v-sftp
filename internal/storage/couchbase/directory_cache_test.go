@@ -2,7 +2,6 @@ package couchbase
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
@@ -97,5 +96,4 @@ func TestFilesystemListCacheInvalidatesOnMutation(t *testing.T) {
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("listing after remove: entries=%#v err=%v", entries, err)
 	}
-	_ = os.ErrNotExist
 }
