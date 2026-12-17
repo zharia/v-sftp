@@ -1,6 +1,6 @@
 # Kubernetes deployment
 
-The supported starting point is a single-replica, non-root Deployment installed with Kustomize. It persists the Couchbase Lite filesystem database (including its blob store), the SQL account database and SSH host identity on one persistent volume. SFTP is exposed through a ClusterIP Service; the HTTP health listener remains internal to the Pod.
+The supported starting point is a single-replica, non-root Deployment installed with Kustomize. It persists one Couchbase Lite database containing accounts, filesystem metadata and blobs, together with the SSH host identity, on one persistent volume. SFTP is exposed through a ClusterIP Service; the HTTP health listener remains internal to the Pod.
 
 ## Build and publish
 
@@ -22,7 +22,7 @@ kubectl -n default rollout status deployment/v-sftp
 kubectl -n default get pods,svc,pvc -l app.kubernetes.io/name=v-sftp
 ```
 
-The ConfigMap configures SQLite at `/var/lib/v-sftp/sftp.db` for account/authentication records and Couchbase Lite at `/var/lib/v-sftp/storage` for filesystem documents and file blobs. Both, together with `/var/lib/v-sftp/host_key`, reside on the persistent volume. The Deployment uses `Recreate` and one replica; multiple processes must not share the database until cross-process writer fencing and recovery are proven.
+The ConfigMap configures Couchbase Lite at `/var/lib/v-sftp/storage` for account documents, filesystem metadata and file blobs. The database and `/var/lib/v-sftp/host_key` reside on the persistent volume. The Deployment uses `Recreate` and one replica; multiple processes must not share the database until cross-process writer fencing and recovery are proven.
 
 The included Service is ClusterIP and does not expose SFTP publicly. Configure a LoadBalancer Service, TCP-capable ingress controller or controlled external TCP mapping for client access. The health port 8081 is not exposed by a Service.
 
@@ -32,21 +32,10 @@ Repository CI includes a disposable kind cluster rehearsal in `.github/workflows
 
 Before production rollout, repeat the documented install on the target cluster and record its Kubernetes version, CSI/storage class, PVC binding and reclaim policy, node placement, network path, backup target, and restore result. Use an immutable image digest rather than `latest`.
 
-## PostgreSQL accounts
-
-The PostgreSQL overlay changes only the account/authentication database. Filesystem metadata and payloads remain in the Couchbase Lite database on the persistent volume. It does not install or manage PostgreSQL; provision a separately operated service with TLS verification, backups, monitoring and a least-privilege database role.
-
-```sh
-kubectl create secret generic v-sftp-secrets --from-literal=DB_DSN='postgres://USER:PASSWORD@HOST:5432/DB?sslmode=verify-full'
-kubectl apply -k deploy/kubernetes/overlays/postgresql
-```
-
-Avoid shell history exposure when handling credentials; use an external secret manager where available.
-
-## Probes and shutdown
+## Account migration\n\nFor an existing SQL-backed installation, run the packaged `v-sftp-migrate-accounts` utility against the legacy SQLite or PostgreSQL source while the daemon is stopped. Verify the account inventory with `v-sftp users list` before starting the upgraded service. The running daemon has no SQL account dependency.\n\n## Probes and shutdown
 
 - Startup and liveness use `/livez`, which does not depend on storage availability.
-- Readiness uses `/readyz`, which checks both SQL account storage and Couchbase Lite filesystem storage.
+- Readiness uses `/readyz`, which checks the unified Couchbase Lite database.
 - Kubelet probes use the Pod IP on port 8081; the ConfigMap sets `HEALTH_ADDR=0.0.0.0:8081`.
 - SIGTERM/SIGINT marks the Pod unready and stops new SSH accepts. Existing sessions receive a bounded drain window; forced termination can still interrupt in-flight transfers.
 
