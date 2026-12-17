@@ -28,7 +28,8 @@ RUN apt-get update \
     && mkdir -p /var/lib/v-sftp/logs /var/lib/v-sftp/storage \
     && chown -R 10001:10001 /var/lib/v-sftp
 WORKDIR /app
-COPY --from=build --chown=10001:10001 /out/v-sftp /usr/local/bin/v-sftp\nCOPY --from=build --chown=10001:10001 /out/v-sftp-migrate-accounts /usr/local/bin/v-sftp-migrate-accounts
+COPY --from=build --chown=10001:10001 /out/v-sftp /usr/local/bin/v-sftp
+COPY --from=build --chown=10001:10001 /out/v-sftp-migrate-accounts /usr/local/bin/v-sftp-migrate-accounts
 ENV LISTEN_ADDR=0.0.0.0:2022 \
     HEALTH_ADDR=0.0.0.0:8081 \
     HOST_KEY_PATH=/var/lib/v-sftp/host_key \
