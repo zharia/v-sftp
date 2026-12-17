@@ -888,11 +888,12 @@ func (f *Filesystem) List(ctx context.Context,name string)([]storage.Entry,error
 	var entries []storage.Entry
 	err:=f.engine.read(func()error{
 		dir,e:=f.resolve(name);if e!=nil{return e};if !dir.Directory{return errors.New("not a directory")}
-		children,e:=f.engine.db.ListChildren(f.account,dir.ID);if e!=nil{return e}
+		children,e:=f.engine.db.ListChildrenWithNodes(f.account,dir.ID);if e!=nil{return e}
 		seen:=make(map[string]struct{},len(children)+len(dir.Children))
 		entries=make([]storage.Entry,0,len(children)+len(dir.Children))
 		for _,child:=range children{
-			n,ok,e:=f.get(child.NodeID);if e!=nil{return e};if !ok{return fmt.Errorf("directory entry %q references a missing node",child.Name)}
+			if !f.validNodeDocumentID(child.NodeID){return fmt.Errorf("directory entry %q contains an invalid node ID",child.Name)}
+			n,e:=f.decodeNode(child.NodeID,child.Node);if e!=nil{return e}
 			seen[child.Name]=struct{}{};entries=append(entries,storage.Entry{Name:child.Name,Metadata:metadata(n)})
 		}
 		for child,id:=range dir.Children{
