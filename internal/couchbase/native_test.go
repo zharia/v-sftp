@@ -277,3 +277,60 @@ func TestDatabaseGetChildNodeJSON(t *testing.T) {
 		t.Fatalf("dangling entry: found=%t err=%v, want an error", found, err)
 	}
 }
+
+
+func TestDirectoryQueriesReuseBoundParametersAcrossParents(t *testing.T) {
+	db, err := Open(t.TempDir(), "directory-query-parameters")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+
+	fixtures := []struct {
+		account, parent, name, nodeID string
+	}{
+		{"account-a", "parent-a", "alpha", "node-a"},
+		{"account-b", "parent-b", "beta", "node-b"},
+	}
+	for _, fixture := range fixtures {
+		entryID := "entry-" + fixture.nodeID
+		entry, err := json.Marshal(map[string]string{
+			"type": "fsentry", "account": fixture.account,
+			"parentId": fixture.parent, "name": fixture.name, "nodeId": fixture.nodeID,
+		})
+		if err != nil { t.Fatal(err) }
+		if err := db.PutJSON(entryID, entry); err != nil { t.Fatal(err) }
+		node, err := json.Marshal(map[string]any{
+			"type": "fsnode", "account": fixture.account, "id": fixture.nodeID,
+			"name": fixture.name, "directory": false, "mode": 420,
+			"uid": 1000, "gid": 1000, "size": 7, "modTime": 1,
+			"accessTime": 1, "changeTime": 1, "revision": 1,
+		})
+		if err != nil { t.Fatal(err) }
+		if err := db.PutJSON(fixture.nodeID, node); err != nil { t.Fatal(err) }
+	}
+
+	// Alternate parameters on the same compiled query to prove bindings are
+	// replaced for each execution rather than leaking from the previous call.
+	for _, fixture := range fixtures {
+		entries, err := db.ListChildren(fixture.account, fixture.parent)
+		if err != nil { t.Fatalf("ListChildren(%q, %q): %v", fixture.account, fixture.parent, err) }
+		if len(entries) != 1 || entries[0].Name != fixture.name || entries[0].NodeID != fixture.nodeID {
+			t.Fatalf("ListChildren(%q, %q) = %#v", fixture.account, fixture.parent, entries)
+		}
+	}
+	entries, err := db.ListChildren(fixtures[0].account, fixtures[0].parent)
+	if err != nil || len(entries) != 1 || entries[0].Name != fixtures[0].name {
+		t.Fatalf("repeated ListChildren binding: entries=%#v err=%v", entries, err)
+	}
+
+	for _, fixture := range fixtures {
+		entries, err := db.ListChildrenWithNodes(fixture.account, fixture.parent)
+		if err != nil { t.Fatalf("ListChildrenWithNodes(%q, %q): %v", fixture.account, fixture.parent, err) }
+		if len(entries) != 1 || entries[0].Name != fixture.name || entries[0].NodeID != fixture.nodeID {
+			t.Fatalf("ListChildrenWithNodes(%q, %q) = %#v", fixture.account, fixture.parent, entries)
+		}
+		var node map[string]any
+		if err := json.Unmarshal(entries[0].Node, &node); err != nil || node["account"] != fixture.account {
+			t.Fatalf("node metadata for %q = %v, err=%v", fixture.nodeID, node, err)
+		}
+	}
+}
