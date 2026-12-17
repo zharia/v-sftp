@@ -296,6 +296,17 @@ func (w *BlobWriter) FinishObject() (*Blob, error) {
     return &Blob{handle:blob}, nil
 }
 
+func (blob *Blob) Retain() (*Blob, error) {
+    if blob == nil || blob.handle == nil {
+        return nil, errors.New("Couchbase Lite blob is closed")
+    }
+    handle := C.vs_cbl_blob_retain(blob.handle)
+    if handle == nil {
+        return nil, errors.New("could not retain Couchbase Lite blob")
+    }
+    return &Blob{handle:handle}, nil
+}
+
 func (blob *Blob) Close() {
     if blob == nil || blob.handle == nil { return }
     C.vs_cbl_blob_release(blob.handle)
