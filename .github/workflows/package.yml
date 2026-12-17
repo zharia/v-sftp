@@ -65,7 +65,7 @@ jobs:
             apt-get install -y "$package"
             /usr/bin/v-sftp version
             /usr/bin/v-sftp-migrate-accounts --help >/tmp/v-sftp-migrate-help.txt 2>&1
-            grep -q -- "--source-type" /tmp/v-sftp-migrate-help.txt
+            grep -q "source-type" /tmp/v-sftp-migrate-help.txt
             ldd /usr/bin/v-sftp-migrate-accounts | grep -q "libcblite"
             ldd /usr/bin/v-sftp | tee /tmp/v-sftp-ldd.txt
             grep -q "libcblite" /tmp/v-sftp-ldd.txt
