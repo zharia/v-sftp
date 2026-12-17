@@ -40,6 +40,19 @@ func TestFilesystemListPaginationBoundaries(t *testing.T) {
 			if len(entries) != count {
 				t.Fatalf("listed %d entries, want %d", len(entries), count)
 			}
+			seen := make(map[string]struct{}, count)
+			for _, entry := range entries {
+				if _, duplicate := seen[entry.Name]; duplicate {
+					t.Fatalf("directory listing repeated entry %q", entry.Name)
+				}
+				seen[entry.Name] = struct{}{}
+			}
+			for i := 0; i < count; i++ {
+				name := fmt.Sprintf("entry-%06d", i)
+				if _, ok := seen[name]; !ok {
+					t.Errorf("directory listing omitted entry %q", name)
+				}
+			}
 		})
 	}
 }
