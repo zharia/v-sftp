@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,8 +38,9 @@ type Account struct {
 }
 
 type accountSequence struct {
-	Type   string `json:"type"`
-	NextID int    `json:"nextId"`
+	Type       string `json:"type"`
+	NextID     int    `json:"nextId"`
+	AccountIDs []int  `json:"accountIds"`
 }
 
 type accountUsernameIndex struct {
@@ -81,7 +83,7 @@ func (s *AccountStore) readSequence() (accountSequence, error) {
 		return accountSequence{}, err
 	}
 	if !exists {
-		return accountSequence{Type: "account-sequence"}, nil
+		return accountSequence{Type: "account-sequence", AccountIDs: []int{}}, nil
 	}
 	var sequence accountSequence
 	if err := json.Unmarshal(body, &sequence); err != nil {
@@ -89,6 +91,16 @@ func (s *AccountStore) readSequence() (accountSequence, error) {
 	}
 	if sequence.Type != "account-sequence" || sequence.NextID < 0 {
 		return accountSequence{}, errors.New("account sequence document is invalid")
+	}
+	previousID := 0
+	for _, id := range sequence.AccountIDs {
+		if id <= previousID || id > sequence.NextID {
+			return accountSequence{}, errors.New("account sequence ID index is invalid")
+		}
+		previousID = id
+	}
+	if sequence.NextID > 0 && len(sequence.AccountIDs) == 0 {
+		return accountSequence{}, errors.New("account sequence is missing its account ID index")
 	}
 	return sequence, nil
 }
@@ -160,7 +172,7 @@ func (s *AccountStore) List(ctx context.Context) ([]Account, error) {
 		if err != nil {
 			return err
 		}
-		for id := 1; id <= sequence.NextID; id++ {
+		for _, id := range sequence.AccountIDs {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -168,9 +180,10 @@ func (s *AccountStore) List(ctx context.Context) ([]Account, error) {
 			if err != nil {
 				return err
 			}
-			if exists {
-				accounts = append(accounts, *account)
+			if !exists {
+				return fmt.Errorf("account ID index references missing account %d", id)
 			}
+			accounts = append(accounts, *account)
 		}
 		return nil
 	})
@@ -190,15 +203,7 @@ func (s *AccountStore) Count(ctx context.Context) (int, error) {
 		if err != nil {
 			return err
 		}
-		for id := 1; id <= sequence.NextID; id++ {
-			_, exists, err := s.getByID(id)
-			if err != nil {
-				return err
-			}
-			if exists {
-				count++
-			}
-		}
+		count = len(sequence.AccountIDs)
 		return nil
 	})
 	return count, err
@@ -332,6 +337,7 @@ func (s *AccountStore) create(ctx context.Context, account Account) (int, error)
 			return err
 		}
 		sequence.NextID = id
+		sequence.AccountIDs = append(sequence.AccountIDs, id)
 		body, err := json.Marshal(sequence)
 		if err != nil {
 			return err
@@ -368,49 +374,50 @@ func (s *AccountStore) Import(ctx context.Context, account Account) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if existing, exists, err := s.getByID(account.ID); err != nil {
-			return err
-		} else if exists {
-			if accountsEqual(*existing, account) {
-				return nil
-			}
-			return fmt.Errorf("account ID %d already exists with different data", account.ID)
-		}
-		if body, exists, err := s.engine.db.GetJSON(accountUsernameDocumentID(account.Username)); err != nil {
-			return err
-		} else if exists {
-			var index accountUsernameIndex
-			if err := json.Unmarshal(body, &index); err != nil {
-				return err
-			}
-			if index.UserID != account.ID {
-				return fmt.Errorf("username %q already belongs to account %d", account.Username, index.UserID)
-			}
-		}
-		if err := s.putAccount(&account); err != nil {
-			return err
-		}
-		index, err := json.Marshal(accountUsernameIndex{Type: "account-username", UserID: account.ID})
-		if err != nil {
-			return err
-		}
-		if err := s.engine.db.PutJSON(accountUsernameDocumentID(account.Username), index); err != nil {
-			return err
-		}
 		sequence, err := s.readSequence()
 		if err != nil {
 			return err
 		}
-		if account.ID > sequence.NextID {
-			sequence.NextID = account.ID
+		if existing, exists, err := s.getByID(account.ID); err != nil {
+			return err
+		} else if exists && !accountsEqual(*existing, account) {
+			return fmt.Errorf("account ID %d already exists with different data", account.ID)
 		}
-		body, err := json.Marshal(sequence)
+		indexBody, indexExists, err := s.engine.db.GetJSON(accountUsernameDocumentID(account.Username))
 		if err != nil {
 			return err
 		}
-		return s.engine.db.PutJSON(accountSequenceDocumentID, body)
+		if indexExists {
+			var index accountUsernameIndex
+			if err := json.Unmarshal(indexBody, &index); err != nil {
+				return fmt.Errorf("decode account username index: %w", err)
+			}
+			if index.Type != "account-username" || index.UserID != account.ID {
+				return fmt.Errorf("username %q already belongs to another account", account.Username)
+			}
+		}
+		if _, exists, err := s.getByID(account.ID); err != nil {
+			return err
+		} else if !exists {
+			if err := s.putAccount(&account); err != nil {
+				return err
+			}
+		}
+		if !indexExists {
+			index, err := json.Marshal(accountUsernameIndex{Type: "account-username", UserID: account.ID})
+			if err != nil {
+				return err
+			}
+			if err := s.engine.db.PutJSON(accountUsernameDocumentID(account.Username), index); err != nil {
+				return err
+			}
+		}
+		if addAccountID(&sequence, account.ID) {
+			return s.putSequence(sequence)
+		}
+		return nil
 	})
-}
+}}
 
 func (s *AccountStore) putAccount(account *Account) error {
 	account.Type = "account"
@@ -419,6 +426,28 @@ func (s *AccountStore) putAccount(account *Account) error {
 		return err
 	}
 	return s.engine.db.PutJSON(accountDocumentID(account.ID), body)
+}
+
+func addAccountID(sequence *accountSequence, id int) bool {
+	index := sort.SearchInts(sequence.AccountIDs, id)
+	if index < len(sequence.AccountIDs) && sequence.AccountIDs[index] == id {
+		return false
+	}
+	sequence.AccountIDs = append(sequence.AccountIDs, 0)
+	copy(sequence.AccountIDs[index+1:], sequence.AccountIDs[index:])
+	sequence.AccountIDs[index] = id
+	if id > sequence.NextID {
+		sequence.NextID = id
+	}
+	return true
+}
+
+func (s *AccountStore) putSequence(sequence accountSequence) error {
+	body, err := json.Marshal(sequence)
+	if err != nil {
+		return err
+	}
+	return s.engine.db.PutJSON(accountSequenceDocumentID, body)
 }
 
 func accountsEqual(a, b Account) bool {
