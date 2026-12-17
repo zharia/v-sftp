@@ -40,7 +40,8 @@ Errors contain a stable `code`, human-readable `message`, and `retryable` flag. 
 
 | Operation | Payload | Result |
 |---|---|---|
-| `users.list` | none | Credential-free user summaries |\n| `storage.inspect` | none | Storage backend, database health, root availability, and supported integrity/usage metrics |
+| `users.list` | none | Credential-free user summaries |
+| `storage.inspect` | none | Storage backend, database health, root availability, and supported integrity/usage metrics |
 | `users.set_disabled` | `{id, disabled}` | Account status changed |
 | `users.set_permissions` | `{id, permissions}` | Permission bitmask replaced |
 | `users.create_public_key` | username, display_name, group_name, public_key, permissions | New account ID |
@@ -58,4 +59,6 @@ Every successful mutation emits an audit event containing the kernel-derived pee
 
 ## Compatibility
 
-Storage inspection is read-only. It does not reclaim staging data, expire leases, delete files, or repair the database. Fields for database-backed virtual-file and payload metrics are explicitly marked unavailable for filesystem storage; PostgreSQL reports connection health rather than claiming a SQLite-style physical integrity check.\n\nThe previous unversioned `snapshot` and `logs` requests remain supported for the existing CLI telemetry and TUI refresh path. New management clients must use schema version 1.
+Storage inspection is read-only. It does not reclaim staging data, expire leases, delete files, or repair the database. Fields for virtual-file and payload metrics are explicitly marked unavailable where the storage engine does not expose them; Couchbase Lite account and filesystem documents share one embedded database and health check.
+
+The previous unversioned `snapshot` and `logs` requests remain supported for the existing CLI telemetry and TUI refresh path. New management clients must use schema version 1.
