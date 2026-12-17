@@ -802,3 +802,40 @@ The Full Sync Couchbase write medians in this run were approximately 638.021 µs
 After the successful 5,000-entry measurement, inspection of the adapter identified repeated formatting of the same parent inode identifier for every returned child, plus avoidable result-slice growth. Commit `cf4315b6fb31da990b1b38e1c4b2957c508d8d95` caches the parent ID once per `List` call and reserves the result slice from the first returned page. Entry IDs, names, metadata values, pagination and the public storage contract are unchanged.
 
 This is a deliberately small allocation optimisation. Its effect is not yet qualified; the storage benchmark rerun and full acceptance matrix for this commit are pending. Retain the prior 5,000-entry result (4.898 ms, 4,673,936 B/op, 4,949 allocs/op) as the baseline until the new artifacts are inspected.
+
+## 27. Directory-list allocation optimisation result (18 December 2026)
+
+The allocation optimisation in `cf4315b6fb31da990b1b38e1c4b2957c508d8d95` has now passed the complete acceptance matrix and the refreshed storage benchmark workflow:
+
+- [Storage backend benchmarks run 50184582421](https://github.com/zharia/v-sftp/actions/runs/50184582421) — **passed**, all four benchmark jobs.
+- [Core CI run 50184582450](https://github.com/zharia/v-sftp/actions/runs/50184582450) — **passed**.
+- [Integration run 50184582331](https://github.com/zharia/v-sftp/actions/runs/50184582331) — **passed**.
+- [FUSE acceptance run 50184582364](https://github.com/zharia/v-sftp/actions/runs/50184582364) — **passed**.
+- [End-to-end acceptance run 50184582513](https://github.com/zharia/v-sftp/actions/runs/50184582513) — **passed**.
+- [Container acceptance run 50184582464](https://github.com/zharia/v-sftp/actions/runs/50184582464) — **passed**.
+- [Kubernetes validation run 50184582458](https://github.com/zharia/v-sftp/actions/runs/50184582458) — **passed**.
+- [Live Kubernetes deployment and backup/restore run 50184582462](https://github.com/zharia/v-sftp/actions/runs/50184582462) — **passed**.
+
+### Directory-list benchmark observations
+
+Artifact `compactfs-directory-benchmarks-cf4315b6fb31da990b1b38e1c4b2957c508d8d95` reports:
+
+| Entries | Sample latency | Bytes/op | Allocs/op |
+| ---: | ---: | ---: | ---: |
+| 256 | 96.384 µs | 99,147 | 169 |
+| 256 | 95.870 µs | 99,148 | 169 |
+| 256 | 94.284 µs | 99,149 | 169 |
+| 5,000 | 4.869 ms | 4,527,158 | 4,942 |
+
+For 256 entries, the three-sample median is 95.870 µs, 99,148 B/op and 169 allocs/op. Against the prior 112.898 µs, 147,870 B/op and 177 allocs/op baseline, this is approximately 15.1% lower latency, 32.9% fewer allocated bytes and 4.5% fewer allocations.
+
+The 5,000-entry result is one reported calibrated benchmark aggregate, not three independent samples. Relative to the earlier three-sample median of 4.898 ms, 4,673,936 B/op and 4,949 allocs/op, it indicates approximately 0.6% lower latency, 3.1% fewer allocated bytes and 0.1% fewer allocations. Treat this as directional evidence only; it does not establish a statistically robust improvement at 5,000 entries. The benchmark runner reports AMD EPYC 9V74 for this artifact; comparisons should remain within this benchmark context and be repeated before stronger claims.
+
+The optimisation is therefore useful at the 256-entry case, while its benefit at 5,000 entries is modest. The dominant per-entry metadata/result allocation cost remains. The next investigation should profile allocations within the timed `Filesystem.List` path and distinguish CompactFS page materialisation from V-SFTP metadata conversion and result construction. Avoid broad changes until that attribution is available.
+
+### Updated disposition
+
+The code change is accepted as a semantics-preserving optimisation: all eight functional, protocol, deployment and benchmark workflows passed. It does not resolve the larger namespace-residency concern: the prior 100,000-entry `Engine.Open` result remains approximately 242.69 MB of Go heap allocation, and process RSS remains unmeasured.
+
+Couchbase Lite with Full Sync remains the production backend. CompactFS remains experimental pending durability-equivalent testing, crash/power-loss qualification, process RSS and large-namespace scaling, dependency/security review, and paired end-to-end benchmarks using identical acknowledgement durability boundaries.
+
