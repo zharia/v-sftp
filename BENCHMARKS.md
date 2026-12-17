@@ -149,3 +149,96 @@ The optional `bench/lwext4-ramfs` harness measures upstream lwext4 operating on 
 
 
 The next paired run is being triggered after removing the redundant SFTP `Stat` preflight from writer opens. The new Full Sync isolation step also measures 4 KiB and 64 KiB uploads with Full Sync disabled diagnostically, allowing per-file durability cost to be estimated without changing the supported runtime policy.
+
+
+## 20. Current storage-adapter benchmark and acceptance results
+
+The latest paired benchmark completed on 2026-12-17 in [SFTP performance benchmark batch #50032500831](https://github.com/zharia/v-sftp/actions/runs/50032500831), commit `6dff6a998ddd3376f31ba73b71986a06f306af0f` on `workstream/storage-adapter`.
+
+- Runner: GitHub-hosted Ubuntu 24.04, Intel Xeon 6975P-C virtual machine, 4 vCPU, 15 GiB RAM.
+- Runtime: Go 1.25.0; Couchbase Lite C 4.1.3.
+- Method: paired v-sftp/Couchbase Lite and OpenSSH/internal-sftp runs on the same runner over loopback TCP; three benchmark samples at CPU settings 1 and 2. The concurrency case uses eight and sixteen clients respectively.
+- Raw evidence: [artifact `sftp-benchmarks-6dff6a998ddd3376f31ba73b71986a06f306af0f`](https://github.com/zharia/v-sftp/actions/runs/50032500831) (artifact ID 17104619268; expires 2027-03-17).
+
+### 20.1 Paired transfer throughput
+
+Median throughput in MB/s; values are CPU=1 / CPU=2.
+
+| Workload | v-sftp | OpenSSH |
+|---|---:|---:|
+| Upload 4 KiB | 5.74 / 5.54 | 19.34 / 17.91 |
+| Upload 64 KiB | 70.96 / 68.39 | 217.09 / 164.13 |
+| Upload 1 MiB | 201.07 / 189.92 | 340.89 / 257.16 |
+| Upload 16 MiB | 220.79 / 205.78 | 332.11 / 268.53 |
+| Download 4 KiB | 12.10 / 11.13 | 16.36 / 16.38 |
+| Download 64 KiB | 150.29 / 136.80 | 203.49 / 172.13 |
+| Download 1 MiB | 493.88 / 490.93 | 594.81 / 581.49 |
+| Download 16 MiB | 841.61 / 945.30 | 907.57 / 1,107.03 |
+
+Large sequential downloads are now comparatively close to OpenSSH on this runner (approximately 7% lower at CPU=1 for 16 MiB; CPU=2 favours OpenSSH by approximately 15%). Upload throughput remains behind OpenSSH at every measured payload size, with the largest relative deficit on small files. This is an observed result for this runner and harness, not a production capacity guarantee.
+
+### 20.2 Metadata, mutation and concurrency
+
+Median operation latency in milliseconds; CPU=1 / CPU=2. Concurrent upload throughput is MB/s.
+
+| Workload | v-sftp | OpenSSH |
+|---|---:|---:|
+| Metadata lifecycle | 1.688 / 1.768 | 0.338 / 0.328 |
+| Random-offset overwrite | 1.245 / 1.287 | 0.171 / 0.169 |
+| Append | 0.758 / 0.798 | 0.181 / 0.164 |
+| Concurrent upload, 8 / 16 clients | 72.05 / 211.44 | 556.87 / 455.20 |
+
+Metadata lifecycle remains about 5.0–5.4 times slower than OpenSSH. Random-offset overwrite is about 7.3–7.6 times slower, and append about 4.2–4.9 times slower. Concurrent-upload results are materially variable across CPU settings and sample runs; retain the raw samples when evaluating changes rather than treating one median as a stable capacity figure.
+
+### 20.3 Full Sync isolation
+
+The primary paired benchmark retains the supported Full Sync durability policy. A separate disposable-database diagnostic measured selected workloads with Full Sync disabled:
+
+| Workload | Full Sync enabled (CPU=1 / CPU=2) | Full Sync disabled (CPU=1 / CPU=2) |
+|---|---:|---:|
+| Upload 4 KiB (MB/s) | 5.74 / 5.54 | 6.66 / 7.52 |
+| Upload 64 KiB (MB/s) | 70.96 / 68.39 | 91.25 / 86.44 |
+| Metadata lifecycle (ms) | 1.688 / 1.768 | 1.278 / 1.317 |
+| Random-offset overwrite (ms) | 1.245 / 1.287 | 1.062 / 1.092 |
+| Append (ms) | 0.758 / 0.798 | 0.572 / 0.600 |
+| Concurrent upload (MB/s) | 72.05 / 211.44 | 74.71 / 223.10 |
+
+Full Sync has a measurable effect on small durable operations, but disabling it barely changes concurrent-upload throughput. The diagnostic does not establish an equivalent crash/power-loss durability contract. Full Sync remains enabled in supported runtime configuration; these no-Full-Sync figures are diagnostic only.
+
+### 20.4 Combined native entry lookup microbenchmark
+
+The Couchbase Lite microbenchmark isolates the newly combined entry/node lookup from the rest of the SFTP stack:
+
+| Implementation | Median latency | Allocations |
+|---|---:|---:|
+| Two CGo calls | approximately 6.03 µs | 2,144 B/op; 8 allocs/op |
+| Combined CGo call | approximately 5.73 µs | 1,120 B/op; 6 allocs/op |
+
+This is approximately a 5% latency reduction and a 48% reduction in measured allocation bytes for this isolated lookup. It is not evidence of a 5% end-to-end SFTP improvement: the operation is a small component of a larger path, and the benchmark does not isolate a full production workload A/B.
+
+### 20.5 Current profiles and interpretation
+
+The short concurrent server CPU profile attributed 53.2% of sampled CPU to `runtime.cgocall` and 12.8% to `Syscall6`. The concurrent server allocation profile attributed 68.5% of sampled allocation space to SSH transport packet reads, 9.7% to the SFTP allocator and 7.0% to the storage chunk-buffer pool. These are short diagnostic captures (approximately 0.5 seconds for the CPU profile), not stable production-wide attribution.
+
+The evidence suggests two distinct optimisation domains:
+
+1. **Native storage boundary:** CGo crossings and Couchbase Lite document/blob operations remain visible in CPU profiles. The combined lookup reduces allocations in its isolated benchmark, but further consolidation must be justified by end-to-end paired results and must preserve transaction, revision and cache-invalidation semantics.
+2. **SSH/SFTP transport:** the SSH transport packet reader dominates the captured concurrent allocation profile. Storage-only allocation changes cannot eliminate this transport cost. Any transport optimisation must retain protocol interoperability and security properties.
+
+The benchmark also confirms that the Full Sync durability cost is not the principal explanation for the concurrent-upload gap. Do not weaken the durability policy to improve a benchmark number.
+
+### 20.6 Acceptance matrix for the benchmark commit
+
+All nine current push-triggered workflows completed successfully on commit `6dff6a998ddd3376f31ba73b71986a06f306af0f`:
+
+- [Core CI #50032500890](https://github.com/zharia/v-sftp/actions/runs/50032500890): Couchbase Lite filesystem/account/import unit tests, storage race check, vet, package compilation and benchmark-harness compilation.
+- [Integration tests #50032500868](https://github.com/zharia/v-sftp/actions/runs/50032500868): Couchbase Lite storage contract/recovery and SFTP protocol/disconnect integration.
+- [End-to-end acceptance #50032500860](https://github.com/zharia/v-sftp/actions/runs/50032500860): real OpenSSH SFTP client interoperability.
+- [Container deployment acceptance #50032500852](https://github.com/zharia/v-sftp/actions/runs/50032500852): hardened non-root container and persistent-state restart.
+- [Kubernetes deployment validation #50032500797](https://github.com/zharia/v-sftp/actions/runs/50032500797): rendered manifest schema validation and OCI image build.
+- [Kubernetes live deployment and backup/restore acceptance #50032501052](https://github.com/zharia/v-sftp/actions/runs/50032501052): disposable cluster deployment, SFTP exercise, cold backup and PVC restore.
+- [Kernel-mounted FUSE acceptance #50032501054](https://github.com/zharia/v-sftp/actions/runs/50032501054): actual kernel-mounted filesystem operations.
+- [SFTP performance benchmark batch #50032500831](https://github.com/zharia/v-sftp/actions/runs/50032500831): paired OpenSSH comparison, Full Sync diagnostics, storage microbenchmarks and CPU/allocation profiles.
+- [Package validation #50032500829](https://github.com/zharia/v-sftp/actions/runs/50032500829): packaging scripts, manual pages, release snapshot and clean Debian Bookworm package installation.
+
+This is repository-hosted CI evidence. It does not replace production-host acceptance, production storage/CSI restore testing, capacity testing or a sustained soak test.
