@@ -9,8 +9,6 @@ Type=simple
 User=v-sftp
 Group=v-sftp
 EnvironmentFile=-/etc/v-sftp/v-sftp.env
-Environment=DB_TYPE=sqlite
-Environment=DB_DSN=/var/lib/v-sftp/sftp.db
 Environment=LISTEN_ADDR=0.0.0.0:2022
 Environment=HEALTH_ADDR=127.0.0.1:8081
 Environment=HOST_KEY_PATH=/var/lib/v-sftp/host_key
