@@ -18,3 +18,4 @@ Benchmark after SFTP allocator, read-path and commit-lock changes: 2026-12-17.
 Capture commit coordinator batch statistics by SFTP benchmark case: 2026-12-17.
 Tune concurrent writer commit coalescing window to 4 ms; validate throughput, latency and batch sizes: 2026-12-17.
 Revert 4 ms commit window after paired benchmark showed no batch-size or throughput gain; validate baseline: 2026-12-17.
+Correct concurrent benchmark parallelism: 8/16 SFTP clients with -cpu=1,2; measure actual batching and contention: 2026-12-17.
