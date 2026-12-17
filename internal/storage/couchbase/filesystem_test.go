@@ -1359,3 +1359,23 @@ func TestBeginWriteRequireExistingAndAtomicExclusiveSemantics(t *testing.T) {
 		t.Fatalf("exclusive create on existing path returned %v, want os.ErrExist", err)
 	}
 }
+
+
+func TestResolveRejectsCrossAccountNodeDocumentReference(t *testing.T) {
+	engine, err := Open(t.TempDir(), "cross-account-entry-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	fs := engine.ForUser(77)
+	ctx := context.Background()
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	if err := engine.db.PutJSON("node::88::foreign", []byte(`{"type":"fsnode","account":"88","id":"foreign"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.db.PutJSON(fs.entryDocID(fs.rootID(), "escape"), []byte(`{"type":"fsentry","nodeId":"node::88::foreign"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.Stat(ctx, "escape"); err == nil {
+		t.Fatal("cross-account directory entry resolved successfully")
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
+	cblnative "codelabs.co.zm/v-sftp/internal/couchbase"
 	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 )
 
@@ -89,4 +90,27 @@ func BenchmarkStorage(b *testing.B) {
 			if err:=s.fs.Remove(context.Background(),name+"-renamed",false);err!=nil{b.Fatal(err)}
 		}
 	})
+	b.Run("couchbase/entry-node-lookup",func(b *testing.B){
+		db,err:=cblnative.Open(b.TempDir(),"entry-node-lookup")
+		if err!=nil{b.Fatal(err)}
+		b.Cleanup(func(){_ = db.Close()})
+		entryDocID:="entry::1::root::lookup"
+		nodeDocID:="node::1::lookup"
+		if err:=db.PutJSON(nodeDocID,[]byte(`{"type":"fsnode","account":"1","id":"lookup"}`));err!=nil{b.Fatal(err)}
+		if err:=db.PutJSON(entryDocID,[]byte(fmt.Sprintf(`{"type":"fsentry","nodeId":%q}`,nodeDocID)));err!=nil{b.Fatal(err)}
+		b.Run("two-cgo-calls",func(b *testing.B){
+			b.ReportAllocs();b.ResetTimer()
+			for i:=0;i<b.N;i++{
+				id,found,err:=db.GetEntryID(entryDocID);if err!=nil||!found{b.Fatalf("entry lookup: found=%t err=%v",found,err)}
+				body,found,err:=db.GetJSON(id);if err!=nil||!found||len(body)==0{b.Fatalf("node lookup: found=%t err=%v",found,err)}
+			}
+		})
+		b.Run("combined-cgo-call",func(b *testing.B){
+			b.ReportAllocs();b.ResetTimer()
+			for i:=0;i<b.N;i++{
+				id,body,found,err:=db.GetEntryNodeJSON(entryDocID);if err!=nil||!found||id!=nodeDocID||len(body)==0{b.Fatalf("combined entry/node lookup: id=%q found=%t err=%v",id,found,err)}
+			}
+		})
+	})
+
 }
