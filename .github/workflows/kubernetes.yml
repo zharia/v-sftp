@@ -3,8 +3,16 @@ name: Kubernetes deployment validation
 on:
   push:
     branches: [main, development, workstream/storage-adapter]
-    paths-ignore:
-      - "benchmarks/trigger.txt"
+    paths:
+      - "deploy/kubernetes/**"
+      - "cmd/**"
+      - "internal/**"
+      - "*.go"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/kubernetes.yml"
+      - ".github/actions/**"
+
   workflow_dispatch: {}
 
 permissions:
