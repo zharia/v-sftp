@@ -19,11 +19,7 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	hostKey := []byte("test-ssh-host-private-key")
-	accountDB := []byte("test-sql-account-database")
 	if err := os.WriteFile(filepath.Join(dataDir, "host_key"), hostKey, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dataDir, "sftp.db"), accountDB, 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -32,6 +28,9 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
+	accounts := engine.Accounts()
+	accountID, err := accounts.CreatePassword(ctx, "backup-user", "Backup User", "ops", "correct horse battery staple", 3)
+	if err != nil { t.Fatal(err) }
 	fs := engine.ForUser(73)
 	if err := fs.EnsureRoot(ctx); err != nil {
 		t.Fatal(err)
@@ -110,6 +109,7 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if err := engine.Accounts().SetDisabled(ctx, accountID, true); err != nil { t.Fatal(err) }
 	if err := engine.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -141,15 +141,14 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(dataDir, "host_key")); err != nil || !bytes.Equal(got, hostKey) {
 		t.Fatalf("restored host key=%q err=%v", got, err)
 	}
-	if got, err := os.ReadFile(filepath.Join(dataDir, "sftp.db")); err != nil || !bytes.Equal(got, accountDB) {
-		t.Fatalf("restored account database=%q err=%v", got, err)
-	}
-
 	engine, err = Open(storageDir, "backup-restore-test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer engine.Close()
+	account, err := engine.Accounts().GetByUsername(ctx, "backup-user")
+	if err != nil { t.Fatalf("restored account document: %v", err) }
+	if account.ID != accountID || account.Disabled { t.Fatalf("account state was not rewound with database backup: %#v", account) }
 	reader, err := engine.ForUser(73).Read(ctx, "recovery/record.bin")
 	if err != nil {
 		t.Fatal(err)
