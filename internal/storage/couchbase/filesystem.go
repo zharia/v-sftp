@@ -327,9 +327,9 @@ func(e *Engine) runWriterCommitter(){
 }
 
 func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
-	// Blob creation is independent of document publication. Prepare each
-	// writer's dirty extents concurrently on its exclusively leased CBL handle,
-	// then publish all resulting references in one atomic commitDB transaction.
+	// CBLBlob objects are database-instance-bound. Prepare blobs on commitDB
+	// itself so they can be attached directly to file documents in the same
+	// atomic transaction. The per-writer validation remains parallel.
 	prepareErrors:=make([]error,len(batch))
 	var prepareWG sync.WaitGroup
 	for i,request:=range batch{
@@ -350,8 +350,22 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 		return
 	}
 
-	// commitDB is a separate CBLDatabase instance. dbWriteMu serializes
-	// publication transactions; blob streams above are already finished.
+	// Prepare each file's dirty extents on the same CBLDatabase instance
+	// that will save its document. A CBLBlob created by another handle cannot
+	// be attached here ("Saving blob to wrong database").
+	ready:=make([]*writerCommitRequest,0,len(prepared))
+	for _,request:=range prepared{
+		w:=request.writer
+		if !w.commitPrepared{
+			if err:=w.flushDirtyChunksWithDB(e.commitDB,true);err!=nil{request.result<-err;continue}
+			w.commitPrepared=true
+		}
+		ready=append(ready,request)
+	}
+	prepared=ready
+	if len(prepared)==0{return}
+
+	// dbWriteMu serializes the atomic namespace publication transaction.
 	e.mu.Lock()
 	if len(prepared)>e.maxCommitBatchSize{e.maxCommitBatchSize=len(prepared)}
 	e.commitBatchCount++
@@ -1161,9 +1175,8 @@ func(w *Writer) prepareCommit()error{
 	}
 	// This only writes content-addressed blobs; no namespace document is
 	// visible until publishInTransaction commits the references.
-	if w.commitPrepared{return nil}
-	if err:=w.flushDirtyChunksWithDB(w.db,true);err!=nil{return err}
-	w.commitPrepared=true
+	// Blob preparation is deferred to the commit coordinator, which owns
+	// the database handle that will publish the resulting blob references.
 	return nil
 }
 
