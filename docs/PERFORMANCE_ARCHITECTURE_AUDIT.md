@@ -570,7 +570,7 @@ A focused unit test verifies sorted chunk ordering and selection of the next chu
 
 An integration audit found direct reads and mutations of Engine.writers in recovery, remove and rename paths that were not consistently protected by Engine.mu. Writer registration, shutdown snapshots and writer release already used that mutex, so the unguarded paths could race with writer close/release under concurrent SFTP sessions.
 
-The registry reads in recovery/remove now use a mutex-protected helper. Rename holds the registry mutex while it checks/moves the writer key and updates the writer path, and while it updates a writer's path after a committed rename. A concurrent recovery/writer-close regression test exercises the previously exposed lifecycle boundary. The core race detector is the acceptance gate for this change.
+The registry reads in recovery/remove and the registry mutations in rename execute inside Engine.transact, which already holds Engine.mu for the full database transaction. They therefore access the map under that existing lock; they must not reacquire Engine.mu. An initial attempt to add nested locking caused a reproducible deadlock in Rename and was removed after CI exposed it. Writer registration and release outside transactions continue to acquire Engine.mu. A concurrent recovery/writer-close regression test exercises the lifecycle boundary. The core race detector remains the acceptance gate.
 
 ### 18.3 SSH packet allocation finding
 
@@ -585,3 +585,8 @@ The SFTP server already enables sftp.WithRSAllocator(). That allocator reuses SF
 - Engine.Close does not maintain an explicit registry of outstanding committed readers. SFTP request teardown normally closes handles, but shutdown with leaked/outstanding readers deserves a dedicated lifecycle test before changing ownership or close semantics.
 - The native directory query currently interpolates account and parent identifiers into its query string. Those values are internally generated (numeric account IDs and generated node IDs), but parameter binding would be a stronger invariant if supported by the pinned Couchbase Lite C API.
 - Full Sync remains enabled in production. No optimisation in this audit changes that durability setting.
+
+
+### 18.5 CI-discovered lock-order correction (2026-12-17)
+
+The first registry-synchronisation implementation incorrectly reacquired Engine.mu from inside Engine.transact callbacks. Engine.transact already owns Engine.mu across its callback, so Rename deadlocked immediately; recovery and remove had the same latent problem through the helper. CI caught this as a timeout in TestOpenWriterFollowsRename and in the SFTP rename/disconnect integration path. The nested lock/helper was removed. Registry accesses inside transaction callbacks now rely on the transaction's existing Engine.mu ownership; registration/release outside transactions retain their explicit locking. The fix is being rerun through the full acceptance matrix and race detector before it is considered complete.
