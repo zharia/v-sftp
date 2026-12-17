@@ -125,11 +125,15 @@ func (h *SftpHandler) openWriter(r *sftp.Request, flags sftp.FileOpenFlags) (sto
 	fs, err := h.filesystem(); if err != nil { return nil, err }
 	name, err := virtualPath(r.Filepath); if err != nil { return nil, err }
 	if name == "." { return nil, os.ErrInvalid }
+	_, statErr := fs.Stat(context.Background(), name)
+	exists := statErr == nil
+	if statErr != nil && !errors.Is(statErr, os.ErrNotExist) { return nil, statErr }
+	if flags.Excl && flags.Creat && exists { return nil, os.ErrExist }
+	if !exists && !flags.Creat { return nil, os.ErrNotExist }
 	writer, err := fs.BeginWrite(context.Background(), name, storage.WriteOptions{
 		Mode: 0666,
-		PreserveExisting: !flags.Trunc,
+		PreserveExisting: exists && !flags.Trunc,
 		Exclusive: flags.Creat && flags.Excl,
-		RequireExisting: !flags.Creat,
 		Append: flags.Append,
 	})
 	if err != nil { return nil, err }

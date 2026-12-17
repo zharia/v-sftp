@@ -38,13 +38,11 @@ type Entry struct {
 }
 
 // WriteOptions expresses filesystem intent. Exclusive is an atomic namespace
-// reservation, not a check-then-create performed by the caller. RequireExisting
-// rejects a missing path, allowing protocol adapters to avoid a racy Stat preflight.
+// reservation, not a check-then-create performed by the caller.
 type WriteOptions struct {
 	Mode             os.FileMode
 	PreserveExisting bool
 	Exclusive        bool
-	RequireExisting  bool
 	Append           bool
 }
 

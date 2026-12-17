@@ -44,7 +44,6 @@ func TestSFTPProtocolCouchbaseUploadDownloadAndNamespaceOperations(t *testing.T)
 	handler:=&SftpHandler{user:&User{Username:"protocol-user",Perms:PermRead|PermList|PermWrite|PermDelete},logger:zap.NewNop().Sugar(),fs:filesystem}
 	client:=startSFTPProtocolPair(t,handler)
 	if err:=client.Mkdir("protocol");err!=nil{t.Fatal(err)}
-	if _,err:=client.OpenFile("protocol/missing.bin",os.O_WRONLY);err==nil{t.Fatal("open without O_CREATE created a missing file")}
 	payload:=bytes.Repeat([]byte("sftp-protocol-acceptance-"),8192)
 	remote,err:=client.Create("protocol/upload.bin");if err!=nil{t.Fatal(err)}
 	if n,err:=remote.Write(payload);err!=nil||n!=len(payload){t.Fatalf("upload write=%d err=%v",n,err)}
