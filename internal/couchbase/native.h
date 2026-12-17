@@ -6,7 +6,7 @@ typedef struct vs_cbl_db vs_cbl_db;
 typedef struct vs_cbl_reader vs_cbl_reader;
 typedef struct vs_cbl_blob_writer vs_cbl_blob_writer;
 
-int vs_cbl_open(const char *directory, const char *name, vs_cbl_db **out, char *error, size_t error_cap);
+int vs_cbl_open(const char *directory, const char *name, int full_sync, vs_cbl_db **out, char *error, size_t error_cap);
 int vs_cbl_close(vs_cbl_db *db, char *error, size_t error_cap);
 int vs_cbl_begin(vs_cbl_db *db, char *error, size_t error_cap);
 int vs_cbl_end(vs_cbl_db *db, int commit, char *error, size_t error_cap);

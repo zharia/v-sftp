@@ -38,13 +38,24 @@ func nativeError(buf *[1024]C.char) error {
 }
 
 func Open(directory, name string) (*Database, error) {
+	return OpenWithFullSync(directory, name, true)
+}
+
+// OpenWithFullSync opens a database with an explicit Full Sync durability
+// setting. Production callers use Open; the storage benchmark uses this only
+// to quantify the durability cost on disposable benchmark databases.
+func OpenWithFullSync(directory, name string, fullSync bool) (*Database, error) {
 	dir := C.CString(directory)
 	dbName := C.CString(name)
 	defer C.free(unsafe.Pointer(dir))
 	defer C.free(unsafe.Pointer(dbName))
 	var handle *C.vs_cbl_db
 	var message [1024]C.char
-	if C.vs_cbl_open(dir, dbName, &handle, &message[0], C.size_t(len(message))) != 0 {
+	fullSyncFlag := C.int(0)
+	if fullSync {
+		fullSyncFlag = 1
+	}
+	if C.vs_cbl_open(dir, dbName, fullSyncFlag, &handle, &message[0], C.size_t(len(message))) != 0 {
 		return nil, nativeError(&message)
 	}
 	return &Database{handle: handle}, nil

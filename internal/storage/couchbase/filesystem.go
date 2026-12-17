@@ -60,6 +60,7 @@ var (
 type Engine struct {
 	db *native.Database
 	commitDB *native.Database
+	fullSync bool
 	commitQueue chan *writerCommitRequest
 	commitDone chan struct{}
 	writerPool chan *native.Database
@@ -188,13 +189,17 @@ type writerReservation struct {
 }
 
 func Open(directory, databaseName string) (*Engine, error) {
+	return open(directory, databaseName, true)
+}
+
+func open(directory, databaseName string, fullSync bool) (*Engine, error) {
 	if err:=os.MkdirAll(directory,0700);err!=nil{return nil,fmt.Errorf("create Couchbase Lite directory: %w",err)}
 	release,err:=acquireProcessLock(directory);if err!=nil{return nil,err}
-	db,err:=native.Open(directory,databaseName);if err!=nil{_ = release();return nil,err}
-	commitDB,err:=native.Open(directory,databaseName);if err!=nil{_ = db.Close();_ = release();return nil,fmt.Errorf("open Couchbase Lite commit connection: %w",err)}
+	db,err:=native.OpenWithFullSync(directory,databaseName,fullSync);if err!=nil{_ = release();return nil,err}
+	commitDB,err:=native.OpenWithFullSync(directory,databaseName,fullSync);if err!=nil{_ = db.Close();_ = release();return nil,fmt.Errorf("open Couchbase Lite commit connection: %w",err)}
 	pool:=make(chan *native.Database,writerDBPoolSize)
 	for i:=0;i<writerDBPoolSize;i++{
-		writerDB,openErr:=native.Open(directory,databaseName)
+		writerDB,openErr:=native.OpenWithFullSync(directory,databaseName,fullSync)
 		if openErr!=nil{
 			for len(pool)>0{if prior:=<-pool;prior!=nil{_ = prior.Close()}}
 			_ = commitDB.Close();_ = db.Close();_ = release()
@@ -202,7 +207,7 @@ func Open(directory, databaseName string) (*Engine, error) {
 		}
 		pool<-writerDB
 	}
-	e:=&Engine{db:db,commitDB:commitDB,commitQueue:make(chan *writerCommitRequest,128),commitDone:make(chan struct{}),writerPool:pool,processLock:release,writers:make(map[string]*Writer)}
+	e:=&Engine{db:db,commitDB:commitDB,commitQueue:make(chan *writerCommitRequest,128),commitDone:make(chan struct{}),writerPool:pool,processLock:release,writers:make(map[string]*Writer),fullSync:fullSync}
 	go e.runWriterCommitter()
 	return e,nil
 }
@@ -957,5 +962,8 @@ func(w *Writer) forceClose()error{
 	var err error;if writerDB!=nil{err=writerDB.Close()}
 	w.fs.engine.releaseWriter(w);w.fs.engine.writerPool<-nil;w.fs.engine.writerWG.Done();return err
 }
-func(*Filesystem) DurabilityPolicy()string{return "Couchbase Lite C fullSync=true; transaction commit uses full synchronous durability on local stable media"}
+func(f *Filesystem) DurabilityPolicy()string{
+	if f.engine.fullSync{return "Couchbase Lite C fullSync=true; transaction commit uses full synchronous durability on local stable media"}
+	return "Couchbase Lite C fullSync=false; benchmark-only comparison on disposable data, not a production durability policy"
+}
 func(f *Filesystem) Close()error{return nil}

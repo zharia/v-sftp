@@ -82,6 +82,8 @@ jobs:
           exit 1
       - name: Run database-backed SFTP benchmark batch
         shell: bash
+        env:
+          V_SFTP_BENCH_SERVER_USAGE: sftp-benchmark-server-resource-usage.txt
         run: |
           set -o pipefail
           /usr/bin/time -v -o benchmark-resource-usage.txt \
@@ -106,8 +108,21 @@ jobs:
               -bench '^BenchmarkSFTP' \
               -benchmem -benchtime=300ms -count=3 -cpu=1,2 \
               -timeout=35m . | tee sftp-benchmark-openssh.txt
+      - name: Isolate Couchbase Lite Full Sync transaction cost (benchmark only)
+        shell: bash
+        env:
+          V_SFTP_BENCH_FULL_SYNC: "false"
+          V_SFTP_BENCH_SERVER_USAGE: sftp-benchmark-no-fullsync-server-resource-usage.txt
+        run: |
+          set -o pipefail
+          go test -tags=sftpbench -run '^$' \
+            -bench '^BenchmarkSFTP(Metadata|RandomOffsetWrite|Append|ConcurrentUpload)$' \
+            -benchmem -benchtime=300ms -count=3 -cpu=1,2 \
+            -timeout=15m . | tee sftp-benchmark-no-fullsync.txt
       - name: Profile isolated v-sftp allocation hot paths
         shell: bash
+        env:
+          V_SFTP_BENCH_SERVER_USAGE: sftp-profile-server-resource-usage.txt
         run: |
           set -euo pipefail
           go test -tags=sftpbench -run '^$' -c -o sftp-bench.test .
@@ -134,6 +149,7 @@ jobs:
           profile_case upload 'BenchmarkSFTPTransfer/upload/16MiB' 3
           profile_case download 'BenchmarkSFTPTransfer/download/16MiB' 3
           profile_case metadata 'BenchmarkSFTPMetadata' 10
+          V_SFTP_BENCH_FULL_SYNC=false profile_case metadata-no-fullsync 'BenchmarkSFTPMetadata' 10
       - name: Preserve raw benchmark evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -144,6 +160,10 @@ jobs:
             benchmark-resource-usage.txt
             sftp-benchmark-v-sftp.txt
             sftp-benchmark-openssh.txt
+            sftp-benchmark-no-fullsync.txt
+            sftp-benchmark-server-resource-usage.txt
+            sftp-benchmark-no-fullsync-server-resource-usage.txt
+            sftp-profile-server-resource-usage.txt
             storage-benchmark-couchbase.txt
             openssh-resource-usage.txt
             *.pprof

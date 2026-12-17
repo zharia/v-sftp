@@ -38,6 +38,7 @@ func startIsolatedSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil { b.Fatal(err) }
+	address := listener.Addr().String()
 	listenerFile, err := listener.(*net.TCPListener).File()
 	if err != nil { _ = listener.Close(); b.Fatal(err) }
 
@@ -50,14 +51,15 @@ func startIsolatedSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 	}
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.ExtraFiles = []*os.File{listenerFile}
+	var childStdout, childStderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &childStdout, &childStderr
 	cmd.Env = append(os.Environ(),
 		"V_SFTP_BENCH_CHILD=1",
 		"V_SFTP_BENCH_ROOT="+root,
 		"V_SFTP_BENCH_READY="+filepath.Join(root, "server.ready"),
 		"V_SFTP_BENCH_PUBLIC_KEY="+base64.StdEncoding.EncodeToString(ssh.MarshalAuthorizedKey(signer.PublicKey())),
 	)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-	if err := cmd.Start(); err != nil {
+		if err := cmd.Start(); err != nil {
 		_ = listenerFile.Close(); _ = listener.Close(); b.Fatal(err)
 	}
 	_ = listenerFile.Close()
@@ -65,25 +67,41 @@ func startIsolatedSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- cmd.Wait() }()
+	recordUsage := func() {
+		usagePath := os.Getenv("V_SFTP_BENCH_SERVER_USAGE")
+		if usagePath == "" || cmd.ProcessState == nil { return }
+		usage, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage)
+		if !ok { return }
+		file, openErr := os.OpenFile(usagePath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if openErr != nil { b.Errorf("open server resource report: %v", openErr); return }
+		userSeconds := float64(usage.Utime.Sec) + float64(usage.Utime.Usec)/1e6
+		systemSeconds := float64(usage.Stime.Sec) + float64(usage.Stime.Usec)/1e6
+		_, writeErr := fmt.Fprintf(file, "pid=%d maxrss_kb=%d user_sec=%.3f system_sec=%.3f inblock=%d oublock=%d\\n", cmd.Process.Pid, usage.Maxrss, userSeconds, systemSeconds, usage.Inblock, usage.Oublock)
+		closeErr := file.Close()
+		if writeErr != nil { b.Errorf("write server resource report: %v", writeErr) }
+		if closeErr != nil { b.Errorf("close server resource report: %v", closeErr) }
+	}
 	readyPath := filepath.Join(root, "server.ready")
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if _, err := os.Stat(readyPath); err == nil { break }
 		select {
 		case waitErr := <-waitDone:
-			b.Fatalf("isolated v-sftp benchmark server exited before readiness: %v", waitErr)
+			recordUsage()
+			b.Fatalf("isolated v-sftp benchmark server exited before readiness: %v\\nstdout: %s\\nstderr: %s", waitErr, childStdout.String(), childStderr.String())
 		default:
 		}
 		if time.Now().After(deadline) {
 			_ = cmd.Process.Kill()
-			<-waitDone
-			b.Fatal("isolated v-sftp benchmark server did not become ready")
+			waitErr := <-waitDone
+			recordUsage()
+			b.Fatalf("isolated v-sftp benchmark server did not become ready: %v\\nstdout: %s\\nstderr: %s", waitErr, childStdout.String(), childStderr.String())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
 	result := &sftpBenchmarkServer{
-		address: listener.Addr().String(),
+		address: address,
 		config: &ssh.ClientConfig{
 			User: "benchmark",
 			Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
@@ -97,11 +115,13 @@ func startIsolatedSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 			_ = cmd.Process.Signal(syscall.SIGTERM)
 			select {
 			case waitErr := <-waitDone:
-				if waitErr != nil { b.Errorf("isolated v-sftp benchmark server exited: %v", waitErr) }
+				recordUsage()
+				if waitErr != nil { b.Errorf("isolated v-sftp benchmark server exited: %v\\nstdout: %s\\nstderr: %s", waitErr, childStdout.String(), childStderr.String()) }
 			case <-time.After(10 * time.Second):
 				_ = cmd.Process.Kill()
 				waitErr := <-waitDone
-				b.Errorf("isolated v-sftp benchmark server failed to stop cleanly: %v", waitErr)
+				recordUsage()
+				b.Errorf("isolated v-sftp benchmark server failed to stop cleanly: %v\\nstdout: %s\\nstderr: %s", waitErr, childStdout.String(), childStderr.String())
 			}
 		})
 	}
@@ -128,7 +148,12 @@ func TestSFTPBenchmarkServerProcess(t *testing.T) {
 	_ = listenerFile.Close()
 	if err != nil { t.Fatal(err) }
 
-	engine, err := cblstorage.Open(filepath.Join(root, "storage"), "sftp-benchmark")
+	var engine *cblstorage.Engine
+	if os.Getenv("V_SFTP_BENCH_FULL_SYNC") == "false" {
+		engine, err = cblstorage.OpenBenchmark(filepath.Join(root, "storage"), "sftp-benchmark", false)
+	} else {
+		engine, err = cblstorage.Open(filepath.Join(root, "storage"), "sftp-benchmark")
+	}
 	if err != nil { _ = listener.Close(); t.Fatal(err) }
 	filesystem := engine.ForUser(1)
 	if err := filesystem.EnsureRoot(context.Background()); err != nil {
@@ -179,7 +204,7 @@ func TestSFTPBenchmarkServerProcess(t *testing.T) {
 							if ssh.Unmarshal(request.Payload, &payload) != nil || payload.Name != "sftp" { _ = request.Reply(false, nil); continue }
 							if request.Reply(true, nil) != nil { return }
 							handler := &SftpHandler{user: user, logger: zap.NewNop().Sugar(), fs: filesystem}
-						sftpServer := sftp.NewRequestServer(channel, sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler})
+						sftpServer := sftp.NewRequestServer(channel, sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler}, sftp.WithRSAllocator())
 							_ = sftpServer.Serve()
 							_ = sftpServer.Close()
 							return

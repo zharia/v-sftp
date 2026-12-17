@@ -53,11 +53,11 @@ static int copy_slice(FLSliceResult slice, char **out, size_t *out_len) {
     return 0;
 }
 
-int vs_cbl_open(const char *directory, const char *name, vs_cbl_db **out, char *error, size_t error_cap) {
+int vs_cbl_open(const char *directory, const char *name, int full_sync, vs_cbl_db **out, char *error, size_t error_cap) {
     CBLError cbl_error = {0};
     CBLDatabaseConfiguration config = CBLDatabaseConfiguration_Default();
     config.directory = slice_of(directory);
-    config.fullSync = true;
+    config.fullSync = full_sync != 0;
     CBLDatabase *database = CBLDatabase_Open(slice_of(name), &config, &cbl_error);
     if (!database) {
         set_error(error, error_cap, &cbl_error);

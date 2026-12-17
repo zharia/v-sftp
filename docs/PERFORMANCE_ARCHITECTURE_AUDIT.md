@@ -139,3 +139,47 @@ The account/authentication store still uses the legacy `database/sql` subsystem,
 3. Replace remaining hot-path whole-document JSON round-trips with typed Fleece reads/writes.
 4. Profile remaining blob-save and Full Sync costs before changing durability.
 5. Complete the separate account/authentication migration to Couchbase Lite.
+
+
+## 11. Corrected process-isolated benchmark and allocation findings
+
+Run [49987943448](https://github.com/zharia/v-sftp/actions/runs/49987943448) moved the v-sftp server into its own process. This corrects a material flaw in the earlier harness: the old v-sftp allocation count included both the Go SFTP client and Go SFTP server, while the OpenSSH comparison included only the Go client. The earlier 60 MB versus 160 KB comparison was therefore invalid.
+
+With client and server accounting separated, large-transfer client allocations are effectively at parity:
+
+- 16 MiB upload: v-sftp approximately 162–171 KB/op; OpenSSH approximately 173 KB/op.
+- 16 MiB download: v-sftp approximately 43.2–44.1 MB/op; OpenSSH approximately 43.4–44.0 MB/op.
+- Metadata, random-write and append client allocations are also comparable.
+
+The paired throughput results on that runner were:
+
+| Workload | v-sftp | OpenSSH |
+|---|---:|---:|
+| 16 MiB upload | 143–176 MB/s | 165–174 MB/s |
+| 16 MiB download | 544–547 MB/s | 660–679 MB/s |
+| Metadata lifecycle | 3.0–3.1 ms | 0.48–0.52 ms |
+| Random-offset write | 1.48–1.55 ms | 0.21–0.23 ms |
+| Append | 1.09–1.49 ms | 0.21–0.23 ms |
+| Concurrent upload | 20.6–27.2 MB/s | 119–185 MB/s |
+
+The remaining performance deficit is concentrated in the server and storage paths, not the client allocation profile.
+
+### 11.1 Server-side allocation profile
+
+The isolated Go server profiles show:
+
+- Upload path, across three 16 MiB profile iterations: about 61.5 MB in `ssh.transport.readPacket`, 61.4 MB in `pkg/sftp.recvPacket`, 28.9 MB in the storage chunk-buffer pool and 3.1 MB in the blob stream buffer pool.
+- Download path: about 66.8 MB in `sshFxpReadPacket.getDataSlice`, plus SSH/SFTP packet receive allocations.
+- Metadata path: whole-document `GetJSON`/GoBytes and JSON decoding are visible, but the CPU profile is dominated by cgo calls and Couchbase Lite transaction operations.
+
+The upload CPU profile also attributes roughly 10% of sampled server CPU to memory clearing and another 10% to memory copying. The download profile attributes roughly 10% to memory clearing in the read path. The latest storage revision removes redundant full-buffer clearing while preserving zero-filled sparse holes and scrubbing buffers before they enter the shared pool.
+
+### 11.2 SFTP packet buffer reuse
+
+The pinned `github.com/pkg/sftp v1.13.9` provides the experimental `WithRSAllocator()` request-server option. It reuses packet pages for inbound requests and outbound read data, directly targeting the largest SFTP-layer allocation sites identified above. It is now enabled in the production server and exercised by integration/benchmark servers. The allocator retains pages for the lifetime of a session, so the benchmark records server-process maximum RSS as well as allocations and throughput.
+
+### 11.3 Full Sync isolation
+
+Production continues to open Couchbase Lite with `fullSync=true`. A benchmark-only constructor now permits the disposable SFTP benchmark database to run with Full Sync disabled. This is strictly an experiment to quantify transaction durability cost; it is not a production configuration and does not weaken the application's durability contract. The benchmark batch compares metadata, random-write, append and concurrent-upload workloads with Full Sync enabled and disabled.
+
+The next decision is evidence-led: if disabling Full Sync materially improves these workloads, define a crash-consistent durability design before changing production policy. If it does not, focus on metadata document access, transaction batching and lock contention instead.
