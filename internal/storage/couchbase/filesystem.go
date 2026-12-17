@@ -165,6 +165,28 @@ func nextStoredChunk(chunks map[uint64]json.RawMessage, extents []blobExtent, di
 	return next, found
 }
 
+// sortedChunkIndexes builds an immutable sparse-chunk index for committed
+// readers. ReadAt may cross many holes; scanning the chunk map for the next
+// populated chunk on every hole made sparse reads O(holes × populated chunks).
+func sortedChunkIndexes(chunks map[uint64]json.RawMessage) []uint64 {
+	indexes := make([]uint64, 0, len(chunks))
+	for index := range chunks { indexes = append(indexes, index) }
+	sort.Slice(indexes, func(i, j int) bool { return indexes[i] < indexes[j] })
+	return indexes
+}
+
+func nextStoredChunkSorted(chunks []uint64, extents []blobExtent, index uint64) (uint64, bool) {
+	next := ^uint64(0)
+	found := false
+	chunkAt := sort.Search(len(chunks), func(i int) bool { return chunks[i] > index })
+	if chunkAt < len(chunks) { next, found = chunks[chunkAt], true }
+	extentAt := sort.Search(len(extents), func(i int) bool { return extents[i].Start > index })
+	if extentAt < len(extents) && (!found || extents[extentAt].Start < next) {
+		next, found = extents[extentAt].Start, true
+	}
+	return next, found
+}
+
 func truncateExtents(extents []blobExtent, keep uint64) []blobExtent {
 	out := make([]blobExtent, 0, len(extents))
 	for _, extent := range extents {
@@ -1049,13 +1071,13 @@ func (f *Filesystem) Read(ctx context.Context,name string)(storage.Reader,error)
 		n,e:=f.resolve(name);if e!=nil{return e};if n.Directory{return errors.New("is a directory")}
 		nativeReader,body,ok,e:=f.engine.db.OpenReader(f.docID(n.ID));if e!=nil{return e};if !ok{return os.ErrNotExist}
 		var snapshot node;if e=json.Unmarshal(body,&snapshot);e!=nil{nativeReader.Close();return e}
-		reader=&Reader{engine:f.engine,reader:nativeReader,meta:metadata(&snapshot),chunks:snapshot.Chunks,extents:snapshot.Extents}
+		reader=&Reader{engine:f.engine,reader:nativeReader,meta:metadata(&snapshot),chunks:snapshot.Chunks,chunkIndexes:sortedChunkIndexes(snapshot.Chunks),extents:snapshot.Extents}
 		return nil
 	})
 	return reader,err
 }
 
-type Reader struct{mu sync.Mutex;engine *Engine;reader *native.Reader;meta storage.Metadata;chunks map[uint64]json.RawMessage;extents []blobExtent}
+type Reader struct{mu sync.Mutex;engine *Engine;reader *native.Reader;meta storage.Metadata;chunks map[uint64]json.RawMessage;chunkIndexes []uint64;extents []blobExtent}
 func(r *Reader)Metadata()storage.Metadata{return r.meta}
 func(r *Reader)Close()error{r.mu.Lock();defer r.mu.Unlock();if r.reader!=nil{r.engine.closeReader(r.reader);r.reader=nil};return nil}
 func(r *Reader)ReadAt(p []byte,off int64)(int,error){
@@ -1066,7 +1088,7 @@ func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 	for done<want{
 		absolute:=off+done;index:=uint64(absolute/chunkSize);within:=uint64(absolute%chunkSize)
 		if !hasStoredChunk(r.chunks,r.extents,index){
-			next,found:=nextStoredChunk(r.chunks,r.extents,nil,index)
+			next,found:=nextStoredChunkSorted(r.chunkIndexes,r.extents,index)
 			skip:=want-done
 			if found{distance:=int64(next-index)*chunkSize-int64(within);if distance<skip{skip=distance}}
 			if skip<=0{return int(done),io.ErrUnexpectedEOF}
