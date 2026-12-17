@@ -859,3 +859,41 @@ The next decision is evidence-led: if raw page traversal dominates, investigate 
 
 The first workflow-file update for the stage benchmark was malformed by the file-edit operation and produced an immediate failed workflow-dispatch record with no jobs: [run 50186090373](https://github.com/zharia/v-sftp/actions/runs/50186090373). This was a workflow-definition failure, not a benchmark or test failure. The workflow has since been restored from the last valid revision and the benchmark selector verified in the branch file at commit `d16017823b47d7e0898af6c22dd989992f859860`. The corrected storage run must complete before the stage measurements are accepted.
 
+## 29. Latest benchmark results and comparison status (18 December 2026)
+
+The repaired workflow completed successfully: [storage benchmark run 50186187982](https://github.com/zharia/v-sftp/actions/runs/50186187982). All four benchmark jobs passed and uploaded their artifacts. The earlier malformed-workflow runs are superseded by this successful run.
+
+### Same-CPU-model storage measurements
+
+The Couchbase storage artifact and CompactFS adapter storage artifact both report an Intel Xeon 6975P runner. They are separate GitHub-hosted jobs, however, not a single paired run on one physical runner. Their results are useful as a controlled runner-class comparison, not a definitive same-run head-to-head.
+
+| Operation | Couchbase Lite median | CompactFS median | Raw result |
+| --- | ---: | ---: | --- |
+| 4 KiB write | 396.371 µs | 211.157 µs | CompactFS ~1.88x faster |
+| 1 MiB write | 2.142 ms | 400.349 µs | CompactFS ~5.35x faster |
+| 4 KiB read | 1.673 µs | 3.217 µs | Couchbase ~1.92x faster |
+| 1 MiB read | 35.943 µs | 38.970 µs | Couchbase ~1.08x faster |
+
+The write numbers are **not durability-equivalent**: Couchbase uses Full Sync; CompactFS calls its local recoverable `Writer.Sync` boundary followed by `Close`. Thus the table reports measured latency, not a valid claim that CompactFS is faster at equal durability. The read workloads use matching payload sizes and full-file `ReadAt` operations; Couchbase is faster in both measured sizes, though the 1 MiB difference is small.
+
+### Directory listing
+
+The latest Couchbase directory artifact reports 18.852 µs for the native-C document-fetch path at 256 entries (median of three) and 3.362 ms for the per-child document-fetch path. The cached root benchmark reports 20.241 µs at 256 entries.
+
+The latest CompactFS directory artifact reports 97.105 µs at 256 entries and 3.704 ms at 5,000 entries. Its runner reports AMD EPYC 7763, whereas the Couchbase directory job reports Intel Xeon 6975P. These figures are not a valid direct speed ratio. The two backends also do not yet share an identical directory fixture and cache state.
+
+The CompactFS 5,000-entry stage benchmark now ran successfully:
+- Raw page traversal: median 1.556 ms.
+- Metadata conversion of preloaded entries: median 696.921 µs.
+- Full adapter `List`: median 3.699 ms.
+
+This indicates that page traversal and conversion account for a substantial portion of the measured work, with additional cost in the complete adapter path. It does not establish a cross-backend result.
+
+### Current conclusion
+
+- **Reads:** Couchbase Lite is faster in the current matching-size measurements.
+- **Writes:** CompactFS has substantially lower measured latency, but the durability boundaries differ; no equal-durability winner is established.
+- **Directory listing:** Couchbase's current measurements are lower, but the runner and fixture differences prevent a defensible head-to-head claim.
+- **Overall:** no winner can yet be declared.
+
+The next benchmark revision must execute both adapters sequentially in one workflow job on the same runner, with identical payloads, directory fixtures, cache state, and iteration methodology. The write comparison must expose equivalent durable acknowledgement boundaries; until that is implemented, write results must remain explicitly labelled as different durability levels. No backend migration decision follows from this run.
