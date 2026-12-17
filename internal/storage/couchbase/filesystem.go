@@ -540,7 +540,7 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 	e.dbWriteMu.Lock();defer e.dbWriteMu.Unlock()
 	// Evict before publication so readers cannot hit a pre-commit listing;
 	// evict again after commit to reject fills that raced the transaction.
-	for _,request:=range prepared{request.writer.fs.engine.directoryCache.InvalidateAll(request.writer.fs.account)}
+	for _,request:=range prepared{request.writer.fs.engine.directoryCache.InvalidateAll()}
 	if err:=e.commitDB.Begin();err!=nil{for _,request:=range prepared{request.result<-err};return}
 	finished:=false
 	defer func(){if !finished{_ = e.commitDB.End(false)}}()
@@ -571,7 +571,7 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 	}
 	if err:=e.commitDB.End(true);err!=nil{for _,request:=range succeeded{request.result<-err};return}
 	finished=true
-	for _,request:=range succeeded{request.writer.fs.engine.directoryCache.InvalidateAll(request.writer.fs.account)}
+	for _,request:=range succeeded{request.writer.fs.engine.directoryCache.InvalidateAll()}
 	for _,request:=range succeeded{request.writer.clearDirtyChunksLocked();request.result<-nil}
 }
 
@@ -691,7 +691,7 @@ func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID stri
     body, err := json.Marshal(entry); if err != nil { return err }
     key := f.entryDocID(parentID, name)
     if err := db.PutJSON(key, body); err != nil { return err }
-    f.engine.directoryCache.InvalidateAll(f.account)
+    f.engine.directoryCache.InvalidateAll()
     // Invalidate rather than eagerly publish: this may be inside a transaction
     // which can still roll back. A subsequent read repopulates committed state.
     f.engine.invalidateEntry(key)
@@ -700,7 +700,7 @@ func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID stri
 func (f *Filesystem) deleteEntryFrom(db *native.Database, parentID, name string) error {
     key := f.entryDocID(parentID, name)
     if _, err := db.Delete(key); err != nil { return err }
-    f.engine.directoryCache.InvalidateAll(f.account)
+    f.engine.directoryCache.InvalidateAll()
     f.engine.invalidateEntry(key)
     return nil
 }
@@ -762,7 +762,7 @@ func (f *Filesystem) getChildNodeFromParent(db *native.Database,parent *node,nam
 	return n,docID,err==nil,err
 }
 func(f *Filesystem)get(id string)(*node,bool,error){return f.getFrom(f.engine.db,id)}
-func(f *Filesystem)putTo(db *native.Database,id string,n *node)error{body,err:=json.Marshal(n);if err!=nil{return err};if err=db.PutJSON(id,body);err!=nil{return err};f.engine.directoryCache.InvalidateAll(f.account);return nil}
+func(f *Filesystem)putTo(db *native.Database,id string,n *node)error{body,err:=json.Marshal(n);if err!=nil{return err};if err=db.PutJSON(id,body);err!=nil{return err};f.engine.directoryCache.InvalidateAll();return nil}
 func(f *Filesystem)put(id string,n *node)error{return f.putTo(f.engine.db,id,n)}
 
 func (f *Filesystem) EnsureRoot(ctx context.Context) error {
