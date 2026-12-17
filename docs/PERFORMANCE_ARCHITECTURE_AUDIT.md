@@ -357,3 +357,16 @@ The change preserves atomicity: entry documents and node/parent metadata are upd
 
 The next paired benchmark must determine whether this removes the measured directory-size cost. No performance gain is claimed until that run completes. It must also check directory listing cost, large-directory migration time, and concurrent create/delete/rename correctness.
 
+### 15.5 Recovery lifecycle
+
+The server previously called the full filesystem recovery walk for every authenticated SFTP session. That made connection establishment proportional to the account's namespace size and allowed concurrent clients to repeat the same scan.
+
+The production session path now calls RecoverOnce:
+- Recovery is serialised per account within the Engine.
+- The first session after process startup performs the complete recovery/migration.
+- Subsequent sessions for that account reuse the successful result and do not rescan.
+- A failed recovery is not cached; the next session can retry.
+- The explicit Recover method remains available for maintenance and tests.
+- A concurrent-session regression test verifies single execution and confirms explicit recovery still reclaims expired writer state.
+
+A process restart resets the per-engine recovery state, so crash recovery still runs after restart. This change removes redundant login work without weakening durability or deleting recovery capability.

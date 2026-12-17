@@ -77,6 +77,9 @@ type Engine struct {
 	committedWriterCount uint64
 	processLock func() error
 	mu sync.Mutex
+	recoveryMu sync.Mutex
+	recoveredAccounts map[string]bool
+	recoveryLocks map[string]*sync.Mutex
 	closed bool
 	closedFlag atomic.Bool
 	writers map[string]*Writer
@@ -228,7 +231,7 @@ func open(directory, databaseName string, fullSync bool) (*Engine, error) {
 		}
 		pool<-writerDB
 	}
-	e:=&Engine{db:db,commitDB:commitDB,commitQueue:make(chan *writerCommitRequest,128),commitDone:make(chan struct{}),writerPool:pool,processLock:release,writers:make(map[string]*Writer),fullSync:fullSync}
+	e:=&Engine{db:db,commitDB:commitDB,commitQueue:make(chan *writerCommitRequest,128),commitDone:make(chan struct{}),writerPool:pool,processLock:release,writers:make(map[string]*Writer),recoveredAccounts:make(map[string]bool),recoveryLocks:make(map[string]*sync.Mutex),fullSync:fullSync}
 	go e.runWriterCommitter()
 	return e,nil
 }
@@ -476,6 +479,31 @@ func (f *Filesystem) EnsureRoot(ctx context.Context) error {
 		root := &node{Type:"fsnode",Account:f.account,ID:f.rootID(),Name:"",Directory:true,Mode:0755,ModTime:now,AccessTime:now,ChangeTime:now,Revision:1,Children:map[string]string{},Reservations:map[string]writerReservation{}}
 		return f.put(f.rootID(),root)
 	})
+}
+
+// RecoverOnce performs crash recovery at most once per account in this
+// engine process. SFTP sessions share the same filesystem namespace; rescanning
+// it for every SSH connection turns login into O(namespace-size) work.
+func (f *Filesystem) RecoverOnce(ctx context.Context) error {
+    if err := ctx.Err(); err != nil { return err }
+    e := f.engine
+    e.recoveryMu.Lock()
+    if e.recoveredAccounts[f.account] { e.recoveryMu.Unlock(); return nil }
+    lock := e.recoveryLocks[f.account]
+    if lock == nil { lock = &sync.Mutex{}; e.recoveryLocks[f.account] = lock }
+    e.recoveryMu.Unlock()
+
+    lock.Lock()
+    defer lock.Unlock()
+    e.recoveryMu.Lock()
+    if e.recoveredAccounts[f.account] { e.recoveryMu.Unlock(); return nil }
+    e.recoveryMu.Unlock()
+
+    if err := f.Recover(ctx); err != nil { return err }
+    e.recoveryMu.Lock()
+    e.recoveredAccounts[f.account] = true
+    e.recoveryMu.Unlock()
+    return nil
 }
 
 func (f *Filesystem) Recover(ctx context.Context) error {

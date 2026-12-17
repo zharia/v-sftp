@@ -1168,3 +1168,49 @@ func TestDirectoryEntriesMigrateAndRemainSeparate(t *testing.T) {
     if err := fs.Remove(ctx,"legacy/moved.txt",false); err != nil { t.Fatal(err) }
     if err := fs.Remove(ctx,"legacy/new.txt",false); err != nil { t.Fatal(err) }
 }
+func TestRecoverOnceSerializesConcurrentSessions(t *testing.T) {
+    engine, err := Open(t.TempDir(), "recover-once")
+    if err != nil { t.Fatal(err) }
+    defer engine.Close()
+    fs := engine.ForUser(919)
+    ctx := context.Background()
+    if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+    const clients = 12
+    start := make(chan struct{})
+    errs := make(chan error, clients)
+    var wg sync.WaitGroup
+    for i := 0; i < clients; i++ {
+        wg.Add(1)
+        go func() {
+            defer wg.Done()
+            <-start
+            errs <- fs.RecoverOnce(ctx)
+        }()
+    }
+    close(start)
+    wg.Wait()
+    close(errs)
+    for err := range errs { if err != nil { t.Fatal(err) } }
+
+    root, err := fs.resolve("")
+    if err != nil { t.Fatal(err) }
+    id, err := newID()
+    if err != nil { t.Fatal(err) }
+    stageID := "stage::recover-once"
+    if err := engine.db.PutJSON(stageID, []byte(`{"type":"fsstage"}`)); err != nil { t.Fatal(err) }
+    now := time.Now().UnixNano()
+    stale := &node{Type:"fsnode",Account:fs.account,ID:id,ParentID:root.ID,Name:"stale",Mode:0600,ModTime:now,AccessTime:now,ChangeTime:now,Revision:1,Writer:&writerReservation{ID:"expired",StageID:stageID,Expires:now-1}}
+    if err := fs.put(fs.nodeID(id), stale); err != nil { t.Fatal(err) }
+    if err := fs.putEntryTo(engine.db,root.ID,"stale",fs.nodeID(id)); err != nil { t.Fatal(err) }
+
+    if err := fs.RecoverOnce(ctx); err != nil { t.Fatal(err) }
+    unchanged, ok, err := fs.get(fs.nodeID(id))
+    if err != nil || !ok { t.Fatalf("read stale node: ok=%v err=%v",ok,err) }
+    if unchanged.Writer == nil { t.Fatal("RecoverOnce unexpectedly rescanned an already recovered account") }
+
+    if err := fs.Recover(ctx); err != nil { t.Fatal(err) }
+    recovered, ok, err := fs.get(fs.nodeID(id))
+    if err != nil || !ok { t.Fatalf("read recovered node: ok=%v err=%v",ok,err) }
+    if recovered.Writer != nil { t.Fatal("explicit recovery did not reclaim expired writer") }
+}
