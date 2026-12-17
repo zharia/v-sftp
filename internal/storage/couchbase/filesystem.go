@@ -440,10 +440,17 @@ func (f *Filesystem) entryDocID(parentID, name string) string {
     return fmt.Sprintf("entry::%s::%s::%x", f.account, parentID, digest[:])
 }
 func (f *Filesystem) childIDFrom(db *native.Database, parentID, name string) (string, bool, error) {
-    id, isDirectory, found, err := db.GetChildID(f.docID(parentID), f.entryDocID(parentID, name), name)
+    // The indexed fsentry is the common path. Avoid passing unused legacy
+    // lookup arguments through cgo and avoid fetching the parent document.
+    id, found, err := db.GetEntryID(f.entryDocID(parentID, name))
+    if err != nil { return "", false, err }
+    if found { return id, true, nil }
+
+    // Only pre-migration directories need the legacy inline Children lookup.
+    id, _, isDirectory, err := db.GetLegacyChildID(f.docID(parentID), name)
     if err != nil { return "", false, err }
     if !isDirectory { return "", false, errors.New("not a directory") }
-    return id, found, nil
+    return id, false, nil
 }
 func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID string) error {
     entry := directoryEntry{Type:"fsentry", Account:f.account, ParentID:parentID, Name:name, NodeID:nodeID}
