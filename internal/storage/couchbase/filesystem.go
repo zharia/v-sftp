@@ -1008,7 +1008,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 					}else{
 						newParent.Reservations[newBase]=reservation
 						oldParent.Revision++;oldParent.ChangeTime=now;newParent.Revision++;newParent.ChangeTime=now
-						if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{f.engine.mu.Unlock();return e}
+						if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
 						if e=f.put(f.docID(newParent.ID),newParent);e!=nil{return e}
 					}
 				}
