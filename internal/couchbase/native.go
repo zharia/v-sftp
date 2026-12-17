@@ -27,6 +27,12 @@ type DirectoryEntry struct {
     NodeID string `json:"nodeId"`
 }
 
+type DirectoryNodeEntry struct {
+	Name string `json:"name"`
+	NodeID string `json:"nodeId"`
+	Node json.RawMessage `json:"node"`
+}
+
 func (db *Database) GetChildID(parentDocumentID, entryDocumentID, childName string) (string, bool, bool, error) {
     parent := C.CString(parentDocumentID); entry := C.CString(entryDocumentID); name := C.CString(childName)
     defer C.free(unsafe.Pointer(parent)); defer C.free(unsafe.Pointer(entry)); defer C.free(unsafe.Pointer(name))
@@ -98,6 +104,26 @@ func (db *Database) GetLegacyChildID(parentDocumentID, childName string) (string
     if rc != 0 { return "", false, false, nativeError(&message) }
     defer C.vs_cbl_free(unsafe.Pointer(output))
     return C.GoStringN(output, C.int(outputLen)), true, true, nil
+}
+
+func (db *Database) ListChildrenWithNodes(account, parentID string) ([]DirectoryNodeEntry, error) {
+	caccount := C.CString(account)
+	cparent := C.CString(parentID)
+	defer C.free(unsafe.Pointer(caccount))
+	defer C.free(unsafe.Pointer(cparent))
+	var output *C.char
+	var outputLen C.size_t
+	var message [1024]C.char
+	if C.vs_cbl_list_children_with_nodes(db.handle, caccount, cparent, &output, &outputLen, &message[0], C.size_t(len(message))) != 0 {
+		return nil, nativeError(&message)
+	}
+	defer C.vs_cbl_free(unsafe.Pointer(output))
+	body := C.GoBytes(unsafe.Pointer(output), C.int(outputLen))
+	var entries []DirectoryNodeEntry
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, fmt.Errorf("decode Couchbase Lite directory nodes: %w", err)
+	}
+	return entries, nil
 }
 
 func (db *Database) ListChildren(account, parentID string) ([]DirectoryEntry, error) {
