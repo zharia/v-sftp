@@ -313,3 +313,54 @@ A new BenchmarkCompactFSDurabilityBoundaries suite now reports three separate me
 The benchmark workflow now runs the Couchbase and CompactFS storage microbenchmarks with a 1 second benchtime, five samples and one pinned Go benchmark CPU setting. This improves repeatability without extending the much longer end-to-end SFTP workload. The separate measurements are not mathematically additive and should not be summed as though they were a single transaction; they expose where each engine spends time.
 
 The Couchbase Full Sync close measurement remains the closest production acknowledgement comparator for an SFTP writer close. CompactFS local sync alone is not equivalent to it. The CompactFS close-publication and backend-drain measurements make the additional durability stages visible, but a final comparison still needs a declared service-level policy: either acknowledge local recoverable persistence for both products (which Couchbase's production Full Sync path does not currently offer), or compare Couchbase Full Sync close against the combined CompactFS local-sync + publication + backend-drain path. No adoption decision is made from the prior benchmark table.
+
+
+## 18. Corrected benchmark batch and current interpretation (17 December 2026)
+
+The corrected benchmark workflow completed successfully at commit `e31f4d09fbb1cdfb9834a456fccf642b6f3f955a` (Actions run `50115126092`). All nine related CI workflows passed, including adapter race checks, integration/OpenSSH acceptance, container and Kubernetes validation, package validation, FUSE lifecycle, and the full benchmark batch. The benchmark artifact is `sftp-benchmarks-e31f4d09fbb1cdfb9834a456fccf642b6f3f955a`.
+
+Runner: Go 1.25.0, Linux x86_64, AMD EPYC 9V74, 4 vCPUs, 15 GiB RAM, Azure hosted VM. Results are not target-hardware measurements.
+
+### Storage microbenchmarks
+
+Five one-second samples at `-cpu=1` produced these median observations:
+
+| Operation | Couchbase Lite | CompactFS adapter |
+| --- | ---: | ---: |
+| 4 KiB write | 0.664 ms | 0.261 ms |
+| 4 KiB read | 4.54 µs | 8.71 µs |
+| 1 MiB write | 2.85 ms | 0.387 ms |
+| 1 MiB read | 45.4 µs | 51.9 µs |
+| Namespace write/stat/rename/remove | 1.67 ms | 0.266 ms |
+
+The CompactFS write figures above are **not a durability-equivalent comparison**: the generic adapter benchmark writes and closes but does not explicitly call `Writer.Sync`, while the Couchbase production open path uses Full Sync. The numbers are retained as implementation-path timings only and must not be described as a like-for-like durable write advantage. The next benchmark revision must explicitly include local-recoverable `Writer.Sync` in the CompactFS write path and retain backend drain as a separate measurement.
+
+CompactFS read performance is close to Couchbase for 1 MiB and slower for 4 KiB in this run. Its read allocation footprint is lower in the sampled adapter path (480–481 B, 5 allocations versus 1,024 B, 1 allocation); allocation count alone is not a performance verdict.
+
+### Explicit CompactFS durability boundaries
+
+For the dedicated 1 MiB durability suite, the median of five samples was:
+
+| Boundary | Median |
+| --- | ---: |
+| Local recoverable sync | 0.513 ms |
+| Close/publication after local sync | 0.263 ms |
+| Backend drain after publication | 6.60 ms |
+
+The samples showed one local-sync outlier at 1.82 ms; backend drain ranged from 5.62 to 6.94 ms and allocated approximately 1.13–1.31 MB per operation. These are separately timed boundaries; they are not guaranteed to be additive. Nevertheless, backend drain is a materially more expensive stage than local sync/publication on this runner. Couchbase's 1 MiB Full Sync close median was 2.85 ms, so the evidence does not support claiming that CompactFS's complete backend-drained path is faster. The service-level acknowledgement policy must be decided before a final performance comparison.
+
+### Namespace and end-to-end observations
+
+The Couchbase directory-list microbenchmark exposes a significant implementation distinction: fetching a directory document natively took approximately 20–23 µs, whereas fetching each of roughly 5,000 child documents individually took approximately 4.27–4.58 ms. The latter is an avoidable N+1 pattern, not a fair native directory-list comparison. A CompactFS directory-list benchmark is not yet present, and namespace startup/RSS at 100k/1m/10m entries remains unmeasured.
+
+The workflow also completed end-to-end SFTP workloads against both V-SFTP and OpenSSH's file-backed server, including transfers through 16 MiB, metadata, random-offset writes, append, concurrent uploads and directory listing. These runs establish a repeatable harness, not a clean storage-engine comparison: SSH protocol/server implementation, client buffering, host filesystem and durability settings all contribute. Use the raw artifact for subsequent workload-level analysis; do not infer storage-engine superiority from these figures.
+
+### Actions and next engineering changes
+
+1. Correct the CompactFS generic write benchmark to call `Writer.Sync` before `Writer.Close`, so its reported write path includes the adapter's declared local-recoverable acknowledgement boundary.
+2. Add CompactFS directory enumeration benchmarks at the adapter boundary, using the same directory cardinality and paging semantics as the Couchbase benchmark.
+3. Add bounded namespace scale qualification beginning at 100k entries, recording creation time, cold reopen/startup time, steady-state RSS and GC. Increase to 1m only if 100k remains within a controlled resource envelope; 10m is not to be attempted by extrapolation.
+4. Audit the built binary and dependency graph for size, licences and known vulnerabilities.
+5. Add deterministic fault injection around local raw write/sync, metadata commit/sync and backend object publication. Keep process-kill results distinct from OS-crash/power-loss claims.
+
+No adoption decision follows from this batch. Couchbase remains the production backend, `main` remains untouched, and this work remains on `workstream/storage-adapter`.
