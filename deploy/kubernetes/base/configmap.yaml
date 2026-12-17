@@ -3,8 +3,6 @@ kind: ConfigMap
 metadata:
   name: v-sftp-config
 data:
-  DB_TYPE: "sqlite"
-  DB_DSN: "/var/lib/v-sftp/sftp.db"
   STORAGE_DB_DIR: "/var/lib/v-sftp/storage"
   STORAGE_DB_NAME: "v-sftp"
   LISTEN_ADDR: "0.0.0.0:2022"
