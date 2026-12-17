@@ -145,6 +145,6 @@ func parseLegacyTimestamp(value string) (time.Time, error) {
 }
 
 func fail(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "migrate-accounts: "+format+"\n", args...)
+	fmt.Fprintln(os.Stderr, "migrate-accounts: "+fmt.Sprintf(format, args...))
 	os.Exit(1)
 }
