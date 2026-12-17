@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"sync/atomic"
@@ -19,9 +18,8 @@ func (s *healthState) setReadinessCheck(check func(context.Context) error) {
 	s.check = check
 }
 
-func newHealthHandler(db *sql.DB) (*healthState, http.Handler) {
-	state := &healthState{checksTimeout: 2 * time.Second}
-	if db != nil { state.check = db.PingContext }
+func newHealthHandler(check func(context.Context) error) (*healthState, http.Handler) {
+	state := &healthState{checksTimeout: 2 * time.Second, check: check}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/livez", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
