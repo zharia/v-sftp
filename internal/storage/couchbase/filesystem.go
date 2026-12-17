@@ -1064,6 +1064,7 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 	}
 	if options.Exclusive&&current!=nil{return fail(os.ErrExist,nil)}
 	newFile:=current==nil
+	if newFile&&options.RequireExisting{return fail(os.ErrNotExist,nil)}
 	leaseKey:=writerNameKey(f.account,parent.ID,base)
 	if current!=nil{leaseKey=writerNodeKey(f.account,current.ID)}
 	nodeID:=""
