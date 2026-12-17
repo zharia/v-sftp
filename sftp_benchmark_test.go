@@ -194,3 +194,47 @@ func dialSFTPBenchmarkClient(server *sftpBenchmarkServer) (*ssh.Client,*sftp.Cli
 	if err!=nil{_ = sshClient.Close();return nil,nil,err}
 	return sshClient,client,nil
 }
+
+
+// BenchmarkSFTPDirectoryList isolates the directory-listing path with enough
+// entries to expose per-child document fetches. Fixture creation is outside
+// the timed region and the same workload runs against v-sftp and OpenSSH.
+func BenchmarkSFTPDirectoryList(b *testing.B) {
+	server := startSFTPBenchmarkServer(b)
+	sshClient, client := server.client(b)
+	defer sshClient.Close()
+	defer client.Close()
+
+	workspace := benchmarkWorkspace(b, client)
+	directory := path.Join(workspace, "listing")
+	if err := client.Mkdir(directory); err != nil {
+		b.Fatalf("create listing directory: %v", err)
+	}
+	const entryCount = 256
+	for i := 0; i < entryCount; i++ {
+		name := path.Join(directory, fmt.Sprintf("entry-%04d.dat", i))
+		file, err := client.Create(name)
+		if err != nil {
+			b.Fatalf("create listing fixture %q: %v", name, err)
+		}
+		if _, err := file.Write([]byte("x")); err != nil {
+			_ = file.Close()
+			b.Fatalf("write listing fixture %q: %v", name, err)
+		}
+		if err := file.Close(); err != nil {
+			b.Fatalf("close listing fixture %q: %v", name, err)
+		}
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		entries, err := client.ReadDir(directory)
+		if err != nil {
+			b.Fatalf("list %d-entry directory: %v", entryCount, err)
+		}
+		if len(entries) != entryCount {
+			b.Fatalf("listed %d entries, want %d", len(entries), entryCount)
+		}
+	}
+}
