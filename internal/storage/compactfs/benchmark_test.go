@@ -111,7 +111,7 @@ func BenchmarkCompactFSAdapterConcurrentUpload(b *testing.B) {
 func BenchmarkCompactFSAdapterDirectoryList(b *testing.B) {
 	for _, count := range []int{256, 5000} {
 		b.Run(fmt.Sprintf("entries-%d", count), func(b *testing.B) {
-			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=engine-open\\n", count)
+			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=engine-open\n", count)
 			fs := newAdapterBenchmark(b)
 			if err := fs.Mkdir(context.Background(), "listing", 0o755); err != nil {
 				b.Fatal(err)
@@ -131,10 +131,10 @@ func BenchmarkCompactFSAdapterDirectoryList(b *testing.B) {
 					b.Fatalf("publish listing entry %d/%d: %v", i, count, err)
 				}
 				if (i+1)%32 == 0 || i+1 == count {
-					fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=populate progress=%d/%d\\n", count, i+1, count)
+					fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=populate progress=%d/%d\n", count, i+1, count)
 				}
 			}
-			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=preflight-list\\n", count)
+			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=preflight-list\n", count)
 			listCtx, listCancel := context.WithTimeout(context.Background(), 30*time.Second)
 			entries, err := fs.List(listCtx, "listing")
 			listCancel()
@@ -144,7 +144,7 @@ func BenchmarkCompactFSAdapterDirectoryList(b *testing.B) {
 			if len(entries) != count {
 				b.Fatalf("preflight directory returned %d entries, want %d", len(entries), count)
 			}
-			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=preflight-complete\\n", count)
+			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=preflight-complete\n", count)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
