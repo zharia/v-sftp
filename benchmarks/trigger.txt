@@ -86,3 +86,5 @@ Rerun corrected CompactFS synced-write and 256/5000-entry directory-list benchma
 Bounded CompactFS benchmark rerun after separating directory fixture population from storage microbenchmarks; 300ms x3 storage samples, isolated 1x 256/5000 directory-list cases, 60-minute job budget: 2026-12-17.
 
 Rerun after replacing step timeout metadata with explicit shell timeout; verify workflow parsing and isolated CompactFS benchmark execution: 2026-12-17.
+
+2026-12-17 bounded directory benchmark workflow repaired; rerun
