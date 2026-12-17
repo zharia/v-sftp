@@ -1,6 +1,9 @@
 name: Storage backend benchmarks
 
 on:
+  push:
+    branches: [workstream/storage-adapter]
+    paths: ["benchmarks/trigger-storage.txt"]
   workflow_dispatch:
 
 permissions:
