@@ -39,7 +39,7 @@ jobs:
       - name: Download modules
         run: go mod download
 
-      - name: Unit tests (Couchbase Lite filesystem and SQL account fixtures)
+      - name: Unit tests (Couchbase Lite filesystem, account documents and legacy importer)
         run: go test -short ./...
 
       - name: Race-check Couchbase storage contract
