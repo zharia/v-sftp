@@ -12,7 +12,7 @@ import (
 
 	"github.com/lfhy/compactfs/codec"
 	"github.com/lfhy/compactfs/fs/backend"
-	"github.com/lfhy/compactfs/fs/cache/writer"
+	rawwriter "github.com/lfhy/compactfs/fs/cache/writer"
 	"github.com/lfhy/compactfs/fs/chunk"
 	"github.com/lfhy/compactfs/fs/core"
 	"github.com/lfhy/compactfs/fs/meta"
@@ -43,7 +43,7 @@ type Engine struct {
 	mu      sync.Mutex
 	root    string
 	core    *core.FileSystem
-	raw     *writer.Store
+	raw     *rawwriter.Store
 	closed  bool
 	closeErr error
 }
@@ -76,7 +76,7 @@ func Open(config Config) (*Engine, error) {
 		return nil, fmt.Errorf("open CompactFS local backend: %w", err)
 	}
 	owner := "v-sftp-account:" + hex.EncodeToString(digest[:])
-	raw, err := writer.Open(filepath.Join(accountRoot, "raw-writeback"), config.RawCacheBytes, owner)
+	raw, err := rawwriter.Open(filepath.Join(accountRoot, "raw-writeback"), config.RawCacheBytes, owner)
 	if err != nil {
 		return nil, fmt.Errorf("open CompactFS raw writeback: %w", err)
 	}
