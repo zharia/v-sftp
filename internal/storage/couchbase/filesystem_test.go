@@ -1424,11 +1424,11 @@ func benchmarkDirectoryListingFixture(b *testing.B, count int) (*Engine, *Filesy
 	return engine, fs
 }
 
-// BenchmarkFilesystemDirectoryList compares the joined node-snapshot query
+// BenchmarkFilesystemDirectoryList compares native C document retrieval
 // against the former per-child GetJSON path on the same 256-entry namespace.
 func BenchmarkFilesystemDirectoryList(b *testing.B) {
 	const entryCount = 256
-	b.Run("joined-snapshot", func(b *testing.B) {
+	b.Run("native-c-document-fetch", func(b *testing.B) {
 		_, fs := benchmarkDirectoryListingFixture(b, entryCount)
 		ctx := context.Background()
 		b.ReportAllocs()
