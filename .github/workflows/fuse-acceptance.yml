@@ -3,8 +3,15 @@ name: Kernel-mounted FUSE acceptance
 on:
   push:
     branches: [main, workstream/storage-adapter]
-    paths-ignore:
-      - "benchmarks/trigger.txt"
+    paths:
+      - "fuse_*.go"
+      - "internal/storage/**"
+      - "cmd/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/fuse-acceptance.yml"
+      - ".github/actions/setup-couchbase-lite/**"
+
   workflow_dispatch: {}
 
 permissions:
