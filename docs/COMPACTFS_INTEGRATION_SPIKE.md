@@ -897,3 +897,39 @@ This indicates that page traversal and conversion account for a substantial port
 - **Overall:** no winner can yet be declared.
 
 The next benchmark revision must execute both adapters sequentially in one workflow job on the same runner, with identical payloads, directory fixtures, cache state, and iteration methodology. The write comparison must expose equivalent durable acknowledgement boundaries; until that is implemented, write results must remain explicitly labelled as different durability levels. No backend migration decision follows from this run.
+
+
+## 30. Same-runner paired benchmark results (18 December 2026)
+
+The paired benchmark job completed successfully on commit `d494682e11fd932ad683551b48ab5b69095431ce`: [storage benchmark run 50187446726](https://github.com/zharia/v-sftp/actions/runs/50187446726). All five jobs passed. The paired artifact ran both implementations sequentially on the same AMD EPYC 7763 runner using Go 1.25.0, five samples per workload and one benchmark CPU.
+
+### Paired storage latency
+
+Medians below are calculated from the five raw benchmark samples in artifact `paired-storage-comparison-d494682e11fd932ad683551b48ab5b69095431ce`.
+
+| Operation | Couchbase Lite | CompactFS | Faster measured path |
+| --- | ---: | ---: | --- |
+| 4 KiB write | 787.513 µs | 604.612 µs | CompactFS, 1.30x |
+| 1 MiB write | 2.886 ms | 695.264 µs | CompactFS, 4.15x |
+| 4 KiB read | 3.812 µs | 8.287 µs | Couchbase, 2.17x |
+| 1 MiB read | 43.348 µs | 49.336 µs | Couchbase, 1.14x |
+
+This paired run confirms the direction of the earlier separate-runner measurements: CompactFS has lower measured write latency; Couchbase Lite has lower measured read latency. The write comparison is still not durability-equivalent. Couchbase acknowledges through its Full Sync close path. CompactFS calls its local recoverable `Writer.Sync` and then closes/publishes the adapter's temporary inode; this does not establish that the same data has been drained through `Engine.SyncBackend` to the immutable-object backend. Therefore the write ratios are observed latency differences, not an equal-durability performance verdict.
+
+### Paired 256-entry directory listing
+
+| Backend | Median | Bytes/op | Allocs/op |
+| --- | ---: | ---: | ---: |
+| Couchbase Lite | 31.094 µs | 51,346 | 26 |
+| CompactFS | 95.798 µs | 99,146 | 169 |
+
+Couchbase's measured listing path is approximately 3.08x faster in this run. The runner and entry count are now matched, but the cache state is not: Couchbase explicitly benchmarks its process-local cached listing path; CompactFS invokes its public `List` path after a preflight list and does not use the same cache implementation. Treat this as a comparison of the current adapter paths, not a cache-neutral engine comparison.
+
+### Decision from the paired run
+
+- **Write latency:** CompactFS wins on the measured local-recoverable acknowledgement path (1.30x at 4 KiB; 4.15x at 1 MiB). This is not yet a same-durability win over Couchbase Full Sync.
+- **Read latency:** Couchbase Lite wins at both payload sizes (2.17x at 4 KiB; 1.14x at 1 MiB).
+- **Directory listing:** Couchbase Lite wins on the currently measured public paths (3.08x), with cache-state qualification.
+- **No single overall winner:** workload mix determines the raw latency outcome, and the write durability boundary remains unequal.
+
+The next benchmark change should make the CompactFS write case measure the same acknowledgement boundary as the production Couchbase Full Sync path, including backend drain where required, and should align directory cache semantics. Until then, the existing Couchbase Lite backend remains production; no migration is justified by the raw write figures alone.
