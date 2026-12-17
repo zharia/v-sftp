@@ -14,9 +14,9 @@ Both endpoints are loopback TCP services on the same runner. This deliberately r
 - Random-offset overwrite against a 1 MiB file.
 - Append workload.
 - Parallel independent 64 KiB uploads.
-- Couchbase Lite storage-layer write, read, range-read and namespace microbenchmarks.
+- Couchbase Lite storage-layer write, read, range-read and namespace microbenchmarks.\n- CompactFS adapter storage-layer write/read at 4 KiB, 64 KiB, 1 MiB and 16 MiB; namespace create/stat/rename/remove; and parallel independent uploads. The benchmark uses the pinned local-only CompactFS configuration and its configured local raw-writeback sync boundary.
 
-The OpenSSH comparison runs the end-to-end SFTP workload set. The storage microbenchmarks are intentionally labelled separately; they are not presented as an apples-to-apples comparison with filesystem syscalls.
+The OpenSSH comparison runs the end-to-end SFTP workload set. Couchbase Lite and CompactFS storage microbenchmarks are reported separately from the end-to-end SFTP results. They exercise their respective V-SFTP storage adapters and publication contracts; they are not presented as an apples-to-apples comparison with raw filesystem syscalls. CompactFS is still an evaluation backend and its local raw-writeback acknowledgement must not be conflated with backend object-drain completion.
 
 ## Execution and evidence
 
@@ -39,3 +39,4 @@ The separate Full Sync diagnostic is deliberately non-production and is not part
 - The CI runner is shared infrastructure; small differences should not be over-interpreted.
 - Compare throughput, ns/op, bytes/op and allocations/op together. A faster transfer result alone does not establish superior durability, crash semantics or operational reliability.
 - The full-sync durability configuration remains in force; benchmark results must not be obtained by weakening durability guarantees.
+\n## CompactFS evaluation status\n\nThe benchmark workflow now executes `BenchmarkCompactFSAdapter*` alongside the existing Couchbase Lite storage microbenchmarks and preserves its raw output as `storage-benchmark-compactfs.txt`. This first comparison is intended to expose adapter and engine costs, not to establish adoption. It does not yet cover 100k/1m/10m namespace residency, cold-cache runs, OS crash, or power-loss durability. Those remain separate qualification gates.\n
