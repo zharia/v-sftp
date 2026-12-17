@@ -204,6 +204,81 @@ int vs_cbl_get_child_id(vs_cbl_db *db, const char *parent_document_id,
     return 0;
 }
 
+
+int vs_cbl_get_entry_id(vs_cbl_db *db, const char *entry_document_id,
+                        char **node_id, size_t *node_id_len,
+                        char *error, size_t error_cap) {
+    CBLError cbl_error = {0};
+    const CBLDocument *entry = CBLCollection_GetDocument(
+        db->collection, slice_of(entry_document_id), &cbl_error);
+    if (!entry) {
+        if (cbl_error.code == 0) return 1;
+        set_error(error, error_cap, &cbl_error);
+        return -1;
+    }
+
+    FLDict props = CBLDocument_Properties(entry);
+    FLString child = FLValue_AsString(FLDict_Get(props, FLSTR("nodeId")));
+    if (!child.buf || child.size == 0) {
+        CBLDocument_Release(entry);
+        return 1;
+    }
+
+    char *copy = (char *)malloc(child.size + 1);
+    if (!copy) {
+        CBLDocument_Release(entry);
+        snprintf(error, error_cap, "out of memory");
+        return -1;
+    }
+    memcpy(copy, child.buf, child.size);
+    copy[child.size] = '\\0';
+    *node_id = copy;
+    *node_id_len = child.size;
+    CBLDocument_Release(entry);
+    return 0;
+}
+
+int vs_cbl_get_legacy_child_id(vs_cbl_db *db, const char *parent_document_id,
+                               const char *child_name, char **node_id,
+                               size_t *node_id_len, int *is_directory,
+                               char *error, size_t error_cap) {
+    CBLError cbl_error = {0};
+    const CBLDocument *parent = CBLCollection_GetDocument(
+        db->collection, slice_of(parent_document_id), &cbl_error);
+    if (!parent) {
+        if (cbl_error.code == 0) return 1;
+        set_error(error, error_cap, &cbl_error);
+        return -1;
+    }
+
+    FLDict props = CBLDocument_Properties(parent);
+    *is_directory = FLValue_AsBool(FLDict_Get(props, FLSTR("directory")));
+    if (!*is_directory) {
+        CBLDocument_Release(parent);
+        return 2;
+    }
+
+    FLDict children = FLValue_AsDict(FLDict_Get(props, FLSTR("children")));
+    FLString child = FLValue_AsString(FLDict_Get(children, slice_of(child_name)));
+    if (!child.buf || child.size == 0) {
+        CBLDocument_Release(parent);
+        return 3;
+    }
+
+    char *copy = (char *)malloc(child.size + 1);
+    if (!copy) {
+        CBLDocument_Release(parent);
+        snprintf(error, error_cap, "out of memory");
+        return -1;
+    }
+    memcpy(copy, child.buf, child.size);
+    copy[child.size] = '\\0';
+    *node_id = copy;
+    *node_id_len = child.size;
+    CBLDocument_Release(parent);
+    return 0;
+}
+
 int vs_cbl_list_children(vs_cbl_db *db, const char *account, const char *parent_id,
                          char **json, size_t *json_len, char *error, size_t error_cap) {
     char query_text[1024];
