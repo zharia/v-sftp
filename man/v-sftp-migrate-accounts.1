@@ -19,7 +19,7 @@ Stop the v-sftp daemon before running the importer. The Couchbase Lite database 
 Legacy SQL driver: sqlite or postgres.
 .TP
 .B --source-dsn
-Path/DSN for the legacy account database. Required.
+Path/DSN for the legacy account database. May be supplied through LEGACY_DB_DSN to avoid exposing credentials in process arguments.
 .TP
 .B --storage-dir
 Couchbase Lite database directory. Default: ./data/storage.
@@ -36,7 +36,8 @@ v-sftp-migrate-accounts --source-type sqlite --source-dsn ./data/sftp.db --stora
 Import a legacy PostgreSQL database:
 .PP
 .nf
-v-sftp-migrate-accounts --source-type postgres --source-dsn "$LEGACY_POSTGRES_DSN" --storage-dir ./data/storage --storage-name v-sftp
+export LEGACY_DB_DSN="$LEGACY_POSTGRES_DSN"
+v-sftp-migrate-accounts --source-type postgres --storage-dir ./data/storage --storage-name v-sftp
 .fi
 .PP
 After import, start v-sftp and verify the account inventory and authentication. Retain a cold backup of the legacy source until verification is complete.
