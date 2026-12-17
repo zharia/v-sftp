@@ -618,3 +618,14 @@ The highest-value next investigation is directory listing. The native implementa
 The sparse chunk-index benchmark step passed but its output was not included in artifact 17117836930; the workflow artifact list has since been corrected. There is therefore no retained measurement supporting a sparse-read performance claim yet.
 
 The benchmark batch passed. On the subsequent workflow head `912f7262a87336b008d0a5428332cb3fa1bb6c7f`, storage/recovery and SFTP protocol integration, OpenSSH interoperability and container acceptance passed; core, FUSE, package and Kubernetes workflows were still pending/running at the time of this audit. Recheck their final status before asserting a full acceptance pass.
+
+
+## 21. Prepared directory-query reuse candidate
+
+The paired run exposed a 3.3× SFTP directory-list latency deficit against filesystem-backed OpenSSH. Source inspection found that both native directory-listing functions compiled SQL++ on every invocation, interpolating account and parent IDs into the query text, then executed and released the query. Couchbase's C API explicitly advises retaining a compiled `CBLQuery` for repeated execution and binding changing values through `CBLQuery_SetParameters` rather than recompiling the query text. See [the CBL 4.1 query API](https://docs.couchbase.com/mobile/4.1.0/couchbase-lite-c/C/html/group__query.html).
+
+A candidate is implemented in commit `b69457948a3b3637d9514de053ee0243df45a473`: each native database handle retains separate compiled query objects for the simple listing and metadata-projection listing. Account and parent are bound on each call. Query objects are released before the database handle closes. This reuse is safe under the current wrapper ownership model because the shared engine database is accessed under `Engine.mu`; parameter rebinding and execution are therefore serialized. The writer database pool does not use this listing path.
+
+A regression test alternates two account/parent combinations through the same cached query, repeats an earlier binding, and checks both the simple listing and metadata-bearing listing results. Core unit tests, storage race checks, vet and compilation passed on test commit `a9e70150840bbcd7295f5a1c73f3f110ff8d0c1c`; storage/recovery and SFTP protocol integration passed, as did OpenSSH interoperability and FUSE acceptance. Container and live Kubernetes acceptance were still running when this audit entry was written.
+
+The paired benchmark [#50056595699](https://github.com/zharia/v-sftp/actions/runs/50056595699) is running against the filesystem-backed OpenSSH reference and includes the prepared-query change. Do not assume a gain: the relevant acceptance criterion is a measurable reduction in end-to-end SFTP directory-list latency without regressions in other operations, correctness or concurrency. The sparse lookup output is now included in the artifact path list as well.
