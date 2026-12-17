@@ -32,7 +32,7 @@ The dedicated GitHub Actions workflow runs shorter repeated samples as regressio
 
 ## OpenSSH comparison
 
-The previous OpenSSH-versus-SQLite comparison workflow and its results were retired when SQL filesystem storage was removed. They included SQL schema, `root_path`, SQLite journal-mode and staging-table assumptions that no longer describe this project. A new OpenSSH comparison must provision Couchbase Lite storage and the SQL account database separately before results can be published.
+The previous OpenSSH-versus-SQLite comparison workflow and its results were retired when SQL filesystem storage was removed. They included SQL schema, `root_path`, SQLite journal-mode and staging-table assumptions that no longer describe this project. A new OpenSSH comparison must provision the unified Couchbase Lite database, including account documents, before results can be published.
 
 ## lwext4 RAM block-device experiment
 
