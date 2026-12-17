@@ -16,6 +16,7 @@ int vs_cbl_get_entry_id(vs_cbl_db *db, const char *entry_document_id, char **nod
 int vs_cbl_get_child_node_json(vs_cbl_db *db, const char *parent_document_id, const char *entry_document_id, const char *child_name, char **node_document_id, size_t *node_document_id_len, char **json, size_t *json_len, int *is_directory, char *error, size_t error_cap);
 int vs_cbl_get_legacy_child_id(vs_cbl_db *db, const char *parent_document_id, const char *child_name, char **node_id, size_t *node_id_len, int *is_directory, char *error, size_t error_cap);
 int vs_cbl_list_children(vs_cbl_db *db, const char *account, const char *parent_id, char **json, size_t *json_len, char *error, size_t error_cap);
+int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const char *parent_id, char **json, size_t *json_len, char *error, size_t error_cap);
 int vs_cbl_get_json(vs_cbl_db *db, const char *document_id, char **json, size_t *json_len, char *error, size_t error_cap);
 int vs_cbl_put_json(vs_cbl_db *db, const char *document_id, const char *json, size_t json_len, char *error, size_t error_cap);
 int vs_cbl_put_json_with_blobs(vs_cbl_db *db, const char *document_id, const char *json, size_t json_len, vs_cbl_blob **blobs, size_t blob_count, char *error, size_t error_cap);
