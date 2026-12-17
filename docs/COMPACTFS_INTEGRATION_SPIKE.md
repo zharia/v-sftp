@@ -480,7 +480,7 @@ The benchmark source correctly stops the timer while populating entries, then re
 
 The former single benchmark workflow combined end-to-end SFTP throughput, OpenSSH baseline setup, Couchbase storage microbenchmarks, CompactFS adapter microbenchmarks, directory-list qualification, sparse-index measurements, Full Sync isolation, CPU/allocation profiling, and concurrent-upload profiling in one sequential 60-minute job. This made unrelated diagnostics serial dependencies and meant a late profiling or fixture problem could delay otherwise complete benchmark evidence.
 
-The monolithic workflow has been replaced by three focused workflows:
+The monolithic workflow has been replaced by four focused workflows:
 
 - **SFTP throughput** (`.github/workflows/sftp-throughput.yml`): one focused job runs V-SFTP and the OpenSSH file-backed baseline sequentially on the same runner. Keeping both measurements on one host preserves the comparison's hardware and runtime environment. This workflow is triggered by the existing benchmark trigger file or manually. Its benchmark selector is restricted to `BenchmarkSFTPTransfer` (upload/download sizes only); metadata lifecycle, random-offset writes, append, concurrent uploads and directory listing do not inflate the routine throughput result. Those remain separate storage/profiling qualification concerns.
 - **Storage backend benchmarks** (`.github/workflows/storage-benchmarks.yml`): independent Couchbase Lite, CompactFS adapter, and CompactFS directory-list jobs. It is manually dispatched, so storage qualification does not run on every ordinary source commit.
@@ -508,3 +508,8 @@ The Couchbase directory-list benchmark selector was also tightened to `-run '^$'
 ### Storage benchmark workflow repair
 
 A subsequent selector edit to the Couchbase directory-list benchmark introduced malformed YAML block content because the edit operation interpreted the shell pattern's `$'` sequence as a replacement token, appending part of the previous file and truncating the command. The resulting push run failed before creating jobs; it did not execute or fail a benchmark. The storage workflow has now been rewritten in full (commit `9592f8b4934f28525b8cca242b211ebc20757502`) rather than patched in place. Its Couchbase directory-list and sparse-index selectors were checked against the actual benchmark function names, and the three jobs remain manually dispatched and independently timed. This clean rewrite still requires a manual run to qualify execution.
+
+
+### Profiling artifact isolation correction
+
+A final review found that the profiling workflow reused the same server resource-usage and commit-stat filenames for every profile case. Later cases could overwrite earlier measurements, making per-case comparisons incomplete even though the CPU and allocation profiles had distinct names. The workflow now assigns unique server resource, commit-stat, CPU-profile and allocation-profile paths to each case, including the separate concurrent-upload CPU and allocation runs. Its artifact manifest collects these per-case files by pattern. This is a source-level correction only; the manual profiling workflow still requires execution before its output is qualified.
