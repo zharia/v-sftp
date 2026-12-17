@@ -48,3 +48,5 @@ Repair benchmark workflow and rerun paired batch after atomic writer-open Requir
 Rerun full benchmark after repaired diagnostic workflow; include no-Full-Sync 4KiB/64KiB sequential upload samples: 2026-12-17.
 Paired SFTP/OpenSSH benchmark after removing duplicate SFTP writer-open Stat preflight; isolate Full Sync for 4KiB and 64KiB uploads: 2026-12-17
 Paired benchmark after combined CGo entry+node lookup; include direct two-call versus combined native lookup microbenchmarks: 2026-12-17
+
+Paired SFTP/OpenSSH benchmark after replacing directory-list N+1 document fetches with a Couchbase Lite indexed self-join returning node snapshots; verify list/metadata latency, native crossings, correctness and full acceptance: 2026-12-17.
