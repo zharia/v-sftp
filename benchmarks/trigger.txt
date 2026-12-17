@@ -29,3 +29,4 @@ Validate escaped concurrent-profile workflow step and preserve 16-client evidenc
 Benchmark parallel pre-creation of CBL blobs on leased writer handles before atomic metadata publication: 2026-12-17.
 Run optimized batched parent metadata publication with corrected split concurrent profiles: 2026-12-17.
 Benchmark concurrent BeginWrite path resolution on leased handles with shared read/write database gate: 2026-12-17.
+Compact namespace redesign: indexed per-child Couchbase Lite documents, Fleece path lookup, and legacy Children-map migration. Run full paired SFTP/OpenSSH benchmark and all acceptance checks: 2026-12-17.

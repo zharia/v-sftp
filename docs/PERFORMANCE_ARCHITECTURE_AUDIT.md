@@ -286,38 +286,74 @@ The paired benchmark-only comparison measured Full Sync disabled at approximatel
 
 Disabling Full Sync reduces small metadata/write latency by roughly 20–27%, but barely changes concurrent upload. It does not explain the remaining concurrency gap. Production Full Sync remains enabled because the experiment does not establish an equivalent crash/power-loss durability contract.
 
-### 14.4 Commit batching is not filling its configured batch
+### 14.4 Commit batching after the pool expansion
 
-The coordinator is configured for a maximum batch of 16 writers and a 1 ms collection window. The captured statistics show:
-- Single-writer workloads correctly commit with batch size one.
-- Concurrent upload reaches a maximum observed batch size of only two, despite the configured maximum of 16.
+The earlier four-handle run reached batches of only two, even with a 4 ms collection window. That result did not establish whether the coalescing delay was useful because the connection pool itself capped concurrent writer preparation.
 
-The coordinator is therefore not yet amortising transactions as intended under the measured workload. A 4 ms collection-window experiment was run in [49991927754](https://github.com/zharia/v-sftp/actions/runs/49991927754). It still reached a maximum batch size of only two, exactly as the 1 ms configuration did, and did not improve concurrent-upload throughput. The 4 ms change has been reverted; increasing the wait without increasing actual batch size merely adds latency.
+The corrected run [49997670570](https://github.com/zharia/v-sftp/actions/runs/49997670570) used 16 independent writer handles and the 4 ms window. Commit statistics now show:
+- At 8 concurrent clients, maximum batch size reached 8.
+- At 16 concurrent clients, maximum batch size reached 16.
+- Single-writer cases remain batch size one.
+
+The coordinator is now batching as configured. It is no longer the principal explanation for the concurrent-upload deficit. The 4 ms window remains in the current branch pending the next paired run after the namespace redesign; it must be judged on both throughput and latency.
 
 ### 14.5 Architectural conclusions from the profiles
 
 1. The earlier per-chunk blob amplification has been substantially corrected. Upload allocation volume is no longer the dominant issue.
-2. The current high download allocation figure is principally SFTP/SSH packet handling, not Couchbase Lite. Do not keep changing the storage reader to chase allocations already attributed to the transport.
-3. Full Sync has a measurable but bounded cost. It is not a credible single explanation for the concurrent-upload deficit.
-4. The most urgent remaining issue is per-file commit latency and the coordinator's failure to build useful batches. The application-level write mutex is a serialisation point, but Couchbase Lite's own database writer coordination also needs to be distinguished from that mutex before changing lock semantics.
-5. Metadata operations repeatedly materialise complete JSON documents through `GetJSON`, `C.GoBytes` and `json.Unmarshal`. A typed Fleece metadata path or batched query is the next likely allocation/latency optimisation, provided it preserves snapshot consistency and namespace atomicity.
+2. The high download allocation figure is principally SFTP/SSH packet handling and is also present in the OpenSSH client comparison.
+3. Full Sync has a measurable cost for small durable operations, but disabling it barely changes concurrent-upload throughput. Production durability remains enabled.
+4. The commit coordinator's batching problem was real on the four-handle configuration. The corrected sixteen-handle run now reaches batches of 8 and 16 for 8- and 16-client workloads respectively.
+5. The dominant remaining server allocation hotspot was directory namespace resolution: whole-directory JSON map decoding and cgo copies. Section 15 records the measured profile and the replacement with indexed per-child documents and Fleece lookups.
 
-## 15. Wider commit-window experiment: no gain
+## 15. Corrected concurrent benchmark and namespace profile
 
-Run [49991927754](https://github.com/zharia/v-sftp/actions/runs/49991927754) completed successfully on the 4 ms collection-window revision.
+Run [49997670570](https://github.com/zharia/v-sftp/actions/runs/49997670570) completed successfully on the 16-handle, 4 ms batching revision. The benchmark exercised 8 and 16 concurrent SFTP clients and captured server/client CPU and allocation profiles, commit-batch statistics, and a Full Sync comparison.
 
-### 15.1 Result
+### 15.1 Paired performance results
 
-The 4 ms window did not increase the maximum observed batch size. Concurrent-upload statistics still showed a maximum batch of two; most commits remained single-writer transactions. The measured v-sftp concurrent-upload throughput varied from about 20.7 to 47.9 MB/s, compared with about 41–48 MB/s in the preceding 1 ms run. The OpenSSH paired baseline was about 155–269 MB/s. The wider wait therefore provided no repeatable improvement and introduced additional latency in some runs.
+| Workload | v-sftp | OpenSSH |
+|---|---:|---:|
+| 1 MiB upload | 183–199 MB/s | 250–330 MB/s |
+| 1 MiB download | 470–477 MB/s | 580–638 MB/s |
+| 16 MiB upload | 202–226 MB/s | 258–331 MB/s |
+| 16 MiB download | 829–942 MB/s | 813–1,118 MB/s |
+| Metadata lifecycle | 1.77–1.95 ms | 0.326–0.377 ms |
+| Random-offset write | 1.18–1.23 ms | 0.165–0.193 ms |
+| Append | 0.81–0.91 ms | 0.153–0.190 ms |
+| Concurrent upload, 8 clients | 61.8–62.0 MB/s | 436–569 MB/s |
+| Concurrent upload, 16 clients | 108–110 MB/s | 375–434 MB/s |
 
-The same run's large sequential uploads were approximately 208–248 MB/s (one noisy sample was 67.8 MB/s), ahead of the paired OpenSSH upload baseline of approximately 178–192 MB/s. Downloads were approximately 679–741 MB/s against 724–846 MB/s for OpenSSH. Metadata remained approximately 1.83–2.02 ms against 0.38–0.42 ms; random writes approximately 1.07–1.17 ms against 0.17–0.19 ms; append approximately 0.85–0.94 ms against 0.17–0.20 ms. These results reinforce that small metadata/commit operations and concurrent uploads—not large sequential blob throughput—are the remaining weaknesses.
+Large sequential downloads are competitive. Uploads remain slower, while metadata and small-write operations are about 5–7 times slower. Concurrent upload remains roughly 4–9 times slower depending on client count. This is not an acceptable production result.
 
-### 15.2 Decision
+### 15.2 Full Sync comparison
 
-The 4 ms experiment has been reverted to the previous 1 ms collection window. No evidence supports a longer batching delay. The next optimisation must address why concurrent writers are not becoming ready together and why each small file commit remains expensive. Candidate investigations are:
-- trace SFTP request scheduling and the number of concurrently active storage writers at Close;
-- measure time waiting for `dbWriteMu` separately from CBL Begin/End, blob creation and Full Sync;
-- record per-commit queue wait, batch collection time, transaction duration and batch cardinality as histograms, not only aggregate counters;
-- avoid treating the four-handle pool as write parallelism while a single application mutex serializes every database transaction.
+Disabling Full Sync in the disposable benchmark database reduced metadata lifecycle latency to 1.26–1.32 ms, random-offset writes to 0.94–0.99 ms, and append to 0.60–0.64 ms. Concurrent upload barely changed: approximately 63 MB/s at 8 clients and 110–114 MB/s at 16 clients.
 
-The 4 ms experiment is historical evidence. A separate full benchmark of the reverted 1 ms baseline is running in [run 49992473799](https://github.com/zharia/v-sftp/actions/runs/49992473799).
+Full Sync therefore contributes to per-operation durability latency, but it is not the principal cause of the concurrency deficit. Production Full Sync remains enabled; no durability guarantee has been weakened.
+
+### 15.3 What the server profile actually shows
+
+The concurrent server allocation profile sampled approximately 396 MB of allocation space:
+- reflect.mapassign_faststr0: 32.3%.
+- Couchbase bridge C.GoBytes: 15.8%.
+- encoding/json literal decoding: 12.5%.
+- Filesystem.getFrom: 69.2% cumulative allocation attribution.
+- Filesystem.BeginWrite: 32.8% cumulative allocation attribution.
+
+The CPU profile also places 34.7% of sampled CPU time in runtime.cgocall, with substantial time in JSON validation/unquoting. The commit coordinator is now building batches of 8 and 16; its batching is not the dominant allocation hotspot.
+
+The underlying namespace design was the real defect: every file lookup decoded a directory document containing the entire Children map, and each create/rename/delete rewrote that growing map. This made the hot path proportional to directory size and produced repeated cgo copies plus Go JSON map allocations.
+
+### 15.4 Namespace architecture correction
+
+The implementation now introduces compact, deterministic per-child fsentry documents, indexed by type, account and parentId:
+- Path resolution obtains a child ID directly from Couchbase Lite Fleece properties, avoiding JSON serialisation and Go decoding of the full parent map.
+- Directory listing uses an indexed SQL++ query over entry documents.
+- Create, remove, rename and writer publication update the relevant entry document rather than growing the parent Children map.
+- Recover migrates legacy inline child maps into entry documents and clears the old map while preserving node IDs and names.
+- Legacy-map fallback remains for compatibility during migration.
+
+The change preserves atomicity: entry documents and node/parent metadata are updated within the same Couchbase Lite transaction. The new regression test verifies legacy migration, listing, create, rename and remove. Core unit tests, the storage race check, storage recovery integration, SFTP protocol integration and real OpenSSH interoperability passed on the current revision.
+
+The next paired benchmark must determine whether this removes the measured directory-size cost. No performance gain is claimed until that run completes. It must also check directory listing cost, large-directory migration time, and concurrent create/delete/rename correctness.
+

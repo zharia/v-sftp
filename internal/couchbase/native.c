@@ -169,7 +169,7 @@ int vs_cbl_list_children(vs_cbl_db *db, const char *account, const char *parent_
                          char **json, size_t *json_len, char *error, size_t error_cap) {
     char query_text[1024];
     int query_len = snprintf(query_text, sizeof(query_text),
-        "SELECT name, nodeId FROM _ WHERE type = \"fsentry\" AND account = \"%s\" AND parentId = \"%s\" ORDER BY name",
+        "SELECT name, nodeId FROM _ WHERE type = \"fsentry\" AND account = \"%s\" AND parentId = \"%s\"",
         account, parent_id);
     if (query_len < 0 || (size_t)query_len >= sizeof(query_text)) { snprintf(error, error_cap, "directory query is too long"); return -1; }
     CBLError cbl_error = {0}; int error_pos = -1;

@@ -500,6 +500,10 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 				delete(n.Reservations, name)
 				changed = true
 			}
+			if !n.Directory {
+				if changed { return f.put(f.docID(n.ID),n) }
+				return nil
+			}
 			legacyChildren:=n.Children
 			childSet:=make(map[string]struct{},len(legacyChildren))
 			for name,childID:=range legacyChildren{
