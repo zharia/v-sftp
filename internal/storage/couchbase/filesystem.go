@@ -43,7 +43,9 @@ func releaseChunkBuffer(buffer []byte){
 }
 const writerLease = 24 * time.Hour
 
-const writerDBPoolSize = 4
+// Match the bounded writer pool to the coordinator's maximum batch so active
+// SFTP writers are not artificially capped at four before commit batching.
+const writerDBPoolSize = 16
 const writerCommitBatchSize = 16
 // With 8/16 benchmark clients, allow enough ready writers to accumulate into
 // a durable transaction. This is intentionally tested against the same
