@@ -1259,3 +1259,25 @@ func TestDirectoryEntryCacheTracksNamespaceMutations(t *testing.T) {
         t.Fatalf("removed path should not exist, got %v", err)
     }
 }
+
+
+func TestDirectoryEntryCacheRemainsBounded(t *testing.T) {
+    engine := &Engine{}
+    firstKey := "entry::first"
+    engine.cacheEntry(firstKey, "node-first")
+    for i := 0; i < maxCachedDirectoryEntries; i++ {
+        engine.cacheEntry(fmt.Sprintf("entry::%d", i), fmt.Sprintf("node-%d", i))
+    }
+    engine.entryCacheMu.RLock()
+    count := len(engine.entryCache)
+    engine.entryCacheMu.RUnlock()
+    if count > maxCachedDirectoryEntries {
+        t.Fatalf("entry cache exceeded limit: %d > %d", count, maxCachedDirectoryEntries)
+    }
+    if _, ok := engine.cachedEntry(firstKey); ok {
+        t.Fatal("cache did not evict old entries when reaching its bound")
+    }
+    if _, ok := engine.cachedEntry(fmt.Sprintf("entry::%d", maxCachedDirectoryEntries-1)); !ok {
+        t.Fatal("most recent cache entry was not retained")
+    }
+}
