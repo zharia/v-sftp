@@ -24,3 +24,4 @@ Benchmark sixteen independent Couchbase Lite writer handles and 16 concurrent SF
 Benchmark 16-handle pool and 4 ms commit coalescing against OpenSSH with MaxStartups raised for 16 clients: 2026-12-17.
 Capture CPU and allocation profiles for 16-client concurrent SFTP upload to isolate transaction and lock contention: 2026-12-17.
 Validate fixed concurrent profiling command and capture the 16-client CPU/alloc profile: 2026-12-17.
+Capture dedicated concurrent-upload CPU, allocation and commit statistics under 16 clients: 2026-12-17.
