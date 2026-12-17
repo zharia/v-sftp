@@ -47,6 +47,9 @@ jobs:
       - name: Race-check Couchbase storage contract
         run: go test -race ./internal/storage/couchbase
 
+      - name: Race-check CompactFS adapter
+        run: go test -race ./internal/storage/compactfs
+
       - name: Vet
         run: go vet ./...
 
