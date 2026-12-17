@@ -10,6 +10,8 @@ import (
 
 const (
 	directoryListingCacheCapacity = 512
+	maxCachedDirectoryListingEntries = 4096
+	maxCachedDirectoryEntries = 16384
 	directoryListingCacheTTL = time.Second
 )
 
@@ -30,6 +32,7 @@ type directoryListingCache struct {
 	items map[string]*list.Element
 	lru *list.List
 	epoch uint64
+	entryCount int
 }
 
 func newDirectoryListingCache() *directoryListingCache {
@@ -60,6 +63,7 @@ func (c *directoryListingCache) Get(account, directoryID string) ([]storage.Entr
 	if entry.epoch != epoch || time.Now().After(entry.expires) {
 		c.lru.Remove(element)
 		delete(c.items, key)
+		c.entryCount -= len(entry.entries)
 		return nil, epoch, false
 	}
 	c.lru.MoveToFront(element)
@@ -68,12 +72,14 @@ func (c *directoryListingCache) Get(account, directoryID string) ([]storage.Entr
 
 func (c *directoryListingCache) SetIfUnchanged(account, directoryID string, epoch uint64, entries []storage.Entry) bool {
 	key := directoryListingKey(account, directoryID)
+	if len(entries) > maxCachedDirectoryListingEntries { return false }
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.epoch != epoch {
 		return false
 	}
 	if existing := c.items[key]; existing != nil {
+		c.entryCount -= len(existing.Value.(*directoryListingCacheEntry).entries)
 		c.lru.Remove(existing)
 		delete(c.items, key)
 	}
@@ -84,12 +90,15 @@ func (c *directoryListingCache) SetIfUnchanged(account, directoryID string, epoc
 		entries: cloneDirectoryEntries(entries),
 	}
 	c.items[key] = c.lru.PushFront(entry)
-	for c.lru.Len() > directoryListingCacheCapacity {
+	c.entryCount += len(entry.entries)
+	for c.lru.Len() > directoryListingCacheCapacity || c.entryCount > maxCachedDirectoryEntries {
 		oldest := c.lru.Back()
 		if oldest == nil {
 			break
 		}
-		delete(c.items, oldest.Value.(*directoryListingCacheEntry).key)
+		oldestEntry := oldest.Value.(*directoryListingCacheEntry)
+		c.entryCount -= len(oldestEntry.entries)
+		delete(c.items, oldestEntry.key)
 		c.lru.Remove(oldest)
 	}
 	return true
@@ -101,4 +110,5 @@ func (c *directoryListingCache) InvalidateAll() {
 	c.epoch++
 	clear(c.items)
 	c.lru.Init()
+	c.entryCount = 0
 }
