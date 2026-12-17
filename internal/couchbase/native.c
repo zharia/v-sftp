@@ -11,7 +11,6 @@ struct vs_cbl_db {
     CBLCollection *collection;
     CBLQuery *list_children_query;
     CBLQuery *list_children_with_nodes_query;
-    CBLQuery *list_children_join_query;
 };
 
 struct vs_cbl_reader {
@@ -106,7 +105,6 @@ int vs_cbl_close(vs_cbl_db *db, char *error, size_t error_cap) {
     if (!db) return 0;
     if (db->list_children_query) CBLQuery_Release(db->list_children_query);
     if (db->list_children_with_nodes_query) CBLQuery_Release(db->list_children_with_nodes_query);
-    if (db->list_children_join_query) CBLQuery_Release(db->list_children_join_query);
     CBLError cbl_error = {0};
     int ok = CBLDatabase_Close(db->database, &cbl_error);
     if (!ok) set_error(error, error_cap, &cbl_error);
@@ -133,7 +131,6 @@ int vs_cbl_end(vs_cbl_db *db, int commit, char *error, size_t error_cap) {
     }
     return 0;
 }
-
 
 int vs_cbl_get_child_id(vs_cbl_db *db, const char *parent_document_id,
                         const char *entry_document_id, const char *child_name,
@@ -214,7 +211,6 @@ int vs_cbl_get_child_id(vs_cbl_db *db, const char *parent_document_id,
     return 0;
 }
 
-
 int vs_cbl_get_entry_id(vs_cbl_db *db, const char *entry_document_id,
                         char **node_id, size_t *node_id_len,
                         char *error, size_t error_cap) {
@@ -247,7 +243,6 @@ int vs_cbl_get_entry_id(vs_cbl_db *db, const char *entry_document_id,
     CBLDocument_Release(entry);
     return 0;
 }
-
 
 int vs_cbl_get_child_node_json(vs_cbl_db *db, const char *parent_document_id,
                                const char *entry_document_id, const char *child_name,
@@ -401,7 +396,6 @@ int vs_cbl_list_children(vs_cbl_db *db, const char *account, const char *parent_
     *json = buffer; *json_len = used; return 0;
 }
 
-
 int vs_cbl_get_json(vs_cbl_db *db, const char *document_id, char **json, size_t *json_len, char *error, size_t error_cap) {
     CBLError cbl_error = {0};
     const CBLDocument *document = CBLCollection_GetDocument(db->collection, slice_of(document_id), &cbl_error);
@@ -447,7 +441,6 @@ int vs_cbl_put_json(vs_cbl_db *db, const char *document_id, const char *json, si
     CBLDocument_Release(document);
     return 0;
 }
-
 
 int vs_cbl_put_json_with_blobs(vs_cbl_db *db, const char *document_id,
                                const char *json, size_t json_len,
@@ -641,7 +634,6 @@ int vs_cbl_blob_writer_finish(vs_cbl_db *db, vs_cbl_blob_writer *writer, char **
     }
     return 0;
 }
-
 
 int vs_cbl_blob_writer_finish_object(vs_cbl_blob_writer *writer, vs_cbl_blob **out,
                                      char *error, size_t error_cap) {
@@ -857,7 +849,6 @@ void vs_cbl_reader_close(vs_cbl_reader *reader) {
 
 void vs_cbl_free(void *ptr) { free(ptr); }
 
-
 // Append a fragment to a growable JSON buffer, preserving a trailing NUL.
 static int append_json_bytes(char **buffer, size_t *used, size_t *capacity,
                              const void *data, size_t length) {
@@ -1011,47 +1002,5 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
     }
     *json = buffer;
     *json_len = used;
-    return 0;
-}
-
-/* Experimental JOIN path; production listing continues to use native projection. */
-int vs_cbl_list_children_join(vs_cbl_db *db, const char *account, const char *parent_id,
-                              char **json, size_t *json_len, char *error, size_t error_cap) {
-    static const char query_text[] =
-        "SELECT entry.name AS name, entry.nodeId AS nodeId, node AS node "
-        "FROM _ AS entry JOIN _ AS node ON KEYS entry.nodeId "
-        "WHERE entry.type = \"fsentry\" AND entry.account = $ACCOUNT AND entry.parentId = $PARENT";
-    CBLQuery *query = get_directory_query(db, &db->list_children_join_query,
-        query_text, account, parent_id, error, error_cap);
-    if (!query) return -1;
-    CBLError cbl_error = {0};
-    CBLResultSet *results = CBLQuery_Execute(query, &cbl_error);
-    if (!results) { set_error(error, error_cap, &cbl_error); return -1; }
-    size_t capacity = 512, used = 0;
-    char *buffer = (char *)malloc(capacity);
-    if (!buffer) { CBLResultSet_Release(results); snprintf(error, error_cap, "out of memory"); return -1; }
-    buffer[used++] = '[';
-    int first = 1;
-    while (CBLResultSet_Next(results)) {
-        FLSliceResult row = FLValue_ToJSON((FLValue)CBLResultSet_ResultDict(results));
-        if (!row.buf) { free(buffer); CBLResultSet_Release(results); snprintf(error, error_cap, "failed to encode joined directory row"); return -1; }
-        size_t needed = used + row.size + 2;
-        if (needed > capacity) {
-            size_t next = capacity;
-            while (next < needed) { if (next > (size_t)-1 / 2) { next = needed; break; } next *= 2; }
-            char *grown = (char *)realloc(buffer, next);
-            if (!grown) { FLSliceResult_Release(row); free(buffer); CBLResultSet_Release(results); snprintf(error, error_cap, "out of memory"); return -1; }
-            buffer = grown; capacity = next;
-        }
-        if (!first) buffer[used++] = ',';
-        memcpy(buffer + used, row.buf, row.size);
-        used += row.size;
-        first = 0;
-        FLSliceResult_Release(row);
-    }
-    buffer[used++] = ']';
-    buffer[used] = '\0';
-    CBLResultSet_Release(results);
-    *json = buffer; *json_len = used;
     return 0;
 }
