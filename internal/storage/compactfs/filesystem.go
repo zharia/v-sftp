@@ -482,6 +482,7 @@ type writer struct {
 	dataClosed bool
 	committed  bool
 	aborted    bool
+	metadata   storage.Metadata
 }
 
 func (w *writer) WriteAt(p []byte, off int64) (int, error) {
@@ -570,17 +571,17 @@ func (w *writer) SetMetadata(update storage.MetadataUpdate) error {
 func (w *writer) State() storage.WriterState {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.dataClosed || w.aborted || w.committed {
+	if w.aborted || w.committed {
 		return storage.WriterState{Active: false}
 	}
-	entry, err := w.file.Stat(context.Background())
-	if err != nil {
-		return storage.WriterState{Active: true}
+	if !w.dataClosed {
+		if entry, err := w.file.Stat(context.Background()); err == nil {
+			w.metadata = toStorageMetadata(entry)
+			w.metadata.ParentID = strconv.FormatUint(w.targetParent, 10)
+			w.metadata.Name = w.targetName
+		}
 	}
-	metadata := toStorageMetadata(entry)
-	metadata.ParentID = strconv.FormatUint(w.targetParent, 10)
-	metadata.Name = w.targetName
-	return storage.WriterState{Metadata: metadata, Active: true}
+	return storage.WriterState{Metadata: w.metadata, Active: true}
 }
 
 func (w *writer) Abort() error {
@@ -613,6 +614,13 @@ func (w *writer) Close() error {
 		return os.ErrClosed
 	}
 	if !w.dataClosed {
+		entry, err := w.file.Stat(context.Background())
+		if err != nil {
+			return mapCompactError(err)
+		}
+		w.metadata = toStorageMetadata(entry)
+		w.metadata.ParentID = strconv.FormatUint(w.targetParent, 10)
+		w.metadata.Name = w.targetName
 		if err := w.file.CloseLocal(context.Background()); err != nil {
 			return mapCompactError(err)
 		}
