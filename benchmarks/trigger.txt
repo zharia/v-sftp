@@ -1,0 +1,54 @@
+Full SFTP performance benchmark batch requested. Run the complete SSH, SFTP, storage and Couchbase Lite benchmark suite against the workstream/storage-adapter branch and identical OpenSSH baseline. Capture raw benchmark output, resource usage and environment metadata. Requested target revision: c321d71937b2ede8e9e5c0421234278e814f5d4d.
+
+Performance architecture audit and reader-safety optimisation batch: 2026-12-17.
+Corrected reader slice arithmetic; rerun full benchmark and acceptance suite.
+Bounded 4 MiB contiguous blob coalescing implementation; run full comparative benchmark.
+Reused bounded coalescing buffer to avoid per-run allocations; benchmark latest implementation.
+Direct publication on Close now avoids the unsynced staging transaction; benchmark the combined data-path changes.
+Avoid scratch-buffer allocation for isolated random chunks; benchmark direct-close transaction and coalescing improvements together.
+Corrected flush helper; run full CI and benchmark on the final direct-publish implementation.
+Compact sparse extents and native multi-chunk reads; run full SFTP benchmark and acceptance batch.
+Benchmark process-local writer ownership and lease-transaction removal against the OpenSSH baseline.
+Benchmark the independent Couchbase Lite writer-handle pool against the OpenSSH baseline.
+Benchmark the batched durable publication coordinator against the OpenSSH baseline.
+Benchmark streamed 16 MiB blob extents and cached native reader streams against the OpenSSH baseline.
+Process-isolated SFTP benchmark and per-process allocation/CPU profile batch: 2026-12-17.
+Process-isolated server allocator and benchmark-only Full Sync comparison: 2026-12-17.
+Benchmark after SFTP allocator, read-path and commit-lock changes: 2026-12-17.
+Capture commit coordinator batch statistics by SFTP benchmark case: 2026-12-17.
+Tune concurrent writer commit coalescing window to 4 ms; validate throughput, latency and batch sizes: 2026-12-17.
+Revert 4 ms commit window after paired benchmark showed no batch-size or throughput gain; validate baseline: 2026-12-17.
+Correct concurrent benchmark parallelism: 8/16 SFTP clients with -cpu=1,2; measure actual batching and contention: 2026-12-17.
+Test 4 ms commit coalescing with corrected 8/16 concurrent SFTP clients: 2026-12-17.
+Benchmark sixteen independent Couchbase Lite writer handles and 16 concurrent SFTP writers; validate commit batching: 2026-12-17.
+Benchmark 16-handle pool and 4 ms commit coalescing against OpenSSH with MaxStartups raised for 16 clients: 2026-12-17.
+Capture CPU and allocation profiles for 16-client concurrent SFTP upload to isolate transaction and lock contention: 2026-12-17.
+Validate fixed concurrent profiling command and capture the 16-client CPU/alloc profile: 2026-12-17.
+Capture dedicated concurrent-upload CPU, allocation and commit statistics under 16 clients: 2026-12-17.
+Validate escaped concurrent-profile workflow step and preserve 16-client evidence: 2026-12-17.
+Benchmark parallel pre-creation of CBL blobs on leased writer handles before atomic metadata publication: 2026-12-17.
+Run optimized batched parent metadata publication with corrected split concurrent profiles: 2026-12-17.
+Benchmark concurrent BeginWrite path resolution on leased handles with shared read/write database gate: 2026-12-17.
+Compact namespace redesign: indexed per-child Couchbase Lite documents, Fleece path lookup, and legacy Children-map migration. Run full paired SFTP/OpenSSH benchmark and all acceptance checks: 2026-12-17.
+Increase large contiguous Couchbase Lite blob-write batches from 1 MiB to 4 MiB; benchmark upload, concurrency, and allocation impact: 2026-12-17.
+Benchmark indexed child-entry fast path: skip parent-document fetch on migrated namespace hits; verify metadata latency, path correctness and legacy fallback: 2026-12-17.
+Benchmark split cgo entry lookup and same-directory rename parent reuse; validate lookup allocations and metadata latency: 2026-12-17.
+Re-run full benchmark after correcting indexed/legacy child lookup return semantics: 2026-12-17.
+Benchmark cached-parent namespace lookups: avoid legacy parent-document fallback when caller already has the directory node: 2026-12-17.
+Benchmark native retained CBLBlob attachment in the publication transaction; compare commit latency, throughput and concurrent upload scaling: 2026-12-17.
+Benchmark parallel BlobWriter streams on one publication database handle; measure concurrent upload scaling and ensure no cross-database blob errors: 2026-12-17.
+Benchmark right-sized blob stream buffers and used-byte scrubbing; compare memory-clear CPU, small-file throughput and full SFTP suite: 2026-12-17.
+Benchmark transactional directory-entry cache: compare metadata, random-offset writes, append and concurrent upload with cache-warmed namespace resolution: 2026-12-17.
+Benchmark bounded namespace lookup cache after compilation fix; include full SFTP and Couchbase Lite profiling matrix: 2026-12-17.
+Full paired benchmark and profile run after indexed namespace cache/fast-path changes; capture SFTP/OpenSSH, directory metadata/listing, random writes, append, 8/16-client concurrency, storage microbenchmarks and commit-batch statistics: 2026-12-17.
+benchmark batch requested for unified Couchbase Lite account/filesystem persistence, sparse account-ID inventory, and current storage-adapter head 097edf766796c61920d25db19c4dbdb822d98981
+Benchmark after atomic SFTP writer-open removes duplicate Stat preflight; isolate Full Sync cost for 4KiB/64KiB sequential uploads: 2026-12-17.
+Corrected benchmark workflow definition; rerun paired benchmark after writer-open RequireExisting optimisation: 2026-12-17
+Repair benchmark workflow and rerun paired batch after atomic writer-open RequireExisting optimisation: 2026-12-17
+Rerun full benchmark after repaired diagnostic workflow; include no-Full-Sync 4KiB/64KiB sequential upload samples: 2026-12-17.
+Paired SFTP/OpenSSH benchmark after removing duplicate SFTP writer-open Stat preflight; isolate Full Sync for 4KiB and 64KiB uploads: 2026-12-17
+Paired benchmark after combined CGo entry+node lookup; include direct two-call versus combined native lookup microbenchmarks: 2026-12-17
+
+Paired SFTP/OpenSSH benchmark after replacing directory-list N+1 document fetches with a Couchbase Lite indexed self-join returning node snapshots; verify list/metadata latency, native crossings, correctness and full acceptance: 2026-12-17.
+
+Run paired SFTP/OpenSSH batch including the new 256-entry BenchmarkSFTPDirectoryList case; measure large-directory enumeration on the joined-node query path and preserve raw profiles: 2026-12-17.
