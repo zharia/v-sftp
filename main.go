@@ -323,7 +323,13 @@ func main() {
 							}
 							handler := &SftpHandler{user: user, logger: logger}
 							handler.fs = storageEngine.ForUser(user.ID)
-							if err := handler.fs.EnsureRoot(context.Background()); err != nil { logger.Errorf("Failed to initialise Couchbase virtual root for %s: %v", username, err); channel.Close(); return }; if err := handler.fs.RecoverOnce(context.Background()); err != nil { logger.Errorf("Failed to recover Couchbase filesystem for %s: %v", username, err); channel.Close(); return }
+							if err := handler.fs.EnsureRoot(context.Background()); err != nil { logger.Errorf("Failed to initialise Couchbase virtual root for %s: %v", username, err); channel.Close(); return }; var recoveryErr error
+							if once, ok := handler.fs.(interface{ RecoverOnce(context.Context) error }); ok {
+								recoveryErr = once.RecoverOnce(context.Background())
+							} else {
+								recoveryErr = handler.fs.Recover(context.Background())
+							}
+							if recoveryErr != nil { logger.Errorf("Failed to recover Couchbase filesystem for %s: %v", username, recoveryErr); channel.Close(); return }
 							handlers := sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler}
 							server := sftp.NewRequestServer(&abortOnDisconnectConn{ReadWriteCloser: channel, handler: handler}, handlers, sftp.WithRSAllocator())
 							if err := server.Serve(); err == io.EOF {
