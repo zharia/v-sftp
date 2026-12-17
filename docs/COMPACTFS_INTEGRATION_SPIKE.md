@@ -405,3 +405,65 @@ The interrupted run does not supply CompactFS directory-list latency. A fresh ru
 ### Qualification status
 
 No adoption decision follows. The corrected local-sync write samples are materially more stable than the earlier outlier-heavy batch, but they still do not establish parity with Couchbase Full Sync or backend-drained CompactFS durability. Directory-list performance, namespace startup/RSS at 100k entries, deterministic storage fault injection, actual binary dependency/licence/vulnerability audit, and OS-crash/power-loss qualification remain open. Couchbase remains the production backend; `main` is untouched.
+
+
+## 20. Full benchmark batch completed (17 December 2026)
+
+The repaired benchmark workflow completed successfully on commit `ad9cddf34621652d09c180cabfd05a82accf9e1e` (GitHub Actions run [50140254169](https://github.com/zharia/v-sftp/actions/runs/50140254169)). The runner was Ubuntu 24.04, Go 1.25.0, AMD EPYC 7763, four vCPUs and 15 GiB RAM. All benchmark steps completed, including the previously timing-out CompactFS directory-list step.
+
+### CompactFS adapter microbenchmarks
+
+Three samples per operation; figures below are medians of the reported `ns/op` values. The write benchmark includes local recoverable `Writer.Sync` and close, but does not drain all staged chunks to the immutable-object backend.
+
+| Operation | Median |
+| --- | ---: |
+| 4 KiB write + local sync + close | 0.511 ms |
+| 64 KiB write + local sync + close | 0.524 ms |
+| 1 MiB write + local sync + close | 0.630 ms |
+| 16 MiB write + local sync + close | 3.186 ms |
+| 4 KiB read | 8.092 µs |
+| 64 KiB read | 10.732 µs |
+| 1 MiB read | 49.365 µs |
+| 16 MiB read | 0.743 ms |
+| Namespace write/stat/rename/remove | 0.544 ms |
+| Concurrent independent 64 KiB upload | 0.778 ms |
+
+### Couchbase Lite microbenchmarks on the same runner
+
+The corresponding Couchbase Lite storage microbenchmarks report five samples. Selected medians:
+
+| Operation | Couchbase Lite median |
+| --- | ---: |
+| 4 KiB Full Sync write | 0.738 ms |
+| 1 MiB Full Sync write | 2.797 ms |
+| 4 KiB read | 3.784 µs |
+| 1 MiB read | 43.371 µs |
+| Namespace operation | 2.013 ms |
+| Cached directory listing | 31.651 µs |
+
+These are useful directional measurements, not a durability-equivalent contest. CompactFS's measured write boundary is local recoverable raw writeback; Couchbase Lite's write benchmark uses Full Sync. CompactFS reads are slower in these small and medium cases, while its namespace microbenchmark is faster. The CompactFS directory-list command completed successfully, but its output was not included in the uploaded artifact because the artifact manifest omitted `directory-list-compactfs.txt`. That is now corrected in the workflow; no CompactFS directory-list latency is claimed from this run.
+
+### End-to-end SFTP versus OpenSSH
+
+The same SFTP benchmark harness ran against V-SFTP (Couchbase Lite) and an isolated OpenSSH server backed by the runner's filesystem. Median throughput across the six reported samples (two CPU settings, three repetitions):
+
+| Workload | V-SFTP | OpenSSH file-backed |
+| --- | ---: | ---: |
+| 4 KiB upload | 3.22 MB/s | 7.94 MB/s |
+| 4 KiB download | 5.42 MB/s | 7.08 MB/s |
+| 1 MiB upload | 116.38 MB/s | 149.27 MB/s |
+| 1 MiB download | 246.45 MB/s | 288.58 MB/s |
+| 16 MiB upload | 128.73 MB/s | 157.96 MB/s |
+| 16 MiB download | 398.22 MB/s | 453.49 MB/s |
+
+This establishes that the current Couchbase-backed V-SFTP implementation remains slower than the file-backed OpenSSH baseline in these measured end-to-end workloads. It does not establish that CompactFS improves SFTP throughput: the end-to-end harness did not run the CompactFS adapter as a selectable server backend. The CompactFS adapter is still isolated from production wiring.
+
+### Additional evidence and interpretation
+
+- The CompactFS and Couchbase adapter microbenchmarks both passed.
+- The CompactFS directory-list step passed, but the raw output was accidentally omitted from the artifact. The workflow now preserves it for the next run.
+- The sparse chunk-index benchmark measured the sorted-index lookup at approximately 34.9 ns versus approximately 48.7 µs for the map-scan reference. This is an isolated algorithm comparison, not a whole-request speedup.
+- The SFTP end-to-end results show no broad performance advantage over OpenSSH yet. Small uploads and large transfers are consistently slower in this run.
+- The benchmark host is a shared hosted VM; results are a baseline, not a production capacity claim.
+
+**Outcome unchanged:** Couchbase Lite remains the production backend. CompactFS qualification remains open. The next useful work is to capture the CompactFS directory-list result, quantify namespace startup/RSS at 100k and 1m entries, and add an end-to-end CompactFS-backed SFTP comparison only after the adapter is wired behind the existing storage contract without changing its semantics. OS-crash/power-loss qualification and dependency/licence/vulnerability review also remain open.
