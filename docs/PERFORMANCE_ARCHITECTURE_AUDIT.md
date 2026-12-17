@@ -640,7 +640,7 @@ The prepared query and alternating-account/parent regression test pass. However,
 
 The sparse-index artifact now contains the previously missing measurement: sorted-index lookup is approximately 14 ns/op versus 29 μs/op for map scanning, zero allocations in both cases. This supports the isolated sparse lookup algorithm, not an end-to-end throughput claim.
 
-The next performance target is not another speculative query rewrite. The current listing implementation executes one indexed fsentry query, then fetches each referenced node document individually inside C, projects selected Fleece fields into JSON, and Go unmarshals the result. The native projection already avoids a Go/C boundary per child and beats the Go per-child fetch microbenchmark, but its latency improvement is modest. A joined query or denormalized metadata projection would change the query/data model and should be prototyped behind a benchmark, with explicit tests for stale metadata after file writes, rename, truncate, delete, legacy-entry fallback and transaction rollback. Do not make a production data-model change until the paired SFTP listing benchmark demonstrates a net gain without adding disproportionate write amplification.
+The SQL++ self-join experiment was rejected: Couchbase Lite reports a N1QL syntax error for the attempted `JOIN ... ON KEYS` form. It has been removed from the code and benchmark path; the native indexed projection remains the baseline. The next low-cost experiment is a bounded process-local cache of completed directory listings, with no changes to the persistent data model. The cache stores derived snapshots only and is invalidated on namespace and node mutations. An epoch check prevents a listing query that races a mutation from repopulating stale state. The cache is deliberately bounded and globally invalidated on mutation in this first iteration; its benefit must be established by paired warm/cold and end-to-end SFTP measurements.
 
 The upload CPU profile is dominated by native-call and memory-copy costs: `runtime.cgocall` 29.6%, `runtime.memmove` 18.5%, `Syscall6` 14.8% in a short sample. Allocation volume is dominated by SSH packet reads (68.1%), chunk-buffer pool (18.2%) and dirty-chunk flush batching (9.1%). Keep SSH packet ownership semantics intact. Full Sync remains enabled; the no-Full-Sync run is diagnostic only.
 
@@ -648,9 +648,9 @@ All CI workflows completed successfully on documentation head `9fa5e01a91b35267b
 
 ### Next work
 
-1. Add an isolated joined-query prototype for directory listing only if the Couchbase Lite C API supports the exact query form without expanding each row into full documents; compare it with the current cached-query/native-projection path on the same runner.
-2. Keep that prototype out of the production path until the full paired SFTP benchmark shows a repeatable improvement. If the join adds query-engine cost or allocation volume, discard it.
-3. For metadata and mutation latency, instrument per-operation CBL calls, transaction duration, Full Sync commit duration and JSON/Fleece conversion separately. The current aggregate profile is insufficient to choose a safe architectural change.
+1. Measure the new warm directory-list cache against the uncached native projection and paired OpenSSH baseline; retain it only if end-to-end LIST latency improves materially.
+2. Add hit/miss and invalidation observability if the cache demonstrates a measurable benefit; then consider narrower per-directory invalidation without weakening stale-fill protection.
+3. For metadata and mutation latency, instrument per-operation CBL calls, transaction duration, Full Sync commit duration and JSON/Fleece conversion separately.
 4. Preserve Full Sync and SSH packet ownership; continue comparing only Couchbase Lite against OpenSSH/filesystem.
 
 
