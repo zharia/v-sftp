@@ -494,3 +494,7 @@ Routine CI triggers have also been narrowed to the files and components each sui
 This separation intentionally does not weaken correctness tests or alter durability semantics. It removes unrelated work from routine benchmark runs and makes the workflow name, result and artifact correspond to one testing concern. The previous long-running benchmark run is historical evidence from the old workflow; the new workflows must complete successfully before their execution time and output are considered validated.
 
 **Qualification status:** workflow refactor committed on `workstream/storage-adapter`; no branch was created, no merge was performed, and `main` remains untouched.
+
+### Durability diagnostic configuration correction
+
+During review of the separated workflows, the opt-in durability diagnostic was found to set `V_SFTP_BENCH_FULL_SYNC=false` for both benchmark steps. That made its purported Full Sync comparison invalid. The corrected workflow now measures the selected metadata/random-write/append/concurrent-upload cases with Full Sync disabled, then measures the small sequential upload cases with the default production `Open` path (Full Sync enabled). The output names and artifact manifest distinguish the two modes. This correction is committed on `workstream/storage-adapter`; the manual-only diagnostic has not yet been executed, so its runtime and benchmark output remain unqualified.
