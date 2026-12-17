@@ -93,7 +93,6 @@ Couchbase Lite is the sole filesystem persistence engine. There is no backend se
 - An optional `.env` configuration file, or equivalent process environment variables.
 - Couchbase Lite C native runtime and development headers (provisioned by the CI/package build).
 - A C compiler and CGo enabled for source builds.
-- SQLite (default) or a reachable PostgreSQL instance for account records.
 - A host key path writable by the service.
 
 ### 1. Configure
@@ -101,8 +100,8 @@ Couchbase Lite is the sole filesystem persistence engine. There is no backend se
 Create a .env file in the working directory:
 
 ```dotenv
-DB_TYPE=sqlite
-DB_DSN=./data/sftp.db
+STORAGE_DB_DIR=./data/storage
+STORAGE_DB_NAME=v-sftp
 LISTEN_ADDR=0.0.0.0:2022
 HEALTH_ADDR=127.0.0.1:8081
 HOST_KEY_PATH=./data/host_key
@@ -263,8 +262,6 @@ The importer preserves account IDs, usernames, display/group names, bcrypt hashe
 
 | Variable | Default | Purpose |
 |---|---|---|
-| DB_TYPE | sqlite | SQL driver: sqlite or postgres |
-| DB_DSN | ./data/sftp.db | Database path or connection string |
 | LISTEN_ADDR | 0.0.0.0:2022 | SSH/SFTP listen address |
 | HOST_KEY_PATH | ./data/host_key | SSH host private-key path |
 | STORAGE_DB_DIR | ./data/storage | Couchbase Lite database directory |
@@ -352,7 +349,6 @@ See **[ROADMAP.md](ROADMAP.md)** for current priorities and acceptance criteria.
 - Store bcrypt password hashes, never plaintext passwords.
 - Protect the SSH host key and include it in your backup and recovery plan.
 - Restrict network exposure with firewall rules and an appropriate listen address.
-- Use PostgreSQL TLS verification appropriate to your deployment; do not disable certificate verification in production.
 - Back up the database consistently. Database mode places user file content in that database.
 - Review the roadmap before treating Couchbase Lite storage as production-ready for multi-instance deployments; lease/reclamation and broader concurrency verification remain active foundation work.
 
@@ -366,8 +362,7 @@ See **[ROADMAP.md](ROADMAP.md)** for current priorities and acceptance criteria.
 ├── internal/
 │   ├── couchbase/       # Project-owned CGo bridge
 │   └── storage/         # Storage contract and Couchbase Lite adapter
-├── sqlite_ddl.sql
-├── postgres_ddl.sql
+├── cmd/migrate-accounts/ # One-time legacy SQL account importer
 ├── bench/
 ├── .github/workflows/
 ├── BENCHMARKS.md
