@@ -795,3 +795,10 @@ The Full Sync Couchbase write medians in this run were approximately 638.021 µs
 3. Namespace startup allocation remains a significant scaling concern at 100k entries.
 4. Process-level RSS, power-loss recovery, crash consistency, and durability-equivalent comparison remain open.
 5. Couchbase Lite with Full Sync remains the production backend. CompactFS remains experimental; this successful benchmark run does not qualify a migration.
+
+
+### Directory-list allocation reduction candidate
+
+After the successful 5,000-entry measurement, inspection of the adapter identified repeated formatting of the same parent inode identifier for every returned child, plus avoidable result-slice growth. Commit `cf4315b6fb31da990b1b38e1c4b2957c508d8d95` caches the parent ID once per `List` call and reserves the result slice from the first returned page. Entry IDs, names, metadata values, pagination and the public storage contract are unchanged.
+
+This is a deliberately small allocation optimisation. Its effect is not yet qualified; the storage benchmark rerun and full acceptance matrix for this commit are pending. Retain the prior 5,000-entry result (4.898 ms, 4,673,936 B/op, 4,949 allocs/op) as the baseline until the new artifacts are inspected.
