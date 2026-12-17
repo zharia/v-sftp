@@ -1,0 +1,142 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	_ "github.com/lib/pq"
+	_ "modernc.org/sqlite"
+
+	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+)
+
+func main() {
+	var (
+		sourceType = flag.String("source-type", "sqlite", "legacy source driver: sqlite or postgres")
+		sourceDSN = flag.String("source-dsn", "", "legacy account database DSN (required)")
+		storageDir = flag.String("storage-dir", "./data/storage", "Couchbase Lite database directory")
+		storageName = flag.String("storage-name", "v-sftp", "Couchbase Lite database name")
+	)
+	flag.Parse()
+	if strings.TrimSpace(*sourceDSN) == "" {
+		fail("--source-dsn is required")
+	}
+	driver := strings.ToLower(strings.TrimSpace(*sourceType))
+	if driver != "sqlite" && driver != "postgres" {
+		fail("--source-type must be sqlite or postgres")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	source, err := sql.Open(driver, *sourceDSN)
+	if err != nil {
+		fail("open legacy account database: %v", err)
+	}
+	defer source.Close()
+	if err := source.PingContext(ctx); err != nil {
+		fail("connect to legacy account database: %v", err)
+	}
+
+	engine, err := couchbasestorage.Open(*storageDir, *storageName)
+	if err != nil {
+		fail("open Couchbase Lite database: %v", err)
+	}
+	defer func() {
+		if err := engine.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "close Couchbase Lite database: %v\n", err)
+		}
+	}()
+	accounts := engine.Accounts()
+
+	rows, err := source.QueryContext(ctx, `SELECT id, display_name, group_name, username,
+		COALESCE(password_hash, ''), COALESCE(public_key, ''), perms, disabled,
+		CAST(created_at AS TEXT)
+		FROM sftp_users ORDER BY id`)
+	if err != nil {
+		fail("read legacy account inventory: %v", err)
+	}
+	defer rows.Close()
+
+	var imported int
+	for rows.Next() {
+		var (
+			id int64
+			displayName, groupName, username, passwordHash, publicKey, createdAtText string
+			perms int64
+			disabled bool
+		)
+		if err := rows.Scan(&id, &displayName, &groupName, &username, &passwordHash, &publicKey, &perms, &disabled, &createdAtText); err != nil {
+			fail("read legacy account row %d: %v", imported+1, err)
+		}
+		if id <= 0 || int64(int(id)) != id {
+			fail("legacy account has an unsupported ID %d", id)
+		}
+		if perms < 0 || perms > 255 {
+			fail("legacy account %d has an invalid permission mask %d", id, perms)
+		}
+		createdAt, err := parseLegacyTimestamp(createdAtText)
+		if err != nil {
+			fail("legacy account %d has an invalid creation timestamp %q: %v", id, createdAtText, err)
+		}
+		account := couchbasestorage.Account{
+			ID: int(id),
+			DisplayName: displayName,
+			GroupName: groupName,
+			Username: username,
+			PasswordHash: passwordHash,
+			PublicKey: publicKey,
+			Perms: uint8(perms),
+			Disabled: disabled,
+			CreatedAt: createdAt,
+		}
+		if err := accounts.Import(ctx, account); err != nil {
+			fail("import legacy account %d (%s): %v", id, username, err)
+		}
+		imported++
+	}
+	if err := rows.Err(); err != nil {
+		fail("iterate legacy account inventory: %v", err)
+	}
+	count, err := accounts.Count(ctx)
+	if err != nil {
+		fail("verify Couchbase Lite account count: %v", err)
+	}
+	if count < imported {
+		fail("account verification failed: imported %d rows but Couchbase Lite contains %d accounts", imported, count)
+	}
+	fmt.Printf("Imported %d legacy account records; Couchbase Lite now contains %d accounts.\n", imported, count)
+}
+
+func parseLegacyTimestamp(value string) (time.Time, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}, errors.New("timestamp is empty")
+	}
+	layouts := []string{
+		time.RFC3339Nano,
+		"2006-01-02 15:04:05.999999999Z07:00",
+		"2006-01-02 15:04:05.999999999Z07",
+		"2006-01-02 15:04:05.999999999",
+		"2006-01-02 15:04:05Z07:00",
+		"2006-01-02 15:04:05Z07",
+		"2006-01-02 15:04:05",
+		"2006-01-02",
+	}
+	for _, layout := range layouts {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed.UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("unsupported timestamp format")
+}
+
+func fail(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "migrate-accounts: "+format+"\n", args...)
+	os.Exit(1)
+}
