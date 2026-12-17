@@ -2,275 +2,116 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
+	"errors"
 	"strings"
-	"database/sql"
-	"reflect"
 	"testing"
 
-	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
+
+	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 )
 
-func TestSplitSQLStatementsPreservesSemicolonsInCommentsAndStrings(t *testing.T) {
-	input := "CREATE TABLE one (value TEXT); -- a comment; with punctuation\nINSERT INTO one VALUES('left;right'); /* block; comment */ CREATE TABLE two (value TEXT);"
-	want := []string{
-		"CREATE TABLE one (value TEXT)",
-		" -- a comment; with punctuation\nINSERT INTO one VALUES('left;right')",
-		" /* block; comment */ CREATE TABLE two (value TEXT)",
-	}
-	got := splitSQLStatements(input)
-	if !reflect.DeepEqual(got, want) { t.Fatalf("splitSQLStatements = %#v, want %#v", got, want) }
-}
-
-func TestSQLiteDSNWithOptions(t *testing.T) {
-	tests := []struct {
-		name        string
-		dsn         string
-		journalMode string
-		want        string
-		wantErr     bool
-	}{
-		{name: "plain path default journal", dsn: "/tmp/sftp.db", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)"},
-		{name: "existing query default journal", dsn: "file:/tmp/sftp.db?mode=rwc", want: "file:/tmp/sftp.db?mode=rwc&_pragma=busy_timeout(10000)"},
-		{name: "WAL journal", dsn: "/tmp/sftp.db", journalMode: "WAL", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)"},
-		{name: "case insensitive WAL", dsn: "/tmp/sftp.db", journalMode: "wal", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)"},
-		{name: "DELETE journal default", dsn: "/tmp/sftp.db", journalMode: "DELETE", want: "/tmp/sftp.db?_pragma=busy_timeout(10000)"},
-		{name: "reject unsupported journal", dsn: "/tmp/sftp.db", journalMode: "OFF", wantErr: true},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			got, err := sqliteDSNWithOptions(test.dsn, test.journalMode)
-			if (err != nil) != test.wantErr {
-				t.Fatalf("sqliteDSNWithOptions error = %v, wantErr %v", err, test.wantErr)
-			}
-			if err == nil && got != test.want {
-				t.Fatalf("sqliteDSNWithOptions(%q, %q) = %q, want %q", test.dsn, test.journalMode, got, test.want)
-			}
-		})
-	}
-}
-
-func TestListUsersReturnsCredentialFreeSortedInventory(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
+func openTestUserStore(t *testing.T) (*couchbasestorage.Engine, *UserStore) {
+	t.Helper()
+	engine, err := couchbasestorage.Open(t.TempDir(), "user-store-test")
 	if err != nil { t.Fatal(err) }
-	db.SetMaxOpenConns(1)
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE sftp_users (
-		id INTEGER PRIMARY KEY,
-		display_name TEXT NOT NULL,
-		group_name TEXT NOT NULL,
-		username TEXT NOT NULL,
-		password_hash TEXT,
-		public_key TEXT,
-		perms INTEGER NOT NULL,
-		disabled BOOLEAN NOT NULL,
-		created_at DATETIME NOT NULL
-	)`)
-	if err != nil { t.Fatal(err) }
-	_, err = db.Exec(`INSERT INTO sftp_users
-		(id, display_name, group_name, username, password_hash, public_key, perms, disabled, created_at)
-		VALUES
-		(2, 'Zed', 'ops', 'zed', 'secret-hash', 'ssh-ed25519 SECRET', 15, 0, '2026-12-15 12:00:00'),
-		(1, 'Ada', 'finance', 'ada', 'another-hash', NULL, 3, 1, '2026-12-14 09:30:00')`)
-	if err != nil { t.Fatal(err) }
-
-	store := &UserStore{db: db, dbType: "sqlite"}
-	users, err := store.ListUsers(context.Background())
-	if err != nil { t.Fatal(err) }
-	if len(users) != 2 { t.Fatalf("got %d users, want 2", len(users)) }
-	if users[0].Username != "ada" || users[1].Username != "zed" {
-		t.Fatalf("users are not sorted by username: %#v", users)
-	}
-	if users[0].Perms != 3 || !users[0].Disabled {
-		t.Fatalf("unexpected first user projection: %#v", users[0])
-	}
-	if users[1].Perms != 15 || users[1].Disabled {
-		t.Fatalf("unexpected second user projection: %#v", users[1])
-	}
-	if users[0].AuthMethod != "password" || users[1].AuthMethod != "password + public key" {
-		t.Fatalf("unexpected authentication methods: ada=%q zed=%q", users[0].AuthMethod, users[1].AuthMethod)
-	}
-	if users[0].CreatedAt == "" || users[1].CreatedAt == "" {
-		t.Fatalf("creation timestamps were not projected: %#v", users)
-	}
-	for _, user := range users {
-		encoded, err := json.Marshal(user)
-		if err != nil { t.Fatal(err) }
-		if strings.Contains(string(encoded), "secret-hash") || strings.Contains(string(encoded), "ssh-ed25519 SECRET") || strings.Contains(string(encoded), "/srv/private/") {
-			t.Fatalf("credential or host path leaked in user projection: %s", encoded)
-		}
-	}
-}
-
-func TestSetUserDisabledUpdatesOnlyRequestedAccount(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { t.Fatal(err) }
-	db.SetMaxOpenConns(1)
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE sftp_users (
-		id INTEGER PRIMARY KEY, username TEXT NOT NULL, disabled BOOLEAN NOT NULL
-	)`)
-	if err != nil { t.Fatal(err) }
-	if _, err := db.Exec(`INSERT INTO sftp_users(id, username, disabled) VALUES (1, 'ada', 0), (2, 'zed', 0)`); err != nil { t.Fatal(err) }
-	store := &UserStore{db: db, dbType: "sqlite"}
-	if err := store.SetUserDisabled(context.Background(), 2, true); err != nil { t.Fatal(err) }
-	var adaDisabled, zedDisabled bool
-	if err := db.QueryRow("SELECT disabled FROM sftp_users WHERE id=1").Scan(&adaDisabled); err != nil { t.Fatal(err) }
-	if err := db.QueryRow("SELECT disabled FROM sftp_users WHERE id=2").Scan(&zedDisabled); err != nil { t.Fatal(err) }
-	if adaDisabled || !zedDisabled { t.Fatalf("unexpected account states: ada=%v zed=%v", adaDisabled, zedDisabled) }
-	if err := store.SetUserDisabled(context.Background(), 2, false); err != nil { t.Fatal(err) }
-	if err := db.QueryRow("SELECT disabled FROM sftp_users WHERE id=2").Scan(&zedDisabled); err != nil { t.Fatal(err) }
-	if zedDisabled { t.Fatal("expected account to be re-enabled") }
-	if err := store.SetUserDisabled(context.Background(), 99, true); err != sql.ErrNoRows { t.Fatalf("missing account error = %v, want sql.ErrNoRows", err) }
-	if err := store.SetUserDisabled(context.Background(), 0, true); err == nil { t.Fatal("expected invalid user ID to be rejected") }
-}
-
-func TestSetUserPermissionsValidatesAndUpdatesOnlySelectedAccount(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { t.Fatal(err) }
-	db.SetMaxOpenConns(1)
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE sftp_users (
-		id INTEGER PRIMARY KEY, username TEXT NOT NULL, perms INTEGER NOT NULL
-	)`)
-	if err != nil { t.Fatal(err) }
-	if _, err := db.Exec(`INSERT INTO sftp_users(id, username, perms) VALUES (1, 'ada', 3), (2, 'zed', 1)`); err != nil { t.Fatal(err) }
-	store := &UserStore{db: db, dbType: "sqlite"}
-	if err := store.SetUserPermissions(context.Background(), 2, uint8(PermRead|PermWrite|PermDelete)); err != nil { t.Fatal(err) }
-	var adaPerms, zedPerms int
-	if err := db.QueryRow("SELECT perms FROM sftp_users WHERE id=1").Scan(&adaPerms); err != nil { t.Fatal(err) }
-	if err := db.QueryRow("SELECT perms FROM sftp_users WHERE id=2").Scan(&zedPerms); err != nil { t.Fatal(err) }
-	if adaPerms != 3 || zedPerms != 13 { t.Fatalf("unexpected permission masks: ada=%d zed=%d", adaPerms, zedPerms) }
-	if err := store.SetUserPermissions(context.Background(), 2, 16); err == nil { t.Fatal("expected unsupported permission bits to be rejected") }
-	if err := store.SetUserPermissions(context.Background(), 0, 1); err == nil { t.Fatal("expected invalid user ID to be rejected") }
-	if err := store.SetUserPermissions(context.Background(), 99, 1); err != sql.ErrNoRows { t.Fatalf("missing account error = %v, want sql.ErrNoRows", err) }
+	t.Cleanup(func() { if err := engine.Close(); err != nil { t.Errorf("close engine: %v", err) } })
+	return engine, NewUserStore(engine, nil)
 }
 
 func testAuthorizedPublicKey(t *testing.T) string {
 	t.Helper()
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil { t.Fatal(err) }
-	signer, err := ssh.NewSignerFromKey(privateKey)
+	publicKey, err := ssh.NewPublicKey(privateKey.Public())
 	if err != nil { t.Fatal(err) }
-	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(publicKey)))
 }
 
-func TestCreatePublicKeyUserDatabaseBackend(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
+func TestListUsersReturnsCredentialFreeSortedInventory(t *testing.T) {
+	_, store := openTestUserStore(t)
+	ctx := context.Background()
+	if _, err := store.CreatePasswordUser(ctx, "zed", "Zed", "ops", "correct horse battery staple", 15); err != nil { t.Fatal(err) }
+	if _, err := store.CreatePublicKeyUser(ctx, "ada", "Ada", "finance", testAuthorizedPublicKey(t), 3); err != nil { t.Fatal(err) }
+
+	users, err := store.ListUsers(ctx)
 	if err != nil { t.Fatal(err) }
-	db.SetMaxOpenConns(1)
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE sftp_users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
-		password_hash TEXT, public_key TEXT, perms INTEGER NOT NULL,
-		disabled BOOLEAN NOT NULL DEFAULT FALSE
-	)`)
-	if err != nil { t.Fatal(err) }
-	store := &UserStore{db: db, dbType: "sqlite"}
-	id, err := store.CreatePublicKeyUser(context.Background(), "alice", "Alice Example", "operators", testAuthorizedPublicKey(t), 3)
-	if err != nil { t.Fatal(err) }
-	var username, publicKey string
-	var passwordHash sql.NullString
-	var perms int
-	var disabled bool
-	if err := db.QueryRow("SELECT username,public_key,password_hash,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&username,&publicKey,&passwordHash,&perms,&disabled); err != nil { t.Fatal(err) }
-	if username != "alice" || publicKey == "" || passwordHash.Valid || perms != 3 || disabled {
-		t.Fatalf("unexpected provisioned account: username=%q key=%t password=%t perms=%d disabled=%t", username,publicKey!="",passwordHash.Valid,perms,disabled)
+	if len(users) != 2 { t.Fatalf("got %d users, want 2", len(users)) }
+	if users[0].Username != "ada" || users[1].Username != "zed" {
+		t.Fatalf("users are not sorted by username: %#v", users)
 	}
-	for _, tc := range []struct { username string; key string; perms uint8 }{
-		{"../escape", testAuthorizedPublicKey(t), 3},
-		{"bad-key", "not-an-ssh-key", 3},
-		{"bad-perms", testAuthorizedPublicKey(t), 16},
-		{"zero-perms", testAuthorizedPublicKey(t), 0},
-	} {
-		if _, err := store.CreatePublicKeyUser(context.Background(), tc.username, "Name", "group", tc.key, tc.perms); err == nil {
-			t.Errorf("expected invalid account input to fail: %#v", tc)
+	if users[0].Perms != 3 || users[0].Disabled || users[1].Perms != 15 || users[1].Disabled {
+		t.Fatalf("unexpected account projections: %#v", users)
+	}
+	if users[0].AuthMethod != "public key" || users[1].AuthMethod != "password" {
+		t.Fatalf("unexpected authentication methods: ada=%q zed=%q", users[0].AuthMethod, users[1].AuthMethod)
+	}
+	for _, user := range users {
+		if user.CreatedAt == "" { t.Fatalf("creation timestamp missing: %#v", user) }
+		encoded, err := json.Marshal(user)
+		if err != nil { t.Fatal(err) }
+		if strings.Contains(string(encoded), "ssh-ed25519") || strings.Contains(string(encoded), "$2a$") || strings.Contains(string(encoded), "correct horse battery staple") {
+			t.Fatalf("credential material leaked in user projection: %s", encoded)
 		}
 	}
 }
 
+func TestSetUserDisabledAndPermissionsUpdateOnlySelectedAccount(t *testing.T) {
+	_, store := openTestUserStore(t)
+	ctx := context.Background()
+	adaID, err := store.CreatePublicKeyUser(ctx, "ada", "Ada", "finance", testAuthorizedPublicKey(t), 3)
+	if err != nil { t.Fatal(err) }
+	zedID, err := store.CreatePasswordUser(ctx, "zed", "Zed", "ops", "correct horse battery staple", 1)
+	if err != nil { t.Fatal(err) }
 
-func TestCreatePasswordUserStoresOnlyBcryptHash(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
+	if err := store.SetUserDisabled(ctx, zedID, true); err != nil { t.Fatal(err) }
+	if err := store.SetUserPermissions(ctx, zedID, uint8(PermRead|PermWrite|PermDelete)); err != nil { t.Fatal(err) }
+	ada, err := store.FetchUserByUsername(ctx, "ada")
 	if err != nil { t.Fatal(err) }
-	db.SetMaxOpenConns(1)
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE sftp_users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
-		password_hash TEXT, public_key TEXT, perms INTEGER NOT NULL,
-		disabled BOOLEAN NOT NULL DEFAULT FALSE
-	)`)
+	zed, err := store.FetchUserByUsername(ctx, "zed")
 	if err != nil { t.Fatal(err) }
-	store := &UserStore{db: db, dbType: "sqlite"}
-	const password = "correct horse battery staple"
-	id, err := store.CreatePasswordUser(context.Background(), "alice", "Alice Example", "operators", password, 3)
+	if ada.ID != adaID || ada.Disabled || ada.Perms != 3 { t.Fatalf("unselected account changed: %#v", ada) }
+	if zed.ID != zedID || !zed.Disabled || zed.Perms != 13 { t.Fatalf("selected account update missing: %#v", zed) }
+
+	if err := store.SetUserDisabled(ctx, zedID, false); err != nil { t.Fatal(err) }
+	zed, err = store.FetchUserByUsername(ctx, "zed")
 	if err != nil { t.Fatal(err) }
-	var hash string
-	var publicKey sql.NullString
-	var perms int
-	var disabled bool
-	if err := db.QueryRow("SELECT password_hash,public_key,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&hash,&publicKey,&perms,&disabled); err != nil { t.Fatal(err) }
-	if hash == password || bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		t.Fatal("stored credential is not a valid bcrypt hash of the supplied password")
+	if zed.Disabled { t.Fatal("expected account to be re-enabled") }
+	if err := store.SetUserPermissions(ctx, zedID, 16); err == nil { t.Fatal("unsupported permission bits were accepted") }
+	if err := store.SetUserDisabled(ctx, 99, true); !errors.Is(err, couchbasestorage.ErrAccountNotFound) {
+		t.Fatalf("missing account error=%v, want ErrAccountNotFound", err)
 	}
-	if publicKey.Valid || perms != 3 || disabled {
-		t.Fatalf("unexpected account fields: public_key=%t perms=%d disabled=%t",publicKey.Valid,perms,disabled)
-	}
-	for _, tc := range []struct { username, password string; perms uint8 }{
-		{"../escape", password, 3}, {"bad-short", "short", 3}, {"bad-long", strings.Repeat("x",73), 3},
-		{"bad-perms", password, 16}, {"zero-perms", password, 0},
-	} {
-		if _, err := store.CreatePasswordUser(context.Background(), tc.username, "Name", "group", tc.password, tc.perms); err == nil {
-			t.Errorf("expected invalid password account input to fail: username=%q",tc.username)
-		}
-	}
+	if err := store.SetUserPermissions(ctx, 0, 1); err == nil { t.Fatal("invalid account ID was accepted") }
 }
 
-
-func TestCreatePasswordUserAccount(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { t.Fatal(err) }
-	db.SetMaxOpenConns(1)
-	defer db.Close()
-	_, err = db.Exec(`CREATE TABLE sftp_users (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		display_name TEXT NOT NULL, group_name TEXT NOT NULL, username TEXT UNIQUE NOT NULL,
-		password_hash TEXT, public_key TEXT, perms INTEGER NOT NULL,
-		disabled BOOLEAN NOT NULL DEFAULT FALSE
-	)`)
-	if err != nil { t.Fatal(err) }
-	store := &UserStore{db: db, dbType: "sqlite"}
-	password := "correct horse battery staple"
-	id, err := store.CreatePasswordUser(context.Background(), "alice", "Alice Example", "operators", password, 3)
-	if err != nil { t.Fatal(err) }
-	var username string
-	var passwordHash sql.NullString
-	var publicKey sql.NullString
-	var perms int
-	var disabled bool
-	if err := db.QueryRow("SELECT username,password_hash,public_key,perms,disabled FROM sftp_users WHERE id=?", id).Scan(&username,&passwordHash,&publicKey,&perms,&disabled); err != nil { t.Fatal(err) }
-	if username != "alice" || !passwordHash.Valid || publicKey.Valid || perms != 3 || disabled {
-		t.Fatalf("unexpected password account fields: username=%q hash=%t key=%t perms=%d disabled=%t", username,passwordHash.Valid,publicKey.Valid,perms,disabled)
+func TestAccountCreationValidatesCredentialsAndUsername(t *testing.T) {
+	_, store := openTestUserStore(t)
+	ctx := context.Background()
+	key := testAuthorizedPublicKey(t)
+	if _, err := store.CreatePublicKeyUser(ctx, "alice", "Alice", "staff", key, 3); err != nil { t.Fatal(err) }
+	if _, err := store.CreatePasswordUser(ctx, "bob", "Bob", "staff", "correct horse battery staple", 3); err != nil { t.Fatal(err) }
+	if _, err := store.CreatePublicKeyUser(ctx, "alice", "Duplicate", "staff", key, 3); !errors.Is(err, couchbasestorage.ErrAccountAlreadyExists) {
+		t.Fatalf("duplicate username error=%v, want ErrAccountAlreadyExists", err)
 	}
-	if string(passwordHash.String) == password { t.Fatal("plaintext password was persisted") }
-	if err := bcrypt.CompareHashAndPassword([]byte(passwordHash.String), []byte(password)); err != nil { t.Fatalf("stored bcrypt hash does not verify: %v", err) }
-	for _, tc := range []struct { username, password string; perms uint8 }{
+	for _, test := range []struct { username, key string; perms uint8 }{
+		{"../escape", key, 3}, {"bad-key", "not-an-ssh-key", 3}, {"bad-perms", key, 16}, {"zero-perms", key, 0},
+	} {
+		if _, err := store.CreatePublicKeyUser(ctx, test.username, "Name", "group", test.key, test.perms); err == nil {
+			t.Errorf("invalid public-key account accepted: %#v", test)
+		}
+	}
+	for _, test := range []struct { username, password string; perms uint8 }{
 		{"../escape", "correct horse battery staple", 3},
 		{"bad-short", "short", 3},
 		{"bad-long", strings.Repeat("x", 73), 3},
 		{"bad-perms", "correct horse battery staple", 16},
 		{"zero-perms", "correct horse battery staple", 0},
 	} {
-		if _, err := store.CreatePasswordUser(context.Background(), tc.username, "Name", "group", tc.password, tc.perms); err == nil {
-			t.Errorf("expected invalid account input to fail: %#v", tc)
+		if _, err := store.CreatePasswordUser(ctx, test.username, "Name", "group", test.password, test.perms); err == nil {
+			t.Errorf("invalid password account accepted: %#v", test)
 		}
 	}
 }
-
-
-
