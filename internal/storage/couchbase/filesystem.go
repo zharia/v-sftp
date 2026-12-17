@@ -915,10 +915,12 @@ type Writer struct{
 	size int64
 	chunks map[uint64]json.RawMessage
 	extents []blobExtent
+	pendingBlobs []*native.Blob
 	dirty map[int64][]byte
 	baseReader,stageReader *native.Reader
 	appendOnly,newFile,closed bool
 	stageValid, stagePersisted bool
+	commitPrepared bool
 	leaseKey string
 	modTime,accessTime time.Time
 }
@@ -1039,7 +1041,14 @@ func(w *Writer) Sync()error{
 	w.mu.Lock();defer w.mu.Unlock()
 	return w.syncLocked()
 }
-func(w *Writer) flushDirtyChunksWithDB(db *native.Database)error{
+func(w *Writer) flushDirtyChunksWithDB(db *native.Database, deferBlobSave bool) (err error) {
+	if len(w.dirty)==0{return nil}
+	originalExtents:=append([]blobExtent(nil),w.extents...)
+	originalChunks:=make(map[uint64]json.RawMessage,len(w.chunks))
+	for index,ref:=range w.chunks{originalChunks[index]=ref}
+	pendingStart:=len(w.pendingBlobs)
+	defer func(){if err!=nil{w.extents=originalExtents;w.chunks=originalChunks;for _,blob:=range w.pendingBlobs[pendingStart:]{blob.Close()};w.pendingBlobs=w.pendingBlobs[:pendingStart]}}()
+
 	if len(w.dirty)==0{return nil}
 	indices:=make([]int64,0,len(w.dirty))
 	for idx:=range w.dirty{indices=append(indices,idx)}
@@ -1080,9 +1089,17 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database)error{
 			streamBuffer=buffer[:0]
 		}
 		if writeErr!=nil{blobWriter.Close();return writeErr}
-		blob,err:=blobWriter.Finish();if err!=nil{return err}
+		var blobJSON []byte
+		if deferBlobSave {
+			prepared,finishErr:=blobWriter.FinishObject();if finishErr!=nil{return finishErr}
+			blobIndex:=len(w.pendingBlobs);w.pendingBlobs=append(w.pendingBlobs,prepared)
+			blobJSON,err=json.Marshal(struct{Index int `json:"__v_sftp_blob_index"`}{Index:blobIndex})
+			if err!=nil{return err}
+		}else{
+			blobJSON,err=blobWriter.Finish();if err!=nil{return err}
+		}
 		start:=uint64(indices[first])
-		w.extents=replaceExtentRange(w.extents,start,uint64(runChunks),blobExtent{Start:start,Count:uint64(runChunks),Blob:json.RawMessage(blob)})
+		w.extents=replaceExtentRange(w.extents,start,uint64(runChunks),blobExtent{Start:start,Count:uint64(runChunks),Blob:json.RawMessage(blobJSON)})
 		for i:=first;i<last;i++{delete(w.chunks,uint64(indices[i]))}
 		first=last
 	}
@@ -1112,7 +1129,7 @@ func(w *Writer) syncLocked()error{
 			current.Writer=&writerReservation{ID:w.id,StageID:w.stageID,Expires:expires}
 			if err:=w.fs.putTo(w.db,w.fs.nodeID(current.ID),current);err!=nil{return err}
 		}
-		if err:=w.flushDirtyChunksWithDB(w.db);err!=nil{return err}
+		if err:=w.flushDirtyChunksWithDB(w.db,false);err!=nil{return err}
 		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks,Extents:w.extents}
 		body,err:=json.Marshal(stage);if err!=nil{return err}
 		return w.db.PutJSON(w.stageID,body)
@@ -1139,7 +1156,10 @@ func(w *Writer) prepareCommit()error{
 	}
 	// This only writes content-addressed blobs; no namespace document is
 	// visible until publishInTransaction commits the references.
-	return w.flushDirtyChunksWithDB(w.db)
+	if w.commitPrepared{return nil}
+	if err:=w.flushDirtyChunksWithDB(w.db,true);err!=nil{return err}
+	w.commitPrepared=true
+	return nil
 }
 
 func(w *Writer) publishInTransaction(db *native.Database,parents map[string]pendingParentUpdate,changedParents map[string]struct{})error{
