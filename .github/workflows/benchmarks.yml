@@ -97,7 +97,7 @@ jobs:
               -timeout=35m . | tee sftp-benchmark-v-sftp.txt
           go test -tags=sftpbench -run '^$' \
             -bench '^BenchmarkStorage' \
-            -benchmem -benchtime=300ms -count=3 -cpu=1,2 \
+            -benchmem -benchtime=1s -count=5 -cpu=1 \\
             -timeout=15m . | tee storage-benchmark-couchbase.txt
           go test -run=DirectoryListingBenchmarkNoTest \
             -bench BenchmarkFilesystemDirectoryList \
@@ -108,8 +108,8 @@ jobs:
         run: |
           set -o pipefail
           go test -run '^$' ./internal/storage/compactfs \
-            -bench '^BenchmarkCompactFSAdapter' \
-            -benchmem -benchtime=300ms -count=3 -cpu=1,2 \
+            -bench '^BenchmarkCompactFS' \
+            -benchmem -benchtime=1s -count=5 -cpu=1 \\
             -timeout=15m | tee storage-benchmark-compactfs.txt
       - name: Benchmark sparse chunk-index lookup
         run: |
