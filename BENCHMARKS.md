@@ -476,7 +476,7 @@ All CI workflows on documentation head `9fa5e01a91b35267bf702d59a054ba0a785dd9b2
 
 ## Directory listing cache experiment
 
-A process-local directory listing cache has been added behind the storage implementation. It caches the completed `storage.Entry` snapshot for up to one second, is bounded to 512 directories with LRU eviction, and returns defensive slice copies. It is not authoritative storage and does not change SFTP protocol behaviour, file contents, write acknowledgement semantics, or Couchbase Lite Full Sync durability.
+A process-local directory listing cache has been added behind the storage implementation. It caches the completed `storage.Entry` snapshot for up to one second, is bounded to 512 directories and 16,384 total cached entries, with a 4,096-entry per-directory ceiling and LRU eviction, and returns defensive slice copies. It is not authoritative storage and does not change SFTP protocol behaviour, file contents, write acknowledgement semantics, or Couchbase Lite Full Sync durability.
 
 Correctness takes precedence over hit rate. Mutations conservatively advance a global cache epoch and clear cached listings. An in-flight query may populate the cache only if the epoch has not changed since the query began. Writer publication invalidates both before and after its durable transaction, preventing a stale query racing publication from surviving the commit. The global invalidation is intentionally conservative: one account's mutation can evict another account's cached listings, avoiding an unbounded per-account generation registry in this first iteration.
 
