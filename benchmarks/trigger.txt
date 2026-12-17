@@ -44,3 +44,4 @@ Full paired benchmark and profile run after indexed namespace cache/fast-path ch
 benchmark batch requested for unified Couchbase Lite account/filesystem persistence, sparse account-ID inventory, and current storage-adapter head 097edf766796c61920d25db19c4dbdb822d98981
 Benchmark after atomic SFTP writer-open removes duplicate Stat preflight; isolate Full Sync cost for 4KiB/64KiB sequential uploads: 2026-12-17.
 Corrected benchmark workflow definition; rerun paired benchmark after writer-open RequireExisting optimisation: 2026-12-17
+Repair benchmark workflow and rerun paired batch after atomic writer-open RequireExisting optimisation: 2026-12-17
