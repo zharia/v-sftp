@@ -1214,3 +1214,48 @@ func TestRecoverOnceSerializesConcurrentSessions(t *testing.T) {
     if err != nil || !ok { t.Fatalf("read recovered node: ok=%v err=%v",ok,err) }
     if recovered.Writer != nil { t.Fatal("explicit recovery did not reclaim expired writer") }
 }
+
+
+func TestDirectoryEntryCacheTracksNamespaceMutations(t *testing.T) {
+    engine, err := Open(t.TempDir(), "directory-entry-cache")
+    if err != nil { t.Fatal(err) }
+    defer engine.Close()
+
+    fs := engine.ForUser(909)
+    ctx := context.Background()
+    if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+    if err := fs.Mkdir(ctx, "cached", 0755); err != nil { t.Fatal(err) }
+
+    writer, err := fs.BeginWrite(ctx, "cached/file.txt", storage.WriteOptions{Mode:0600})
+    if err != nil { t.Fatal(err) }
+    if n, err := writer.WriteAt([]byte("cache"), 0); err != nil || n != 5 {
+        t.Fatalf("write n=%d err=%v", n, err)
+    }
+    if err := writer.Close(); err != nil { t.Fatal(err) }
+
+    parent, err := fs.resolve("cached")
+    if err != nil { t.Fatal(err) }
+    oldKey := fs.entryDocID(parent.ID, "file.txt")
+    if _, err := fs.resolve("cached/file.txt"); err != nil { t.Fatal(err) }
+    if cached, ok := engine.entryCache.Load(oldKey); !ok || cached.(string) == "" {
+        t.Fatal("directory entry lookup did not populate cache")
+    }
+
+    if err := fs.Rename(ctx, "cached/file.txt", "cached/renamed.txt"); err != nil { t.Fatal(err) }
+    if _, ok := engine.entryCache.Load(oldKey); ok {
+        t.Fatal("rename left stale source entry in cache")
+    }
+    newKey := fs.entryDocID(parent.ID, "renamed.txt")
+    if _, err := fs.resolve("cached/renamed.txt"); err != nil { t.Fatal(err) }
+    if _, ok := engine.entryCache.Load(newKey); !ok {
+        t.Fatal("renamed entry was not cached after lookup")
+    }
+
+    if err := fs.Remove(ctx, "cached/renamed.txt", false); err != nil { t.Fatal(err) }
+    if _, ok := engine.entryCache.Load(newKey); ok {
+        t.Fatal("remove left stale entry in cache")
+    }
+    if _, err := fs.Stat(ctx, "cached/renamed.txt"); !errors.Is(err, os.ErrNotExist) {
+        t.Fatalf("removed path should not exist, got %v", err)
+    }
+}
