@@ -3,7 +3,7 @@ name: Storage backend benchmarks
 on:
   push:
     branches: [workstream/storage-adapter]
-    paths: ["benchmarks/trigger-storage.txt"]
+    paths: ["benchmarks/trigger-storage.txt", "internal/storage/compactfs/**"]
   workflow_dispatch:
 
 permissions:
