@@ -917,8 +917,8 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
             break;
         }
 
-        const CBLDocument *document = CBLDatabase_GetDocument(
-            db->database, FLValue_AsString(node_id), &cbl_error);
+        const CBLDocument *document = CBLCollection_GetDocument(
+            db->collection, FLValue_AsString(node_id), &cbl_error);
         if (!document) {
             if (cbl_error.code != 0) set_error(error, error_cap, &cbl_error);
             else snprintf(error, error_cap, "directory entry references a missing node document");
