@@ -1080,7 +1080,8 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database, nativeMu *sync.Mutex
 	if w.chunks==nil{w.chunks=map[uint64]json.RawMessage{}}
 	var streamBuffer []byte
 	var streamBufferPool *sync.Pool
-	defer func(){if streamBuffer!=nil{clear(streamBuffer[:cap(streamBuffer)]);streamBufferPool.Put(streamBuffer[:0])}}()
+	streamBufferHighWater:=0
+	defer func(){if streamBuffer!=nil{clear(streamBuffer[:streamBufferHighWater]);streamBufferPool.Put(streamBuffer[:0])}}()
 	for first:=0;first<len(indices);{
 		last:=first+1
 		for last<len(indices)&&indices[last]==indices[last-1]+1&&last-first<maxBlobRunChunks{last++}
@@ -1097,9 +1098,10 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database, nativeMu *sync.Mutex
 		}else{
 			bufferCap:=runChunks*chunkSize;if bufferCap>blobStreamLargeBufferSize{bufferCap=blobStreamLargeBufferSize}
 			if streamBuffer==nil||cap(streamBuffer)<bufferCap{
-				if streamBuffer!=nil{clear(streamBuffer[:cap(streamBuffer)]);streamBufferPool.Put(streamBuffer[:0])}
+				if streamBuffer!=nil{clear(streamBuffer[:streamBufferHighWater]);streamBufferPool.Put(streamBuffer[:0])}
 				if bufferCap>blobStreamBufferSize{streamBufferPool=&blobStreamLargeBufferPool}else{streamBufferPool=&blobStreamBufferPool}
 				streamBuffer=streamBufferPool.Get().([]byte)
+				streamBufferHighWater=0
 				if cap(streamBuffer)<bufferCap{streamBuffer=make([]byte,0,bufferCap)}
 			}
 			buffer:=streamBuffer[:0]
@@ -1111,6 +1113,7 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database, nativeMu *sync.Mutex
 					buffer=buffer[:0]
 				}
 				buffer=append(buffer,chunk...)
+				if len(buffer)>streamBufferHighWater{streamBufferHighWater=len(buffer)}
 			}
 			if writeErr==nil&&len(buffer)>0{writeErr=blobWriter.Write(buffer)}
 			streamBuffer=buffer[:0]
