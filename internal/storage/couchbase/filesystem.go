@@ -328,9 +328,9 @@ func(e *Engine) runWriterCommitter(){
 }
 
 func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
-	// CBLBlob objects are database-instance-bound. Prepare blobs on commitDB
-	// itself so they can be attached directly to file documents in the same
-	// atomic transaction. The per-writer validation remains parallel.
+	// CBLBlob objects are database-instance-bound. Create and finish their
+	// streams on commitDB so they can be attached in the same atomic transaction.
+	// Database-handle calls are serialized; independent stream writes run in parallel.
 	prepareErrors:=make([]error,len(batch))
 	var prepareWG sync.WaitGroup
 	for i,request:=range batch{
