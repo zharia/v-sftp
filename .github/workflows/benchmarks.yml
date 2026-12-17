@@ -164,7 +164,7 @@ jobs:
         run: |
           set -euo pipefail
           go test -tags=sftpbench -run=^\$ -c -o sftp-bench.test .
-          V_SFTP_BENCH_SERVER_MEMPROFILE=concurrent-server-allocs.pprof \
+          # Keep CPU profiling free of allocation-profiler stack-walk overhead.
           V_SFTP_BENCH_SERVER_CPUPROFILE=concurrent-server-cpu.pprof \
             ./sftp-bench.test \
               -test.cpu=2 \
@@ -172,10 +172,19 @@ jobs:
               -test.bench=^BenchmarkSFTPConcurrentUpload\$ \
               -test.benchtime=1000x \
               -test.count=1 \
-              -test.memprofile=concurrent-client-allocs.pprof \
-              -test.memprofilerate=1 \
               -test.cpuprofile=concurrent-client-cpu.pprof \
-              | tee concurrent-profile-benchmark.txt
+              | tee concurrent-cpu-profile-benchmark.txt
+          # Sample allocations separately so the CPU profile remains usable.
+          V_SFTP_BENCH_SERVER_MEMPROFILE=concurrent-server-allocs.pprof \
+            ./sftp-bench.test \
+              -test.cpu=2 \
+              -test.run=^\$ \
+              -test.bench=^BenchmarkSFTPConcurrentUpload\$ \
+              -test.benchtime=1000x \
+              -test.count=1 \
+              -test.memprofile=concurrent-client-allocs.pprof \
+              -test.memprofilerate=65536 \
+              | tee concurrent-allocation-profile-benchmark.txt
           go tool pprof -top -alloc_space -nodecount=30 ./sftp-bench.test concurrent-client-allocs.pprof > concurrent-client-allocations.txt
           go tool pprof -top -alloc_space -nodecount=30 ./sftp-bench.test concurrent-server-allocs.pprof > concurrent-server-allocations.txt
           go tool pprof -top -nodecount=30 ./sftp-bench.test concurrent-client-cpu.pprof > concurrent-client-cpu.txt
