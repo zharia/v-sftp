@@ -272,7 +272,7 @@ func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error 
 				return mapCompactError(err)
 			}
 		}
-		if sourceKey != destinationKey {
+		if source.Missing && sourceKey != destinationKey {
 			delete(f.writers, sourceKey)
 			f.writers[destinationKey] = active
 			active.reservationKey = destinationKey
