@@ -62,8 +62,9 @@ jobs:
           fi
           docker exec v-sftp-acceptance sh -c 'test "$(id -u)" = 10001'
           docker exec v-sftp-acceptance test -s /var/lib/v-sftp/host_key
-          docker exec v-sftp-acceptance test -d /var/lib/v-sftp/storage
-          docker exec v-sftp-acceptance test -s /var/lib/v-sftp/sftp.db
+          docker exec v-sftp-acceptance test -d /var/lib/v-sftp/storage/v-sftp.cblite2
+          docker exec v-sftp-acceptance test -x /usr/local/bin/v-sftp-migrate-accounts
+          docker exec --user 10001:10001 -i v-sftp-acceptance sh -c 'printf "%s" "correct horse battery staple" | v-sftp users create --username container-test --display-name "Container Test" --group ops --password-stdin --permissions r,l,w --yes'
           docker exec v-sftp-acceptance sha256sum /var/lib/v-sftp/host_key | awk '{print $1}' > /tmp/v-sftp-host-key.before
       - name: Restart against the same persistent volume
         run: |
@@ -93,6 +94,7 @@ jobs:
           docker exec v-sftp-acceptance sha256sum /var/lib/v-sftp/host_key | awk '{print $1}' > /tmp/v-sftp-host-key.after
           cmp /tmp/v-sftp-host-key.before /tmp/v-sftp-host-key.after
           docker exec v-sftp-acceptance sh -c 'test "$(id -u)" = 10001'
+          docker exec --user 10001:10001 v-sftp-acceptance v-sftp users list | grep -q container-test
       - name: Clean up acceptance resources
         if: always()
         run: |
