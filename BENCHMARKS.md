@@ -264,6 +264,31 @@ The end-to-end SFTP directory-list benchmark on the same runner reports:
 
 The SFTP comparison is a loopback, hosted-runner diagnostic, not a production capacity claim. It does show that the remaining latency is not explained by Go allocation count alone: v-sftp allocates slightly fewer bytes and fewer objects in this test, yet takes roughly 5.2× as long.
 
-**Follow-up implementation under measurement:** commit `7c960e9507cadd3c39d2907134a5cde28a243ec5` replaces full-document JSON serialisation with a native metadata-only projection. It emits only the fields consumed by `storage.Metadata`, leaving chunk maps, blob extents, children and writer state out of the listing payload. A regression test compares every listed metadata field against `Stat` for both a file and a directory. The paired benchmark for this projection is running in [workflow #50042181334](https://github.com/zharia/v-sftp/actions/runs/50042181334). This implementation is not accepted as a performance improvement until the benchmark demonstrates a latency gain; the previous full-document native-fetch result remains a regression.
+**Follow-up implementation under measurement:** commit `7c960e9507cadd3c39d2907134a5cde28a243ec5` replaces full-document JSON serialisation with a native metadata-only projection. It emits only the fields consumed by `storage.Metadata`, leaving chunk maps, blob extents, children and writer state out of the listing payload. A regression test compares every listed metadata field against `Stat` for both a file and a directory. The paired benchmark for this projection completed successfully in [workflow #50042181334](https://github.com/zharia/v-sftp/actions/runs/50042181334). Results are recorded in section 20.8 below. The metadata-only projection passed the latency objective and is retained; the earlier full-document native-fetch variant remains rejected.
 
 The benchmark artifact is [sftp-benchmarks-e1412ccd723d8f87d91402ef3457020ab3cb45d2](https://github.com/zharia/v-sftp/actions/runs/50040175904). The benchmark job and artifact upload both completed successfully.
+
+
+### 20.8 Metadata-only native projection A/B and profiling (2026-12-17)
+
+The paired benchmark completed on commit `d7e662031bd74d13cefaecc8db6ebfef588417d9` in [workflow #50042181334](https://github.com/zharia/v-sftp/actions/runs/50042181334). The runner was Ubuntu 24.04, AMD EPYC 9V74 (4 vCPU, 15 GiB RAM), Go 1.25.0 and Couchbase Lite C 4.1.3. Five samples were captured at CPU settings 1 and 2 for the same 256-entry directory.
+
+| Variant | Median latency (CPU 1 / CPU 2) | Bytes/op | Allocations/op |
+|---|---:|---:|---:|
+| Native metadata-only projection | 4.054 / 3.958 ms | 461.6 KB | 3,892 |
+| Go per-child document fetch | 4.258 / 4.111 ms | 736.0 KB | 5,939–5,940 |
+
+The projection improves median latency by approximately 4.8% at CPU 1 and 3.7% at CPU 2. It reduces allocated bytes by approximately 37.3% and allocation count by approximately 34.5%. Unlike the earlier native full-document retrieval attempt, this candidate improves both latency and allocation pressure and is retained. The metadata regression test verifies that each listed file/directory metadata record matches `Stat`.
+
+The SFTP-level directory-list workload remains materially behind OpenSSH in this run:
+
+| Implementation | Median latency (CPU 1 / CPU 2) | Bytes/op | Allocations/op |
+|---|---:|---:|---:|
+| v-sftp | 5.080 / 5.143 ms | 120.6 KB | 1,086 |
+| OpenSSH internal-sftp | 1.591 / 1.665 ms | 129.3 KB | 1,092 |
+
+That is approximately 3.2× the OpenSSH latency, despite slightly fewer allocations. This points to remaining per-entry storage/native calls, metadata conversion and SFTP response construction/dispatch as the next directory-list investigation; the storage microbenchmark gain does not close the protocol-level gap.
+
+The concurrent server allocation profile attributes approximately 68.5% of captured allocation space to SSH transport packet reads, 9.9% to the SFTP allocator and 7.9% to the Couchbase chunk-buffer pool. The upload server allocation profile attributes 67.9% to SSH packet reads, 18.1% to the chunk-buffer pool and 9.1% to dirty-chunk flush batching. These short profile captures are diagnostic, not production-wide attribution. They make SSH packet processing and chunk-buffer lifecycle the highest-value next profiling targets. Full Sync remains enabled in supported operation; no-Full-Sync runs are diagnostic only.
+
+All jobs in the benchmark batch completed successfully. Core CI, storage contract/recovery and SFTP protocol/disconnect integration also passed on the subsequent documentation head (workflows #50042517431 and #50042517307). The benchmark artifact is `sftp-benchmarks-d7e662031bd74d13cefaecc8db6ebfef588417d9` (artifact ID 17110636564).
