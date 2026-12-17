@@ -36,3 +36,4 @@ Benchmark split cgo entry lookup and same-directory rename parent reuse; validat
 Re-run full benchmark after correcting indexed/legacy child lookup return semantics: 2026-12-17.
 Benchmark cached-parent namespace lookups: avoid legacy parent-document fallback when caller already has the directory node: 2026-12-17.
 Benchmark native retained CBLBlob attachment in the publication transaction; compare commit latency, throughput and concurrent upload scaling: 2026-12-17.
+Benchmark parallel BlobWriter streams on one publication database handle; measure concurrent upload scaling and ensure no cross-database blob errors: 2026-12-17.
