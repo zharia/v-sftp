@@ -110,23 +110,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -tags=sftpbench -run '^        uses: actions/upload-artifact@v4
-        with:
-          name: sftp-benchmarks-${{ github.sha }}
-          path: |
-            benchmark-environment.txt
-            benchmark-resource-usage.txt
-            sftp-benchmark-v-sftp.txt
-            sftp-benchmark-openssh.txt
-            storage-benchmark-couchbase.txt
-            openssh-resource-usage.txt
-            *.pprof
-            *-allocations.txt
-            *-cpu.txt
-            *-profile-benchmark.txt
-          if-no-files-found: warn
-          retention-days: 90
- -c -o sftp-bench.test .
+          go test -tags=sftpbench -run '^$' -c -o sftp-bench.test .
           profile_case() {
             local label="$1"
             local benchmark="$2"
@@ -134,19 +118,7 @@ jobs:
             V_SFTP_BENCH_SERVER_MEMPROFILE="${label}-server-allocs.pprof" \
             V_SFTP_BENCH_SERVER_CPUPROFILE="${label}-server-cpu.pprof" \
               ./sftp-bench.test \
-                -test.run '^        uses: actions/upload-artifact@v4
-        with:
-          name: sftp-benchmarks-${{ github.sha }}
-          path: |
-            benchmark-environment.txt
-            benchmark-resource-usage.txt
-            sftp-benchmark-v-sftp.txt
-            sftp-benchmark-openssh.txt
-            storage-benchmark-couchbase.txt
-            openssh-resource-usage.txt
-          if-no-files-found: warn
-          retention-days: 90
- \
+                -test.run '^$' \
                 -test.bench "$benchmark" \
                 -test.benchtime="${iterations}x" \
                 -test.count=1 \
@@ -174,5 +146,9 @@ jobs:
             sftp-benchmark-openssh.txt
             storage-benchmark-couchbase.txt
             openssh-resource-usage.txt
+            *.pprof
+            *-allocations.txt
+            *-cpu.txt
+            *-profile-benchmark.txt
           if-no-files-found: warn
           retention-days: 90
