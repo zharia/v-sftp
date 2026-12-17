@@ -104,3 +104,38 @@ func BenchmarkCompactFSAdapterConcurrentUpload(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkCompactFSAdapterDirectoryList(b *testing.B) {
+	for _, count := range []int{256, 5000} {
+		b.Run(fmt.Sprintf("entries-%d", count), func(b *testing.B) {
+			fs := newAdapterBenchmark(b)
+			if err := fs.Mkdir(context.Background(), "listing", 0o755); err != nil {
+				b.Fatal(err)
+			}
+			// Populate outside the timed region. Empty files exercise namespace
+			// entries without conflating listing latency with payload durability.
+			b.StopTimer()
+			for i := 0; i < count; i++ {
+				name := fmt.Sprintf("listing/entry-%06d", i)
+				writer, err := fs.BeginWrite(context.Background(), name, storage.WriteOptions{Mode: 0o644})
+				if err != nil {
+					b.Fatalf("create listing entry %d: %v", i, err)
+				}
+				if err := writer.Close(); err != nil {
+					b.Fatalf("publish listing entry %d: %v", i, err)
+				}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				entries, err := fs.List(context.Background(), "listing")
+				if err != nil {
+					b.Fatal(err)
+				}
+				if len(entries) != count {
+					b.Fatalf("directory returned %d entries, want %d", len(entries), count)
+				}
+			}
+		})
+	}
+}
