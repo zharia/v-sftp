@@ -167,7 +167,7 @@ func (n *couchbaseFuseNode) Create(ctx context.Context,name string,flags,mode ui
 func (h *couchbaseFuseHandle) Read(ctx context.Context,dest []byte,off int64)(fuse.ReadResult,syscall.Errno){
 	var n int;var err error
 	if h.writer!=nil{n,err=h.writer.ReadAt(dest,off)}else if h.reader!=nil{n,err=h.reader.ReadAt(dest,off)}else{return nil,syscall.EBADF}
-	if err!=nil&&!errors.Is(err,io.EOF){return nil,fuseErr(err)};return fuse.ReadResultData(dest[:n]),0
+	if err!=nil&&!errors.Is(err,io.EOF){log.Printf("FUSE read %q offset=%d length=%d: %v",h.node.currentPath(),off,len(dest),err);return nil,fuseErr(err)};return fuse.ReadResultData(dest[:n]),0
 }
 func (h *couchbaseFuseHandle) Write(ctx context.Context,data []byte,off int64)(uint32,syscall.Errno){
 	if h.writer==nil{return 0,syscall.EBADF};var n int;var err error
