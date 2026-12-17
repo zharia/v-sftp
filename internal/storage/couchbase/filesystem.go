@@ -502,17 +502,13 @@ func (f *Filesystem) childIDFrom(db *native.Database, parentID, name string) (st
     if cached, ok := f.engine.cachedEntry(key); ok {
         return cached, true, nil
     }
-    id, found, err := db.GetEntryID(key)
-    if err != nil { return "", false, err }
-    if found {
-        f.engine.cacheEntry(key, id)
-        return id, true, nil
-    }
-
-    // Only pre-migration directories need the legacy inline Children lookup.
-    id, found, isDirectory, err := db.GetLegacyChildID(f.docID(parentID), name)
+    // Resolve the indexed entry and legacy fallback in one native call.
+    // This avoids two cgo crossings for missing children while old namespaces
+    // are being migrated.
+    id, found, isDirectory, err := db.GetChildID(f.docID(parentID), key, name)
     if err != nil { return "", false, err }
     if !isDirectory { return "", false, errors.New("not a directory") }
+    if found { f.engine.cacheEntry(key, id) }
     return id, found, nil
 }
 
