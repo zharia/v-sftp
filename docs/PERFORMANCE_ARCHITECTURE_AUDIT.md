@@ -590,3 +590,14 @@ The SFTP server already enables sftp.WithRSAllocator(). That allocator reuses SF
 ### 18.5 CI-discovered lock-order correction (2026-12-17)
 
 The first registry-synchronisation implementation incorrectly reacquired Engine.mu from inside Engine.transact callbacks. Engine.transact already owns Engine.mu across its callback, so Rename deadlocked immediately; recovery and remove had the same latent problem through the helper. CI caught this as a timeout in TestOpenWriterFollowsRename and in the SFTP rename/disconnect integration path. The nested lock/helper was removed. Registry accesses inside transaction callbacks now rely on the transaction's existing Engine.mu ownership; registration/release outside transactions retain their explicit locking. The fix is being rerun through the full acceptance matrix and race detector before it is considered complete.
+
+
+## 19. Evaluation scope correction: Couchbase Lite versus filesystem-backed SFTP
+
+The decision under evaluation is Couchbase Lite-backed v-sftp versus conventional SFTP backed by the local filesystem, represented by OpenSSH `internal-sftp`. This is not a database-engine bake-off; alternative database backends are outside the current workstream. The purpose is to establish whether Couchbase Lite provides sufficient operational and correctness value to justify its measured cost relative to the simpler filesystem-backed SFTP reference.
+
+Accordingly, further optimisation work must be driven by paired end-to-end SFTP measurements against OpenSSH on the same runner and with identical workloads. Storage microbenchmarks are diagnostic evidence only. Preserve Full Sync for the supported Couchbase Lite configuration, and report any no-Full-Sync run strictly as a durability-cost diagnostic. Compare correctness, recovery, interoperability, throughput, latency, CPU, memory and allocation behaviour as distinct dimensions.
+
+As of 2026-12-17, core CI, storage/recovery and SFTP protocol integration, OpenSSH interoperability, container acceptance, Kubernetes manifest/live backup-restore acceptance, FUSE acceptance and package validation all pass on code commit `7256048ad7708f82a3934555a777d6619abaffd0` (workflow IDs 50050594818, 50050594876, 50050594776, 50050594875, 50050594773, 50050594839, 50050594941 and 50050595012 respectively). The paired benchmark batch #50050610965 is still running on documentation-trigger commit `e63f6dd8d713e29674c7b84b3a9fa368374c62d5`; do not infer performance from its in-progress state.
+
+Next work is therefore limited to: inspect the paired benchmark artifact when complete; use the measured filesystem-versus-Couchbase Lite gaps to choose the next high-value fix; and rerun the same paired workload plus the relevant correctness gates. Do not expand the scope into another database adapter or claim isolated microbenchmark gains as end-to-end wins.
