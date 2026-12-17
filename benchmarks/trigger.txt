@@ -60,3 +60,4 @@ Benchmark native C-side per-child CBLCollection_GetDocument loop against the Go 
 Paired 256-entry directory-list benchmark after metadata-only native C projection; compare native-c-document-fetch with per-child-document-fetch at five samples, CPU 1/2; retain allocation and latency data: 2026-12-17.
 Benchmark 16 MiB staging-buffer tier for large coalesced blob commits; compare SFTP upload throughput, BlobWriter.Write CGo profile, allocations and concurrent scaling against the 4 MiB tier: 2026-12-17.
 Sparse-read index and active-writer registry audit benchmark batch: 2026-12-17.
+Sparse lookup benchmark workflow syntax corrected; rerun full paired batch: 2026-12-17.
