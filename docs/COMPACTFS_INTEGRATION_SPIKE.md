@@ -364,3 +364,44 @@ The workflow also completed end-to-end SFTP workloads against both V-SFTP and Op
 5. Add deterministic fault injection around local raw write/sync, metadata commit/sync and backend object publication. Keep process-kill results distinct from OS-crash/power-loss claims.
 
 No adoption decision follows from this batch. Couchbase remains the production backend, `main` remains untouched, and this work remains on `workstream/storage-adapter`.
+
+
+## 19. Corrected synced-write benchmark and interrupted directory qualification (17 December 2026)
+
+Actions run [50128628934](https://github.com/zharia/v-sftp/actions/runs/50128628934), commit `f70e69a24cee4067e4a57f2251b1306e75bab201`, reached the CompactFS benchmark step but was cancelled when the 45-minute job limit was exhausted. The artifact was preserved. Couchbase's storage microbenchmarks completed; the CompactFS write/read/namespace/concurrent-upload benchmarks completed; the CompactFS directory-list benchmark began but produced no sample and no PASS result. Later sparse-index, OpenSSH and profiling stages were skipped. This is an incomplete benchmark batch, not a test assertion failure.
+
+Runner: Linux x86_64, Go 1.25.0, Intel Xeon Platinum 8573C, 4 vCPUs, 15 GiB RAM, Azure hosted VM. The benchmark artifact reports a 45-minute overall job limit. The 5,000-entry CompactFS directory fixture was being populated in the same long-running benchmark step as the storage microbenchmarks. The previous command also repeated every CompactFS benchmark five times with a one-second benchtime. This coupled unrelated work and made the suite vulnerable to exhausting the job budget before useful directory-list evidence was produced.
+
+### Completed CompactFS measurements
+
+The corrected write benchmark explicitly calls `Writer.Sync` before `Writer.Close`. Median of the five recorded samples in this interrupted run:
+
+| Operation | CompactFS median | Range |
+| --- | ---: | ---: |
+| 4 KiB write + local recoverable sync + close | 0.632 ms | 0.559–0.724 ms |
+| 64 KiB write + local recoverable sync + close | 0.625 ms | 0.564–0.637 ms |
+| 1 MiB write + local recoverable sync + close | 0.810 ms | 0.786–0.845 ms |
+| 16 MiB write + local recoverable sync + close | 3.52 ms | 3.35–3.95 ms |
+| 4 KiB read | 4.02 µs | 3.95–4.14 µs |
+| 64 KiB read | 5.86 µs | 5.74–5.96 µs |
+| 1 MiB read | 44.84 µs | 43.44–45.21 µs |
+| 16 MiB read | 1.18 ms | 1.15–1.19 ms |
+| Namespace write/stat/rename/remove | 0.647 ms | 0.629–0.655 ms |
+| Concurrent independent 64 KiB upload | 0.747 ms | 0.730–0.791 ms |
+
+For context, the Couchbase benchmark in the same artifact recorded medians of approximately 0.768 ms for 4 KiB Full Sync write, 2.73 ms for 1 MiB Full Sync write, 2.15 µs for 4 KiB read, 39.9 µs for 1 MiB read and 1.79 ms for its namespace operation. These are useful directional observations only. CompactFS's timed acknowledgement is local recoverable raw writeback; Couchbase's production path uses Full Sync. The write timings are therefore not durability-equivalent. CompactFS reads were slower in the 4 KiB and 1 MiB cases; namespace timings favour CompactFS in this particular microbenchmark but require workload-level corroboration.
+
+### Benchmark workflow correction
+
+The workflow was changed to prevent the directory fixture from starving the rest of the evidence:
+
+- The main CompactFS storage batch now runs write/read/namespace/concurrent-upload cases at 300 ms and three samples.
+- Directory enumeration is isolated in its own step, runs once with `-benchtime=1x`, and has a 25-minute step budget and 20-minute Go test timeout.
+- The overall job budget is increased from 45 to 60 minutes.
+- The 256- and 5,000-entry cases remain in scope; neither has been silently removed or treated as successful without output.
+
+The interrupted run does not supply CompactFS directory-list latency. A fresh run is required to validate the workflow correction and obtain those samples. The SFTP/OpenSSH comparisons, sparse-index benchmark and profile stages also remain outstanding for that run.
+
+### Qualification status
+
+No adoption decision follows. The corrected local-sync write samples are materially more stable than the earlier outlier-heavy batch, but they still do not establish parity with Couchbase Full Sync or backend-drained CompactFS durability. Directory-list performance, namespace startup/RSS at 100k entries, deterministic storage fault injection, actual binary dependency/licence/vulnerability audit, and OS-crash/power-loss qualification remain open. Couchbase remains the production backend; `main` is untouched.
