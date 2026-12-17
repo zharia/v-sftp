@@ -21,22 +21,21 @@ type directoryListingCacheEntry struct {
 }
 
 // directoryListingCache is process-local and strictly disposable. A mutation
-// advances the account epoch, invalidating every cached listing for that
-// account. Epoch checks prevent an in-flight stale query from repopulating the
-// cache after a mutation. The TTL is only a backstop, never the consistency
-// mechanism.
+// advances a global epoch and clears the bounded cache. This conservative
+// invalidation avoids an unbounded per-account generation table. Epoch checks
+// prevent an in-flight stale query from repopulating the cache after mutation.
+// The TTL is only a backstop, never the consistency mechanism.
 type directoryListingCache struct {
 	mu sync.Mutex
 	items map[string]*list.Element
 	lru *list.List
-	epochs map[string]uint64
+	epoch uint64
 }
 
 func newDirectoryListingCache() *directoryListingCache {
 	return &directoryListingCache{
 		items: make(map[string]*list.Element),
 		lru: list.New(),
-		epochs: make(map[string]uint64),
 	}
 }
 
@@ -52,7 +51,7 @@ func (c *directoryListingCache) Get(account, directoryID string) ([]storage.Entr
 	key := directoryListingKey(account, directoryID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	epoch := c.epochs[account]
+	epoch := c.epoch
 	element := c.items[key]
 	if element == nil {
 		return nil, epoch, false
@@ -71,7 +70,7 @@ func (c *directoryListingCache) SetIfUnchanged(account, directoryID string, epoc
 	key := directoryListingKey(account, directoryID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.epochs[account] != epoch {
+	if c.epoch != epoch {
 		return false
 	}
 	if existing := c.items[key]; existing != nil {
@@ -96,15 +95,10 @@ func (c *directoryListingCache) SetIfUnchanged(account, directoryID string, epoc
 	return true
 }
 
-func (c *directoryListingCache) InvalidateAccount(account string) {
+func (c *directoryListingCache) InvalidateAll() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.epochs[account]++
-	prefix := account + "\x00"
-	for key, element := range c.items {
-		if len(key) >= len(prefix) && key[:len(prefix)] == prefix {
-			c.lru.Remove(element)
-			delete(c.items, key)
-		}
-	}
+	c.epoch++
+	clear(c.items)
+	c.lru.Init()
 }
