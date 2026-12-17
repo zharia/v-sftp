@@ -68,3 +68,5 @@ joined-directory-query-experiment
 
 
 Benchmark bounded process-local directory listing LRU with 256-entry warm LIST workload; compare warm cache against uncached native projection and paired OpenSSH SFTP; verify mutation coherence and preserve raw evidence: 2026-12-17. Target revision before trigger: 7fcb2151d26e3f285d749cab85130cd94756944d.
+
+Bounded directory-listing cache memory ceilings added; rerun paired warm LIST and SFTP/OpenSSH benchmark on current branch head 3b395bdce2a49a6ffc2c63e85aface042a96cd68: 2026-12-17.
