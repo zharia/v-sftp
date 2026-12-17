@@ -325,3 +325,92 @@ The latest completed correctness/acceptance matrix is on commit `7256048ad7708f8
 - [Package validation #50050595012](https://github.com/zharia/v-sftp/actions/runs/50050595012): passed.
 
 The benchmark remains the outstanding evidence for the current sparse-index and writer-registry changes. Until it completes, the previous paired results remain the latest measured performance baseline. No branch was created; work remains on `workstream/storage-adapter`, and `main` is untouched.
+
+
+## 22. Couchbase Lite versus filesystem-backed SFTP paired benchmark (2026-12-17)
+
+The paired benchmark completed successfully in [workflow #50050610965](https://github.com/zharia/v-sftp/actions/runs/50050610965), on benchmark commit `e63f6dd8d713e29674c7b84b3a9fa368374c62d5`. It compared v-sftp/Couchbase Lite with OpenSSH `internal-sftp` backed by a local filesystem on the same Ubuntu 24.04 / AMD EPYC 7763 (4 vCPU) runner, using Go 1.25.0 and Couchbase Lite C 4.1.3. Both endpoints used the same SFTP client, loopback transport, payloads and operation sequence; three samples were taken at CPU settings 1 and 2. Raw evidence and profiles are retained in artifact [`sftp-benchmarks-e63f6dd8d713e29674c7b84b3a9fa368374c62d5`](https://github.com/zharia/v-sftp/actions/runs/50050610965), artifact ID 17117836930.
+
+This is the current decision comparison: Couchbase Lite-backed SFTP versus filesystem-backed SFTP. It is not a database-engine comparison. The primary Couchbase Lite results retain Full Sync.
+
+### 22.1 Transfer throughput
+
+Median throughput in MB/s; CPU=1 / CPU=2:
+
+| Workload | Couchbase Lite | OpenSSH filesystem |
+|---|---:|---:|
+| Upload 4 KiB | 3.20 / 3.18 | 7.99 / 7.52 |
+| Upload 64 KiB | 42.59 / 40.47 | 86.93 / 82.17 |
+| Upload 1 MiB | 116.73 / 113.66 | 153.55 / 147.95 |
+| Upload 16 MiB | 130.53 / 125.57 | 171.79 / 160.58 |
+| Download 4 KiB | 5.62 / 5.20 | 7.43 / 6.89 |
+| Download 64 KiB | 72.33 / 66.89 | 107.85 / 88.36 |
+| Download 1 MiB | 251.87 / 233.88 | 311.04 / 274.60 |
+| Download 16 MiB | 407.71 / 387.31 | 439.21 / 438.95 |
+
+Couchbase Lite is slower on every transfer size in this run. The gap is largest for small uploads (about 2.4× lower throughput at CPU=1) and 64 KiB downloads (about 1.5× lower). Large downloads are closest to parity, but still trail OpenSSH by about 7% at CPU=1 and 12% at CPU=2. These are short hosted-runner comparisons, not production throughput guarantees.
+
+### 22.2 Metadata, mutation, listing and concurrency
+
+Median operation latency in milliseconds; CPU=1 / CPU=2. Concurrent upload throughput is MB/s (eight / sixteen concurrent clients):
+
+| Workload | Couchbase Lite | OpenSSH filesystem |
+|---|---:|---:|
+| Metadata lifecycle | 3.060 / 3.100 | 0.758 / 0.794 |
+| Random-offset overwrite | 2.104 / 2.148 | 0.336 / 0.359 |
+| Append | 1.312 / 1.368 | 0.334 / 0.356 |
+| Directory listing | 6.735 / 6.915 | 2.024 / 2.098 |
+| Concurrent upload throughput | 55.86 / 117.88 | 220.54 / 181.52 |
+
+The largest deficits are namespace and mutation work: metadata lifecycle is about 4× slower, random-offset overwrite about 6×, append about 3.9× and directory listing about 3.3×. Concurrent upload throughput is also substantially lower and varies with CPU/client setting; preserve the raw samples rather than treating the two medians as a capacity curve.
+
+### 22.3 Full Sync isolation
+
+The supported benchmark retains Full Sync. A separate disposable-database diagnostic disabled Full Sync to estimate its contribution:
+
+| Workload | Full Sync enabled | Full Sync disabled |
+|---|---:|---:|
+| 4 KiB upload (MB/s), CPU 1 / 2 | 3.20 / 3.18 | 4.63 / 4.42 |
+| 64 KiB upload (MB/s), CPU 1 / 2 | 42.59 / 40.47 | 55.83 / 53.92 |
+| Metadata lifecycle (ms), CPU 1 / 2 | 3.060 / 3.100 | 2.076 / 2.184 |
+| Random-offset overwrite (ms), CPU 1 / 2 | 2.104 / 2.148 | 1.799 / 1.831 |
+| Append (ms), CPU 1 / 2 | 1.312 / 1.368 | 0.969 / 1.002 |
+
+Full Sync contributes materially to small sequential writes and metadata/mutation latency. However, the no-Full-Sync 4 KiB upload remains about 1.6–1.7× slower than OpenSSH; 64 KiB upload remains about 1.5–1.6× slower. Disabling Full Sync is not an acceptable production optimisation because it changes the durability contract. It is diagnostic only and remains disabled nowhere in supported runtime configuration.
+
+### 22.4 Storage listing microbenchmark
+
+On the same run, the 256-entry Couchbase Lite directory storage microbenchmark compared the native metadata projection against the Go per-child document fetch:
+
+| Variant | Median latency (CPU 1 / CPU 2) | Bytes/op | Allocations/op |
+|---|---:|---:|---:|
+| Native metadata projection | 5.53 / 5.32 ms | 461.6 KB | 3,892 |
+| Go per-child fetch | 5.86 / 5.69 ms | 736.0 KB | 5,939–5,940 |
+
+The native projection remains a modest latency win (approximately 5–7%) and reduces allocation bytes by approximately 37% and allocation count by approximately 35%. It does not explain or close the approximately 3.3× end-to-end SFTP directory-listing gap.
+
+### 22.5 Profiling and resource evidence
+
+- Metadata CPU profile: `runtime.cgocall` was 57.1% of the short sample; `Syscall6` and futex each accounted for 14.3%. The sample contained only 70 ms of CPU samples and is directional.
+- Concurrent server CPU profile: `runtime.cgocall` 57.7%, `Syscall6` 14.1%. CBL blob writes were visible at 20.5% cumulative CPU and SFTP writer-open at 14.1% cumulative CPU; cumulative stacks overlap and must not be added to flat percentages.
+- Concurrent server allocation profile: SSH `transport.readPacket` 70.6%; SFTP allocator pages 10.7%; Couchbase chunk-buffer pool 4.5%. This identifies transport packet ownership/allocation as a major server allocation cost, distinct from the storage backend.
+- 16 MiB upload server allocation profile: SSH packet reads 68.0%; chunk-buffer pool 18.1%; dirty-chunk flush batching 9.1%.
+- The benchmark client process maximum RSS was 183,652 KiB for the v-sftp run and 175,932 KiB for OpenSSH. These are client-process `time -v` values, not isolated server RSS, so they must not be presented as server memory comparison.
+
+The SSH transport packet allocation is not a safe scratch-buffer pooling target: the SSH transport copies decrypted packets to preserve lifetime across its cipher buffer reuse, and SFTP requests are processed asynchronously. Keep that ownership copy unless the upstream API provides an explicit lifetime-safe mechanism. The more direct backend-specific work is to reduce repeated Couchbase Lite native calls and query setup on namespace paths.
+
+### 22.6 Follow-up priorities
+
+1. Investigate directory listing first. `vs_cbl_list_children_with_nodes` currently constructs and compiles a SQL++ query for every listing, executes it, fetches every node document individually, builds JSON in C, then Go copies and unmarshals that JSON. Evaluate a parameterised prepared-query/cache design or typed native result path, with explicit query lifetime/thread-safety and database-close handling. Keep the existing path as the benchmark baseline and add correctness/race coverage.
+2. Profile metadata lifecycle and random-offset overwrite at operation granularity. The native boundary is a dominant CPU signal; reduce round-trips only where the paired benchmark confirms end-to-end benefit.
+3. Retain Full Sync. The diagnostic proves it is a contributor, not the whole performance gap.
+4. Keep SSH packet-copy semantics intact; the current allocation profile does not justify unsafe buffer reuse.
+5. Repeat the same paired benchmark after each material change on the same runner class. Do not claim success from a storage microbenchmark alone.
+
+### 22.7 Evidence retention note
+
+The sparse chunk-index lookup benchmark step completed successfully, but `sparse-chunk-lookup.txt` was absent from artifact 17117836930 because the artifact path list in the workflow revision used for that run did not yet include it. The workflow was subsequently corrected to retain this file. Do not claim a measured sparse-read improvement from this run; the sorted-index change remains algorithmically motivated pending retained benchmark output.
+
+### 22.8 CI acceptance state
+
+The paired benchmark job itself passed all steps and uploaded artifact 17117836930. On the subsequent documentation/workflow head `912f7262a87336b008d0a5428332cb3fa1bb6c7f`, integration (storage/recovery and SFTP protocol/disconnect), OpenSSH interoperability and container acceptance passed. At the time of this documentation update, core CI and the remaining FUSE, package, Kubernetes manifest and live backup/restore workflows were still queued or running; their final conclusions must be checked before calling the whole head green.
