@@ -76,7 +76,7 @@ jobs:
           V_SFTP_BENCH_SERVER_STATS: v-sftp-server-commit-stats.txt
         run: |
           set -o pipefail
-          /usr/bin/time -v -o v-sftp-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTP' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee v-sftp-benchmark.txt
+          /usr/bin/time -v -o v-sftp-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTPTransfer -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee v-sftp-benchmark.txt
       - name: Benchmark identical workloads against OpenSSH
         shell: bash
         env:
@@ -86,6 +86,45 @@ jobs:
         run: |
           set -o pipefail
           /usr/bin/time -v -o openssh-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTP' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee openssh-benchmark.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sftp-throughput-comparison-${{ github.sha }}
+          path: |
+            benchmark-environment.txt
+            v-sftp-benchmark.txt
+            v-sftp-resource-usage.txt
+            v-sftp-server-resource-usage.txt
+            v-sftp-server-commit-stats.txt
+            openssh-benchmark.txt
+            openssh-resource-usage.txt
+          if-no-files-found: warn
+          retention-days: 90
+ -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee v-sftp-benchmark.txt
+      - name: Benchmark identical workloads against OpenSSH
+        shell: bash
+        env:
+          SFTP_BENCH_TARGET: 127.0.0.1:2222
+          SFTP_BENCH_USER: vbench
+          SFTP_BENCH_KEY: /tmp/v-sftp-benchmark-key
+        run: |
+          set -o pipefail
+          /usr/bin/time -v -o openssh-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTPTransfer -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee openssh-benchmark.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sftp-throughput-comparison-${{ github.sha }}
+          path: |
+            benchmark-environment.txt
+            v-sftp-benchmark.txt
+            v-sftp-resource-usage.txt
+            v-sftp-server-resource-usage.txt
+            v-sftp-server-commit-stats.txt
+            openssh-benchmark.txt
+            openssh-resource-usage.txt
+          if-no-files-found: warn
+          retention-days: 90
+ -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee openssh-benchmark.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
