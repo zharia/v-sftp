@@ -590,3 +590,10 @@ The exact cause is not yet proven. The boundary is suspicious: the adapter's `di
 - CompactFS directory listing: **timed out; blocking defect investigation**.
 - Durability diagnostics and profiling diagnostics: no completed run evidence was available in the run inspected here; their outputs are not inferred from the storage run.
 - CompactFS remains experimental. Couchbase Lite remains the production backend. No migration decision is justified by these results.
+
+
+### Pagination regression isolation added
+
+A targeted `TestFilesystemListPaginationBoundaries` now exercises 0, 1, 255, 256, 257, 512 and 513 entries, using a five-second context deadline and asserting exact entry counts. This covers empty, partial-page, exact-page and multi-page boundaries without allowing a cursor loop to hang the test process indefinitely. The storage workflow's path filter now includes CompactFS adapter source and test changes, so future pagination fixes automatically rerun the storage qualification suite.
+
+**Status:** regression test committed; execution result is pending. The directory-list timeout remains open until this test runs and the underlying cause is fixed. No reduction of the benchmark dataset or page size has been used to conceal the failure.
