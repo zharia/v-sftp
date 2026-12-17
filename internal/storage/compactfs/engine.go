@@ -43,6 +43,7 @@ type Engine struct {
 	mu      sync.Mutex
 	root    string
 	core    *core.FileSystem
+	chunks  *chunk.Store
 	raw     *rawwriter.Store
 	closed  bool
 	closeErr error
@@ -115,7 +116,7 @@ func Open(config Config) (*Engine, error) {
 		return nil, fmt.Errorf("open CompactFS core (including writeback recovery): %w", err)
 	}
 	cleanupRaw = false
-	return &Engine{root: accountRoot, core: storage, raw: raw}, nil
+	return &Engine{root: accountRoot, core: storage, chunks: chunks, raw: raw}, nil
 }
 
 // Access returns the protocol-neutral CompactFS namespace API. It is intended
@@ -131,6 +132,18 @@ func (e *Engine) Access() core.Access {
 
 // Root returns the account's private storage directory for diagnostics only.
 func (e *Engine) Root() string { return e.root }
+
+
+ // ChunkMetrics returns cumulative chunk-store counters for benchmark and
+ // diagnostic reporting. It does not reset counters or alter storage behaviour.
+func (e *Engine) ChunkMetrics() chunk.Metrics {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.chunks == nil {
+		return chunk.Metrics{}
+	}
+	return e.chunks.Metrics()
+}
 
 // SyncBackend drains staged chunks to the local immutable-object backend and
 // confirms the metadata retirements. Ordinary SFTP fsync should instead use
