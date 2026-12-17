@@ -737,6 +737,23 @@ func (w *writer) Close() error {
 	if w.committed || w.aborted {
 		return nil
 	}
+	if w.owner != nil && w.owner.closed {
+		if !w.dataClosed {
+			if err := w.file.CloseLocal(context.Background()); err != nil {
+				return mapCompactError(err)
+			}
+			w.dataClosed = true
+		}
+		err := w.access.Unlink(context.Background(), w.tempParent, w.tempName, meta.UnlinkNonDirectory)
+		if err != nil && !errors.Is(err, meta.ErrNotFound) {
+			return mapCompactError(err)
+		}
+		w.aborted = true
+		if w.owner.writers[w.reservationKey] == w {
+			delete(w.owner.writers, w.reservationKey)
+		}
+		return nil
+	}
 	if !w.dataClosed {
 		entry, err := w.file.Stat(context.Background())
 		if err != nil {
