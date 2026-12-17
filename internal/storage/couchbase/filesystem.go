@@ -452,6 +452,18 @@ func (f *Filesystem) childIDFrom(db *native.Database, parentID, name string) (st
     if !isDirectory { return "", false, errors.New("not a directory") }
     return id, found, nil
 }
+
+// childIDFromParent reuses a parent node that the caller has already loaded.
+// The legacy inline map is therefore a memory lookup, not another native DB
+// round trip. This is the normal create/rename/remove path after migration.
+func (f *Filesystem) childIDFromParent(db *native.Database, parent *node, name string) (string, bool, error) {
+    if parent == nil || !parent.Directory { return "", false, errors.New("not a directory") }
+    id, found, err := db.GetEntryID(f.entryDocID(parent.ID, name))
+    if err != nil { return "", false, err }
+    if found { return id, true, nil }
+    if legacyID := parent.Children[name]; legacyID != "" { return legacyID, true, nil }
+    return "", false, nil
+}
 func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID string) error {
     entry := directoryEntry{Type:"fsentry", Account:f.account, ParentID:parentID, Name:name, NodeID:nodeID}
     body, err := json.Marshal(entry); if err != nil { return err }
@@ -650,7 +662,7 @@ func (f *Filesystem) Mkdir(ctx context.Context,name string,mode os.FileMode)erro
 	id,err:=newID();if err!=nil{return err}
 	return f.engine.transact(func()error{
 		parent,base,e:=f.parent(name);if e!=nil{return e}
-		if _,found,e:=f.childIDFrom(f.engine.db,parent.ID,base);e!=nil{return e}else if found{return os.ErrExist}
+		if _,found,e:=f.childIDFromParent(f.engine.db,parent,base);e!=nil{return e}else if found{return os.ErrExist}
 		if reservation,ok:=parent.Reservations[base];ok&&reservation.Expires>time.Now().UnixNano(){return os.ErrExist}
 		now:=time.Now().UnixNano()
 		child:=&node{Type:"fsnode",Account:f.account,ID:id,ParentID:parent.ID,Name:base,Directory:true,Mode:uint32(mode.Perm()),ModTime:now,AccessTime:now,ChangeTime:now,Revision:1,Children:map[string]string{},Reservations:map[string]writerReservation{}}
@@ -665,7 +677,7 @@ func (f *Filesystem) Remove(ctx context.Context,name string,directory bool)error
 	if err:=ctx.Err();err!=nil{return err}
 	return f.engine.transact(func()error{
 		parent,base,e:=f.parent(name);if e!=nil{return e}
-		id,found,e:=f.childIDFrom(f.engine.db,parent.ID,base);if e!=nil{return e};if !found{return os.ErrNotExist}
+		id,found,e:=f.childIDFromParent(f.engine.db,parent,base);if e!=nil{return e};if !found{return os.ErrNotExist}
 		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
 		if child.Directory!=directory {if child.Directory{return errors.New("is a directory")};return errors.New("not a directory")}
 		if child.Directory{
@@ -693,11 +705,11 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 		var newParent *node
 		newBase:=path.Base(newClean)
 		if oldParentPath==newParentPath{newParent=oldParent}else{newParent,_,e=f.parent(newClean);if e!=nil{return e}}
-		id,entryFound,e:=f.childIDFrom(f.engine.db,oldParent.ID,oldBase);if e!=nil{return e};if !entryFound{id=""}
+		id,entryFound,e:=f.childIDFromParent(f.engine.db,oldParent,oldBase);if e!=nil{return e};if !entryFound{id=""}
 		if id=="" {
 			activeKey:=writerNameKey(f.account,oldParent.ID,oldBase)
 			if active:=f.engine.writers[activeKey];active!=nil{
-				if _,found,e:=f.childIDFrom(f.engine.db,newParent.ID,newBase);e!=nil{return e}else if found{return os.ErrExist}
+				if _,found,e:=f.childIDFromParent(f.engine.db,newParent,newBase);e!=nil{return e}else if found{return os.ErrExist}
 				newKey:=writerNameKey(f.account,newParent.ID,newBase)
 				if other:=f.engine.writers[newKey];other!=nil&&other!=active{return os.ErrExist}
 				if reservation,exists:=oldParent.Reservations[oldBase];exists{
@@ -722,7 +734,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 			}
 			reservation,exists:=oldParent.Reservations[oldBase]
 			if !exists||reservation.Expires<=time.Now().UnixNano(){return os.ErrNotExist}
-			if _,found,e:=f.childIDFrom(f.engine.db,newParent.ID,newBase);e!=nil{return e}else if found{return os.ErrExist}
+			if _,found,e:=f.childIDFromParent(f.engine.db,newParent,newBase);e!=nil{return e}else if found{return os.ErrExist}
 			if other,exists:=newParent.Reservations[newBase];exists&&other.Expires>time.Now().UnixNano(){return os.ErrExist}
 			reservation.TargetParentID=newParent.ID
 			reservation.TargetName=newBase
@@ -732,7 +744,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 			if oldParent.ID!=newParent.ID {newParent.Revision++;newParent.ChangeTime=now;return f.put(f.docID(newParent.ID),newParent)}
 			return nil
 		}
-		if _,found,e:=f.childIDFrom(f.engine.db,newParent.ID,newBase);e!=nil{return e}else if found{return os.ErrExist}
+		if _,found,e:=f.childIDFromParent(f.engine.db,newParent,newBase);e!=nil{return e}else if found{return os.ErrExist}
 		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
 		if child.Directory {
 			for p:=newParent;p!=nil;{
@@ -842,7 +854,7 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 	parent,base,err:=f.parentFrom(writerDB,name)
 	if err!=nil{return fail(err,nil)}
 	var current *node
-	if currentID,found,lookupErr:=f.childIDFrom(writerDB,parent.ID,base);lookupErr!=nil{return fail(lookupErr,nil)}else if found{
+	if currentID,found,lookupErr:=f.childIDFromParent(writerDB,parent,base);lookupErr!=nil{return fail(lookupErr,nil)}else if found{
 		current,found,err=f.getFrom(writerDB,currentID)
 		if err!=nil{return fail(err,nil)}
 		if !found{return fail(os.ErrNotExist,nil)}
@@ -1090,7 +1102,7 @@ func(w *Writer) syncLocked()error{
 		parentID,name:=w.parentID,w.name
 		if w.newFile{
 			parent,ok,err:=w.fs.getFrom(w.db,w.fs.docID(parentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
-			if _,found,e:=w.fs.childIDFrom(w.db,parentID,name);e!=nil{return e}else if found{return os.ErrExist}
+			if _,found,e:=w.fs.childIDFromParent(w.db,parent,name);e!=nil{return e}else if found{return os.ErrExist}
 			if parent.Reservations==nil{parent.Reservations=map[string]writerReservation{}}
 			parent.Reservations[name]=writerReservation{ID:w.id,StageID:w.stageID,Expires:expires}
 			if err:=w.fs.putTo(w.db,w.fs.docID(parent.ID),parent);err!=nil{return err}
@@ -1155,7 +1167,7 @@ func(w *Writer) publishInTransaction(db *native.Database,parents map[string]pend
 			parentUpdate=pendingParentUpdate{fs:w.fs,value:parent}
 		}
 		parent:=parentUpdate.value
-		if _,found,e:=w.fs.childIDFrom(db,targetParentID,targetName);e!=nil{return e}else if found{return os.ErrExist}
+		if _,found,e:=w.fs.childIDFromParent(db,parentUpdate.value,targetName);e!=nil{return e}else if found{return os.ErrExist}
 		if w.stagePersisted{reservation,found:=parent.Reservations[targetName];if !found||reservation.ID!=w.id{return errWriterStageLeaseLost}}
 	}
 	now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
