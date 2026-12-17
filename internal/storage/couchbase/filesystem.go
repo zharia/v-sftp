@@ -28,9 +28,11 @@ const chunkSize = 32 * 1024
 const maxBlobRunSize = 16 * 1024 * 1024
 const maxBlobRunChunks = maxBlobRunSize / chunkSize
 const blobStreamBufferSize = 1024 * 1024
+const blobStreamLargeBufferSize = 4 * 1024 * 1024
 
 var chunkBufferPool = sync.Pool{New:func()any{return make([]byte,chunkSize)}}
 var blobStreamBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamBufferSize)}}
+var blobStreamLargeBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamLargeBufferSize)}}
 
 func acquireChunkBuffer()[]byte{
 	// Buffers are scrubbed when returned to the pool. Do not clear them again
@@ -1019,7 +1021,8 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database)error{
 	sort.Slice(indices,func(i,j int)bool{return indices[i]<indices[j]})
 	if w.chunks==nil{w.chunks=map[uint64]json.RawMessage{}}
 	var streamBuffer []byte
-	defer func(){if streamBuffer!=nil{clear(streamBuffer[:cap(streamBuffer)]);blobStreamBufferPool.Put(streamBuffer[:0])}}()
+	var streamBufferPool *sync.Pool
+	defer func(){if streamBuffer!=nil{clear(streamBuffer[:cap(streamBuffer)]);streamBufferPool.Put(streamBuffer[:0])}}()
 	for first:=0;first<len(indices);{
 		last:=first+1
 		for last<len(indices)&&indices[last]==indices[last-1]+1&&last-first<maxBlobRunChunks{last++}
@@ -1031,9 +1034,13 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database)error{
 			if len(chunk)!=chunkSize{blobWriter.Close();return fmt.Errorf("dirty chunk %d has length %d, expected %d",indices[first],len(chunk),chunkSize)}
 			writeErr=blobWriter.Write(chunk)
 		}else{
-			bufferCap:=runChunks*chunkSize;if bufferCap>blobStreamBufferSize{bufferCap=blobStreamBufferSize}
-			if streamBuffer==nil{streamBuffer=blobStreamBufferPool.Get().([]byte)}
-			if cap(streamBuffer)<bufferCap{streamBuffer=make([]byte,0,bufferCap)}
+			bufferCap:=runChunks*chunkSize;if bufferCap>blobStreamLargeBufferSize{bufferCap=blobStreamLargeBufferSize}
+			if streamBuffer==nil||cap(streamBuffer)<bufferCap{
+				if streamBuffer!=nil{clear(streamBuffer[:cap(streamBuffer)]);streamBufferPool.Put(streamBuffer[:0])}
+				if bufferCap>blobStreamBufferSize{streamBufferPool=&blobStreamLargeBufferPool}else{streamBufferPool=&blobStreamBufferPool}
+				streamBuffer=streamBufferPool.Get().([]byte)
+				if cap(streamBuffer)<bufferCap{streamBuffer=make([]byte,0,bufferCap)}
+			}
 			buffer:=streamBuffer[:0]
 			for i:=first;i<last;i++{
 				chunk:=w.dirty[indices[i]]

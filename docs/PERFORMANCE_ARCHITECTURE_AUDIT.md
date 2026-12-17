@@ -370,3 +370,9 @@ The production session path now calls RecoverOnce:
 - A concurrent-session regression test verifies single execution and confirms explicit recovery still reclaims expired writer state.
 
 A process restart resets the per-engine recovery state, so crash recovery still runs after restart. This change removes redundant login work without weakening durability or deleting recovery capability.
+
+### 15.6 Larger contiguous blob-write batches
+
+The concurrent server profile has shifted away from JSON decoding and toward native Couchbase Lite calls. The isolated upload CPU profile attributes about 22% of sampled CPU time to BlobWriter.Write. The writer already coalesces adjacent 32 KiB chunks, but the stream buffer capped each native write at 1 MiB.
+
+The stream path now uses a size-classed buffer: 1 MiB for ordinary runs and up to 4 MiB for large contiguous runs. A 16 MiB sequential extent therefore requires four native blob-writer write calls instead of sixteen. Small writes retain the 1 MiB pool and do not inherit the larger buffer's clearing cost. This is an optimisation hypothesis, not yet a claimed speedup; the next paired benchmark measures it.
