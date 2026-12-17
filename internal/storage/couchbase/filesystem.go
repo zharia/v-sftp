@@ -74,6 +74,7 @@ type Engine struct {
 	writerPool chan *native.Database
 	writerWG sync.WaitGroup
 	dbWriteMu sync.RWMutex
+	blobWriterMu sync.Mutex
 	maxCommitBatchSize int
 	commitBatchCount uint64
 	committedWriterCount uint64
@@ -353,13 +354,22 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 	// Prepare each file's dirty extents on the same CBLDatabase instance
 	// that will save its document. A CBLBlob created by another handle cannot
 	// be attached here ("Saving blob to wrong database").
+	blobErrors:=make([]error,len(prepared))
+	var blobWG sync.WaitGroup
+	for i,request:=range prepared{
+		if request.writer.commitPrepared{continue}
+		blobWG.Add(1)
+		go func(index int,request *writerCommitRequest){
+			defer blobWG.Done()
+			err:=request.writer.flushDirtyChunksWithDB(e.commitDB,&e.blobWriterMu)
+			blobErrors[index]=err
+			if err==nil{request.writer.commitPrepared=true}
+		}(i,request)
+	}
+	blobWG.Wait()
 	ready:=make([]*writerCommitRequest,0,len(prepared))
-	for _,request:=range prepared{
-		w:=request.writer
-		if !w.commitPrepared{
-			if err:=w.flushDirtyChunksWithDB(e.commitDB);err!=nil{request.result<-err;continue}
-			w.commitPrepared=true
-		}
+	for i,request:=range prepared{
+		if blobErrors[i]!=nil{request.result<-blobErrors[i];continue}
 		ready=append(ready,request)
 	}
 	prepared=ready
@@ -1055,7 +1065,7 @@ func(w *Writer) Sync()error{
 	w.mu.Lock();defer w.mu.Unlock()
 	return w.syncLocked()
 }
-func(w *Writer) flushDirtyChunksWithDB(db *native.Database) (err error) {
+func(w *Writer) flushDirtyChunksWithDB(db *native.Database, nativeMu *sync.Mutex) (err error) {
 	if len(w.dirty)==0{return nil}
 	originalExtents:=append([]blobExtent(nil),w.extents...)
 	originalChunks:=make(map[uint64]json.RawMessage,len(w.chunks))
@@ -1075,7 +1085,10 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database) (err error) {
 		last:=first+1
 		for last<len(indices)&&indices[last]==indices[last-1]+1&&last-first<maxBlobRunChunks{last++}
 		runChunks:=last-first
-		blobWriter,err:=db.NewBlobWriter();if err!=nil{return err}
+		if nativeMu!=nil{nativeMu.Lock()}
+		blobWriter,err:=db.NewBlobWriter()
+		if nativeMu!=nil{nativeMu.Unlock()}
+		if err!=nil{return err}
 		writeErr:=error(nil)
 		if runChunks==1{
 			chunk:=w.dirty[indices[first]]
@@ -1103,7 +1116,10 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database) (err error) {
 			streamBuffer=buffer[:0]
 		}
 		if writeErr!=nil{blobWriter.Close();return writeErr}
-		prepared,finishErr:=blobWriter.FinishObject();if finishErr!=nil{return finishErr}
+		if nativeMu!=nil{nativeMu.Lock()}
+		prepared,finishErr:=blobWriter.FinishObject()
+		if nativeMu!=nil{nativeMu.Unlock()}
+		if finishErr!=nil{return finishErr}
 		blobIndex:=len(w.pendingBlobs);w.pendingBlobs=append(w.pendingBlobs,prepared)
 		blobJSON,err:=json.Marshal(struct{Index int `json:"__v_sftp_blob_index"`}{Index:blobIndex})
 		if err!=nil{return err}
@@ -1143,7 +1159,7 @@ func(w *Writer) syncLocked()error{
 			current.Writer=&writerReservation{ID:w.id,StageID:w.stageID,Expires:expires}
 			if err:=w.fs.putTo(w.db,w.fs.nodeID(current.ID),current);err!=nil{return err}
 		}
-		if err:=w.flushDirtyChunksWithDB(w.db);err!=nil{return err}
+		if err:=w.flushDirtyChunksWithDB(w.db,nil);err!=nil{return err}
 		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks,Extents:w.extents}
 		body,err:=json.Marshal(stage);if err!=nil{return err}
 		if len(w.pendingBlobs)>0{return w.db.PutJSONWithBlobs(w.stageID,body,w.pendingBlobs)}
