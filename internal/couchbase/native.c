@@ -911,7 +911,7 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
         FLSliceResult_Release(row);
     }
     buffer[used++] = ']';
-    buffer[used] = '\\0';
+    buffer[used] = '\0';
     CBLResultSet_Release(results);
     CBLQuery_Release(query);
     *json = buffer;
