@@ -706,3 +706,23 @@ The corrected benchmark source commit is `add64c055789fd6adb42e3467c9c63208cccd3
 The pagination regression now checks not merely the result count but also that every expected filename appears exactly once. Coverage extends through 1,025 entries, exercising four full 256-entry pages plus a trailing entry. The per-case deadline was raised to ten seconds to accommodate the larger fixture without making a stalled cursor unbounded.
 
 The storage workflow has been reconstructed as valid, independently logged benchmark steps with separate artifacts. The corrected workflow run is [#50176046169](https://github.com/zharia/v-sftp/actions/runs/50176046169), on commit `434211bf7f27ce5cd9749eb6ac3b84ec8a8df28b`. It is running all four benchmark jobs against the `B.Loop` implementation. The latest expanded pagination test is commit `eb5956cc02af9f648ab305677de108abbbc01564`; its CI is pending/running separately. No new benchmark measurements are asserted until the jobs finish.
+
+
+
+### Directory benchmark timer lifecycle correction (18 December 2026)
+
+The first Go 1.25 `B.Loop` reruns did not reach a measured listing iteration. Both runs completed fixture creation and the preflight `Filesystem.List` at 256 and 5,000 entries, then failed with:
+
+```
+benchmark.go:412: B.Loop called with timer stopped
+```
+
+The benchmark explicitly called `b.StopTimer()` before populating the fixture and did not restart the timer before entering `b.Loop()`. The Go benchmark API requires the timer to be running when `B.Loop` is first called. This is a benchmark-harness lifecycle error; it is not evidence of a CompactFS pagination stall. The successful preflight lists also show that the first listing completed for both fixture sizes in these runs.
+
+Commit `3df4e2f3ea440d34309202d99fe394da75ab48c1` adds the missing `b.StartTimer()` immediately after setup and preflight validation, before the calibrated loop. The fixture remains outside the measured interval; the 256- and 5,000-entry cases, exact result-count checks, three samples and 300 ms target duration remain unchanged.
+
+**CI status:** storage benchmark run [50183600945](https://github.com/zharia/v-sftp/actions/runs/50183600945) was queued when this note was written. No new directory-list latency or allocation result is claimed until that run completes.
+
+The expanded pagination regression on commit `eb5956cc02af9f648ab305677de108abbbc01564` passed Core CI, integration, end-to-end, FUSE, container, Kubernetes validation and live Kubernetes backup/restore acceptance. The storage benchmark workflow on that commit failed only in the directory benchmark harness with the timer-state error above; its other three benchmark jobs passed.
+
+**Disposition:** the directory-list benchmark is still unqualified pending the timer fix run. The prior timeout should no longer be described as evidence of a stuck `List` implementation: the phase-marker artifacts show preflight listing completed, and the subsequent failure is explicit. Couchbase Lite with Full Sync remains the production backend; CompactFS remains experimental.
