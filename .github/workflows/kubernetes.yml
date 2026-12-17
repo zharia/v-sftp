@@ -26,10 +26,9 @@ jobs:
         with:
           version: "v1.37.0"
 
-      - name: Render base and PostgreSQL overlay
+      - name: Render unified Couchbase Lite deployment
         run: |
           kubectl kustomize deploy/kubernetes/base > /tmp/v-sftp-base.yaml
-          kubectl kustomize deploy/kubernetes/overlays/postgresql > /tmp/v-sftp-postgresql.yaml
 
       - name: Install kubeconform
         run: |
@@ -40,7 +39,6 @@ jobs:
       - name: Validate rendered Kubernetes resources
         run: |
           kubeconform -strict -summary /tmp/v-sftp-base.yaml
-          kubeconform -strict -summary /tmp/v-sftp-postgresql.yaml
 
   image:
     name: Build container image
