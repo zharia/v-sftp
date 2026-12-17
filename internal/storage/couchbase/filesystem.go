@@ -81,6 +81,11 @@ type Engine struct {
 	writers map[string]*Writer
 }
 
+type pendingParentUpdate struct {
+	fs *Filesystem
+	value *node
+}
+
 type Filesystem struct {
 	engine *Engine
 	account string
@@ -343,8 +348,10 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 	finished:=false
 	defer func(){if !finished{_ = e.commitDB.End(false)}}()
 	succeeded:=make([]*writerCommitRequest,0,len(prepared))
+	parents:=make(map[string]pendingParentUpdate)
+	changedParents:=make(map[string]struct{})
 	for i,request:=range prepared{
-		err:=request.writer.publishInTransaction(e.commitDB)
+		err:=request.writer.publishInTransaction(e.commitDB,parents,changedParents)
 		if err!=nil{
 			if isWriterCommitConflict(err){request.result<-err;continue}
 			request.result<-err
@@ -355,6 +362,16 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 		succeeded=append(succeeded,request)
 	}
 	if len(succeeded)==0{return}
+	parentIDs:=make([]string,0,len(changedParents))
+	for id:=range changedParents{parentIDs=append(parentIDs,id)}
+	sort.Strings(parentIDs)
+	for _,id:=range parentIDs{
+		update:=parents[id]
+		if err:=update.fs.putTo(e.commitDB,id,update.value);err!=nil{
+			for _,request:=range succeeded{request.result<-err}
+			return
+		}
+	}
 	if err:=e.commitDB.End(true);err!=nil{for _,request:=range succeeded{request.result<-err};return}
 	finished=true
 	for _,request:=range succeeded{request.writer.clearDirtyChunksLocked();request.result<-nil}
@@ -946,7 +963,7 @@ func(w *Writer) prepareCommit()error{
 	return w.flushDirtyChunksWithDB(w.db)
 }
 
-func(w *Writer) publishInTransaction(db *native.Database)error{
+func(w *Writer) publishInTransaction(db *native.Database,parents map[string]pendingParentUpdate,changedParents map[string]struct{})error{
 	w.pathMu.RLock();defer w.pathMu.RUnlock()
 	parentID,name:=w.parentID,w.name
 	var current *node
@@ -960,10 +977,19 @@ func(w *Writer) publishInTransaction(db *native.Database)error{
 		if w.stagePersisted&&(current.Writer==nil||current.Writer.ID!=w.id){return errWriterStageLeaseLost}
 		targetParentID,targetName=current.ParentID,current.Name
 	}
-	parent,ok,err:=w.fs.getFrom(db,w.fs.docID(targetParentID));if err!=nil{return err};if !ok{return os.ErrNotExist}
+	var parentUpdate pendingParentUpdate
+	var parentDocID string
 	if w.newFile{
+		parentDocID=w.fs.docID(targetParentID)
+		parentUpdate,ok=parents[parentDocID]
+		if !ok{
+			var parent *node
+			parent,ok,err=w.fs.getFrom(db,parentDocID);if err!=nil{return err};if !ok{return os.ErrNotExist}
+			parentUpdate=pendingParentUpdate{fs:w.fs,value:parent}
+		}
+		parent:=parentUpdate.value
 		if parent.Children[targetName]!=""{return os.ErrExist}
-		if w.stagePersisted{reservation,found:=parent.Reservations[name];if !found||reservation.ID!=w.id{return errWriterStageLeaseLost}}
+		if w.stagePersisted{reservation,found:=parent.Reservations[targetName];if !found||reservation.ID!=w.id{return errWriterStageLeaseLost}}
 	}
 	now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
 	n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:targetParentID,Name:targetName,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks,Extents:w.extents}
@@ -972,10 +998,12 @@ func(w *Writer) publishInTransaction(db *native.Database)error{
 	if !w.accessTime.IsZero(){n.AccessTime=w.accessTime.UnixNano()}
 	if err=w.fs.putTo(db,nodeDocID,n);err!=nil{return err}
 	if w.newFile{
-		delete(parent.Reservations,name)
+		parent:=parentUpdate.value
+		delete(parent.Reservations,targetName)
 		parent.Children[targetName]=nodeDocID
 		parent.Revision++;parent.ChangeTime=now
-		if err=w.fs.putTo(db,w.fs.docID(parent.ID),parent);err!=nil{return err}
+		parents[parentDocID]=parentUpdate
+		changedParents[parentDocID]=struct{}{}
 	}
 	_,err=db.Delete(w.stageID);return err
 }
