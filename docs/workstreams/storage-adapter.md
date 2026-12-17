@@ -1,14 +1,14 @@
-# Workstream: Couchbase Lite filesystem
+# Workstream: unified Couchbase Lite persistence
 
 **Branch:** `workstream/storage-adapter`  
-**Status:** Couchbase Lite is the sole filesystem persistence engine
+**Status:** Couchbase Lite is the sole account, authentication and filesystem persistence engine
 
 ## Decision
 
 The filesystem data plane uses **Couchbase Lite C** exclusively:
 https://github.com/couchbase/couchbase-lite-c
 
-This is a new development. There is no production filesystem data to migrate and no legacy SQL filesystem to support. SQL is retained only for account and authentication records.
+This is a new development. There is no production filesystem data to migrate and no legacy SQL filesystem to support. Account and authentication records now also live in Couchbase Lite; the separate migration utility imports existing SQLite/PostgreSQL account rows once and is not used by the daemon.
 
 The Go application uses a small, project-owned CGo bridge over the supported Couchbase Lite C API. No abandoned third-party Go binding is permitted.
 
@@ -17,9 +17,9 @@ The Go application uses a small, project-owned CGo bridge over the supported Cou
 1. **SFTP and FUSE adapters** handle protocol, path, permission and OS-specific behaviour.
 2. **Application storage contract** (`internal/storage`) defines account-scoped filesystem operations, metadata, stable readers, staged writers and durability semantics.
 3. **Couchbase Lite adapter** maps that contract to documents, blobs and transactions.
-4. **Couchbase Lite C** provides the embedded document database and database-resident blob store.
+4. **Couchbase Lite C** provides the embedded document database and database-resident blob store. Account documents, username indexes and the account-ID sequence share this database and its transaction coordinator.
 
-No adapter above the storage contract may depend on Couchbase APIs. There is no SQL filesystem backend, migration layer, fallback, or backend-selection setting.
+No adapter above the storage contract may depend on Couchbase APIs. There is no SQL runtime backend, filesystem fallback, or backend-selection setting. The separate `v-sftp-migrate-accounts` utility is a one-time import path for legacy account databases.
 
 ## Data model
 
@@ -59,9 +59,9 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Verify SFTP upload/download, random-offset writes, append, truncate, exclusive create, rename, delete, disconnect rollback, and OpenSSH client interoperability (Integration and End-to-end acceptance pass).
 - [x] Verify SFTP and FUSE adapters observe the same Couchbase documents and blobs through real adapter handles, including kernel-mounted FUSE acceptance on GitHub-hosted Linux.
 - [x] Complete kernel-mounted FUSE acceptance and clean-host Debian package installation (CI acceptance passed on 402aa726).
-- [x] Add cold Couchbase Lite whole-data-directory backup/restore utilities, checksum/path validation, and a real database round-trip test covering live-lock refusal, payload rewind, SQLite account DB and host-key restoration, and tampered-archive rejection (Core CI pass).
+- [x] Add cold Couchbase Lite whole-data-directory backup/restore utilities, checksum/path validation, and a real database round-trip test covering live-lock refusal, payload/account rewind, host-key restoration, and tampered-archive rejection (Core CI pass).
 - [x] Add disposable kind-cluster deployment, PVC binding, SFTP account/file creation, cold PVC backup, post-backup mutation, full restore, and verification of the original file/account/host-key (live Kubernetes acceptance pass; latest run [#49903326003](https://github.com/zharia/v-sftp/actions/runs/49903326003)).
-- [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual CSI/storage provider; repository kind acceptance does not validate that external environment.
+- [x] Move account/authentication persistence into the shared Couchbase Lite database; add stable account IDs, transactional username indexes, account inventory, mutations and restart persistence tests.\n- [x] Add an idempotent SQLite/PostgreSQL legacy account importer preserving IDs, bcrypt hashes, public keys, permissions, disabled state and timestamps; remove SQL runtime configuration, DDL, PostgreSQL overlay and SQL-specific backup/restore logic.\n- [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual CSI/storage provider; repository kind acceptance does not validate that external environment.
 - [x] Run the full loopback SFTP comparison and Couchbase Lite storage microbenchmark batch against this operational implementation; both v-sftp and OpenSSH benchmark suites passed on CI (Ubuntu 24.04, Go 1.25.0, Intel Xeon 6975P-C, Couchbase Lite 4.1.3-2). Raw artifact: [benchmark run 49900919453](https://github.com/zharia/v-sftp/actions/runs/49900919453).
 - [ ] Repeat performance and capacity tests on intended production hardware before making service-level commitments.
 
@@ -71,7 +71,7 @@ The repository implementation and automated acceptance workstream is complete. T
 
 ## Constraints
 
-- No SQL filesystem implementation or backend selector.
+- No SQL runtime persistence or backend selector.
 - No migration framework or compatibility fallback.
 - No SlateDB or Hyrx++ dependencies.
 - No committed file payloads in ordinary filesystem files.
