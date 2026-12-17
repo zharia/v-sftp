@@ -65,3 +65,6 @@ Rename transaction mutex deadlock fix; rerun complete CI and paired benchmark ba
 Correct sparse lookup not-found test sentinel; rerun complete CI and performance batch: 2026-12-17.
 Directory query reuse paired benchmark after parameter binding.
 joined-directory-query-experiment
+
+
+Benchmark bounded process-local directory listing LRU with 256-entry warm LIST workload; compare warm cache against uncached native projection and paired OpenSSH SFTP; verify mutation coherence and preserve raw evidence: 2026-12-17. Target revision before trigger: 7fcb2151d26e3f285d749cab85130cd94756944d.
