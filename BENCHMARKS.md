@@ -303,3 +303,25 @@ The experiment is reverted pending a paired A/B result; the 16 MiB pool tier was
 The 16 MiB upload benchmark did report 138.23, 53.13 and 144.71 MB/s at CPU 1, and 138.80, 139.25 and 138.05 MB/s at CPU 2. These are observations from a single run, not evidence of improvement. The profile also attributed 46.73% of allocation space to SSH `transport.readPacket`; chunk-buffer pool allocations remain material. Future work should first correct the measurement design: compare baseline and candidate in the same workflow on identical workloads, and only enlarge staging capacity if the write loop is also changed to consume that capacity. Full Sync remains enabled in supported operation.
 
 Artifact: `sftp-benchmarks-2a7e2b5cb72691934570dbdd1f655309b2bd6e7a` (ID 17109874504).
+
+
+## 21. Evaluation scope: Couchbase Lite versus filesystem-backed SFTP (2026-12-17)
+
+The current engineering decision is narrowly scoped: evaluate the Couchbase Lite-backed v-sftp implementation against a conventional SFTP server backed by the local filesystem (OpenSSH `internal-sftp`). This is not a comparison among database engines, and no alternative database backend is an active optimisation target. The filesystem-backed OpenSSH server is the reference implementation for the storage model under consideration.
+
+The paired benchmark must execute the same SFTP client, payloads, operation sequence, concurrency levels and loopback transport against both servers on the same runner. Keep the primary Couchbase Lite configuration on Full Sync. Report throughput, operation latency, CPU, allocations, memory/resource use and correctness/interop separately; do not collapse them into a single score. A diagnostic run with Full Sync disabled may explain durability overhead, but is not a supported result and must never replace the Full Sync comparison.
+
+The latest paired run, [workflow #50050610965](https://github.com/zharia/v-sftp/actions/runs/50050610965), is still in progress on commit `e63f6dd8d713e29674c7b84b3a9fa368374c62d5`. No results from that run are recorded here until its benchmark output and artifact are available and inspected.
+
+The latest completed correctness/acceptance matrix is on commit `7256048ad7708f82a3934555a777d6619abaffd0`:
+
+- [Core CI #50050594818](https://github.com/zharia/v-sftp/actions/runs/50050594818): passed.
+- [Storage contract/recovery and SFTP protocol/disconnect #50050594876](https://github.com/zharia/v-sftp/actions/runs/50050594876): both jobs passed.
+- [OpenSSH end-to-end interoperability #50050594776](https://github.com/zharia/v-sftp/actions/runs/50050594776): passed.
+- [Container acceptance #50050594875](https://github.com/zharia/v-sftp/actions/runs/50050594875): passed.
+- [Kubernetes deployment validation #50050594773](https://github.com/zharia/v-sftp/actions/runs/50050594773): passed.
+- [Live Kubernetes deployment and cold backup/restore #50050594839](https://github.com/zharia/v-sftp/actions/runs/50050594839): passed.
+- [Kernel-mounted FUSE acceptance #50050594941](https://github.com/zharia/v-sftp/actions/runs/50050594941): passed.
+- [Package validation #50050595012](https://github.com/zharia/v-sftp/actions/runs/50050595012): passed.
+
+The benchmark remains the outstanding evidence for the current sparse-index and writer-registry changes. Until it completes, the previous paired results remain the latest measured performance baseline. No branch was created; work remains on `workstream/storage-adapter`, and `main` is untouched.
