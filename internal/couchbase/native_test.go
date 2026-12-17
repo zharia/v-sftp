@@ -155,3 +155,36 @@ func TestDatabaseReadsAcrossBlobExtentBoundaries(t *testing.T) {
 		t.Fatalf("second logical chunk read: n=%d data=%q err=%v", n, last, err)
 	}
 }
+
+
+func TestDatabaseGetChildIDResultSemantics(t *testing.T) {
+    db, err := Open(t.TempDir(), "child-id-test")
+    if err != nil { t.Fatal(err) }
+    defer db.Close()
+
+    if err := db.PutJSON("directory", []byte(`{"directory":true,"children":{}}`)); err != nil { t.Fatal(err) }
+    if err := db.PutJSON("entry", []byte(`{"nodeId":"node-1"}`)); err != nil { t.Fatal(err) }
+    if err := db.PutJSON("legacy-directory", []byte(`{"directory":true,"children":{"legacy":"node-legacy"}}`)); err != nil { t.Fatal(err) }
+    if err := db.PutJSON("regular-file", []byte(`{"directory":false}`)); err != nil { t.Fatal(err) }
+
+    id, found, isDirectory, err := db.GetChildID("directory", "entry", "file")
+    if err != nil || !found || !isDirectory || id != "node-1" {
+        t.Fatalf("indexed child: id=%q found=%t directory=%t err=%v", id, found, isDirectory, err)
+    }
+    id, found, isDirectory, err = db.GetChildID("directory", "missing-entry", "missing")
+    if err != nil || found || !isDirectory || id != "" {
+        t.Fatalf("missing child in directory: id=%q found=%t directory=%t err=%v", id, found, isDirectory, err)
+    }
+    id, found, isDirectory, err = db.GetChildID("legacy-directory", "legacy-entry", "legacy")
+    if err != nil || !found || !isDirectory || id != "node-legacy" {
+        t.Fatalf("legacy child: id=%q found=%t directory=%t err=%v", id, found, isDirectory, err)
+    }
+    id, found, isDirectory, err = db.GetChildID("regular-file", "missing-entry", "child")
+    if err != nil || found || isDirectory || id != "" {
+        t.Fatalf("child of regular file: id=%q found=%t directory=%t err=%v", id, found, isDirectory, err)
+    }
+    id, found, isDirectory, err = db.GetChildID("missing-parent", "missing-entry", "child")
+    if err != nil || found || isDirectory || id != "" {
+        t.Fatalf("missing parent: id=%q found=%t directory=%t err=%v", id, found, isDirectory, err)
+    }
+}
