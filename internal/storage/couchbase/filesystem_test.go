@@ -1296,3 +1296,30 @@ func TestDirectoryEntryCacheRemainsBounded(t *testing.T) {
         t.Fatal("most recent cache entry was not retained")
     }
 }
+
+
+func TestBeginWriteRequireExistingAndAtomicExclusiveSemantics(t *testing.T) {
+	engine, err := Open(t.TempDir(), "require-existing-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	fs := engine.ForUser(77)
+	ctx := context.Background()
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	if _, err := fs.BeginWrite(ctx, "missing.bin", storage.WriteOptions{RequireExisting: true}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("open without create on missing path returned %v, want os.ErrNotExist", err)
+	}
+
+	created, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{Mode: 0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := created.WriteAt([]byte("seed"), 0); err != nil { t.Fatal(err) }
+	if err := created.Close(); err != nil { t.Fatal(err) }
+
+	reopened, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{RequireExisting: true, PreserveExisting: true})
+	if err != nil { t.Fatalf("open existing path without create: %v", err) }
+	if err := reopened.Abort(); err != nil { t.Fatal(err) }
+
+	if _, err := fs.BeginWrite(ctx, "existing.bin", storage.WriteOptions{Exclusive: true}); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("exclusive create on existing path returned %v, want os.ErrExist", err)
+	}
+}
