@@ -500,15 +500,17 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 				changed = true
 			}
 			legacyChildren:=n.Children
-			childIDs:=make([]string,0,len(legacyChildren))
+			childSet:=make(map[string]struct{},len(legacyChildren))
 			for name,childID:=range legacyChildren{
-				childIDs=append(childIDs,childID)
+				childSet[childID]=struct{}{}
 				entry:=directoryEntry{Type:"fsentry",Account:f.account,ParentID:n.ID,Name:name,NodeID:childID}
 				body,e:=json.Marshal(entry);if e!=nil{return e}
 				if e=f.engine.db.PutJSON(f.entryDocID(n.ID,name),body);e!=nil{return e}
 			}
 			if len(legacyChildren)>0{n.Children=map[string]string{};changed=true}
-			for _,childID:=range childIDs{
+			indexedChildren,e:=f.engine.db.ListChildren(f.account,n.ID);if e!=nil{return e}
+			for _,entry:=range indexedChildren{childSet[entry.NodeID]=struct{}{}}
+			for childID:=range childSet{
 				child,found,e:=f.get(childID);if e!=nil{return e};if !found{return fmt.Errorf("directory references missing node %q",childID)}
 				if e=walk(child);e!=nil{return e}
 			}
