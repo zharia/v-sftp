@@ -530,4 +530,20 @@ The 256-entry paired storage benchmark on `e1412ccd723d8f87d91402ef3457020ab3cb4
 
 At the SFTP layer, v-sftp directory listing measures approximately 4.81 / 4.82 ms, versus OpenSSH at 0.89 / 0.93 ms. The workload is loopback on a hosted four-vCPU runner; it is useful for paired diagnosis, not for projecting production capacity.
 
-A follow-up candidate is now implemented in commit `7c960e9507cadd3c39d2907134a5cde28a243ec5`: the native C path emits only fields consumed by `storage.Metadata`, avoiding full-document JSON serialisation of chunks, extents and writer state. A regression test checks listed file and directory metadata against `Stat`. Its paired benchmark is running in [workflow #50042181334](https://github.com/zharia/v-sftp/actions/runs/50042181334). It remains experimental until the run demonstrates a latency improvement.
+A follow-up candidate is now implemented in commit `7c960e9507cadd3c39d2907134a5cde28a243ec5`: the native C path emits only fields consumed by `storage.Metadata`, avoiding full-document JSON serialisation of chunks, extents and writer state. A regression test checks listed file and directory metadata against `Stat`. Its paired benchmark completed successfully in [workflow #50042181334](https://github.com/zharia/v-sftp/actions/runs/50042181334). The metadata-only projection improves both latency and allocations; the exact results and follow-on bottlenecks are recorded below.
+
+
+### 17.6 Metadata-only projection and current profiling evidence
+
+The metadata-only native projection was benchmarked in [workflow #50042181334](https://github.com/zharia/v-sftp/actions/runs/50042181334), commit `d7e662031bd74d13cefaecc8db6ebfef588417d9`, on Ubuntu 24.04 / AMD EPYC 9V74 (4 vCPU), Go 1.25.0 and Couchbase Lite C 4.1.3. Five samples per CPU setting on the 256-entry fixture produced:
+
+- Native metadata projection: 4.054 ms (CPU 1), 3.958 ms (CPU 2), 461.6 KB/op, 3,892 allocations/op.
+- Go per-child document fetch: 4.258 ms (CPU 1), 4.111 ms (CPU 2), 736.0 KB/op, 5,939–5,940 allocations/op.
+
+The native projection is 4.8% faster at CPU 1 and 3.7% faster at CPU 2, with approximately 37.3% fewer allocated bytes and 34.5% fewer allocations. Retain this implementation. Its correctness test compares the metadata returned by List with Stat for both files and directories.
+
+The protocol-level directory listing still measures 5.080 / 5.143 ms for v-sftp against 1.591 / 1.665 ms for OpenSSH (CPU 1 / CPU 2), approximately 3.2× slower. Allocation counts are slightly lower for v-sftp (1,086 vs 1,092), so this gap is not an allocation-count problem. Continue by tracing the full SFTP READDIR path: storage transaction/lookup count, per-entry metadata conversion, response packet assembly and request dispatch. Avoid assuming the microbenchmark's 4% gain translates directly to SFTP-level latency.
+
+The current concurrent allocation profile attributes approximately 68.5% to SSH transport packet reads, 9.9% to the SFTP allocator and 7.9% to the storage chunk-buffer pool. The upload profile attributes approximately 67.9% to SSH packet reads, 18.1% to the chunk-buffer pool and 9.1% to dirty-chunk flush batching. Profiles are short captures and must not be presented as stable production-wide proportions. They nevertheless identify two concrete follow-ups: inspect SSH packet-read allocation reuse without changing cryptographic/protocol semantics, and inspect chunk-buffer allocation/pooling and dirty-chunk batch sizing under upload load. Full Sync remains enabled in supported operation.
+
+The benchmark batch, core CI, storage contract/recovery integration and SFTP protocol/disconnect integration all passed. Benchmark artifact: `sftp-benchmarks-d7e662031bd74d13cefaecc8db6ebfef588417d9` (ID 17110636564).
