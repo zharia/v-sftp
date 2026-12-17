@@ -472,3 +472,12 @@ The upload server CPU sample attributes 29.6% flat CPU to `runtime.cgocall`, 18.
 ### 24.6 Acceptance status
 
 All CI workflows on documentation head `9fa5e01a91b35267bf702d59a054ba0a785dd9b2` completed successfully: core CI, storage/SFTP integration, OpenSSH interoperability, FUSE acceptance, end-to-end acceptance, container deployment acceptance, Kubernetes schema/image validation, live Kubernetes deployment with backup/restore, and package validation. The benchmark workflow #50056595699 also passed all steps and uploaded the raw artifact. No branches were created; `main` was not changed.
+
+
+## Directory listing cache experiment
+
+A process-local directory listing cache has been added behind the storage implementation. It caches the completed `storage.Entry` snapshot for up to one second, is bounded to 512 directories with LRU eviction, and returns defensive slice copies. It is not authoritative storage and does not change SFTP protocol behaviour, file contents, write acknowledgement semantics, or Couchbase Lite Full Sync durability.
+
+Correctness takes precedence over hit rate. Mutations conservatively advance a global cache epoch and clear cached listings. An in-flight query may populate the cache only if the epoch has not changed since the query began. Writer publication invalidates both before and after its durable transaction, preventing a stale query racing publication from surviving the commit. The global invalidation is intentionally conservative: one account's mutation can evict another account's cached listings, avoiding an unbounded per-account generation registry in this first iteration.
+
+`BenchmarkStorageDirectoryListCached` measures the warm filesystem listing path; `BenchmarkStorageDirectoryQueryVariants` retains the uncached native projection baseline. Do not claim a performance gain until the paired benchmark artifact reports both, and retain the cache only if end-to-end LIST latency improves materially without regressions in mutation workloads or memory use.
