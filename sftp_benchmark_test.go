@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -17,8 +18,8 @@ import (
 )
 
 // These benchmarks exercise a real loopback TCP connection, SSH transport,
-// SFTP request framing and the Couchbase Lite storage adapter. They are not
-// storage-only microbenchmarks and do not include WAN latency.
+// SFTP framing and the Couchbase Lite adapter. The v-sftp server runs in a
+// separate process so allocation measurements include only the client process.
 var benchmarkWorkspaceSequence atomic.Uint64
 
 type sftpBenchmarkServer struct {
