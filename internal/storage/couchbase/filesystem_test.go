@@ -973,7 +973,7 @@ func TestEngineCloseAbortsActiveWriterConnections(t *testing.T) {
 func TestIndependentWriterConnectionsCommitConcurrently(t *testing.T) {
 	engine,err:=Open(t.TempDir(),"independent-writer-connections");if err!=nil{t.Fatal(err)};defer engine.Close()
 	ctx:=context.Background();fs:=engine.ForUser(72);if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
-	const writersCount=4
+	const writersCount=16
 	writers:=make([]*Writer,writersCount)
 	for i:=0;i<writersCount;i++{
 		writer,err:=fs.BeginWrite(ctx,fmt.Sprintf("parallel-%d.bin",i),storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
