@@ -13,10 +13,10 @@ import (
 // cursor progression at and around its 256-entry page boundary. The deadline
 // turns a non-progressing continuation loop into a bounded, diagnostic failure.
 func TestFilesystemListPaginationBoundaries(t *testing.T) {
-	for _, count := range []int{0, 1, 255, 256, 257, 512, 513} {
+	for _, count := range []int{0, 1, 255, 256, 257, 512, 513, 1024, 1025} {
 		t.Run(fmt.Sprintf("entries-%d", count), func(t *testing.T) {
 			_, filesystem := newTestFilesystem(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
 			if err := filesystem.Mkdir(ctx, "listing", 0o755); err != nil {
