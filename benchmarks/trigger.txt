@@ -72,3 +72,5 @@ Benchmark bounded process-local directory listing LRU with 256-entry warm LIST w
 Bounded directory-listing cache memory ceilings added; rerun paired warm LIST and SFTP/OpenSSH benchmark on current branch head 3b395bdce2a49a6ffc2c63e85aface042a96cd68: 2026-12-17.
 
 Compile fixes for bounded directory cache and native C NUL termination; rerun paired cache/SFTP benchmark on 78f9a9c62a44941b731e8c0c0248c182a5cd251b: 2026-12-17.
+
+Rerun full paired SFTP benchmark and cache correctness suite after removing unused test variable; current code revision d68e803277fb5c4a06ae9232d236eb3352743167: 2026-12-17.
