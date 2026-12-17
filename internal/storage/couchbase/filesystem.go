@@ -30,11 +30,15 @@ const maxBlobRunChunks = maxBlobRunSize / chunkSize
 const blobStreamSmallBufferSize = 128 * 1024
 const blobStreamBufferSize = 1024 * 1024
 const blobStreamLargeBufferSize = 4 * 1024 * 1024
+const blobStreamXLBufferSize = maxBlobRunSize
 
 var chunkBufferPool = sync.Pool{New:func()any{return make([]byte,chunkSize)}}
 var blobStreamSmallBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamSmallBufferSize)}}
 var blobStreamBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamBufferSize)}}
 var blobStreamLargeBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamLargeBufferSize)}}
+// Large batches get a single 16 MiB staging buffer, matching the maximum
+// coalesced blob size, so one batch does not require four native writes.
+var blobStreamXLBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamXLBufferSize)}}
 
 func acquireChunkBuffer()[]byte{
 	// Buffers are scrubbed when returned to the pool. Do not clear them again
@@ -351,7 +355,8 @@ func (e *Engine) flushDirtyChunksBatch(db *native.Database, writers []*Writer) e
     if totalBytes > maxBlobRunSize { return fmt.Errorf("batch blob size %d exceeds coalescing limit %d", totalBytes, maxBlobRunSize) }
 
     pool := &blobStreamSmallBufferPool
-    if totalBytes > blobStreamBufferSize { pool = &blobStreamLargeBufferPool
+    if totalBytes > blobStreamLargeBufferSize { pool = &blobStreamXLBufferPool
+    } else if totalBytes > blobStreamBufferSize { pool = &blobStreamLargeBufferPool
     } else if totalBytes > blobStreamSmallBufferSize { pool = &blobStreamBufferPool }
     buffer := pool.Get().([]byte)[:0]
     if cap(buffer) < min(totalBytes, blobStreamLargeBufferSize) {
