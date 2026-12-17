@@ -184,3 +184,26 @@ The exact raw codec symbol and metadata sync-policy constant must be imported fr
 The adapter is not yet implemented. The next source milestone is a standalone account-scoped engine lifecycle plus a narrow temporary-inode Writer/Reader adapter, accompanied by focused tests for visibility, no-replace races, rename/unlink handle lifetime, abort, restart recovery and sync boundaries. Only after those tests pass should the dependency be added to the application module and end-to-end SFTP wiring be considered.
 
 This ordering deliberately avoids contaminating the existing Couchbase runtime while the semantic adapter is still unproven.
+
+
+## 12. First source milestone: isolated engine lifecycle
+
+The first implementation slice is now present in `internal/storage/compactfs`:
+
+- `Open(Config)` hashes the account identity before deriving its on-disk root. Metadata, immutable objects and raw writeback live in separate account-scoped locations.
+- The local backend is `backend.NewLocal`; the chunk store uses `codec.Raw{}`, fixed 4 MiB windows and fixed chunking.
+- Metadata explicitly selects bbolt with `meta.SyncAlways`; history, decoded cache and remote/distributed features remain disabled.
+- Raw writeback is opened with a stable account-owner identity and a positive caller-supplied capacity. The core's own startup path validates dirty references and calls raw-cache recovery before `Open` returns.
+- `Access()` exposes only the protocol-neutral `core.Access` interface. No FUSE/Afero/NBD path is involved.
+- `SyncBackend` is an explicit stronger operation. Normal local durability is per-open-file `DataFile.Sync(ctx, false)`; `core.Access.Sync(ctx)` drains staged data to the local immutable-object backend.
+- Shutdown closes the core before releasing the raw-cache process lock. Core shutdown flushes mutable state to recoverable local writeback; it does not silently claim that all objects have been drained to the backend.
+
+An initial integration test exercises account-root isolation and a local-sync / close / reopen recovery cycle. This is a process-restart test, not an OS-crash or power-loss test.
+
+**Still not implemented:** the storage.Filesystem adapter, temporary-inode Writer/Reader, abandoned-temp cleanup, atomic replacement/handle-lifetime tests, SFTP wiring and comparative benchmarks. The Couchbase implementation remains the only production backend. The CompactFS package is not yet selectable by account configuration.
+
+## 13. Dependency qualification
+
+The v1.0.3 module brings a substantial dependency graph, including AWS SDK v2/S3, Pebble, WebSocket, Reed-Solomon, FPGA codec support and a forked go-fuse replacement in its own module. V-SFTP imports only the local core, bbolt, raw codec and writeback packages in this milestone; however, Go module graph selection still sees the upstream requirements. CI must therefore check for unintended version upgrades, build breakage and vulnerability/licence issues before this pin is accepted.
+
+The source dependency is pinned to the tagged `v1.0.3`; no untagged upstream code is used.
