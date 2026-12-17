@@ -41,3 +41,4 @@ Benchmark right-sized blob stream buffers and used-byte scrubbing; compare memor
 Benchmark transactional directory-entry cache: compare metadata, random-offset writes, append and concurrent upload with cache-warmed namespace resolution: 2026-12-17.
 Benchmark bounded namespace lookup cache after compilation fix; include full SFTP and Couchbase Lite profiling matrix: 2026-12-17.
 Full paired benchmark and profile run after indexed namespace cache/fast-path changes; capture SFTP/OpenSSH, directory metadata/listing, random writes, append, 8/16-client concurrency, storage microbenchmarks and commit-batch statistics: 2026-12-17.
+benchmark batch requested for unified Couchbase Lite account/filesystem persistence, sparse account-ID inventory, and current storage-adapter head 097edf766796c61920d25db19c4dbdb822d98981
