@@ -1577,3 +1577,32 @@ func TestConcurrentRecoverAndWriterCloseSynchronizeRegistry(t *testing.T) {
 		t.Fatalf("published file missing after concurrent recovery/close: %v", err)
 	}
 }
+
+
+func BenchmarkNextStoredChunkLookup(b *testing.B) {
+	chunks := make(map[uint64]json.RawMessage, 4096)
+	for i := uint64(0); i < 4096; i++ {
+		chunks[i*2] = json.RawMessage(`{}`)
+	}
+	indexes := sortedChunkIndexes(chunks)
+	b.Run("map-scan", func(b *testing.B) {
+		b.ReportAllocs()
+		var sum uint64
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			next, found := nextStoredChunk(chunks, nil, nil, uint64((i%4096)*2+1))
+			if found { sum += next }
+		}
+		_ = sum
+	})
+	b.Run("sorted-index", func(b *testing.B) {
+		b.ReportAllocs()
+		var sum uint64
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			next, found := nextStoredChunkSorted(indexes, nil, uint64((i%4096)*2+1))
+			if found { sum += next }
+		}
+		_ = sum
+	})
+}
