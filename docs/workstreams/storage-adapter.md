@@ -1,7 +1,7 @@
 # Workstream: unified Couchbase Lite persistence
 
 **Branch:** `workstream/storage-adapter`  
-**Status:** Unified Couchbase Lite account, authentication and filesystem implementation passed all eight repository-hosted acceptance workflows on commit 097edf766796c61920d25db19c4dbdb822d98981; current-head performance evidence remains pending
+**Status:** Unified Couchbase Lite account, authentication and filesystem implementation passed all eight repository-hosted acceptance workflows on commit 097edf766796c61920d25db19c4dbdb822d98981; current-head paired SFTP/OpenSSH benchmark is running as workflow [#50023866321](https://github.com/zharia/v-sftp/actions/runs/50023866321) on commit 4c1daaf887c3b12e2bf0fe1932b04f551d7a6c83.
 
 ## Decision
 
@@ -66,12 +66,12 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Add an idempotent SQLite/PostgreSQL legacy account importer preserving IDs, bcrypt hashes, public keys, permissions, disabled state and timestamps; remove SQL runtime configuration, DDL, PostgreSQL overlay and SQL-specific backup/restore logic.
 - [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual CSI/storage provider; repository kind acceptance does not validate that external environment.
 - [x] Preserve the earlier full loopback SFTP/OpenSSH and Couchbase Lite microbenchmark baseline (run [#49900919453](https://github.com/zharia/v-sftp/actions/runs/49900919453)); this is historical evidence from before the account-store and shared-blob changes, not a benchmark of the current head.
-- [ ] Re-run the full paired SFTP/OpenSSH benchmark batch on the current head after shared-blob batching and unified account persistence; the branch-specific workflow requires manual dispatch and has not produced a current-head run.
+- [ ] Review the full paired SFTP/OpenSSH benchmark batch #50023866321, including raw output and allocation/CPU profiles; it is running on commit `4c1daaf887c3b12e2bf0fe1932b04f551d7a6c83`.
 - [ ] Repeat performance and capacity tests on intended production hardware before making service-level commitments.
 
 ## Remaining external acceptance
 
-The unified account-store migration, sparse-ID inventory, shared-blob batching and documentation changes passed all eight repository-hosted acceptance workflows on commit 097edf766796c61920d25db19c4dbdb822d98981. The current-head paired benchmark remains pending manual dispatch. The unchecked production items also require the intended host/cluster, its actual CSI/storage provider and target hardware, which cannot be truthfully completed by the disposable kind runner. The release-wide gates, evidence ledger and remaining P0/P1/P2 checks are tracked in [Production Go-Live Checklist](../PRODUCTION_GO_LIVE.md). Do not promote this branch as production-approved until those environment-specific gates have passing evidence and an explicit release approval.
+The unified account-store migration, sparse-ID inventory and shared-blob batching passed all eight repository-hosted acceptance workflows on commit 097edf766796c61920d25db19c4dbdb822d98981. The current-head paired benchmark is running as workflow #50023866321 on commit `4c1daaf887c3b12e2bf0fe1932b04f551d7a6c83`; review its raw artifact before drawing performance conclusions. The unchecked production items also require the intended host/cluster, its actual CSI/storage provider and target hardware, which cannot be truthfully completed by the disposable kind runner. The release-wide gates, evidence ledger and remaining P0/P1/P2 checks are tracked in [Production Go-Live Checklist](../PRODUCTION_GO_LIVE.md). Do not promote this branch as production-approved until those environment-specific gates have passing evidence and an explicit release approval.
 
 ## Constraints
 
