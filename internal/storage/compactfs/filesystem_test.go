@@ -453,3 +453,129 @@ func TestFilesystemCloseAbortsActiveWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExistingWriterTracksRenameAndMetadataReplacementPreservesReaders(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	if err := filesystem.Mkdir(ctx, "before", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := filesystem.Mkdir(ctx, "after", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeCommitted(t, filesystem, "before/file", []byte("original"))
+	oldReader, err := filesystem.Read(ctx, "before/file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer oldReader.Close()
+
+	writer, err := filesystem.BeginWrite(ctx, "before/file", storage.WriteOptions{PreserveExisting: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.WriteAt([]byte("X"), 0); err != nil {
+		_ = writer.Abort()
+		t.Fatal(err)
+	}
+	if err := filesystem.Remove(ctx, "before/file", false); !errors.Is(err, syscall.EBUSY) {
+		_ = writer.Abort()
+		t.Fatalf("remove with active writer = %v, want EBUSY", err)
+	}
+	if err := filesystem.Rename(ctx, "before/file", "after/moved"); err != nil {
+		_ = writer.Abort()
+		t.Fatalf("rename existing open inode: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("publish writer after existing-inode rename: %v", err)
+	}
+	old := make([]byte, len("original"))
+	if n, err := oldReader.ReadAt(old, 0); err != nil && err != io.EOF {
+		t.Fatal(err)
+	} else if n != len(old) || string(old) != "original" {
+		t.Fatalf("original open reader after rename = %q, want original", old[:n])
+	}
+	got, reader := readAll(t, filesystem, "after/moved")
+	_ = reader.Close()
+	if string(got) != "Xriginal" {
+		t.Fatalf("renamed writer result = %q, want Xriginal", got)
+	}
+
+	stableReader, err := filesystem.Read(ctx, "after/moved")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stableReader.Close()
+	size := int64(4)
+	mode := os.FileMode(0o600)
+	if err := filesystem.SetMetadata(ctx, "after/moved", storage.MetadataUpdate{Size: &size, Mode: &mode}); err != nil {
+		t.Fatal(err)
+	}
+	stable := make([]byte, len("Xriginal"))
+	if n, err := stableReader.ReadAt(stable, 0); err != nil && err != io.EOF {
+		t.Fatal(err)
+	} else if n != len(stable) || string(stable) != "Xriginal" {
+		t.Fatalf("reader changed after metadata replacement = %q, want Xriginal", stable[:n])
+	}
+	got, reader = readAll(t, filesystem, "after/moved")
+	_ = reader.Close()
+	if string(got) != "Xrig" {
+		t.Fatalf("truncated metadata replacement = %q, want Xrig", got)
+	}
+}
+
+func TestExclusivePublicationConflictLeavesDestinationUntouched(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	writer, err := filesystem.BeginWrite(ctx, "exclusive-race.bin", storage.WriteOptions{Exclusive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.WriteAt([]byte("private candidate"), 0); err != nil {
+		_ = writer.Abort()
+		t.Fatal(err)
+	}
+	tempDir, err := filesystem.lookupTempDirectory(ctx, false)
+	if err != nil {
+		_ = writer.Abort()
+		t.Fatal(err)
+	}
+	external, err := filesystem.access.CreateData(ctx, RootInode, "exclusive-race.bin", 0)
+	if err != nil {
+		_ = writer.Abort()
+		t.Fatal(err)
+	}
+	if _, err := external.WriteAt(ctx, []byte("winner"), 0); err != nil {
+		_ = external.CloseLocal(ctx)
+		_ = writer.Abort()
+		t.Fatal(err)
+	}
+	if err := external.CloseLocal(ctx); err != nil {
+		_ = writer.Abort()
+		t.Fatal(err)
+	}
+	if err := writer.Close(); !errors.Is(err, os.ErrExist) {
+		_ = writer.Abort()
+		t.Fatalf("exclusive publication conflict = %v, want os.ErrExist", err)
+	}
+	if state := writer.State(); !state.Active {
+		_ = writer.Abort()
+		t.Fatalf("failed publication lost active writer state: %+v", state)
+	}
+	got, reader := readAll(t, filesystem, "exclusive-race.bin")
+	_ = reader.Close()
+	if !bytes.Equal(got, []byte("winner")) {
+		_ = writer.Abort()
+		t.Fatalf("exclusive conflict changed destination: %q", got)
+	}
+	if err := writer.Abort(); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := filesystem.access.ReadDirectory(ctx, tempDir.Inode, "", directoryPageSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("aborted failed publication left private temporary entries: %+v", entries)
+	}
+}
