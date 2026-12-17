@@ -3,8 +3,17 @@ name: Container deployment acceptance
 on:
   push:
     branches: [main, workstream/storage-adapter]
-    paths-ignore:
-      - "benchmarks/trigger.txt"
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "cmd/**"
+      - "internal/**"
+      - "*.go"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/container-acceptance.yml"
+      - ".github/actions/**"
+
   workflow_dispatch: {}
 
 permissions:
