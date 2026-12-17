@@ -218,3 +218,45 @@ The tidy result expands V-SFTP's `go.mod` from 44 to approximately 111 lines. In
 The repository now commits the tidy module graph and verified v1.0.3 checksums. Core CI has been changed to run `go mod tidy -diff`, so future module drift is detected rather than silently repaired in the runner. This dependency expansion is an explicit cost of the candidate and must be included in the final adoption decision.
 
 **Current implementation boundary:** `internal/storage/compactfs.Engine` is an isolated engine bootstrap and lifecycle, not yet an implementation of `storage.Filesystem`. It is not wired into account selection, authentication or SFTP sessions. Couchbase remains the sole active backend.
+
+
+## 15. Adapter milestone and current CI qualification
+
+The earlier sections describe the state at their respective milestones. They are superseded by this section where status differs.
+
+The isolated adapter is now implemented in `internal/storage/compactfs/filesystem.go` and satisfies the existing `storage.Filesystem` interface without changing the Couchbase implementation:
+
+- Each write is directed to a uniquely named private inode under the hidden account-local `.v-sftp-tmp` directory.
+- Data I/O is performed through CompactFS `core.DataFile` random-offset methods.
+- `Writer.Sync` calls `DataFile.Sync(ctx, false)`, which is the configured recoverable local raw-writeback boundary.
+- Successful `Writer.Close` flushes and publishes the temporary inode through a namespace rename. Exclusive publication uses CompactFS `meta.RenameNoReplace`; a Stat-then-rename check is not used as the atomicity primitive.
+- Abort and startup recovery remove unpublished temporary inodes. The recovery pass is account-scoped and runs before writes are accepted.
+- A transient process-local writer registry prevents conflicting writers and namespace operations from invalidating active writer targets. It is not a persistent reservation or lease subsystem.
+- Existing readers retain their opened inode while a replacement is published. The adapter preserves the V-SFTP reader contract by binding metadata at open and reading through the opened data handle.
+
+The adapter tests cover unpublished visibility, overwrite publication, exclusive-create conflict, abort, random-offset writes, append, sparse extension, truncation, unlink/rename with open handles, temporary-file recovery, and active-writer coordination. These tests establish process-level semantics only; they do not prove OS-crash or power-loss durability.
+
+### CI result
+
+The latest fully completed CI set at commit `41bc552a4512ad67cf95839f3225610b97c03f23` passed all eight workflows: Core CI, integration tests, end-to-end/OpenSSH acceptance, kernel FUSE acceptance, container deployment, package validation, Kubernetes validation, and live Kubernetes deployment/backup/restore. Core CI included CompactFS adapter race checking, vet, full package compilation and benchmark-harness compilation.
+
+### Benchmark harness added
+
+`internal/storage/compactfs/benchmark_test.go` adds storage-adapter benchmarks for:
+
+- Write and read at 4 KiB, 64 KiB, 1 MiB and 16 MiB.
+- Namespace write/stat/rename/remove.
+- Parallel independent 64 KiB uploads.
+
+The benchmark workflow now runs these beside the Couchbase Lite storage-layer microbenchmarks and retains the output as `storage-benchmark-compactfs.txt`. These are adapter-level comparisons under the configured local raw-writeback acknowledgement boundary. They must not be represented as backend-object-drained or power-loss-durable comparisons.
+
+**The benchmark source and workflow changes are committed, but no benchmark results are yet available for this new CompactFS suite.** The paired benchmark run must complete before drawing performance conclusions.
+
+### Remaining qualification gates
+
+1. Execute the new benchmark suite and inspect raw samples, allocations and resource usage.
+2. Add scale tests for 100k / 1m / 10m namespace entries, measuring startup, RSS and GC.
+3. Add deterministic fault injection around raw chunk write/sync, metadata commit/sync and backend object publication.
+4. Run process termination recovery tests at each boundary; separately qualify OS-crash and power-loss behaviour using a controlled VM/block-device harness.
+5. Audit the actual built binary, module graph, licences and vulnerabilities for the expanded CompactFS dependency tree.
+6. Only after those results, decide whether to wire CompactFS into account selection. Couchbase remains the production backend; no migration or main-branch change has occurred.
