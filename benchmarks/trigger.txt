@@ -34,3 +34,4 @@ Increase large contiguous Couchbase Lite blob-write batches from 1 MiB to 4 MiB;
 Benchmark indexed child-entry fast path: skip parent-document fetch on migrated namespace hits; verify metadata latency, path correctness and legacy fallback: 2026-12-17.
 Benchmark split cgo entry lookup and same-directory rename parent reuse; validate lookup allocations and metadata latency: 2026-12-17.
 Re-run full benchmark after correcting indexed/legacy child lookup return semantics: 2026-12-17.
+Benchmark cached-parent namespace lookups: avoid legacy parent-document fallback when caller already has the directory node: 2026-12-17.
