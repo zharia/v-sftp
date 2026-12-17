@@ -351,14 +351,14 @@ The samples showed one local-sync outlier at 1.82 ms; backend drain ranged from 
 
 ### Namespace and end-to-end observations
 
-The Couchbase directory-list microbenchmark exposes a significant implementation distinction: fetching a directory document natively took approximately 20–23 µs, whereas fetching each of roughly 5,000 child documents individually took approximately 4.27–4.58 ms. The latter is an avoidable N+1 pattern, not a fair native directory-list comparison. A CompactFS directory-list benchmark is not yet present, and namespace startup/RSS at 100k/1m/10m entries remains unmeasured.
+The Couchbase directory-list microbenchmark exposes a significant implementation distinction: fetching a directory document natively took approximately 20–23 µs, whereas fetching each of the 256 child documents individually took approximately 4.27–4.58 ms. The latter is an avoidable N+1 pattern, not a fair native directory-list comparison. A CompactFS directory-list benchmark has now been added for 256 and 5,000 entries; its first result is pending in the current benchmark run. Namespace startup/RSS at 100k/1m/10m entries remains unmeasured.
 
 The workflow also completed end-to-end SFTP workloads against both V-SFTP and OpenSSH's file-backed server, including transfers through 16 MiB, metadata, random-offset writes, append, concurrent uploads and directory listing. These runs establish a repeatable harness, not a clean storage-engine comparison: SSH protocol/server implementation, client buffering, host filesystem and durability settings all contribute. Use the raw artifact for subsequent workload-level analysis; do not infer storage-engine superiority from these figures.
 
 ### Actions and next engineering changes
 
-1. Correct the CompactFS generic write benchmark to call `Writer.Sync` before `Writer.Close`, so its reported write path includes the adapter's declared local-recoverable acknowledgement boundary.
-2. Add CompactFS directory enumeration benchmarks at the adapter boundary, using the same directory cardinality and paging semantics as the Couchbase benchmark.
+1. The generic CompactFS write benchmark now calls `Writer.Sync` before `Writer.Close`, so its write path includes the adapter's declared local-recoverable acknowledgement boundary.
+2. The CompactFS adapter directory enumeration benchmark now covers 256 and 5,000 entries, allowing comparison with the Couchbase 256-entry benchmark and a larger-directory stress point.
 3. Add bounded namespace scale qualification beginning at 100k entries, recording creation time, cold reopen/startup time, steady-state RSS and GC. Increase to 1m only if 100k remains within a controlled resource envelope; 10m is not to be attempted by extrapolation.
 4. Audit the built binary and dependency graph for size, licences and known vulnerabilities.
 5. Add deterministic fault injection around local raw write/sync, metadata commit/sync and backend object publication. Keep process-kill results distinct from OS-crash/power-loss claims.
