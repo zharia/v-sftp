@@ -847,6 +847,36 @@ static int append_json_bytes(char **buffer, size_t *used, size_t *capacity,
     return 0;
 }
 
+// Append only the fields consumed by storage.Metadata. Avoid serialising and
+// decoding chunk maps, blob extents, directory children and writer state for
+// every child in a readdir response.
+static int append_node_metadata_json(char **buffer, size_t *used, size_t *capacity,
+                                     const CBLDocument *document) {
+    static const char *fields[] = {
+        "type", "account", "id", "parentId", "name", "directory",
+        "mode", "uid", "gid", "size", "modTime", "accessTime",
+        "changeTime", "revision"
+    };
+    FLDict properties = CBLDocument_Properties(document);
+    int first = 1;
+    if (append_json_bytes(buffer, used, capacity, "{", 1) != 0) return -1;
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) {
+        FLValue value = FLDict_Get(properties, slice_of(fields[i]));
+        if (!value) continue; // Preserve Go's zero value for absent legacy fields.
+        if (!first && append_json_bytes(buffer, used, capacity, ",", 1) != 0) return -1;
+        if (append_json_bytes(buffer, used, capacity, "\"", 1) != 0 ||
+            append_json_bytes(buffer, used, capacity, fields[i], strlen(fields[i])) != 0 ||
+            append_json_bytes(buffer, used, capacity, "\":", 2) != 0) return -1;
+        FLSliceResult value_json = FLValue_ToJSON(value);
+        if (!value_json.buf) return -1;
+        int rc = append_json_bytes(buffer, used, capacity, value_json.buf, value_json.size);
+        FLSliceResult_Release(value_json);
+        if (rc != 0) return -1;
+        first = 0;
+    }
+    return append_json_bytes(buffer, used, capacity, "}", 1);
+}
+
 // Query indexed directory entries once, then resolve their node documents
 // inside C. This keeps one CGo boundary without asking SQL++ to self-join
 // and materialize every document as a joined query result.
@@ -928,13 +958,11 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
 
         FLSliceResult name_json = FLValue_ToJSON(name);
         FLSliceResult node_id_json = FLValue_ToJSON(node_id);
-        FLSliceResult node_json = CBLDocument_CreateJSON(document);
-        CBLDocument_Release(document);
-        if (!name_json.buf || !node_id_json.buf || !node_json.buf) {
+        if (!name_json.buf || !node_id_json.buf) {
             if (name_json.buf) FLSliceResult_Release(name_json);
             if (node_id_json.buf) FLSliceResult_Release(node_id_json);
-            if (node_json.buf) FLSliceResult_Release(node_json);
-            snprintf(error, error_cap, "failed to encode directory node JSON");
+            CBLDocument_Release(document);
+            snprintf(error, error_cap, "failed to encode directory entry JSON");
             status = -1;
             break;
         }
@@ -945,12 +973,12 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
         if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, ",\"nodeId\":", 10);
         if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, node_id_json.buf, node_id_json.size);
         if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, ",\"node\":", 8);
-        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, node_json.buf, node_json.size);
+        if (status == 0) status = append_node_metadata_json(&buffer, &used, &capacity, document);
         if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, "}", 1);
 
         FLSliceResult_Release(name_json);
         FLSliceResult_Release(node_id_json);
-        FLSliceResult_Release(node_json);
+        CBLDocument_Release(document);
         first = 0;
     }
     if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, "]", 1);
