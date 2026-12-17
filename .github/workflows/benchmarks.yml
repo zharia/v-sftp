@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   sftp-benchmarks:
-    name: SSH + SFTP + Couchbase Lite benchmark batch
+    name: Couchbase Lite SFTP versus filesystem SFTP benchmark batch
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -83,7 +83,7 @@ jobs:
           done
           cat /tmp/sshd-v-sftp-benchmark.log
           exit 1
-      - name: Run database-backed SFTP benchmark batch
+      - name: Run Couchbase Lite-backed SFTP benchmark batch
         shell: bash
         env:
           V_SFTP_BENCH_SERVER_USAGE: sftp-benchmark-server-resource-usage.txt
@@ -232,6 +232,7 @@ jobs:
             sftp-profile-server-commit-stats.txt
             storage-benchmark-couchbase.txt
             directory-list-storage.txt
+            sparse-chunk-lookup.txt
             openssh-resource-usage.txt
             *.pprof
             *-allocations.txt
