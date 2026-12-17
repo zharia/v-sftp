@@ -12,9 +12,17 @@ builds:
     goarch: [amd64]
     flags: [-trimpath]
     ldflags: [-s, -w]
+  - id: migrate-accounts
+    main: ./cmd/migrate-accounts
+    binary: v-sftp-migrate-accounts
+    env: [CGO_ENABLED=1]
+    goos: [linux]
+    goarch: [amd64]
+    flags: [-trimpath]
+    ldflags: [-s, -w]
 archives:
   - id: default
-    builds: [v-sftp]
+    builds: [v-sftp, migrate-accounts]
     formats: [tar.gz]
     format_overrides:
       - goos: windows
