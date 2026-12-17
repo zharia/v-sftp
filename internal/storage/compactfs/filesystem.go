@@ -35,6 +35,10 @@ type Filesystem struct {
 
 	recoveryMu sync.Mutex
 	recovered  bool
+
+	writerMu sync.Mutex
+	writers  map[string]*writer
+	closed   bool
 }
 
 // NewFilesystem creates the protocol-neutral V-SFTP adapter over an already
@@ -47,14 +51,34 @@ func NewFilesystem(engine *Engine) (*Filesystem, error) {
 	if access == nil {
 		return nil, os.ErrClosed
 	}
-	return &Filesystem{engine: engine, access: access}, nil
+	return &Filesystem{engine: engine, access: access, writers: make(map[string]*writer)}, nil
 }
 
 func (f *Filesystem) DurabilityPolicy() string {
 	return "bbolt SyncAlways; Writer.Sync persists to recoverable local raw writeback; Writer.Close atomically renames after local sync; Engine.SyncBackend drains immutable objects"
 }
 
-func (f *Filesystem) Close() error { return f.engine.Close() }
+func (f *Filesystem) Close() error {
+	f.writerMu.Lock()
+	if f.closed {
+		f.writerMu.Unlock()
+		return f.engine.Close()
+	}
+	f.closed = true
+	active := make([]*writer, 0, len(f.writers))
+	for _, writer := range f.writers {
+		active = append(active, writer)
+	}
+	f.writerMu.Unlock()
+
+	var abortErrors []error
+	for _, writer := range active {
+		if err := writer.Abort(); err != nil {
+			abortErrors = append(abortErrors, err)
+		}
+	}
+	return errors.Join(errors.Join(abortErrors...), f.engine.Close())
+}
 
 func (f *Filesystem) EnsureRoot(ctx context.Context) error {
 	entry, err := f.access.GetAttr(ctx, RootInode)
@@ -169,6 +193,11 @@ func (f *Filesystem) List(ctx context.Context, name string) ([]storage.Entry, er
 }
 
 func (f *Filesystem) Mkdir(ctx context.Context, name string, mode os.FileMode) error {
+	f.writerMu.Lock()
+	defer f.writerMu.Unlock()
+	if f.closed {
+		return os.ErrClosed
+	}
 	result, err := f.resolve(ctx, name, false, true)
 	if err != nil {
 		return mapCompactError(err)
@@ -176,14 +205,28 @@ func (f *Filesystem) Mkdir(ctx context.Context, name string, mode os.FileMode) e
 	if !result.Missing {
 		return os.ErrExist
 	}
+	if _, exists := f.writers[writerKey(result)]; exists {
+		return syscall.EBUSY
+	}
 	_, err = f.access.Create(ctx, result.Parent, result.Name, meta.KindDirectory, uint32(mode.Perm()), 0, 0)
 	return mapCompactError(err)
 }
 
 func (f *Filesystem) Remove(ctx context.Context, name string, directory bool) error {
-	result, err := f.resolve(ctx, name, false, false)
+	f.writerMu.Lock()
+	defer f.writerMu.Unlock()
+	if f.closed {
+		return os.ErrClosed
+	}
+	result, err := f.resolve(ctx, name, false, true)
 	if err != nil {
 		return mapCompactError(err)
+	}
+	if _, exists := f.writers[writerKey(result)]; exists {
+		return syscall.EBUSY
+	}
+	if result.Missing {
+		return os.ErrNotExist
 	}
 	if result.Entry.Inode == RootInode {
 		return syscall.EBUSY
@@ -196,16 +239,50 @@ func (f *Filesystem) Remove(ctx context.Context, name string, directory bool) er
 }
 
 func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error {
-	source, err := f.resolve(ctx, oldName, false, false)
+	f.writerMu.Lock()
+	defer f.writerMu.Unlock()
+	if f.closed {
+		return os.ErrClosed
+	}
+	source, err := f.resolve(ctx, oldName, false, true)
 	if err != nil {
 		return mapCompactError(err)
 	}
-	if source.Entry.Inode == RootInode {
+	if !source.Missing && source.Entry.Inode == RootInode {
 		return syscall.EBUSY
 	}
 	destination, err := f.resolve(ctx, newName, false, true)
 	if err != nil {
 		return mapCompactError(err)
+	}
+	sourceKey := writerKey(source)
+	destinationKey := writerKey(destination)
+	active := f.writers[sourceKey]
+	if other := f.writers[destinationKey]; other != nil && other != active {
+		return syscall.EBUSY
+	}
+	if active != nil {
+		active.mu.Lock()
+		defer active.mu.Unlock()
+		if active.aborted || active.committed {
+			return syscall.EBUSY
+		}
+		if !source.Missing {
+			if err := f.access.RenameEntryFlags(ctx, source.Parent, source.Name, destination.Parent, destination.Name, 0); err != nil {
+				return mapCompactError(err)
+			}
+		}
+		if sourceKey != destinationKey {
+			delete(f.writers, sourceKey)
+			f.writers[destinationKey] = active
+			active.reservationKey = destinationKey
+		}
+		active.targetParent = destination.Parent
+		active.targetName = destination.Name
+		return nil
+	}
+	if source.Missing {
+		return os.ErrNotExist
 	}
 	return mapCompactError(f.access.RenameEntryFlags(ctx, source.Parent, source.Name, destination.Parent, destination.Name, 0))
 }
@@ -228,34 +305,55 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 	if err := f.ensureRecovered(ctx); err != nil {
 		return nil, err
 	}
+
+	f.writerMu.Lock()
+	if f.closed {
+		f.writerMu.Unlock()
+		return nil, os.ErrClosed
+	}
 	target, err := f.resolve(ctx, name, true, true)
 	if err != nil {
+		f.writerMu.Unlock()
 		return nil, mapCompactError(err)
 	}
 	if !target.Missing && target.Entry.Kind == meta.KindDirectory {
+		f.writerMu.Unlock()
 		return nil, syscall.EISDIR
 	}
 	if !target.Missing && target.Entry.Kind != meta.KindFile {
+		f.writerMu.Unlock()
 		return nil, syscall.EINVAL
 	}
 	if options.Exclusive && !target.Missing {
+		f.writerMu.Unlock()
 		return nil, os.ErrExist
 	}
 	if options.RequireExisting && target.Missing {
+		f.writerMu.Unlock()
 		return nil, os.ErrNotExist
 	}
-
+	key := writerKey(target)
+	if f.writers[key] != nil {
+		f.writerMu.Unlock()
+		if options.Exclusive {
+			return nil, os.ErrExist
+		}
+		return nil, syscall.EBUSY
+	}
 	tempDir, err := f.lookupTempDirectory(ctx, true)
 	if err != nil {
+		f.writerMu.Unlock()
 		return nil, err
 	}
 	id, err := randomID()
 	if err != nil {
+		f.writerMu.Unlock()
 		return nil, err
 	}
 	tempName := "upload-" + id
 	file, err := f.access.CreateData(ctx, tempDir.Inode, tempName, 0)
 	if err != nil {
+		f.writerMu.Unlock()
 		return nil, mapCompactError(err)
 	}
 
@@ -264,15 +362,20 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 		mode = 0o644
 	}
 	writer := &writer{
-		access:       f.access,
-		file:         file,
-		tempParent:   tempDir.Inode,
-		tempName:     tempName,
-		targetParent: target.Parent,
-		targetName:   target.Name,
-		exclusive:    options.Exclusive,
-		appendOnly:   options.Append,
+		owner:          f,
+		reservationKey: key,
+		access:         f.access,
+		file:           file,
+		tempParent:     tempDir.Inode,
+		tempName:       tempName,
+		targetParent:   target.Parent,
+		targetName:     target.Name,
+		exclusive:      options.Exclusive,
+		appendOnly:     options.Append,
 	}
+	f.writers[key] = writer
+	f.writerMu.Unlock()
+
 	if !target.Missing && (options.PreserveExisting || options.Append) {
 		source, openErr := f.access.OpenData(ctx, target.Entry.Inode)
 		if openErr != nil {
@@ -344,6 +447,13 @@ func (f *Filesystem) resolve(ctx context.Context, name string, followFinal, allo
 		return core.PathResult{Entry: entry}, nil
 	}
 	return core.ResolvePath(ctx, f.access, clean, core.PathOptions{FollowFinal: followFinal, AllowMissingFinal: allowMissing})
+}
+
+func writerKey(result core.PathResult) string {
+	if result.Missing {
+		return "path:" + strconv.FormatUint(result.Parent, 10) + ":" + result.Name
+	}
+	return "inode:" + strconv.FormatUint(result.Entry.Inode, 10)
 }
 
 func cleanStoragePath(name string) (string, error) {
@@ -470,7 +580,9 @@ func (r *reader) Close() error {
 type writer struct {
 	mu sync.Mutex
 
-	access       core.Access
+	owner          *Filesystem
+	reservationKey string
+	access         core.Access
 	file         core.DataFile
 	tempParent   uint64
 	tempName     string
@@ -585,6 +697,10 @@ func (w *writer) State() storage.WriterState {
 }
 
 func (w *writer) Abort() error {
+	if w.owner != nil {
+		w.owner.writerMu.Lock()
+		defer w.owner.writerMu.Unlock()
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.committed || w.aborted {
@@ -601,17 +717,21 @@ func (w *writer) Abort() error {
 		return mapCompactError(err)
 	}
 	w.aborted = true
+	if w.owner != nil && w.owner.writers[w.reservationKey] == w {
+		delete(w.owner.writers, w.reservationKey)
+	}
 	return nil
 }
 
 func (w *writer) Close() error {
+	if w.owner != nil {
+		w.owner.writerMu.Lock()
+		defer w.owner.writerMu.Unlock()
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.committed {
+	if w.committed || w.aborted {
 		return nil
-	}
-	if w.aborted {
-		return os.ErrClosed
 	}
 	if !w.dataClosed {
 		entry, err := w.file.Stat(context.Background())
@@ -634,6 +754,9 @@ func (w *writer) Close() error {
 		return mapCompactError(err)
 	}
 	w.committed = true
+	if w.owner != nil && w.owner.writers[w.reservationKey] == w {
+		delete(w.owner.writers, w.reservationKey)
+	}
 	return nil
 }
 
