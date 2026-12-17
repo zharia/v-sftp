@@ -66,6 +66,9 @@ jobs:
           PermitRootLogin no
           AllowUsers vbench
           UsePAM no
+          # The concurrency benchmark opens up to 16 independent clients.
+          MaxStartups 64:30:100
+          MaxSessions 64
           Subsystem sftp internal-sftp -d /srv/v-sftp-openssh
           ForceCommand internal-sftp -d /srv/v-sftp-openssh
           X11Forwarding no
