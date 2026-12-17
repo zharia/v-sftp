@@ -116,8 +116,7 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 | Deployment mode | Intended status | Required gate |
 |---|---|---|
-| Linux, one process, Couchbase Lite filesystem + SQLite accounts | Initial GA target | Storage, SFTP, recovery, backup/restore and package acceptance |
-| Linux, one process, Couchbase Lite filesystem + PostgreSQL accounts | Target | Account database and recovery acceptance |
+| Linux, one process, unified Couchbase Lite accounts + filesystem + blobs | Initial GA target | Storage, SFTP, recovery, backup/restore and package acceptance |
 | Multiple server processes / replicas sharing storage | Deferred | Cross-process CBL transaction, lease and host-key coordination proof |
 | Writable Linux FUSE | Experimental | Separate mounted-kernel and lifecycle acceptance |
 | OCI container / Kubernetes single replica | Target | Image, persistence, probes, network and restore acceptance |
