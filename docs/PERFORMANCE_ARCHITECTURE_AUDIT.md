@@ -629,3 +629,26 @@ A candidate is implemented in commit `b69457948a3b3637d9514de053ee0243df45a473`:
 A regression test alternates two account/parent combinations through the same cached query, repeats an earlier binding, and checks both the simple listing and metadata-bearing listing results. Core unit tests, storage race checks, vet and compilation passed on test commit `a9e70150840bbcd7295f5a1c73f3f110ff8d0c1c`; storage/recovery and SFTP protocol integration passed, as did OpenSSH interoperability and FUSE acceptance. Container and live Kubernetes acceptance were still running when this audit entry was written.
 
 The paired benchmark [#50056595699](https://github.com/zharia/v-sftp/actions/runs/50056595699) is running against the filesystem-backed OpenSSH reference and includes the prepared-query change. Do not assume a gain: the relevant acceptance criterion is a measurable reduction in end-to-end SFTP directory-list latency without regressions in other operations, correctness or concurrency. The sparse lookup output is now included in the artifact path list as well.
+
+## 22. Prepared-query benchmark review and next bottleneck (2026-12-17)
+
+The prepared-query candidate completed its paired run in [workflow #50056595699](https://github.com/zharia/v-sftp/actions/runs/50056595699), with raw evidence in artifact 17116753723. The same-runner comparison used Ubuntu 24.04, AMD EPYC 9V45 (4 vCPU), Go 1.25.0 and Couchbase Lite C 4.1.3. Full Sync remained enabled for the primary Couchbase Lite measurements.
+
+The end-to-end SFTP directory listing measured 3.80 ms for Couchbase Lite and 1.38 ms for OpenSSH/filesystem (2.8× slower). Metadata lifecycle was 2.08 ms versus 0.41 ms, random-offset overwrite 1.49 ms versus 0.18 ms, and append 0.91 ms versus 0.18 ms. Concurrent upload throughput was 128 MB/s versus 415 MB/s. Small uploads and most download sizes also remained behind the filesystem reference; the 16 MiB upload median favoured Couchbase Lite in this run. Exact pooled medians and payload throughput are in [BENCHMARKS.md section 24](../BENCHMARKS.md#24-prepared-query-paired-benchmark-and-sparse-index-evidence-2026-12-17).
+
+The prepared query and alternating-account/parent regression test pass. However, the new run used a different EPYC model from the previous paired benchmark. The end-to-end listing latency is lower than the earlier run, but this is not a controlled A/B measurement. We therefore retain the query reuse as a correctness-safe implementation change, but do not attribute a quantified percentage gain to it. The remaining 2.8× listing gap is still material.
+
+The sparse-index artifact now contains the previously missing measurement: sorted-index lookup is approximately 14 ns/op versus 29 μs/op for map scanning, zero allocations in both cases. This supports the isolated sparse lookup algorithm, not an end-to-end throughput claim.
+
+The next performance target is not another speculative query rewrite. The current listing implementation executes one indexed fsentry query, then fetches each referenced node document individually inside C, projects selected Fleece fields into JSON, and Go unmarshals the result. The native projection already avoids a Go/C boundary per child and beats the Go per-child fetch microbenchmark, but its latency improvement is modest. A joined query or denormalized metadata projection would change the query/data model and should be prototyped behind a benchmark, with explicit tests for stale metadata after file writes, rename, truncate, delete, legacy-entry fallback and transaction rollback. Do not make a production data-model change until the paired SFTP listing benchmark demonstrates a net gain without adding disproportionate write amplification.
+
+The upload CPU profile is dominated by native-call and memory-copy costs: `runtime.cgocall` 29.6%, `runtime.memmove` 18.5%, `Syscall6` 14.8% in a short sample. Allocation volume is dominated by SSH packet reads (68.1%), chunk-buffer pool (18.2%) and dirty-chunk flush batching (9.1%). Keep SSH packet ownership semantics intact. Full Sync remains enabled; the no-Full-Sync run is diagnostic only.
+
+All CI workflows completed successfully on documentation head `9fa5e01a91b35267bf702d59a054ba0a785dd9b2`: core, integration, OpenSSH interoperability, FUSE, end-to-end, container, Kubernetes schema/image, live Kubernetes backup/restore and package validation. The paired benchmark job also passed and uploaded its artifact. No new branches were created and `main` remains untouched.
+
+### Next work
+
+1. Add an isolated joined-query prototype for directory listing only if the Couchbase Lite C API supports the exact query form without expanding each row into full documents; compare it with the current cached-query/native-projection path on the same runner.
+2. Keep that prototype out of the production path until the full paired SFTP benchmark shows a repeatable improvement. If the join adds query-engine cost or allocation volume, discard it.
+3. For metadata and mutation latency, instrument per-operation CBL calls, transaction duration, Full Sync commit duration and JSON/Fleece conversion separately. The current aggregate profile is insufficient to choose a safe architectural change.
+4. Preserve Full Sync and SSH packet ownership; continue comparing only Couchbase Lite against OpenSSH/filesystem.
