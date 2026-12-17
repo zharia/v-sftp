@@ -423,3 +423,52 @@ Following the paired listing deficit in section 22, the native C adapter now ret
 Regression coverage alternates account/parent parameter sets on the same native database handle and repeats a prior binding. It verifies both listing APIs return the correct entries and node metadata without leaking prior query parameters. Core unit tests, the Couchbase storage race check, vet, package compilation, benchmark-harness compilation, storage contract/recovery integration and SFTP protocol/disconnect integration passed on code commit `a9e70150840bbcd7295f5a1c73f3f110ff8d0c1c`. OpenSSH interoperability, FUSE, Kubernetes schema/image build and package validation also passed on that head; live Kubernetes backup/restore and container acceptance were still running at the time of this entry.
 
 The follow-up paired benchmark is [workflow #50056595699](https://github.com/zharia/v-sftp/actions/runs/50056595699), triggered on commit `7fb384e146733776c30c0aa675ca5b546be071f5`. It includes the prepared-query candidate and retains the sparse chunk-index output in the artifact. The benchmark was still running when this entry was written; no performance claim is made until its paired OpenSSH run and artifact have been inspected. Couchbase's C API documentation explicitly recommends retaining a compiled query for repeated execution and using parameter bindings when only values change: [CBLQuery documentation](https://docs.couchbase.com/mobile/4.1.0/couchbase-lite-c/C/html/group__query.html).
+
+## 24. Prepared-query paired benchmark and sparse-index evidence (2026-12-17)
+
+The prepared directory-query reuse candidate was measured in [paired benchmark workflow #50056595699](https://github.com/zharia/v-sftp/actions/runs/50056595699), triggered on code commit `7fb384e146733776c30c0aa675ca5b546be071f5`. The run completed successfully and retained artifact 17116753723. It compares the same Go SFTP client and loopback workloads against OpenSSH `internal-sftp` on one Ubuntu 24.04 runner (AMD EPYC 9V45, 4 vCPU, Go 1.25.0, Couchbase Lite C 4.1.3). Three samples were collected at CPU settings 1 and 2. Values below are pooled medians across the six samples; this is a concise summary, not a cross-run comparison.
+
+### 24.1 End-to-end SFTP comparison
+
+| Workload | Couchbase Lite | OpenSSH + filesystem |
+|---|---:|---:|
+| Upload 4 KiB | 4.53 MB/s | 10.05 MB/s |
+| Upload 64 KiB | 61.77 MB/s | 112.78 MB/s |
+| Upload 1 MiB | 195.72 MB/s | 248.38 MB/s |
+| Upload 16 MiB | 238.68 MB/s | 183.50 MB/s |
+| Download 4 KiB | 12.32 MB/s | 13.47 MB/s |
+| Download 64 KiB | 143.20 MB/s | 206.56 MB/s |
+| Download 1 MiB | 436.82 MB/s | 544.03 MB/s |
+| Download 16 MiB | 771.10 MB/s | 801.38 MB/s |
+
+| Operation | Couchbase Lite | OpenSSH + filesystem | Relative latency |
+|---|---:|---:|---:|
+| Metadata lifecycle | 2.08 ms | 0.41 ms | 5.1× |
+| Random-offset overwrite | 1.49 ms | 0.18 ms | 8.2× |
+| Append | 0.91 ms | 0.18 ms | 5.1× |
+| Directory listing | 3.80 ms | 1.38 ms | 2.8× |
+| Concurrent upload throughput | 128.42 MB/s | 414.81 MB/s | 3.2× lower |
+
+The 16 MiB upload median favours Couchbase Lite in this run; this is a single runner/harness result and does not negate the small-file, metadata or mutation deficits. Download throughput remains below OpenSSH at all measured sizes. Full Sync was enabled for the primary Couchbase Lite results.
+
+The new directory-listing result is materially better than the prior paired run's reported latency, but the runner CPU model changed from EPYC 7763 to EPYC 9V45. Therefore this is not a controlled before/after estimate of the prepared-query improvement. The valid conclusion is that the prepared-query implementation passes its regression and race gates, while its end-to-end listing path remains approximately 2.8× slower than the filesystem reference. Do not claim the cross-run delta as a measured optimisation gain.
+
+### 24.2 Full Sync diagnostic
+
+Disabling Full Sync only for diagnostic samples reduced median metadata lifecycle latency from approximately 2.08 ms to 1.32 ms, random-offset overwrite from 1.49 ms to 1.20 ms, and append from 0.91 ms to 0.60 ms. Small sequential uploads also improved, but remained behind OpenSSH. Full Sync remains enabled in the supported runtime configuration; the diagnostic does not justify weakening durability.
+
+### 24.3 Directory-listing storage microbenchmark
+
+For 256 entries, the native metadata projection measured approximately 2.92 ms, 461.6 KB/op and 3,892 allocations/op. The Go per-child document-fetch variant measured approximately 3.01 ms, 736.0 KB/op and 5,939–5,940 allocations/op. The native projection saves allocation volume and count, but only modestly improves latency. The end-to-end SFTP listing remains slower because the microbenchmark does not include the complete SFTP request path and OpenSSH reference.
+
+### 24.4 Sparse chunk-index lookup
+
+The retained sparse-index benchmark now confirms the sorted-index lookup at approximately 14 ns/op, versus approximately 29 μs/op for a map scan, with zero allocations in both cases. This is roughly a 2,000× lookup improvement for the isolated operation. It validates the algorithmic choice; it is not an end-to-end SFTP throughput claim.
+
+### 24.5 Profiling and interpretation
+
+The upload server CPU sample attributes 29.6% flat CPU to `runtime.cgocall`, 18.5% to `runtime.memmove`, 14.8% to `Syscall6`, and 7.4% to futex. The sample is short (270 ms sampled CPU) and directional. The upload allocation profile attributes 68.1% of allocation volume to SSH transport packet reads, 18.2% to the Couchbase chunk-buffer pool and 9.1% to dirty-chunk flush batching. The SSH packet copy preserves decrypted packet lifetime across cipher-buffer reuse and must not be removed without an explicit safe ownership mechanism.
+
+### 24.6 Acceptance status
+
+All CI workflows on documentation head `9fa5e01a91b35267bf702d59a054ba0a785dd9b2` completed successfully: core CI, storage/SFTP integration, OpenSSH interoperability, FUSE acceptance, end-to-end acceptance, container deployment acceptance, Kubernetes schema/image validation, live Kubernetes deployment with backup/restore, and package validation. The benchmark workflow #50056595699 also passed all steps and uploaded the raw artifact. No branches were created; `main` was not changed.
