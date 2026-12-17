@@ -513,3 +513,12 @@ A subsequent selector edit to the Couchbase directory-list benchmark introduced 
 ### Profiling artifact isolation correction
 
 A final review found that the profiling workflow reused the same server resource-usage and commit-stat filenames for every profile case. Later cases could overwrite earlier measurements, making per-case comparisons incomplete even though the CPU and allocation profiles had distinct names. The workflow now assigns unique server resource, commit-stat, CPU-profile and allocation-profile paths to each case, including the separate concurrent-upload CPU and allocation runs. Its artifact manifest collects these per-case files by pattern. This is a source-level correction only; the manual profiling workflow still requires execution before its output is qualified.
+
+
+### Namespace startup allocation qualification
+
+The existing directory-list benchmark measures lookup/list latency after the engine is already open; it does not quantify the startup cost of loading a populated metadata namespace. A separate BenchmarkCompactFSEngineOpenNamespaceScale now pre-populates account volumes with 1,000, 10,000 and 100,000 entries, closes them, and measures repeated Engine.Open operations with Go allocation reporting. Dataset construction and engine close are outside the timed interval.
+
+This is deliberately a bounded first scale gate. It reports Go heap allocation (B/op, allocs/op) and startup latency; it does not report process RSS, OS page-cache residency, or power-loss recovery. Those require separate process-level measurement and must not be inferred from Go benchmark allocations. The benchmark has its own manually dispatched compactfs-namespace-open job with a 35-minute external guard, so it cannot lengthen routine throughput or ordinary storage microbenchmarks.
+
+**Qualification status:** source and workflow added on workstream/storage-adapter; the manual benchmark has not yet executed. CompactFS remains experimental and Couchbase Lite remains the production backend pending measured scale, durability, recovery, dependency and operational qualification.
