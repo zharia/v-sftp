@@ -122,11 +122,14 @@ func TestRenameReplacementPreservesOpenReaderAndNoReplaceIsAtomic(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = file.CloseLocal(ctx) })
 		buffer := make([]byte, entry.Size)
 		n, err := file.ReadAt(ctx, buffer, 0)
+		closeErr := file.CloseLocal(ctx)
 		if err != nil && err != io.EOF {
 			t.Fatal(err)
+		}
+		if closeErr != nil {
+			t.Fatal(closeErr)
 		}
 		return buffer[:n]
 	}
