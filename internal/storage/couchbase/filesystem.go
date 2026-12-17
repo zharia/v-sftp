@@ -79,6 +79,7 @@ type Engine struct {
 	blobWriterMu sync.Mutex
 	entryCacheMu sync.RWMutex
 	entryCache map[string]string
+	directoryCache *directoryListingCache
 	maxCommitBatchSize int
 	commitBatchCount uint64
 	committedWriterCount uint64
@@ -260,7 +261,7 @@ func open(directory, databaseName string, fullSync bool) (*Engine, error) {
 		}
 		pool<-writerDB
 	}
-	e:=&Engine{db:db,commitDB:commitDB,commitQueue:make(chan *writerCommitRequest,128),commitDone:make(chan struct{}),writerPool:pool,processLock:release,writers:make(map[string]*Writer),recoveredAccounts:make(map[string]bool),recoveryLocks:make(map[string]*sync.Mutex),fullSync:fullSync}
+	e:=&Engine{db:db,commitDB:commitDB,commitQueue:make(chan *writerCommitRequest,128),commitDone:make(chan struct{}),writerPool:pool,processLock:release,writers:make(map[string]*Writer),recoveredAccounts:make(map[string]bool),recoveryLocks:make(map[string]*sync.Mutex),fullSync:fullSync,directoryCache:newDirectoryListingCache()}
 	go e.runWriterCommitter()
 	return e,nil
 }
@@ -567,6 +568,7 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 	}
 	if err:=e.commitDB.End(true);err!=nil{for _,request:=range succeeded{request.result<-err};return}
 	finished=true
+	for _,request:=range succeeded{request.writer.fs.engine.directoryCache.InvalidateAccount(request.writer.fs.account)}
 	for _,request:=range succeeded{request.writer.clearDirtyChunksLocked();request.result<-nil}
 }
 
@@ -686,6 +688,7 @@ func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID stri
     body, err := json.Marshal(entry); if err != nil { return err }
     key := f.entryDocID(parentID, name)
     if err := db.PutJSON(key, body); err != nil { return err }
+    f.engine.directoryCache.InvalidateAccount(f.account)
     // Invalidate rather than eagerly publish: this may be inside a transaction
     // which can still roll back. A subsequent read repopulates committed state.
     f.engine.invalidateEntry(key)
@@ -694,6 +697,7 @@ func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID stri
 func (f *Filesystem) deleteEntryFrom(db *native.Database, parentID, name string) error {
     key := f.entryDocID(parentID, name)
     if _, err := db.Delete(key); err != nil { return err }
+    f.engine.directoryCache.InvalidateAccount(f.account)
     f.engine.invalidateEntry(key)
     return nil
 }
@@ -755,7 +759,7 @@ func (f *Filesystem) getChildNodeFromParent(db *native.Database,parent *node,nam
 	return n,docID,err==nil,err
 }
 func(f *Filesystem)get(id string)(*node,bool,error){return f.getFrom(f.engine.db,id)}
-func(f *Filesystem)putTo(db *native.Database,id string,n *node)error{body,err:=json.Marshal(n);if err!=nil{return err};return db.PutJSON(id,body)}
+func(f *Filesystem)putTo(db *native.Database,id string,n *node)error{body,err:=json.Marshal(n);if err!=nil{return err};if err=db.PutJSON(id,body);err!=nil{return err};f.engine.directoryCache.InvalidateAccount(f.account);return nil}
 func(f *Filesystem)put(id string,n *node)error{return f.putTo(f.engine.db,id,n)}
 
 func (f *Filesystem) EnsureRoot(ctx context.Context) error {
@@ -911,6 +915,8 @@ func (f *Filesystem) List(ctx context.Context,name string)([]storage.Entry,error
 	var entries []storage.Entry
 	err:=f.engine.read(func()error{
 		dir,e:=f.resolve(name);if e!=nil{return e};if !dir.Directory{return errors.New("not a directory")}
+		cached,epoch,ok:=f.engine.directoryCache.Get(f.account,dir.ID)
+		if ok { entries=cached; return nil }
 		children,e:=f.engine.db.ListChildrenWithNodes(f.account,dir.ID);if e!=nil{return e}
 		seen:=make(map[string]struct{},len(children)+len(dir.Children))
 		entries=make([]storage.Entry,0,len(children)+len(dir.Children))
@@ -925,6 +931,7 @@ func (f *Filesystem) List(ctx context.Context,name string)([]storage.Entry,error
 			entries=append(entries,storage.Entry{Name:child,Metadata:metadata(n)})
 		}
 		sort.Slice(entries,func(i,j int)bool{return entries[i].Name<entries[j].Name})
+		f.engine.directoryCache.SetIfUnchanged(f.account,dir.ID,epoch,entries)
 		return nil
 	})
 	return entries,err
