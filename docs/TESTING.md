@@ -1,12 +1,12 @@
 # Test strategy
 
-Verification is divided into fast unit checks, storage-contract tests, SFTP/FUSE integration, real-client acceptance, race detection and packaging. The filesystem data plane is Couchbase Lite C; SQL tests cover account/authentication persistence only.
+Verification is divided into fast unit checks, storage-contract tests, SFTP/FUSE integration, real-client acceptance, race detection and packaging. Filesystem metadata, payload blobs and account/authentication records are all persisted in Couchbase Lite C. The one-time legacy importer is tested against SQLite fixtures; no SQL runtime backend remains.
 
 ## Test tiers
 
 | Tier | Invocation | Coverage | When it runs |
 | --- | --- | --- | --- |
-| Core | `go test -short ./...`, `go vet ./...`, `go build ./...` | Authentication/account SQL fixtures, Couchbase Lite storage tests, admin/control protocol, health checks and compilation | Every push to active development branches |
+| Core | `go test -short ./...`, `go vet ./...`, `go build ./...` | Authentication and account-document tests, Couchbase Lite storage tests, legacy SQL-import fixtures, admin/control protocol, health checks and compilation | Every push to active development branches |
 | Storage contract | `go test -count=1 ./internal/storage/couchbase` | Documents/blobs, staged writers, chunk reuse, sparse files, truncation, reader snapshots, rename, unlink and recovery | Core CI and manual dispatch |
 | Integration | `go test -tags=integration -count=1 ./...` | SFTP protocol over an in-process transport; the Linux FUSE adapter is compile-checked but does not yet have an automated operation/mount test | Mainline, weekly schedule, manual dispatch |
 | End-to-end | OpenSSH client | Real OpenSSH SFTP interoperability | Release tags, weekly schedule, manual dispatch |
@@ -21,8 +21,8 @@ Couchbase Lite C 4.1.3 is installed by `.github/actions/setup-couchbase-lite`. T
 ## Integration behaviour
 
 - SFTP and FUSE use the Couchbase Lite storage contract; neither adapter talks directly to Couchbase APIs.
-- SQL (SQLite or PostgreSQL) is used only for account and authentication records.
-- PostgreSQL-backed filesystem/lease tests are retired; do not reintroduce them.
+- The daemon has no SQL runtime dependency. SQLite and PostgreSQL drivers are isolated to the one-time legacy account importer.
+- Do not reintroduce SQL-backed account persistence or PostgreSQL runtime configuration.
 - The mounted FUSE test may skip when `/dev/fuse` is unavailable in a general integration environment. The dedicated E2E job sets `REQUIRE_FUSE_MOUNT=1`; missing `/dev/fuse` or a failed mount is a hard failure.
 - Multiple server processes or replicas are not an accepted deployment profile until cross-process writer-lease and recovery behaviour is proven.
 
