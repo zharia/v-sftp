@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"go.uber.org/zap"
@@ -118,6 +119,7 @@ func (s *UserStore) ListUsers(ctx context.Context) ([]admin.UserSummary, error) 
 			CreatedAt: account.CreatedAt.UTC().Format(time.RFC3339),
 		})
 	}
+	sort.Slice(users, func(i, j int) bool { return users[i].Username < users[j].Username })
 	return users, nil
 }
 
