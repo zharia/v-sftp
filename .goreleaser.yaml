@@ -51,7 +51,7 @@ nfpms:
     description: Self-hosted SFTP server with unified Couchbase Lite document-and-blob filesystem and account storage.
     license: MIT
     formats: [deb]
-    builds: [v-sftp]
+    builds: [v-sftp, migrate-accounts]
     dependencies: [libcblite-community]
     bindir: /usr/bin
     contents:
