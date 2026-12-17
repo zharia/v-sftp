@@ -538,6 +538,9 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 	e.committedWriterCount+=uint64(len(prepared))
 	e.mu.Unlock()
 	e.dbWriteMu.Lock();defer e.dbWriteMu.Unlock()
+	// Evict before publication so readers cannot hit a pre-commit listing;
+	// evict again after commit to reject fills that raced the transaction.
+	for _,request:=range prepared{request.writer.fs.engine.directoryCache.InvalidateAccount(request.writer.fs.account)}
 	if err:=e.commitDB.Begin();err!=nil{for _,request:=range prepared{request.result<-err};return}
 	finished:=false
 	defer func(){if !finished{_ = e.commitDB.End(false)}}()
