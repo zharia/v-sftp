@@ -447,10 +447,10 @@ func (f *Filesystem) childIDFrom(db *native.Database, parentID, name string) (st
     if found { return id, true, nil }
 
     // Only pre-migration directories need the legacy inline Children lookup.
-    id, _, isDirectory, err := db.GetLegacyChildID(f.docID(parentID), name)
+    id, found, isDirectory, err := db.GetLegacyChildID(f.docID(parentID), name)
     if err != nil { return "", false, err }
     if !isDirectory { return "", false, errors.New("not a directory") }
-    return id, false, nil
+    return id, found, nil
 }
 func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID string) error {
     entry := directoryEntry{Type:"fsentry", Account:f.account, ParentID:parentID, Name:name, NodeID:nodeID}
