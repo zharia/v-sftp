@@ -115,7 +115,10 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          timeout --signal=TERM 20m go test -run '^
+          timeout --signal=TERM 20m go test -run '^$' ./internal/storage/compactfs \
+            -bench '^BenchmarkCompactFSAdapterDirectoryList$' \
+            -benchmem -benchtime=1x -count=1 -cpu=1 \
+            -timeout=19m | tee directory-list-compactfs.txt
       - name: Benchmark sparse chunk-index lookup
         run: |
           go test -run '^$' -bench '^BenchmarkNextStoredChunkLookup$' -benchmem -benchtime=300ms -count=5 -cpu=1,2 -timeout=5m ./internal/storage/couchbase | tee sparse-chunk-lookup.txt
