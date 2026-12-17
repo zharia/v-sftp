@@ -242,3 +242,62 @@ Run [49990416421](https://github.com/zharia/v-sftp/actions/runs/49990416421) val
 This runner was materially noisier than the prior batch. The same-run results still show large-transfer upload close to OpenSSH and download roughly 13–20% behind, but metadata and random/append latencies varied substantially across repeats. The benchmark-only Full Sync-off run was materially faster in this batch (roughly 50–60% on metadata and several-fold on small writes), while remaining slower than OpenSSH. The earlier batch measured a smaller Full Sync delta. This variation is why a single percentage should not be treated as a stable constant.
 
 The next batch records per-server commit coordinator statistics: total commit batches, total writers committed, and maximum writers per batch, labelled by benchmark case. This will determine whether concurrent-upload throughput is limited by ineffective batching (batch size near one) or by the cost of each CBL batch itself. No further batch-window tuning will be made until those measurements are available.
+
+## 14. Process-isolated profile and Full Sync results
+
+Run [49991209680](https://github.com/zharia/v-sftp/actions/runs/49991209680) completed successfully on commit `1f7d644dc5b32e40b8eab082e3270a5f4f055dce`. The artifact includes paired SFTP output, process-isolated server/client allocation profiles, CPU profiles, storage microbenchmarks, Full Sync comparison and per-case commit coordinator statistics.
+
+### 14.1 Corrected allocation attribution
+
+The earlier headline that a 16 MiB upload allocated roughly 60 MB/op is no longer representative of this revision.
+
+- 16 MiB upload: v-sftp allocates approximately 156–161 KB/op, versus 157–166 KB/op for OpenSSH. Allocation volume is now essentially at parity.
+- 16 MiB download: v-sftp allocates approximately 43.4–44.2 MB/op, versus 43.3–44.2 MB/op for OpenSSH. This is also essentially at parity.
+- The isolated client download profile attributes most allocation volume to `github.com/pkg/sftp.recvPacket` and `golang.org/x/crypto/ssh.(*transport).readPacket`, not to the Couchbase adapter.
+- The isolated server download profile attributes the largest allocations to the SFTP allocator, SSH transport packet reads and the initial chunk-buffer pool population. Adapter `ReadChunk` allocation is comparatively small.
+- The upload server profile is dominated by SSH transport packet reads (about 72% of sampled allocation space) and initial chunk-buffer pool population (about 20%). The writer's flush/publish path accounts for only a small fraction of total allocated bytes.
+
+Consequently, the old large upload allocation figure must not be used to characterise the current implementation. The remaining download allocation volume is largely in the Go SSH/SFTP transport stack and is also present in the OpenSSH client comparison.
+
+### 14.2 Current paired throughput and latency
+
+| Workload | v-sftp | OpenSSH |
+|---|---:|---:|
+| 1 MiB upload | 193–206 MB/s | 271–359 MB/s |
+| 1 MiB download | 491–498 MB/s | 964–1,007 MB/s |
+| 16 MiB upload | 216–238 MB/s | 272–359 MB/s |
+| 16 MiB download | 895–1,010 MB/s | 951–1,183 MB/s |
+| Metadata lifecycle | 1.53–1.68 ms | 0.31–0.35 ms |
+| Random-offset write | 1.02–1.05 ms | 0.158–0.185 ms |
+| Append | 0.75–0.79 ms | 0.147–0.169 ms |
+| Concurrent upload | 41.1–45.3 MB/s | 164–282 MB/s |
+
+Large sequential downloads are now close to the OpenSSH baseline; uploads remain 15–35% slower depending on the run. Metadata and small-write operations remain roughly 4–7 times slower. Concurrent upload remains roughly 4–6 times slower.
+
+The storage microbenchmarks isolate the filesystem backend from SFTP: 1 MiB storage writes reach about 488–511 MB/s, and cached 1 MiB reads about 34–37 GB/s. The SFTP performance gap is therefore not explained by raw sequential blob throughput alone. It is concentrated in per-file metadata/commit latency and concurrent commit throughput.
+
+### 14.3 Full Sync is a contributor, not the principal cause
+
+The paired benchmark-only comparison measured Full Sync disabled at approximately:
+- Metadata lifecycle: 1.17–1.22 ms, versus 1.53–1.68 ms with Full Sync enabled.
+- Random-offset write: 0.83–0.87 ms, versus 1.02–1.05 ms.
+- Append: 0.55–0.58 ms, versus 0.75–0.79 ms.
+- Concurrent upload: 42.6–48.2 MB/s, versus 41.1–45.3 MB/s.
+
+Disabling Full Sync reduces small metadata/write latency by roughly 20–27%, but barely changes concurrent upload. It does not explain the remaining concurrency gap. Production Full Sync remains enabled because the experiment does not establish an equivalent crash/power-loss durability contract.
+
+### 14.4 Commit batching is not filling its configured batch
+
+The coordinator is configured for a maximum batch of 16 writers and a 1 ms collection window. The captured statistics show:
+- Single-writer workloads correctly commit with batch size one.
+- Concurrent upload reaches a maximum observed batch size of only two, despite the configured maximum of 16.
+
+The coordinator is therefore not yet amortising transactions as intended under the measured workload. The collection window has been increased to 4 ms in the next revision, without changing the maximum batch size or production durability policy. Run [49991927754](https://github.com/zharia/v-sftp/actions/runs/49991927754) measures the effect. Its result must be evaluated for both throughput and tail latency; a larger batch is not automatically better.
+
+### 14.5 Architectural conclusions from the profiles
+
+1. The earlier per-chunk blob amplification has been substantially corrected. Upload allocation volume is no longer the dominant issue.
+2. The current high download allocation figure is principally SFTP/SSH packet handling, not Couchbase Lite. Do not keep changing the storage reader to chase allocations already attributed to the transport.
+3. Full Sync has a measurable but bounded cost. It is not a credible single explanation for the concurrent-upload deficit.
+4. The most urgent remaining issue is per-file commit latency and the coordinator's failure to build useful batches. The application-level write mutex is a serialisation point, but Couchbase Lite's own database writer coordination also needs to be distinguished from that mutex before changing lock semantics.
+5. Metadata operations repeatedly materialise complete JSON documents through `GetJSON`, `C.GoBytes` and `json.Unmarshal`. A typed Fleece metadata path or batched query is the next likely allocation/latency optimisation, provided it preserves snapshot consistency and namespace atomicity.
