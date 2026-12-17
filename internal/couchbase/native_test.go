@@ -335,6 +335,8 @@ func TestDirectoryQueriesReuseBoundParametersAcrossParents(t *testing.T) {
 		}
 	}
 
+}
+
 func BenchmarkDirectoryListingQueryVariants(b *testing.B) {
 	db, err := Open(b.TempDir(), "directory-query-variants")
 	if err != nil { b.Fatal(err) }
@@ -363,4 +365,3 @@ func BenchmarkDirectoryListingQueryVariants(b *testing.B) {
 	}
 }
 
-}
