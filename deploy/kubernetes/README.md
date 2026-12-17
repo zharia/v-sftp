@@ -44,7 +44,6 @@ Before production rollout, repeat the documented install on the target cluster a
 - The container runs as UID/GID 10001, with a read-only root filesystem, no Linux capabilities, no privilege escalation and the RuntimeDefault seccomp profile.
 - Only TCP 2022 is exposed through the included Service.
 - Keep the health listener cluster-internal; do not publish port 8081.
-- Keep PostgreSQL credentials in a Secret or external secret manager, never in a ConfigMap or Git.
 - Persist and back up the Couchbase Lite database directory and the SSH host key.
 - Apply NetworkPolicies to restrict inbound SFTP and outbound account-database traffic.
 - Configure resource requests/limits and PVC storage class/size for the target environment.
@@ -52,6 +51,5 @@ Before production rollout, repeat the documented install on the target cluster a
 ## Explicit limitations
 
 - This base is single-replica and single-process only. Do not increase replicas or run overlapping server processes against the same database.
-- PostgreSQL for account records does not establish safe multi-instance filesystem access. Cross-process Couchbase Lite transaction, writer-lease, recovery and shared host-key coordination acceptance must pass first.
 - Database FUSE is not enabled inside this container. A FUSE mount requires `/dev/fuse` and additional host/kernel permissions; do not add privileged mode or host-device access to the SFTP server Pod.
 - Repository CI now deploys the base manifests and performs a cold PVC backup/restore on kind. This does not validate the target cluster's CSI driver, storage class, external SFTP exposure, network policies or operational backup target; complete those checks before production use.
