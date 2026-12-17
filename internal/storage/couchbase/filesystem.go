@@ -308,26 +308,48 @@ func(e *Engine) runWriterCommitter(){
 }
 
 func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
+	// Blob creation is independent of document publication. Prepare each
+	// writer's dirty extents concurrently on its exclusively leased CBL handle,
+	// then publish all resulting references in one atomic commitDB transaction.
+	prepareErrors:=make([]error,len(batch))
+	var prepareWG sync.WaitGroup
+	for i,request:=range batch{
+		prepareWG.Add(1)
+		go func(index int,request *writerCommitRequest){
+			defer prepareWG.Done()
+			prepareErrors[index]=request.writer.prepareCommit()
+		}(i,request)
+	}
+	prepareWG.Wait()
+	prepared:=make([]*writerCommitRequest,0,len(batch))
+	for i,request:=range batch{
+		if prepareErrors[i]!=nil{request.result<-prepareErrors[i];continue}
+		prepared=append(prepared,request)
+	}
+	if len(prepared)==0{
+		e.mu.Lock();e.commitBatchCount++;e.mu.Unlock()
+		return
+	}
+
 	// commitDB is a separate CBLDatabase instance. dbWriteMu serializes
-	// transactions across handles; holding e.mu for the entire commit would
-	// unnecessarily block primary-handle reads and new writer admission.
+	// publication transactions; blob streams above are already finished.
 	e.mu.Lock()
-	if len(batch)>e.maxCommitBatchSize{e.maxCommitBatchSize=len(batch)}
+	if len(prepared)>e.maxCommitBatchSize{e.maxCommitBatchSize=len(prepared)}
 	e.commitBatchCount++
-	e.committedWriterCount+=uint64(len(batch))
+	e.committedWriterCount+=uint64(len(prepared))
 	e.mu.Unlock()
 	e.dbWriteMu.Lock();defer e.dbWriteMu.Unlock()
-	if err:=e.commitDB.Begin();err!=nil{for _,request:=range batch{request.result<-err};return}
+	if err:=e.commitDB.Begin();err!=nil{for _,request:=range prepared{request.result<-err};return}
 	finished:=false
 	defer func(){if !finished{_ = e.commitDB.End(false)}}()
-	succeeded:=make([]*writerCommitRequest,0,len(batch))
-	for i,request:=range batch{
+	succeeded:=make([]*writerCommitRequest,0,len(prepared))
+	for i,request:=range prepared{
 		err:=request.writer.publishInTransaction(e.commitDB)
 		if err!=nil{
 			if isWriterCommitConflict(err){request.result<-err;continue}
 			request.result<-err
 			for _,done:=range succeeded{done.result<-err}
-			for _,pending:=range batch[i+1:]{pending.result<-err}
+			for _,pending:=range prepared[i+1:]{pending.result<-err}
 			return
 		}
 		succeeded=append(succeeded,request)
@@ -897,6 +919,33 @@ func(w *Writer) syncLocked()error{
 	w.stageValid=true
 	return nil
 }
+func(w *Writer) prepareCommit()error{
+	w.pathMu.RLock()
+	parentID,name:=w.parentID,w.name
+	var current *node
+	var ok bool
+	var err error
+	if !w.newFile{
+		current,ok,err=w.fs.getFrom(w.db,w.fs.nodeID(w.nodeID))
+		if err!=nil{w.pathMu.RUnlock();return err}
+		if !ok{w.pathMu.RUnlock();return os.ErrNotExist}
+		if current.Revision!=w.baseRevision{w.pathMu.RUnlock();return errConcurrentWriteConflict}
+		if w.stagePersisted&&(current.Writer==nil||current.Writer.ID!=w.id){w.pathMu.RUnlock();return errWriterStageLeaseLost}
+		parentID,name=current.ParentID,current.Name
+	}
+	parent,ok,err:=w.fs.getFrom(w.db,w.fs.docID(parentID))
+	if err!=nil{w.pathMu.RUnlock();return err}
+	if !ok{w.pathMu.RUnlock();return os.ErrNotExist}
+	if w.newFile{
+		if parent.Children[name]!=""{w.pathMu.RUnlock();return os.ErrExist}
+		if w.stagePersisted{reservation,found:=parent.Reservations[name];if !found||reservation.ID!=w.id{w.pathMu.RUnlock();return errWriterStageLeaseLost}}
+	}
+	w.pathMu.RUnlock()
+	// This only writes content-addressed blobs; no namespace document is
+	// visible until publishInTransaction commits the references.
+	return w.flushDirtyChunksWithDB(w.db)
+}
+
 func(w *Writer) publishInTransaction(db *native.Database)error{
 	w.pathMu.RLock();defer w.pathMu.RUnlock()
 	parentID,name:=w.parentID,w.name
@@ -916,7 +965,6 @@ func(w *Writer) publishInTransaction(db *native.Database)error{
 		if parent.Children[targetName]!=""{return os.ErrExist}
 		if w.stagePersisted{reservation,found:=parent.Reservations[name];if !found||reservation.ID!=w.id{return errWriterStageLeaseLost}}
 	}
-	if err:=w.flushDirtyChunksWithDB(db);err!=nil{return err}
 	now:=time.Now().UnixNano();revision:=uint64(1);if current!=nil{revision=current.Revision+1}
 	n:=&node{Type:"fsnode",Account:w.fs.account,ID:w.nodeID,ParentID:targetParentID,Name:targetName,Mode:w.mode,UID:w.uid,GID:w.gid,Size:w.size,ModTime:now,AccessTime:now,ChangeTime:now,Revision:revision,Chunks:w.chunks,Extents:w.extents}
 	if current!=nil{n.Directory=false;if w.modTime.IsZero(){n.ModTime=current.ModTime};if w.accessTime.IsZero(){n.AccessTime=current.AccessTime}}
