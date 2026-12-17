@@ -69,9 +69,11 @@ compactfs has a different model:
 
 Consequently, a naive method-by-method adapter would falsely claim semantics compactfs does not provide. A correct adapter for the existing contract may require a private temporary inode plus atomic namespace rename, and additional coordination for reader snapshots and exclusive create. That would reintroduce file-level staging in the adapter. It must not be smuggled in as an incidental implementation detail.
 
-**Decision required before implementation:** keep the existing publication-oriented contract and explicitly implement/test its semantics over compactfs, or revise the storage contract to represent ordinary SFTP/POSIX open-file semantics (shared inode, random writes, fsync, close) and adapt Couchbase accordingly. The spike must not silently weaken the contract or disguise a temporary-file protocol as direct storage.
+**Spike implementation decision:** retain the current contract unchanged for this evaluation and test the smallest compatibility layer: one private, uniquely named temporary inode per writer; direct random-offset writes through a shared compactfs `DataFile`; local durable sync at `Writer.Sync`; then a single namespace rename at successful `Writer.Close`. Use compactfs' atomic `RenameEntryFlags(..., meta.RenameNoReplace)` for exclusive publication. No persistent reservation records, leases, provenance records or commit coordinator are to be added.
 
-This is a V-SFTP abstraction issue, not a defect attributed to compactfs.
+This is deliberately an adapter-level temporary-file protocol, not a claim that compactfs itself provides whole-file publication. It is acceptable only if the tests prove that the temporary inode remains invisible at the destination until close, that rename preserves existing open-handle behaviour, and that failed close/abort leaves the old destination intact. A startup reaper may remove abandoned adapter temp entries; it must be bounded, account-scoped and safe against active writers. If these guarantees cannot be met with the native core API, stop and report the exact incompatibility rather than weakening the contract.
+
+This is a V-SFTP abstraction/adapter question, not a defect attributed to compactfs.
 
 ## 4. Account isolation
 
@@ -138,3 +140,30 @@ No adoption recommendation until all of the following have evidence:
 compactfs is a credible candidate for the storage-engine spike. The direct core API and explicit local raw-writeback recovery are relevant to V-SFTP. However, the existing V-SFTP writer/reader contracts encode stronger whole-file publication and snapshot guarantees than compactfs's direct file API supplies. This semantic mismatch is the first gate; performance benchmarking an adapter that silently violates it would produce invalid evidence.
 
 No dependency has been added and no production storage path has changed in this phase.
+
+
+## 9. Pinned-release API audit (v1.0.3)
+
+The earlier API inventory is now checked against the actual tagged source:
+
+- `core.New(Config, ...option.Option)` requires both a `chunk.Store` and either `meta.Options` or an injected `meta.Namespace`.
+- `core.Access` is the intended protocol-neutral namespace interface. It exposes inode-based lookup/create/unlink/rename, directory paging, `OpenData`/`CreateData`, metadata updates and sync operations.
+- `core.DataFile` is the correct shared open-inode abstraction. It exposes `ReadAt`, `WriteAt`, `Truncate`, `Sync(ctx, backend)`, `Close` and `CloseLocal`. The `FileSystem.OpenFile` / `CreateFile` helpers are concrete convenience methods, not methods on `Access`.
+- `meta.RenameNoReplace` is an explicit native atomic no-replace flag. This is the primitive required for exclusive publication; a preflight Stat followed by ordinary rename is not equivalent.
+- `meta.Options{Path, Engine, SyncPolicy, SyncInterval}` selects bbolt explicitly. `meta.SyncPolicy` must be set deliberately; bbolt's `SyncAlways` path performs database sync at the requested boundary, whereas interval mode coalesces fsyncs. The implementation must use the exact pinned constant after confirming its declaration and test the actual boundary.
+- `backend.NewLocal(root)` constructs the local immutable-object backend.
+- `core.FileSystem.Close` persists local writes and stops workers. With raw writeback configured, the embedding application must call filesystem `Sync` first when it requires backend uploads to drain.
+
+The pinned module's `go.mod` has a broad direct dependency set, including AWS SDK/S3, Pebble, WebSocket and FPGA/compression packages even though this spike selects local storage and bbolt. Go's lazy package loading means not every dependency is necessarily compiled into the binary, but module download, vulnerability and supply-chain exposure still need measuring. Dependency footprint is now an explicit gate, not an assumed advantage over Couchbase.
+
+The exact raw-writeback configuration is not yet locked. In particular, `Config.Staging` accepts an already opened `writer.Store`; the embedding application must open it with an account/metadata-owner identity, call `Recover` using the namespace's dirty raw references before serving requests, and close it only after the core has stopped. Do not claim recovery is wired until this lifecycle is implemented and exercised.
+
+## 10. Work completed in this pass
+
+- Corrected the integration design to use the tagged `core.Access` / `core.DataFile` API rather than treating concrete convenience methods as the abstract interface.
+- Confirmed native no-replace rename exists and can underpin `WriteOptions.Exclusive` without a reservation database.
+- Confirmed explicit bbolt selection and a strong sync policy are available.
+- Identified broad module dependency metadata as a qualification item.
+- Selected the minimal temporary-inode compatibility experiment; the V-SFTP storage contract remains unchanged.
+
+**Implementation status:** source adapter, dependency pin, recovery lifecycle and benchmark harness are not yet committed. No production storage path has changed; Couchbase remains intact.
