@@ -91,3 +91,4 @@ Rerun after replacing step timeout metadata with explicit shell timeout; verify 
 2026-12-17 benchmark workflow restored from known-good baseline and bounded directory run
 artifact-fix-2026-12-17
 directory-list-timing-2026-12-17
+Focused same-runner SFTP throughput workflow validation after workflow separation: execute V-SFTP and OpenSSH identical client workload on the same Ubuntu runner; capture raw output and process resource usage: 2026-12-17.
