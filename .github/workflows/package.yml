@@ -64,7 +64,8 @@ jobs:
             test -n "$package"
             apt-get install -y "$package"
             /usr/bin/v-sftp version
-            /usr/bin/v-sftp-migrate-accounts --help >/tmp/v-sftp-migrate-help.txt 2>&1
+            LEGACY_DB_DSN="postgres://migration:topsecret@127.0.0.1/db" /usr/bin/v-sftp-migrate-accounts --help >/tmp/v-sftp-migrate-help.txt 2>&1
+            ! grep -q "topsecret" /tmp/v-sftp-migrate-help.txt
             grep -q "source-type" /tmp/v-sftp-migrate-help.txt
             ldd /usr/bin/v-sftp-migrate-accounts | grep -q "libcblite"
             ldd /usr/bin/v-sftp | tee /tmp/v-sftp-ldd.txt
