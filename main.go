@@ -30,8 +30,6 @@ import (
 	"codelabs.co.zm/v-sftp/internal/admincontrol"
 	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 
-	_ "github.com/lib/pq"
-	_ "modernc.org/sqlite"
 )
 
 func startCPUProfile(path string) (func(), error) {
@@ -119,11 +117,11 @@ func main() {
 		return
 	}
 	if len(os.Args) == 4 && os.Args[1] == "mount-couchbase-fuse" {
-		store := NewUserStore(getEnvOrDefault("DB_DSN", "./data/sftp.db"))
-		defer store.db.Close()
 		engine, err := couchbasestorage.Open(getEnvOrDefault("STORAGE_DB_DIR", "./data/storage"), getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 		if err != nil { log.Fatalf("Couchbase Lite open failed: %v", err) }
 		defer engine.Close()
+		store := NewUserStore(engine, nil)
+		if store == nil { log.Fatal("Couchbase Lite account store is unavailable") }
 		if err := runCouchbaseFuse(store, engine, os.Args[2], os.Args[3]); err != nil { log.Fatalf("FUSE mount failed: %v", err) }
 		return
 	}
@@ -132,7 +130,6 @@ func main() {
 		panic(err)
 	}
 	var (
-		dsn         = getEnvOrDefault("DB_DSN", "./data/sftp.db")
 		listenAddr  = getEnvOrDefault("LISTEN_ADDR", "0.0.0.0:2022")
 		hostKeyPath = getEnvOrDefault("HOST_KEY_PATH", "./data/host_key")
 	)
@@ -143,17 +140,13 @@ func main() {
 	// Ensure base users root exists (where user root dirs will be created)
 
 	logger.Infof("Starting SFTP server on %s", listenAddr)
-	store := NewUserStore(dsn)
-	if store == nil {
-		logger.Fatal("Failed to connect to the user store.")
-	}
-	defer store.db.Close()
-
 	var storageEngine *couchbasestorage.Engine
 	storageDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
 	storageEngine, err = couchbasestorage.Open(storageDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 	if err != nil { logger.Fatalf("Failed to open Couchbase Lite storage engine: %v", err) }
 	defer storageEngine.Close()
+	store := NewUserStore(storageEngine, logger)
+	if store == nil { logger.Fatal("Failed to initialise Couchbase Lite account store.") }
 
 	hostSigner, err := loadOrCreateHostKey(hostKeyPath)
 	if err != nil {
