@@ -76,7 +76,7 @@ func startIsolatedSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 		if openErr != nil { b.Errorf("open server resource report: %v", openErr); return }
 		userSeconds := float64(usage.Utime.Sec) + float64(usage.Utime.Usec)/1e6
 		systemSeconds := float64(usage.Stime.Sec) + float64(usage.Stime.Usec)/1e6
-		_, writeErr := fmt.Fprintf(file, "pid=%d maxrss_kb=%d user_sec=%.3f system_sec=%.3f inblock=%d oublock=%d\\n", cmd.Process.Pid, usage.Maxrss, userSeconds, systemSeconds, usage.Inblock, usage.Oublock)
+		_, writeErr := fmt.Fprintf(file, "pid=%d maxrss_kb=%d user_sec=%.3f system_sec=%.3f inblock=%d oublock=%d\n", cmd.Process.Pid, usage.Maxrss, userSeconds, systemSeconds, usage.Inblock, usage.Oublock)
 		closeErr := file.Close()
 		if writeErr != nil { b.Errorf("write server resource report: %v", writeErr) }
 		if closeErr != nil { b.Errorf("close server resource report: %v", closeErr) }
@@ -88,14 +88,14 @@ func startIsolatedSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 		select {
 		case waitErr := <-waitDone:
 			recordUsage()
-			b.Fatalf("isolated v-sftp benchmark server exited before readiness: %v\\nstdout: %s\\nstderr: %s", waitErr, childStdout.String(), childStderr.String())
+			b.Fatalf("isolated v-sftp benchmark server exited before readiness: %v\nstdout: %s\nstderr: %s", waitErr, childStdout.String(), childStderr.String())
 		default:
 		}
 		if time.Now().After(deadline) {
 			_ = cmd.Process.Kill()
 			waitErr := <-waitDone
 			recordUsage()
-			b.Fatalf("isolated v-sftp benchmark server did not become ready: %v\\nstdout: %s\\nstderr: %s", waitErr, childStdout.String(), childStderr.String())
+			b.Fatalf("isolated v-sftp benchmark server did not become ready: %v\nstdout: %s\nstderr: %s", waitErr, childStdout.String(), childStderr.String())
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -116,12 +116,12 @@ func startIsolatedSFTPBenchmarkServer(b *testing.B) *sftpBenchmarkServer {
 			select {
 			case waitErr := <-waitDone:
 				recordUsage()
-				if waitErr != nil { b.Errorf("isolated v-sftp benchmark server exited: %v\\nstdout: %s\\nstderr: %s", waitErr, childStdout.String(), childStderr.String()) }
+				if waitErr != nil { b.Errorf("isolated v-sftp benchmark server exited: %v\nstdout: %s\nstderr: %s", waitErr, childStdout.String(), childStderr.String()) }
 			case <-time.After(10 * time.Second):
 				_ = cmd.Process.Kill()
 				waitErr := <-waitDone
 				recordUsage()
-				b.Errorf("isolated v-sftp benchmark server failed to stop cleanly: %v\\nstdout: %s\\nstderr: %s", waitErr, childStdout.String(), childStderr.String())
+				b.Errorf("isolated v-sftp benchmark server failed to stop cleanly: %v\nstdout: %s\nstderr: %s", waitErr, childStdout.String(), childStderr.String())
 			}
 		})
 	}

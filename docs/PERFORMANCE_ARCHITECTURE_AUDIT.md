@@ -183,3 +183,53 @@ The pinned `github.com/pkg/sftp v1.13.9` provides the experimental `WithRSAlloca
 Production continues to open Couchbase Lite with `fullSync=true`. A benchmark-only constructor now permits the disposable SFTP benchmark database to run with Full Sync disabled. This is strictly an experiment to quantify transaction durability cost; it is not a production configuration and does not weaken the application's durability contract. The benchmark batch compares metadata, random-write, append and concurrent-upload workloads with Full Sync enabled and disabled.
 
 The next decision is evidence-led: if disabling Full Sync materially improves these workloads, define a crash-consistent durability design before changing production policy. If it does not, focus on metadata document access, transaction batching and lock contention instead.
+
+
+## 12. Packet allocator and durability experiment results
+
+Run [49989476586](https://github.com/zharia/v-sftp/actions/runs/49989476586) completed successfully with the packet allocator enabled and process-level resource accounting.
+
+### 12.1 Allocator impact
+
+The isolated upload server profile across three 16 MiB transfers changed as follows:
+
+- `pkg/sftp.recvPacket`: approximately 61.4 MB before allocator reuse, approximately 0.6 MB afterwards.
+- SSH transport `readPacket` remains approximately 61.5 MB; this is in `golang.org/x/crypto/ssh`, not Couchbase Lite.
+- Storage chunk-buffer allocations remain approximately 16.6 MB across the three profiled transfers.
+- Download response allocation moved from `sshFxpReadPacket.getDataSlice` to the allocator's page pool. The previous 66.8 MB hotspot is no longer present; the allocator accounts for approximately 28.6 MB across the three profiled downloads.
+
+This is a meaningful allocation reduction in the SFTP protocol layer. It does not eliminate the separate SSH transport allocations or the adapter's chunk-buffer allocations. Server child processes in the full batch showed peak RSS in the tens of megabytes; the allocator did not produce runaway memory retention in these tests.
+
+### 12.2 Full Sync cost
+
+The benchmark-only Full Sync comparison measured:
+
+| Workload | Full Sync on | Full Sync off | Improvement |
+|---|---:|---:|---:|
+| Metadata lifecycle | 1.60–1.66 ms | 1.18–1.22 ms | about 26% |
+| Random-offset write | 1.03–1.06 ms | 0.84–0.88 ms | about 18% |
+| Append | 0.75–0.79 ms | 0.54–0.59 ms | about 25% |
+| Concurrent upload | 40.7–45.6 MB/s | 42.0–47.9 MB/s | marginal |
+
+Full Sync is a contributor to small metadata/write latency, but not the dominant cause of the concurrent-upload deficit. Production therefore remains on `fullSync=true`; the measured gain does not justify weakening crash durability.
+
+### 12.3 Remaining paired performance gap
+
+With the allocator and read-buffer clearing changes:
+
+| Workload | v-sftp | OpenSSH |
+|---|---:|---:|
+| 16 MiB upload | 216–233 MB/s | 277–357 MB/s |
+| 16 MiB download | 867–969 MB/s | 935–1,155 MB/s |
+| Metadata lifecycle | 1.60–1.66 ms | 0.32–0.34 ms |
+| Random-offset write | 1.03–1.06 ms | 0.15–0.16 ms |
+| Append | 0.75–0.79 ms | 0.15 ms |
+| Concurrent upload | 40.7–45.6 MB/s | 171–281 MB/s |
+
+Client allocations remain comparable with OpenSSH. The outstanding issue is server-side serialization and CBL transaction/blob-write cost, not client heap churn.
+
+### 12.4 Lock scope correction
+
+The writer commit coordinator uses a dedicated CBLDatabase connection and `dbWriteMu` to serialize transactions across database handles. Holding the engine's primary-handle mutex throughout the entire commit unnecessarily blocked independent reads and admission of other writers. The commit path now holds the engine state mutex only long enough to update its batch statistic, then uses `dbWriteMu` for the transaction. A concurrency regression test exercises stable reads while batched writes commit.
+
+The primary CBLDatabase handle remains serialized: LiteCore's underlying database objects are not safe for concurrent calls on the same instance. Further concurrency should use independent CBLDatabase connections, not an unsafe RWMutex around one handle.

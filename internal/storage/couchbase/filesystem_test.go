@@ -1070,3 +1070,61 @@ func mustResolveID(t *testing.T, fs *Filesystem, name string) string {
 	if err != nil { t.Fatal(err) }
 	return n.ID
 }
+
+
+func TestConcurrentReadsDuringBatchedWriterCommits(t *testing.T) {
+	engine, err := Open(t.TempDir(), "concurrent-read-commit-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(404)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	seed, err := fs.BeginWrite(ctx, "stable.bin", storage.WriteOptions{Mode:0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := seed.WriteAt([]byte("stable"), 0); err != nil { t.Fatal(err) }
+	if err := seed.Close(); err != nil { t.Fatal(err) }
+
+	var wg sync.WaitGroup
+	var errMu sync.Mutex
+	var firstErr error
+	report := func(err error) {
+		if err == nil { return }
+		errMu.Lock()
+		if firstErr == nil { firstErr = err }
+		errMu.Unlock()
+	}
+	for readerID := 0; readerID < 4; readerID++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for iteration := 0; iteration < 80; iteration++ {
+				if _, err := fs.Stat(ctx, "stable.bin"); err != nil { report(err); return }
+				reader, err := fs.Read(ctx, "stable.bin")
+				if err != nil { report(err); return }
+				data := make([]byte, len("stable"))
+				n, readErr := reader.ReadAt(data, 0)
+				closeErr := reader.Close()
+				if readErr != nil || closeErr != nil || n != len(data) || string(data) != "stable" {
+					report(fmt.Errorf("concurrent stable read: n=%d read=%v close=%v data=%q", n, readErr, closeErr, data))
+					return
+				}
+			}
+		}()
+	}
+	for index := 0; index < 24; index++ {
+		name := fmt.Sprintf("batch-%02d.bin", index)
+		writer, err := fs.BeginWrite(ctx, name, storage.WriteOptions{Mode:0600})
+		if err != nil { t.Fatal(err) }
+		payload := bytes.Repeat([]byte{byte(index)}, 64*1024)
+		if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) {
+			_ = writer.Abort()
+			t.Fatalf("write %s: n=%d err=%v", name, n, err)
+		}
+		if err := writer.Close(); err != nil { t.Fatalf("commit %s: %v", name, err) }
+	}
+	wg.Wait()
+	errMu.Lock()
+	defer errMu.Unlock()
+	if firstErr != nil { t.Fatal(firstErr) }
+}

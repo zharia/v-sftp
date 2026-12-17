@@ -301,8 +301,12 @@ func(e *Engine) runWriterCommitter(){
 }
 
 func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
-	e.mu.Lock();defer e.mu.Unlock()
+	// commitDB is a separate CBLDatabase instance. dbWriteMu serializes
+	// transactions across handles; holding e.mu for the entire commit would
+	// unnecessarily block primary-handle reads and new writer admission.
+	e.mu.Lock()
 	if len(batch)>e.maxCommitBatchSize{e.maxCommitBatchSize=len(batch)}
+	e.mu.Unlock()
 	e.dbWriteMu.Lock();defer e.dbWriteMu.Unlock()
 	if err:=e.commitDB.Begin();err!=nil{for _,request:=range batch{request.result<-err};return}
 	finished:=false
