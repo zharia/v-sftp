@@ -54,6 +54,8 @@ func (f *Filesystem) DurabilityPolicy() string {
 	return "bbolt SyncAlways; Writer.Sync persists to recoverable local raw writeback; Writer.Close atomically renames after local sync; Engine.SyncBackend drains immutable objects"
 }
 
+func (f *Filesystem) Close() error { return f.engine.Close() }
+
 func (f *Filesystem) EnsureRoot(ctx context.Context) error {
 	entry, err := f.access.GetAttr(ctx, RootInode)
 	if err != nil {
@@ -310,7 +312,10 @@ func (f *Filesystem) lookupTempDirectory(ctx context.Context, create bool) (meta
 		}
 		return entry, nil
 	}
-	if !errors.Is(err, meta.ErrNotFound) || !create {
+	if errors.Is(err, meta.ErrNotFound) && !create {
+		return meta.Entry{}, meta.ErrNotFound
+	}
+	if !errors.Is(err, meta.ErrNotFound) {
 		return meta.Entry{}, mapCompactError(err)
 	}
 	entry, err = f.access.Create(ctx, RootInode, privateTempDirectory, meta.KindDirectory, 0o700, 0, 0)
