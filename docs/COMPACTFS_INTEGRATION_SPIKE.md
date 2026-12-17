@@ -139,7 +139,7 @@ No adoption recommendation until all of the following have evidence:
 
 compactfs is a credible candidate for the storage-engine spike. The direct core API and explicit local raw-writeback recovery are relevant to V-SFTP. However, the existing V-SFTP writer/reader contracts encode stronger whole-file publication and snapshot guarantees than compactfs's direct file API supplies. This semantic mismatch is the first gate; performance benchmarking an adapter that silently violates it would produce invalid evidence.
 
-No dependency has been added and no production storage path has changed in this phase.
+At the time this initial evaluation section was written, no dependency had been added. The later source milestone below pins v1.0.3 for an isolated engine experiment; no production storage path has changed.
 
 
 ## 9. Pinned-release API audit (v1.0.3)
@@ -166,7 +166,7 @@ The exact raw-writeback configuration is not yet locked. In particular, `Config.
 - Identified broad module dependency metadata as a qualification item.
 - Selected the minimal temporary-inode compatibility experiment; the V-SFTP storage contract remains unchanged.
 
-**Implementation status:** source adapter, dependency pin, recovery lifecycle and benchmark harness are not yet committed. No production storage path has changed; Couchbase remains intact.
+**Initial evaluation status (superseded by the source milestone below):** adapter, dependency pin, recovery lifecycle and benchmark harness had not yet been committed. Couchbase remains intact.
 
 ## 11. Engine assembly and remaining implementation work
 
@@ -181,7 +181,7 @@ The tagged README confirms that the embedding application assembles the chunk st
 
 The exact raw codec symbol and metadata sync-policy constant must be imported from the tagged package source, not guessed from documentation. The implementation must not use a moving upstream revision.
 
-The adapter is not yet implemented. The next source milestone is a standalone account-scoped engine lifecycle plus a narrow temporary-inode Writer/Reader adapter, accompanied by focused tests for visibility, no-replace races, rename/unlink handle lifetime, abort, restart recovery and sync boundaries. Only after those tests pass should the dependency be added to the application module and end-to-end SFTP wiring be considered.
+The standalone account-scoped engine lifecycle is now implemented. The next source milestone is the narrow temporary-inode Writer/Reader adapter, accompanied by focused tests for visibility, no-replace races, rename/unlink handle lifetime, abort, restart recovery and sync boundaries. End-to-end SFTP wiring remains gated on those tests.
 
 This ordering deliberately avoids contaminating the existing Couchbase runtime while the semantic adapter is still unproven.
 
@@ -198,7 +198,7 @@ The first implementation slice is now present in `internal/storage/compactfs`:
 - `SyncBackend` is an explicit stronger operation. Normal local durability is per-open-file `DataFile.Sync(ctx, false)`; `core.Access.Sync(ctx)` drains staged data to the local immutable-object backend.
 - Shutdown closes the core before releasing the raw-cache process lock. Core shutdown flushes mutable state to recoverable local writeback; it does not silently claim that all objects have been drained to the backend.
 
-An initial integration test exercises account-root isolation and a local-sync / close / reopen recovery cycle. This is a process-restart test, not an OS-crash or power-loss test.
+Integration tests exercise account-root isolation, local-sync / close / reopen recovery, atomic replacement preserving an existing open reader, and no-replace rename preserving both source and destination on conflict. These are process-level tests, not OS-crash or power-loss tests.
 
 **Still not implemented:** the storage.Filesystem adapter, temporary-inode Writer/Reader, abandoned-temp cleanup, atomic replacement/handle-lifetime tests, SFTP wiring and comparative benchmarks. The Couchbase implementation remains the only production backend. The CompactFS package is not yet selectable by account configuration.
 
@@ -207,3 +207,14 @@ An initial integration test exercises account-root isolation and a local-sync / 
 The v1.0.3 module brings a substantial dependency graph, including AWS SDK v2/S3, Pebble, WebSocket, Reed-Solomon, FPGA codec support and a forked go-fuse replacement in its own module. V-SFTP imports only the local core, bbolt, raw codec and writeback packages in this milestone; however, Go module graph selection still sees the upstream requirements. CI must therefore check for unintended version upgrades, build breakage and vulnerability/licence issues before this pin is accepted.
 
 The source dependency is pinned to the tagged `v1.0.3`; no untagged upstream code is used.
+
+
+## 14. CI and module-graph result
+
+The first complete Core CI run after the engine milestone passed after applying `go mod tidy` in the runner: short unit tests, Couchbase storage race tests, `go vet`, all-package build and the SFTP benchmark-harness compile all completed successfully. The same run demonstrated that the original hand-merged `go.sum` was not sufficient: the CompactFS module's own archive and go.mod hashes had to be added, and the module graph had to be tidied.
+
+The tidy result expands V-SFTP's `go.mod` from 44 to approximately 111 lines. In particular, Minimal Version Selection raises `github.com/hanwen/go-fuse/v2` from v2.8.0 to v2.12.1 and `golang.org/x/sys` to v0.46.0. It also introduces a sizeable indirect graph, including AWS SDK v2/S3, Pebble, FPGA codec, WebSocket, Reed-Solomon and related dependencies. The source imports only the local core-facing packages, but their package-level imports still bring much of this graph into the build.
+
+The repository now commits the tidy module graph and verified v1.0.3 checksums. Core CI has been changed to run `go mod tidy -diff`, so future module drift is detected rather than silently repaired in the runner. This dependency expansion is an explicit cost of the candidate and must be included in the final adoption decision.
+
+**Current implementation boundary:** `internal/storage/compactfs.Engine` is an isolated engine bootstrap and lifecycle, not yet an implementation of `storage.Filesystem`. It is not wired into account selection, authentication or SFTP sessions. Couchbase remains the sole active backend.
