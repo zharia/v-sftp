@@ -320,4 +320,4 @@ The 4 ms experiment has been reverted to the previous 1 ms collection window. No
 - record per-commit queue wait, batch collection time, transaction duration and batch cardinality as histograms, not only aggregate counters;
 - avoid treating the four-handle pool as write parallelism while a single application mutex serializes every database transaction.
 
-The reverted baseline is being revalidated in [the follow-up benchmark run](https://github.com/zharia/v-sftp/actions/runs/49991927754) only as historical evidence; the new run after the revert will confirm the current branch state.
+The 4 ms experiment is historical evidence. A separate full benchmark of the reverted 1 ms baseline is running in [run 49992473799](https://github.com/zharia/v-sftp/actions/runs/49992473799).
