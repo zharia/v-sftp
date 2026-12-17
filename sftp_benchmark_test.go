@@ -1,26 +1,19 @@
-//go:build sftpbench
+//go:build sftpbench && linux && cgo
 
 package main
 
 import (
-	"bytes"
-	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	"github.com/pkg/sftp"
-	"go.uber.org/zap"
 	"golang.org/x/crypto/ssh"
+
 )
 
 // These benchmarks exercise a real loopback TCP connection, SSH transport,
