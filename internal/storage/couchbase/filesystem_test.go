@@ -1379,3 +1379,26 @@ func TestResolveRejectsCrossAccountNodeDocumentReference(t *testing.T) {
 		t.Fatal("cross-account directory entry resolved successfully")
 	}
 }
+
+
+func TestFilesystemListUsesJoinedNodeSnapshots(t *testing.T) {
+	engine, err := Open(t.TempDir(), "list-joined-nodes-test")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(73)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	for _, name := range []string{"alpha.txt", "beta.txt", "gamma.txt"} {
+		writer, err := fs.BeginWrite(ctx, name, storage.WriteOptions{Mode:0640})
+		if err != nil { t.Fatal(err) }
+		if _, err := writer.WriteAt([]byte(name), 0); err != nil { t.Fatal(err) }
+		if err := writer.Close(); err != nil { t.Fatal(err) }
+	}
+	entries, err := fs.List(ctx, "")
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 3 { t.Fatalf("listed %d entries, want 3: %#v", len(entries), entries) }
+	for i, want := range []string{"alpha.txt", "beta.txt", "gamma.txt"} {
+		if entries[i].Name != want { t.Fatalf("entry[%d]=%q want %q", i, entries[i].Name, want) }
+		if entries[i].Metadata.Size != int64(len(want)) { t.Fatalf("entry %q size=%d want %d", want, entries[i].Metadata.Size, len(want)) }
+	}
+}
