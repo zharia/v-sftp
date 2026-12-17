@@ -62,6 +62,34 @@ func BenchmarkCompactFSAdapterWrite(b *testing.B) {
 	}
 }
 
+func benchmarkWriteBackendSync(b *testing.B, fs *Filesystem, name string, payload []byte) {
+	b.Helper()
+	benchmarkWrite(b, fs, name, payload)
+	// Drain staged chunks through the immutable-object backend before the
+	// benchmark iteration is acknowledged. This is the stronger CompactFS
+	// boundary, beyond local recoverable raw writeback.
+	if err := fs.engine.SyncBackend(context.Background()); err != nil {
+		b.Fatal(err)
+	}
+}
+
+func BenchmarkCompactFSAdapterWriteBackendSync(b *testing.B) {
+	for _, size := range []struct{name string; n int}{{"4KiB",4<<10},{"1MiB",1<<20}} {
+		b.Run(size.name, func(b *testing.B) {
+			fs := newAdapterBenchmark(b)
+			if err := fs.Mkdir(context.Background(), "bench", 0o755); err != nil { b.Fatal(err) }
+			payload := make([]byte, size.n)
+			for i := range payload { payload[i] = byte((i*31+17)%251) }
+			b.SetBytes(int64(len(payload)))
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				benchmarkWriteBackendSync(b, fs, "bench/payload.bin", payload)
+			}
+		})
+	}
+}
+
 func BenchmarkCompactFSAdapterRead(b *testing.B) {
 	for _, size := range []struct{name string; n int}{{"4KiB",4<<10},{"64KiB",64<<10},{"1MiB",1<<20},{"16MiB",16<<20}} {
 		b.Run(size.name, func(b *testing.B) {
