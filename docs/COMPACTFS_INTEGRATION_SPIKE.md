@@ -484,6 +484,7 @@ The monolithic workflow has been replaced by three focused workflows:
 
 - **SFTP throughput** (`.github/workflows/sftp-throughput.yml`): two independent jobs run V-SFTP and the OpenSSH file-backed baseline in parallel. This workflow is triggered by the existing benchmark trigger file or manually. It reports end-to-end SFTP performance only.
 - **Storage backend benchmarks** (`.github/workflows/storage-benchmarks.yml`): independent Couchbase Lite, CompactFS adapter, and CompactFS directory-list jobs. It is manually dispatched, so storage qualification does not run on every ordinary source commit.
+- **SFTP durability diagnostics** (`.github/workflows/durability-diagnostics.yml`): Full Sync isolation and no-Full-Sync diagnostic comparisons are opt-in and run independently of the throughput baseline.
 - **SFTP profiling diagnostics** (`.github/workflows/profiling.yml`): CPU/allocation profiles and concurrent-upload profiling are opt-in via manual dispatch. Profiling overhead is no longer imposed on routine throughput measurements.
 
 Each job has its own timeout and artifact. The SFTP comparison jobs can execute concurrently; storage and profiling suites are isolated from one another. The profiling workflow remains available when a benchmark regression warrants deeper investigation.
