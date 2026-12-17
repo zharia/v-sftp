@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"sync/atomic"
+	"time"
 	"testing"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
@@ -109,6 +111,7 @@ func BenchmarkCompactFSAdapterConcurrentUpload(b *testing.B) {
 func BenchmarkCompactFSAdapterDirectoryList(b *testing.B) {
 	for _, count := range []int{256, 5000} {
 		b.Run(fmt.Sprintf("entries-%d", count), func(b *testing.B) {
+			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=engine-open\\n", count)
 			fs := newAdapterBenchmark(b)
 			if err := fs.Mkdir(context.Background(), "listing", 0o755); err != nil {
 				b.Fatal(err)
@@ -116,22 +119,40 @@ func BenchmarkCompactFSAdapterDirectoryList(b *testing.B) {
 			// Populate outside the timed region. Empty files exercise namespace
 			// entries without conflating listing latency with payload durability.
 			b.StopTimer()
+			setupCtx, setupCancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer setupCancel()
 			for i := 0; i < count; i++ {
 				name := fmt.Sprintf("listing/entry-%06d", i)
-				writer, err := fs.BeginWrite(context.Background(), name, storage.WriteOptions{Mode: 0o644})
+				writer, err := fs.BeginWrite(setupCtx, name, storage.WriteOptions{Mode: 0o644})
 				if err != nil {
-					b.Fatalf("create listing entry %d: %v", i, err)
+					b.Fatalf("create listing entry %d/%d: %v", i, count, err)
 				}
 				if err := writer.Close(); err != nil {
-					b.Fatalf("publish listing entry %d: %v", i, err)
+					b.Fatalf("publish listing entry %d/%d: %v", i, count, err)
+				}
+				if (i+1)%32 == 0 || i+1 == count {
+					fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=populate progress=%d/%d\\n", count, i+1, count)
 				}
 			}
+			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=preflight-list\\n", count)
+			listCtx, listCancel := context.WithTimeout(context.Background(), 30*time.Second)
+			entries, err := fs.List(listCtx, "listing")
+			listCancel()
+			if err != nil {
+				b.Fatalf("preflight list %d entries: %v", count, err)
+			}
+			if len(entries) != count {
+				b.Fatalf("preflight directory returned %d entries, want %d", len(entries), count)
+			}
+			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=preflight-complete\\n", count)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				entries, err := fs.List(context.Background(), "listing")
+				listCtx, listCancel := context.WithTimeout(context.Background(), 30*time.Second)
+				entries, err := fs.List(listCtx, "listing")
+				listCancel()
 				if err != nil {
-					b.Fatal(err)
+					b.Fatalf("timed list iteration %d: %v", i, err)
 				}
 				if len(entries) != count {
 					b.Fatalf("directory returned %d entries, want %d", len(entries), count)
