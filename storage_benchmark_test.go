@@ -149,17 +149,34 @@ func BenchmarkStorageDirectoryQueryVariants(b *testing.B) {
 		if err := db.PutJSON("entry-"+nodeID, entry); err != nil { b.Fatal(err) }
 		if err := db.PutJSON(nodeID, node); err != nil { b.Fatal(err) }
 	}
-	for _, variant := range []struct{name string; run func() ([]cblnative.DirectoryNodeEntry,error)}{
-		{"native-projection", func() ([]cblnative.DirectoryNodeEntry,error) { return db.ListChildrenWithNodes("bench","root") }},
-		{"sqlpp-join", func() ([]cblnative.DirectoryNodeEntry,error) { return db.ListChildrenJoin("bench","root") }},
-	} {
-		b.Run(variant.name, func(b *testing.B) {
-			b.ReportAllocs()
-			for i:=0;i<b.N;i++ {
-				entries, err := variant.run()
-				if err != nil { b.Fatal(err) }
-				if len(entries)!=count { b.Fatalf("got %d entries, want %d",len(entries),count) }
-			}
-		})
+	b.Run("native-projection", func(b *testing.B) {
+		b.ReportAllocs()
+		for i:=0;i<b.N;i++ {
+			entries, err := db.ListChildrenWithNodes("bench","root")
+			if err != nil { b.Fatal(err) }
+			if len(entries)!=count { b.Fatalf("got %d entries, want %d",len(entries),count) }
+		}
+	})
+}
+
+
+// BenchmarkStorageDirectoryListCached measures the warm SFTP filesystem
+// directory-list path after the first Couchbase Lite query has populated the
+// process-local listing cache.
+func BenchmarkStorageDirectoryListCached(b *testing.B) {
+	s := newStorageBenchmark(b)
+	ctx := context.Background()
+	if err := s.fs.Mkdir(ctx, "cached-dir", 0755); err != nil { b.Fatal(err) }
+	for i := 0; i < 256; i++ {
+		name := fmt.Sprintf("cached-dir/file-%03d", i)
+		if err := s.write(name, []byte("payload")); err != nil { b.Fatal(err) }
+	}
+	if _, err := s.fs.List(ctx, "cached-dir"); err != nil { b.Fatal(err) }
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		entries, err := s.fs.List(ctx, "cached-dir")
+		if err != nil { b.Fatal(err) }
+		if len(entries) != 256 { b.Fatalf("got %d entries, want 256", len(entries)) }
 	}
 }
