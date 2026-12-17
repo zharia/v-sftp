@@ -126,26 +126,6 @@ func (db *Database) ListChildrenWithNodes(account, parentID string) ([]Directory
 	return entries, nil
 }
 
-func (db *Database) ListChildrenJoin(account, parentID string) ([]DirectoryNodeEntry, error) {
-	caccount := C.CString(account)
-	cparent := C.CString(parentID)
-	defer C.free(unsafe.Pointer(caccount))
-	defer C.free(unsafe.Pointer(cparent))
-	var output *C.char
-	var outputLen C.size_t
-	var message [1024]C.char
-	if C.vs_cbl_list_children_join(db.handle, caccount, cparent, &output, &outputLen, &message[0], C.size_t(len(message))) != 0 {
-		return nil, nativeError(&message)
-	}
-	defer C.vs_cbl_free(unsafe.Pointer(output))
-	body := C.GoBytes(unsafe.Pointer(output), C.int(outputLen))
-	var entries []DirectoryNodeEntry
-	if err := json.Unmarshal(body, &entries); err != nil {
-		return nil, fmt.Errorf("decode joined Couchbase Lite directory query: %w", err)
-	}
-	return entries, nil
-}
-
 func (db *Database) ListChildren(account, parentID string) ([]DirectoryEntry, error) {
     caccount := C.CString(account); cparent := C.CString(parentID)
     defer C.free(unsafe.Pointer(caccount)); defer C.free(unsafe.Pointer(cparent))
