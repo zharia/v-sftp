@@ -467,3 +467,58 @@ The no-Stat writer-open path is now validated end-to-end. In the paired run, 4 K
 The separate no-Full-Sync diagnostics measured only about 0.3–0.4 ms of Full Sync cost on 4 KiB and 64 KiB writes. Metadata improved by roughly 1.4× without Full Sync, while random-offset and append improved by about 1.2× and 1.35× respectively. The default Full Sync policy therefore remains justified; the residual gap is not simply a durability switch.
 
 The storage-only namespace benchmark is about 2.0 ms for create/write/stat/rename/remove, close to the SFTP metadata lifecycle's 3.1 ms. The next optimisation should therefore target the Couchbase namespace path itself, particularly repeated `GetEntryID` / `GetJSON` / `PutJSON` / `Delete` and transaction boundaries. The short CPU profiles still show material `runtime.cgocall` and syscall cost, but profile sample sizes are limited and must not be treated as production attribution. Prefer a combined native lookup or typed Fleece access only if it reduces measured crossings/copies without weakening transactional correctness or cache invalidation.
+
+
+## 17. Current-head benchmark reassessment (2026-12-17)
+
+The latest paired run is [SFTP performance benchmark batch #50032500831](https://github.com/zharia/v-sftp/actions/runs/50032500831), commit `6dff6a998ddd3376f31ba73b71986a06f306af0f`. Raw samples and profiles are retained in artifact [`sftp-benchmarks-6dff6a998ddd3376f31ba73b71986a06f306af0f`](https://github.com/zharia/v-sftp/actions/runs/50032500831), artifact ID 17104619268.
+
+The paired environment was Ubuntu 24.04, Intel Xeon 6975P-C (4 vCPU, 15 GiB RAM), Go 1.25.0 and Couchbase Lite C 4.1.3. The same Go SFTP client and operation sequence were run against v-sftp and OpenSSH/internal-sftp over loopback TCP, with three samples at CPU settings 1 and 2.
+
+### 17.1 Current paired results
+
+Median throughput in MB/s; values are CPU=1 / CPU=2.
+
+| Workload | v-sftp | OpenSSH |
+|---|---:|---:|
+| Upload 4 KiB | 5.74 / 5.54 | 19.34 / 17.91 |
+| Upload 64 KiB | 70.96 / 68.39 | 217.09 / 164.13 |
+| Upload 1 MiB | 201.07 / 189.92 | 340.89 / 257.16 |
+| Upload 16 MiB | 220.79 / 205.78 | 332.11 / 268.53 |
+| Download 4 KiB | 12.10 / 11.13 | 16.36 / 16.38 |
+| Download 64 KiB | 150.29 / 136.80 | 203.49 / 172.13 |
+| Download 1 MiB | 493.88 / 490.93 | 594.81 / 581.49 |
+| Download 16 MiB | 841.61 / 945.30 | 907.57 / 1,107.03 |
+
+| Operation | v-sftp latency (ms) | OpenSSH latency (ms) |
+|---|---:|---:|
+| Metadata lifecycle | 1.688 / 1.768 | 0.338 / 0.328 |
+| Random-offset overwrite | 1.245 / 1.287 | 0.171 / 0.169 |
+| Append | 0.758 / 0.798 | 0.181 / 0.164 |
+
+The latest run confirms strong large sequential read throughput, but does not establish parity: 16 MiB downloads were 841.61 / 945.30 MB/s versus 907.57 / 1,107.03 MB/s. Upload throughput remains materially behind OpenSSH at every tested size. Metadata, random-offset writes and append remain approximately 5×, 7× and 4–5× slower respectively. Concurrent-upload throughput is particularly variable (72.05 / 211.44 MB/s for v-sftp versus 556.87 / 455.20 MB/s for OpenSSH); do not treat these short-run medians as production capacity estimates.
+
+### 17.2 Combined native lookup result
+
+The isolated Couchbase Lite entry/node lookup benchmark compares the two-call and combined-call paths:
+
+- Two CGo calls: approximately 6.03 µs, 2,144 B/op and 8 allocations/op.
+- Combined CGo call: approximately 5.73 µs, 1,120 B/op and 6 allocations/op.
+
+This reduces allocation bytes by approximately 48% and isolated lookup latency by approximately 5%. The effect is real within the microbenchmark, but the operation is only one part of the complete SFTP path; no end-to-end speedup should be attributed to it without a controlled paired A/B run.
+
+### 17.3 Current profiling signals
+
+The short concurrent server CPU capture attributed 53.2% of sampled CPU to `runtime.cgocall` and 12.8% to `Syscall6`. The concurrent allocation capture attributed 68.5% of allocation space to SSH transport packet reads, 9.7% to the SFTP allocator and 7.0% to the storage chunk-buffer pool. The CPU sample lasted approximately half a second, so these percentages are diagnostic clues, not production-wide attribution.
+
+The next optimisation work should therefore distinguish:
+
+1. Couchbase Lite boundary costs: reduce CGo crossings and document/blob calls only where a paired workload shows a material gain, while retaining atomic publication, revision checks, recovery and cache correctness.
+2. SSH/SFTP transport allocations: the transport packet reader dominates the captured allocation profile. Storage adapter changes alone cannot eliminate this cost; transport work must preserve SSH security and OpenSSH interoperability.
+3. Small durable operations: Full Sync isolation improves selected small-file and metadata results, but concurrent throughput changes little. Full Sync remains enabled; the diagnostic does not prove equivalent crash/power-loss durability.
+
+### 17.4 Current CI acceptance
+
+All nine push-triggered workflows passed on the benchmark commit: core CI, storage/SFTP integration, OpenSSH end-to-end interoperability, container deployment/restart, Kubernetes manifest validation and image build, live Kubernetes backup/restore, kernel-mounted FUSE, package/manual-page validation, and the benchmark batch itself. Individual run links and step-level scope are recorded in [BENCHMARKS.md](../BENCHMARKS.md#206-acceptance-matrix-for-the-benchmark-commit).
+
+These are hosted acceptance results. Production-host/CSI restore, production hardware capacity and sustained soak testing remain external release gates.
