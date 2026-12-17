@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -1401,4 +1402,75 @@ func TestFilesystemListUsesJoinedNodeSnapshots(t *testing.T) {
 		if entries[i].Name != want { t.Fatalf("entry[%d]=%q want %q", i, entries[i].Name, want) }
 		if entries[i].Metadata.Size != int64(len(want)) { t.Fatalf("entry %q size=%d want %d", want, entries[i].Metadata.Size, len(want)) }
 	}
+}
+
+
+func benchmarkDirectoryListingFixture(b *testing.B, count int) (*Engine, *Filesystem) {
+	b.Helper()
+	engine, err := Open(b.TempDir(), "directory-list-benchmark")
+	if err != nil { b.Fatal(err) }
+	fs := engine.ForUser(9107)
+	ctx := context.Background()
+	if err := fs.EnsureRoot(ctx); err != nil { b.Fatal(err) }
+	if err := fs.Mkdir(ctx, "listing", 0750); err != nil { b.Fatal(err) }
+	for i := 0; i < count; i++ {
+		name := fmt.Sprintf("listing/entry-%04d.dat", i)
+		writer, err := fs.BeginWrite(ctx, name, storage.WriteOptions{Mode:0640})
+		if err != nil { b.Fatalf("create %s: %v", name, err) }
+		if _, err := writer.WriteAt([]byte("x"), 0); err != nil { _ = writer.Abort(); b.Fatalf("write %s: %v", name, err) }
+		if err := writer.Close(); err != nil { b.Fatalf("publish %s: %v", name, err) }
+	}
+	b.Cleanup(func() { if err := engine.Close(); err != nil { b.Errorf("close listing benchmark engine: %v", err) } })
+	return engine, fs
+}
+
+// BenchmarkFilesystemDirectoryList compares the joined node-snapshot query
+// against the former per-child GetJSON path on the same 256-entry namespace.
+func BenchmarkFilesystemDirectoryList(b *testing.B) {
+	const entryCount = 256
+	b.Run("joined-snapshot", func(b *testing.B) {
+		_, fs := benchmarkDirectoryListingFixture(b, entryCount)
+		ctx := context.Background()
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			entries, err := fs.List(ctx, "listing")
+			if err != nil { b.Fatal(err) }
+			if len(entries) != entryCount { b.Fatalf("listed %d entries, want %d", len(entries), entryCount) }
+		}
+	})
+	b.Run("per-child-document-fetch", func(b *testing.B) {
+		engine, fs := benchmarkDirectoryListingFixture(b, entryCount)
+		ctx := context.Background()
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			err := engine.read(func() error {
+				dir, err := fs.resolve("listing")
+				if err != nil { return err }
+				children, err := engine.db.ListChildren(fs.account, dir.ID)
+				if err != nil { return err }
+				seen := make(map[string]struct{}, len(children)+len(dir.Children))
+				entries := make([]storage.Entry, 0, len(children)+len(dir.Children))
+				for _, child := range children {
+					node, ok, err := fs.get(child.NodeID)
+					if err != nil { return err }
+					if !ok { return fmt.Errorf("directory entry %q references a missing node", child.Name) }
+					seen[child.Name] = struct{}{}
+					entries = append(entries, storage.Entry{Name:child.Name, Metadata:metadata(node)})
+				}
+				for child, id := range dir.Children {
+					if _, ok := seen[child]; ok { continue }
+					node, found, err := fs.get(id)
+					if err != nil { return err }
+					if !found { return fmt.Errorf("legacy directory entry %q references a missing node", child) }
+					entries = append(entries, storage.Entry{Name:child, Metadata:metadata(node)})
+				}
+				sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+				if len(entries) != entryCount { return fmt.Errorf("listed %d entries, want %d", len(entries), entryCount) }
+				return nil
+			})
+			if err != nil { b.Fatal(err) }
+		}
+	})
 }
