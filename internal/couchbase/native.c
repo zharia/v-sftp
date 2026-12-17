@@ -130,38 +130,77 @@ int vs_cbl_get_child_id(vs_cbl_db *db, const char *parent_document_id,
                         char **node_id, size_t *node_id_len, int *is_directory,
                         char *error, size_t error_cap) {
     CBLError cbl_error = {0};
-    const CBLDocument *parent = CBLCollection_GetDocument(db->collection, slice_of(parent_document_id), &cbl_error);
-    if (!parent) { if (cbl_error.code == 0) return 1; set_error(error, error_cap, &cbl_error); return -1; }
-    FLDict props = CBLDocument_Properties(parent);
-    *is_directory = FLValue_AsBool(FLDict_Get(props, FLSTR("directory")));
-    if (!*is_directory) { CBLDocument_Release(parent); return 2; }
-    FLString child = {NULL, 0};
-    const CBLDocument *entry = CBLCollection_GetDocument(db->collection, slice_of(entry_document_id), &cbl_error);
+
+    /*
+     * The indexed fsentry document is the normal namespace lookup path.
+     * Resolve it first: fetching the parent document on every path segment
+     * doubled native document lookups even after the legacy Children map had
+     * been migrated. A present fsentry is only written by namespace mutation
+     * transactions that require a directory parent. The parent document is
+     * still checked on the legacy fallback path.
+     */
+    const CBLDocument *entry = CBLCollection_GetDocument(
+        db->collection, slice_of(entry_document_id), &cbl_error);
     if (entry) {
         FLDict entry_props = CBLDocument_Properties(entry);
-        child = FLValue_AsString(FLDict_Get(entry_props, FLSTR("nodeId")));
-    } else if (cbl_error.code != 0) { CBLDocument_Release(parent); set_error(error, error_cap, &cbl_error); return -1; }
-    if (!child.buf || child.size == 0) {
-        if (entry) { CBLDocument_Release(entry); entry = NULL; }
-        FLDict children = FLValue_AsDict(FLDict_Get(props, FLSTR("children")));
-        child = FLValue_AsString(FLDict_Get(children, slice_of(child_name)));
+        FLString child = FLValue_AsString(FLDict_Get(entry_props, FLSTR("nodeId")));
+        if (child.buf && child.size > 0) {
+            char *copy = (char *)malloc(child.size + 1);
+            if (!copy) {
+                CBLDocument_Release(entry);
+                snprintf(error, error_cap, "out of memory");
+                return -1;
+            }
+            memcpy(copy, child.buf, child.size);
+            copy[child.size] = '\0';
+            *node_id = copy;
+            *node_id_len = child.size;
+            *is_directory = 1;
+            CBLDocument_Release(entry);
+            return 0;
+        }
+        CBLDocument_Release(entry);
+        entry = NULL;
+    } else if (cbl_error.code != 0) {
+        set_error(error, error_cap, &cbl_error);
+        return -1;
     }
+
+    /* Compatibility path for pre-migration inline Children maps. */
+    cbl_error = (CBLError){0};
+    const CBLDocument *parent = CBLCollection_GetDocument(
+        db->collection, slice_of(parent_document_id), &cbl_error);
+    if (!parent) {
+        if (cbl_error.code == 0) return 1;
+        set_error(error, error_cap, &cbl_error);
+        return -1;
+    }
+
+    FLDict props = CBLDocument_Properties(parent);
+    *is_directory = FLValue_AsBool(FLDict_Get(props, FLSTR("directory")));
+    if (!*is_directory) {
+        CBLDocument_Release(parent);
+        return 2;
+    }
+
+    FLDict children = FLValue_AsDict(FLDict_Get(props, FLSTR("children")));
+    FLString child = FLValue_AsString(FLDict_Get(children, slice_of(child_name)));
     if (!child.buf || child.size == 0) {
-        if (entry) CBLDocument_Release(entry);
         CBLDocument_Release(parent);
         return 3;
     }
+
     char *copy = (char *)malloc(child.size + 1);
     if (!copy) {
-        if (entry) CBLDocument_Release(entry);
         CBLDocument_Release(parent);
         snprintf(error, error_cap, "out of memory");
         return -1;
     }
-    memcpy(copy, child.buf, child.size); copy[child.size] = '\0';
-    if (entry) CBLDocument_Release(entry);
+    memcpy(copy, child.buf, child.size);
+    copy[child.size] = '\0';
     CBLDocument_Release(parent);
-    *node_id = copy; *node_id_len = child.size;
+    *node_id = copy;
+    *node_id_len = child.size;
     return 0;
 }
 
