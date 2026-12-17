@@ -35,6 +35,13 @@ func benchmarkWrite(b *testing.B, fs *Filesystem, name string, payload []byte) {
 		if n != end-offset { _ = writer.Abort(); b.Fatalf("short write: got %d, want %d", n, end-offset) }
 		offset = end
 	}
+	// Include the adapter's declared local-recoverable acknowledgement
+	// boundary. Close alone only publishes the private inode; it is not the
+	// same measurement as Couchbase's production Full Sync close.
+	if err := writer.Sync(); err != nil {
+		_ = writer.Abort()
+		b.Fatal(err)
+	}
 	if err := writer.Close(); err != nil { b.Fatal(err) }
 }
 
