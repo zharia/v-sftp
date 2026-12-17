@@ -28,3 +28,4 @@ Capture dedicated concurrent-upload CPU, allocation and commit statistics under 
 Validate escaped concurrent-profile workflow step and preserve 16-client evidence: 2026-12-17.
 Benchmark parallel pre-creation of CBL blobs on leased writer handles before atomic metadata publication: 2026-12-17.
 Run optimized batched parent metadata publication with corrected split concurrent profiles: 2026-12-17.
+Benchmark concurrent BeginWrite path resolution on leased handles with shared read/write database gate: 2026-12-17.
