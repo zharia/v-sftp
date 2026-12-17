@@ -86,8 +86,8 @@ func (s *AccountStore) readSequence() (accountSequence, error) {
 	if err := json.Unmarshal(body, &sequence); err != nil {
 		return accountSequence{}, fmt.Errorf("decode account sequence: %w", err)
 	}
-	if sequence.NextID < 0 {
-		return accountSequence{}, errors.New("account sequence contains a negative ID")
+	if sequence.Type != "account-sequence" || sequence.NextID < 0 {
+		return accountSequence{}, errors.New("account sequence document is invalid")
 	}
 	return sequence, nil
 }
