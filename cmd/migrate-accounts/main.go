@@ -19,13 +19,13 @@ import (
 func main() {
 	var (
 		sourceType = flag.String("source-type", "sqlite", "legacy source driver: sqlite or postgres")
-		sourceDSN = flag.String("source-dsn", "", "legacy account database DSN (required)")
+		sourceDSN = flag.String("source-dsn", os.Getenv("LEGACY_DB_DSN"), "legacy account database DSN (or LEGACY_DB_DSN environment variable)")
 		storageDir = flag.String("storage-dir", "./data/storage", "Couchbase Lite database directory")
 		storageName = flag.String("storage-name", "v-sftp", "Couchbase Lite database name")
 	)
 	flag.Parse()
 	if strings.TrimSpace(*sourceDSN) == "" {
-		fail("--source-dsn is required")
+		fail("provide --source-dsn or set LEGACY_DB_DSN")
 	}
 	driver := strings.ToLower(strings.TrimSpace(*sourceType))
 	if driver != "sqlite" && driver != "postgres" {
