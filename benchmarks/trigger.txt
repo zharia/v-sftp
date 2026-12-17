@@ -33,3 +33,4 @@ Compact namespace redesign: indexed per-child Couchbase Lite documents, Fleece p
 Increase large contiguous Couchbase Lite blob-write batches from 1 MiB to 4 MiB; benchmark upload, concurrency, and allocation impact: 2026-12-17.
 Benchmark indexed child-entry fast path: skip parent-document fetch on migrated namespace hits; verify metadata latency, path correctness and legacy fallback: 2026-12-17.
 Benchmark split cgo entry lookup and same-directory rename parent reuse; validate lookup allocations and metadata latency: 2026-12-17.
+Re-run full benchmark after correcting indexed/legacy child lookup return semantics: 2026-12-17.
