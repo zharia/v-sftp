@@ -3,9 +3,16 @@ name: End-to-end acceptance
 on:
   push:
     branches: [main, workstream/storage-adapter]
-    paths-ignore:
-      - "benchmarks/trigger.txt"
     tags: ["v*"]
+    paths:
+      - "openssh_interop_test.go"
+      - "sftp_integration_test.go"
+      - "internal/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/e2e.yml"
+      - ".github/actions/setup-couchbase-lite/**"
+
   schedule:
     - cron: "41 3 * * 4"
   workflow_dispatch: {}
