@@ -32,9 +32,9 @@ var chunkBufferPool = sync.Pool{New:func()any{return make([]byte,chunkSize)}}
 var blobStreamBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamBufferSize)}}
 
 func acquireChunkBuffer()[]byte{
-	buffer:=chunkBufferPool.Get().([]byte)[:chunkSize]
-	clear(buffer)
-	return buffer
+	// Buffers are scrubbed when returned to the pool. Do not clear them again
+	// on acquisition; full-chunk writes overwrite every byte before use.
+	return chunkBufferPool.Get().([]byte)[:chunkSize]
 }
 func releaseChunkBuffer(buffer []byte){
 	if cap(buffer)!=chunkSize{return}
@@ -619,7 +619,7 @@ func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 	r.mu.Lock();defer r.mu.Unlock()
 	if r.reader==nil||r.engine.closedFlag.Load(){return 0,os.ErrClosed}
 	if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=r.meta.Size{return 0,io.EOF}
-	want:=int64(len(p));if rem:=r.meta.Size-off;want>rem{want=rem};clear(p[:want]);done:=int64(0)
+	want:=int64(len(p));if rem:=r.meta.Size-off;want=rem{want=rem};done:=int64(0)
 	for done<want{
 		absolute:=off+done;index:=uint64(absolute/chunkSize);within:=uint64(absolute%chunkSize)
 		if !hasStoredChunk(r.chunks,r.extents,index){
@@ -627,6 +627,7 @@ func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 			skip:=want-done
 			if found{distance:=int64(next-index)*chunkSize-int64(within);if distance<skip{skip=distance}}
 			if skip<=0{return int(done),io.ErrUnexpectedEOF}
+			clear(p[done:done+skip])
 			done+=skip;continue
 		}
 		amount:=storedChunkSpan(r.extents,index,within);if amount>want-done{amount=want-done}
@@ -698,7 +699,7 @@ func(w *Writer) setPath(parentID,name,key string) {
 
 func(w *Writer) readChunk(index int64)([]byte,error){
 	chunk:=acquireChunkBuffer()
-	if !hasStoredChunk(w.chunks,w.extents,uint64(index)){return chunk,nil}
+	if !hasStoredChunk(w.chunks,w.extents,uint64(index)){clear(chunk);return chunk,nil}
 	if w.stageReader!=nil{
 		n,err:=w.stageReader.ReadChunk(uint64(index),0,chunk)
 		if err!=nil{releaseChunkBuffer(chunk);return nil,fmt.Errorf("read staged chunk %d: %w",index,err)}
@@ -724,7 +725,12 @@ func(w *Writer) writeAtLocked(p []byte,off int64)(int,error){
 	if off>int64(^uint64(0)>>1)-int64(len(p)){return 0,os.ErrInvalid}
 	done:=0
 	for done<len(p){absolute:=off+int64(done);idx:=absolute/chunkSize;within:=int(absolute%chunkSize);n:=chunkSize-within;if n>len(p)-done{n=len(p)-done}
-		buf:=w.dirty[idx];if buf==nil{var err error;buf,err=w.readChunk(idx);if err!=nil{return done,err};w.dirty[idx]=buf}
+		buf:=w.dirty[idx];if buf==nil{
+			var err error
+			if within==0&&n==chunkSize{buf=acquireChunkBuffer()}else{buf,err=w.readChunk(idx)}
+			if err!=nil{return done,err}
+			w.dirty[idx]=buf
+		}
 		copy(buf[within:within+n],p[done:done+n]);done+=n
 	}
 	if end:=off+int64(done);end>w.size{w.size=end}
@@ -736,7 +742,7 @@ func(w *Writer) ReadAt(p []byte,off int64)(int,error){
 	w.mu.Lock();defer w.mu.Unlock()
 	if w.closed{return 0,os.ErrClosed}
 	if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=w.size{return 0,io.EOF}
-	want:=int64(len(p));if rem:=w.size-off;want>rem{want=rem};clear(p[:want]);done:=int64(0)
+	want:=int64(len(p));if rem:=w.size-off;want>rem{want=rem};done:=int64(0)
 	for done<want{
 		absolute:=off+done;idx:=absolute/chunkSize;within:=int(absolute%chunkSize);amount:=int64(chunkSize-within);if amount>want-done{amount=want-done}
 		if dirty:=w.dirty[idx];dirty!=nil{
@@ -751,6 +757,7 @@ func(w *Writer) ReadAt(p []byte,off int64)(int,error){
 			skip:=want-done
 			if found{distance:=int64(next-uint64(idx))*chunkSize-int64(within);if distance<skip{skip=distance}}
 			if skip<=0{return int(done),io.ErrUnexpectedEOF}
+			clear(p[done:done+skip])
 			done+=skip;continue
 		}
 		done+=amount
