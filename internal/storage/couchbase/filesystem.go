@@ -45,7 +45,10 @@ const writerLease = 24 * time.Hour
 
 const writerDBPoolSize = 4
 const writerCommitBatchSize = 16
-const writerCommitBatchWindow = time.Millisecond
+// With 8/16 benchmark clients, allow enough ready writers to accumulate into
+// a durable transaction. This is intentionally tested against the same
+// OpenSSH workload; revert if it worsens throughput or latency.
+const writerCommitBatchWindow = 4 * time.Millisecond
 
 type writerCommitRequest struct {
 	writer *Writer
