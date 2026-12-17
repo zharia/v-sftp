@@ -72,7 +72,8 @@
 
 - [ ] OCI image builds reproducibly for every claimed architecture and is published with immutable tags, provenance and an SBOM.
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
-- [x] Couchbase Lite state (accounts, metadata and blobs), host key and logs persist across container/Pod replacement.
+- [x] Couchbase Lite state (accounts, metadata and blobs) and host key persist across container/Pod replacement.
+- [ ] Log-file continuity across container/Pod replacement is explicitly tested.
 - [ ] SIGTERM stops new sessions and gives active handlers a bounded shutdown window.
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
