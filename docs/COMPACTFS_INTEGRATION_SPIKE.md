@@ -681,3 +681,12 @@ Commit `6fef752d0acbb6158937b9ce5343cfb8e4b66727` adds explicit phase markers to
 This is diagnostic instrumentation, not a claimed fix. The next branch-triggered storage run must identify the last emitted phase before the benchmark can be classified as a setup stall or a listing stall. The new CI result is pending.
 
 The phase-marker implementation was committed in two steps: `6fef752d0acbb6158937b9ce5343cfb8e4b66727` introduced the diagnostics and `ca931454eb0221f7a0bd929aea3c8cf86445f38c` corrected the marker line endings so each phase is independently visible in Actions logs. The storage rerun on the first commit is still running; a second run for the corrected commit is queued. Neither is counted as a pass.
+
+
+### Benchmark harness correction (18 December 2026)
+
+Inspection of the Go benchmark lifecycle identified a credible source of the prolonged stall: Go may rerun a benchmark function with increasing `b.N` during calibration. This benchmark creates its directory fixture inside the benchmark function, so calibration can repeatedly reconstruct the 256- or 5,000-entry namespace before measuring the listing operation. The earlier timeout therefore cannot be attributed to `Filesystem.List` alone.
+
+The storage workflow now invokes the directory benchmark with `-benchtime=1x -count=3`. This disables iterative calibration while retaining three independent measured samples. Fixture construction and preflight validation remain outside the timed region; explicit phase markers and per-operation context deadlines remain enabled. The benchmark still validates exact listing counts at both fixture sizes.
+
+This is a measurement-harness correction, not a CompactFS implementation change. The new workflow result is pending. If it completes, its single-operation samples should be interpreted as diagnostic latency observations, not as a fully calibrated throughput benchmark. A later steady-state benchmark can reuse a fixture created once per process if finer statistical precision is required.
