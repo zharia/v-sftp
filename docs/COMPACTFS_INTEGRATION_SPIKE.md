@@ -300,3 +300,16 @@ The benchmark is sufficient to justify continuing the spike; it is not sufficien
 6. Retain the raw artifact and exact runner metadata for every comparison.
 
 The workflow run succeeded. The benchmark output is retained in Actions artifact `sftp-benchmarks-87fd19b557b15dca83b21db24dd7e680ca2fd70c`. No migration decision follows from these preliminary measurements.
+## 17. Durability-boundary benchmark correction
+
+The first paired benchmark did not time equivalent acknowledgement paths. The Couchbase storage benchmark uses the production Open path (Full Sync enabled) and times Writer.Close, which commits the staged file. The original CompactFS adapter benchmark also timed Writer.Close, but that path closes the data handle at the local recoverable raw-writeback boundary and publishes the temporary inode; it does not drain staged chunks to the immutable-object backend.
+
+A new BenchmarkCompactFSDurabilityBoundaries suite now reports three separate measurements for 1 MiB writes:
+
+- local-recoverable-sync: time spent in Writer.Sync; setup and payload writes are excluded.
+- close-publication-after-local-sync: time spent in Writer.Close after a successful local sync; this captures local handle close plus namespace publication.
+- backend-drain-after-publication: time spent in Engine.SyncBackend after local sync and publication; this captures draining staged chunks to the local immutable-object backend.
+
+The benchmark workflow now runs the Couchbase and CompactFS storage microbenchmarks with a 1 second benchtime, five samples and one pinned Go benchmark CPU setting. This improves repeatability without extending the much longer end-to-end SFTP workload. The separate measurements are not mathematically additive and should not be summed as though they were a single transaction; they expose where each engine spends time.
+
+The Couchbase Full Sync close measurement remains the closest production acknowledgement comparator for an SFTP writer close. CompactFS local sync alone is not equivalent to it. The CompactFS close-publication and backend-drain measurements make the additional durability stages visible, but a final comparison still needs a declared service-level policy: either acknowledge local recoverable persistence for both products (which Couchbase's production Full Sync path does not currently offer), or compare Couchbase Full Sync close against the combined CompactFS local-sync + publication + backend-drain path. No adoption decision is made from the prior benchmark table.
