@@ -652,3 +652,12 @@ All CI workflows completed successfully on documentation head `9fa5e01a91b35267b
 2. Keep that prototype out of the production path until the full paired SFTP benchmark shows a repeatable improvement. If the join adds query-engine cost or allocation volume, discard it.
 3. For metadata and mutation latency, instrument per-operation CBL calls, transaction duration, Full Sync commit duration and JSON/Fleece conversion separately. The current aggregate profile is insufficient to choose a safe architectural change.
 4. Preserve Full Sync and SSH packet ownership; continue comparing only Couchbase Lite against OpenSSH/filesystem.
+
+
+## Directory listing cache experiment
+
+The storage adapter now includes a bounded, process-local cache for completed directory listings. It stores derived `storage.Entry` snapshots only; Couchbase Lite remains authoritative and all writes retain their existing durable publication path with Full Sync enabled. The cache is capped at 512 directories, uses a one-second TTL as a backstop, and uses LRU eviction.
+
+Mutation coherence is explicit. Namespace changes and node updates invalidate the cache; writer publication invalidates before and after the durable transaction. A global epoch prevents a directory query that began before invalidation from repopulating stale data afterwards. This first implementation deliberately uses global invalidation rather than a per-account generation map, trading some hit rate for bounded state and a simpler correctness argument. Account identifiers remain part of cache keys, so cached entries cannot be returned across accounts.
+
+The new tests cover snapshot isolation, stale-fill rejection, content metadata updates, rename and remove. A warm-list benchmark has been added alongside the uncached native directory-query benchmark. Performance conclusions remain pending CI measurements; the cache should be retained only if it produces a material end-to-end benefit under realistic read-heavy workloads.
