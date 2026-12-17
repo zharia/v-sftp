@@ -331,6 +331,116 @@ func(e *Engine) runWriterCommitter(){
 	}
 }
 
+type batchExtentUpdate struct {
+    writer *Writer
+    start uint64
+    count uint64
+    offset int64
+}
+
+// flushDirtyChunksBatch stores small concurrent uploads in one shared blob.
+// Each file retains its own logical extents, pointing at disjoint byte ranges
+// in that blob. This amortises blob creation/finalisation across the commit
+// batch without changing file contents or weakening transaction durability.
+func (e *Engine) flushDirtyChunksBatch(db *native.Database, writers []*Writer) error {
+    totalBytes := 0
+    for _, w := range writers {
+        for range w.dirty { totalBytes += chunkSize }
+    }
+    if totalBytes == 0 { return nil }
+    if totalBytes > maxBlobRunSize { return fmt.Errorf("batch blob size %d exceeds coalescing limit %d", totalBytes, maxBlobRunSize) }
+
+    pool := &blobStreamSmallBufferPool
+    if totalBytes > blobStreamBufferSize { pool = &blobStreamLargeBufferPool
+    } else if totalBytes > blobStreamSmallBufferSize { pool = &blobStreamBufferPool }
+    buffer := pool.Get().([]byte)[:0]
+    if cap(buffer) < min(totalBytes, blobStreamLargeBufferSize) {
+        buffer = make([]byte, 0, min(totalBytes, blobStreamLargeBufferSize))
+    }
+    highWater := 0
+    defer func() { clear(buffer[:highWater]); pool.Put(buffer[:0]) }()
+
+    e.blobWriterMu.Lock()
+    blobWriter, err := db.NewBlobWriter()
+    e.blobWriterMu.Unlock()
+    if err != nil { return err }
+    writerOpen := true
+    defer func() { if writerOpen { blobWriter.Close() } }()
+
+    flush := func() error {
+        if len(buffer) == 0 { return nil }
+        if err := blobWriter.Write(buffer); err != nil { return err }
+        if len(buffer) > highWater { highWater = len(buffer) }
+        buffer = buffer[:0]
+        return nil
+    }
+
+    updates := make(map[*Writer][]batchExtentUpdate, len(writers))
+    var blobOffset int64
+    for _, w := range writers {
+        if len(w.dirty) == 0 { continue }
+        indices := make([]int64, 0, len(w.dirty))
+        for index := range w.dirty { indices = append(indices, index) }
+        sort.Slice(indices, func(i, j int) bool { return indices[i] < indices[j] })
+        for first := 0; first < len(indices); {
+            last := first + 1
+            for last < len(indices) && indices[last] == indices[last-1]+1 { last++ }
+            startOffset := blobOffset
+            for i := first; i < last; i++ {
+                chunk := w.dirty[indices[i]]
+                if len(chunk) != chunkSize {
+                    return fmt.Errorf("dirty chunk %d has length %d, expected %d", indices[i], len(chunk), chunkSize)
+                }
+                if len(buffer)+len(chunk) > cap(buffer) {
+                    if err := flush(); err != nil { return err }
+                }
+                buffer = append(buffer, chunk...)
+                if len(buffer) > highWater { highWater = len(buffer) }
+                blobOffset += int64(len(chunk))
+            }
+            updates[w] = append(updates[w], batchExtentUpdate{
+                writer: w, start: uint64(indices[first]), count: uint64(last-first), offset: startOffset,
+            })
+            first = last
+        }
+    }
+    if err := flush(); err != nil { return err }
+
+    e.blobWriterMu.Lock()
+    sharedBlob, err := blobWriter.FinishObject()
+    e.blobWriterMu.Unlock()
+    writerOpen = false
+    if err != nil { return err }
+
+    retained := make(map[*Writer]*native.Blob, len(updates))
+    for w := range updates {
+        blob, retainErr := sharedBlob.Retain()
+        if retainErr != nil {
+            for _, prior := range retained { prior.Close() }
+            sharedBlob.Close()
+            return retainErr
+        }
+        retained[w] = blob
+    }
+    sharedBlob.Close()
+
+    for _, w := range writers {
+        if len(w.dirty) == 0 { continue }
+        blobIndex := len(w.pendingBlobs)
+        w.pendingBlobs = append(w.pendingBlobs, retained[w])
+        blobJSON, marshalErr := json.Marshal(struct { Index int `json:"__v_sftp_blob_index"` }{Index: blobIndex})
+        if marshalErr != nil { return marshalErr }
+        for _, update := range updates[w] {
+            w.extents = replaceExtentRange(w.extents, update.start, update.count, blobExtent{
+                Start: update.start, Count: update.count, Blob: json.RawMessage(blobJSON), Offset: update.offset,
+            })
+        }
+        for index := range w.dirty { delete(w.chunks, uint64(index)) }
+        w.commitPrepared = true
+    }
+    return nil
+}
+
 func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 	// CBLBlob objects are database-instance-bound. Create and finish their
 	// streams on commitDB so they can be attached in the same atomic transaction.
@@ -355,29 +465,47 @@ func(e *Engine) commitWriterBatch(batch []*writerCommitRequest){
 		return
 	}
 
-	// Prepare each file's dirty extents on the same CBLDatabase instance
-	// that will save its document. A CBLBlob created by another handle cannot
-	// be attached here ("Saving blob to wrong database").
-	blobErrors:=make([]error,len(prepared))
-	var blobWG sync.WaitGroup
-	for i,request:=range prepared{
-		if request.writer.commitPrepared{continue}
-		blobWG.Add(1)
-		go func(index int,request *writerCommitRequest){
-			defer blobWG.Done()
-			err:=request.writer.flushDirtyChunksWithDB(e.commitDB,&e.blobWriterMu)
-			blobErrors[index]=err
-			if err==nil{request.writer.commitPrepared=true}
-		}(i,request)
+	// Small concurrent uploads share one content-addressed blob. Larger
+	// batches retain the parallel per-writer streaming path to cap memory and
+	// blob size. Every file still publishes its own extent metadata atomically.
+	dirtyWriters:=make([]*Writer,0,len(prepared))
+	totalDirtyBytes:=0
+	for _,request:=range prepared{
+		w:=request.writer
+		if w.commitPrepared{continue}
+		if len(w.dirty)>0{
+			dirtyWriters=append(dirtyWriters,w)
+			totalDirtyBytes+=len(w.dirty)*chunkSize
+		}
 	}
-	blobWG.Wait()
-	ready:=make([]*writerCommitRequest,0,len(prepared))
-	for i,request:=range prepared{
-		if blobErrors[i]!=nil{request.result<-blobErrors[i];continue}
-		ready=append(ready,request)
+	if totalDirtyBytes<=maxBlobRunSize{
+		if err:=e.flushDirtyChunksBatch(e.commitDB,dirtyWriters);err!=nil{
+			for _,request:=range prepared{request.result<-err}
+			return
+		}
+		for _,request:=range prepared{if !request.writer.commitPrepared{request.writer.commitPrepared=true}}
+	}else{
+		blobErrors:=make([]error,len(prepared))
+		var blobWG sync.WaitGroup
+		for i,request:=range prepared{
+			if request.writer.commitPrepared{continue}
+			blobWG.Add(1)
+			go func(index int,request *writerCommitRequest){
+				defer blobWG.Done()
+				err:=request.writer.flushDirtyChunksWithDB(e.commitDB,&e.blobWriterMu)
+				blobErrors[index]=err
+				if err==nil{request.writer.commitPrepared=true}
+			}(i,request)
+		}
+		blobWG.Wait()
+		ready:=make([]*writerCommitRequest,0,len(prepared))
+		for i,request:=range prepared{
+			if blobErrors[i]!=nil{request.result<-blobErrors[i];continue}
+			ready=append(ready,request)
+		}
+		prepared=ready
+		if len(prepared)==0{return}
 	}
-	prepared=ready
-	if len(prepared)==0{return}
 
 	// dbWriteMu serializes the atomic namespace publication transaction.
 	e.mu.Lock()
