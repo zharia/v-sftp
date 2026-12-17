@@ -1148,15 +1148,21 @@ func(w *Writer) syncLocked()error{
 			current.Writer=&writerReservation{ID:w.id,StageID:w.stageID,Expires:expires}
 			if err:=w.fs.putTo(w.db,w.fs.nodeID(current.ID),current);err!=nil{return err}
 		}
-		if err:=w.flushDirtyChunksWithDB(w.db,false);err!=nil{return err}
+		if err:=w.flushDirtyChunksWithDB(w.db,true);err!=nil{return err}
 		stage:=node{Type:"fsstage",Account:w.fs.account,ID:w.nodeID,Size:w.size,Mode:w.mode,UID:w.uid,GID:w.gid,Revision:w.baseRevision,Expires:expires,Chunks:w.chunks,Extents:w.extents}
 		body,err:=json.Marshal(stage);if err!=nil{return err}
+		if len(w.pendingBlobs)>0{return w.db.PutJSONWithBlobs(w.stageID,body,w.pendingBlobs)}
 		return w.db.PutJSON(w.stageID,body)
 	})
 	if err!=nil{return err}
 	w.clearDirtyChunksLocked()
 	w.stagePersisted=true
-	reader,_,ok,err:=w.db.OpenReader(w.stageID);if err!=nil{return err};if !ok{return os.ErrNotExist}
+	reader,body,ok,err:=w.db.OpenReader(w.stageID);if err!=nil{return err};if !ok{return os.ErrNotExist}
+	var persisted node
+	if err=json.Unmarshal(body,&persisted);err!=nil{reader.Close();return fmt.Errorf("decode persisted writer stage: %w",err)}
+	w.chunks=persisted.Chunks
+	w.extents=persisted.Extents
+	w.releasePendingBlobs()
 	if w.stageReader!=nil{w.stageReader.Close()}
 	w.stageReader=reader
 	w.stageValid=true
