@@ -54,6 +54,27 @@ func (db *Database) GetEntryID(entryDocumentID string) (string, bool, error) {
     return C.GoStringN(output, C.int(outputLen)), true, nil
 }
 
+
+func (db *Database) GetEntryNodeJSON(entryDocumentID string) (string, []byte, bool, error) {
+	entry := C.CString(entryDocumentID)
+	defer C.free(unsafe.Pointer(entry))
+	var nodeDocumentID *C.char
+	var nodeDocumentIDLen C.size_t
+	var body *C.char
+	var bodyLen C.size_t
+	var message [1024]C.char
+	rc := C.vs_cbl_get_entry_node_json(db.handle, entry, &nodeDocumentID, &nodeDocumentIDLen, &body, &bodyLen, &message[0], C.size_t(len(message)))
+	if rc == 1 {
+		return "", nil, false, nil
+	}
+	if rc != 0 {
+		return "", nil, false, nativeError(&message)
+	}
+	defer C.vs_cbl_free(unsafe.Pointer(nodeDocumentID))
+	defer C.vs_cbl_free(unsafe.Pointer(body))
+	return C.GoStringN(nodeDocumentID, C.int(nodeDocumentIDLen)), C.GoBytes(unsafe.Pointer(body), C.int(bodyLen)), true, nil
+}
+
 func (db *Database) GetLegacyChildID(parentDocumentID, childName string) (string, bool, bool, error) {
     parent := C.CString(parentDocumentID)
     name := C.CString(childName)

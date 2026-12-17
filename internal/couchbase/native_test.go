@@ -238,3 +238,30 @@ func TestPutJSONWithBlobsSupportsRepeatedSharedBlobReferences(t *testing.T) {
         t.Fatalf("sparse hole read: n=%d err=%v", n, err)
     }
 }
+
+
+func TestDatabaseGetEntryNodeJSON(t *testing.T) {
+	db, err := Open(t.TempDir(), "entry-node-json-test")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+
+	nodeID := "node::account-1::node-1"
+	if err := db.PutJSON(nodeID, []byte(`{"type":"fsnode","account":"account-1","id":"node-1"}`)); err != nil { t.Fatal(err) }
+	if err := db.PutJSON("entry-1", []byte(`{"type":"fsentry","nodeId":"node::account-1::node-1"}`)); err != nil { t.Fatal(err) }
+
+	gotID, body, found, err := db.GetEntryNodeJSON("entry-1")
+	if err != nil || !found { t.Fatalf("entry/node lookup: id=%q found=%t err=%v", gotID, found, err) }
+	if gotID != nodeID { t.Fatalf("node document ID=%q, want %q", gotID, nodeID) }
+	if !json.Valid(body) || !bytes.Contains(body, []byte(`"account":"account-1"`)) {
+		t.Fatalf("node JSON is invalid or incomplete: %s", body)
+	}
+
+	if _, _, found, err := db.GetEntryNodeJSON("missing-entry"); err != nil || found {
+		t.Fatalf("missing entry: found=%t err=%v", found, err)
+	}
+
+	if err := db.PutJSON("dangling-entry", []byte(`{"type":"fsentry","nodeId":"node::account-1::missing"}`)); err != nil { t.Fatal(err) }
+	if _, _, found, err := db.GetEntryNodeJSON("dangling-entry"); err == nil || found {
+		t.Fatalf("dangling entry: found=%t err=%v, want an error", found, err)
+	}
+}

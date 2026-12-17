@@ -680,15 +680,57 @@ func (f *Filesystem) nodeID(id string) string { return "node::" + f.account + ":
 func (f *Filesystem) docID(id string) string { if id == f.rootID() { return f.rootID() }; return f.nodeID(id) }
 func (f *Filesystem) stageID(id string) string { return "stage::" + f.account + "::" + id }
 
+func (f *Filesystem) decodeNode(id string,body []byte) (*node,error) {
+	var n node
+	if err:=json.Unmarshal(body,&n);err!=nil{return nil,fmt.Errorf("decode filesystem document %q: %w",id,err)}
+	if n.Children==nil{n.Children=map[string]string{}}
+	if n.Reservations==nil{n.Reservations=map[string]writerReservation{}}
+	if n.Account!=f.account{return nil,os.ErrPermission}
+	return &n,nil
+}
 func (f *Filesystem) getFrom(db *native.Database,id string) (*node, bool, error) {
 	body,ok,err:=db.GetJSON(id)
 	if err!=nil||!ok{return nil,ok,err}
-	var n node
-	if err:=json.Unmarshal(body,&n);err!=nil{return nil,false,fmt.Errorf("decode filesystem document %q: %w",id,err)}
-	if n.Children==nil{n.Children=map[string]string{}}
-	if n.Reservations==nil{n.Reservations=map[string]writerReservation{}}
-	if n.Account!=f.account{return nil,false,os.ErrPermission}
-	return &n,true,nil
+	n,err:=f.decodeNode(id,body)
+	if err!=nil{return nil,false,err}
+	return n,true,nil
+}
+func (f *Filesystem) getChildNodeFromParentID(db *native.Database,parentID,name string) (*node,string,bool,error) {
+	key:=f.entryDocID(parentID,name)
+	if cached,ok:=f.engine.cachedEntry(key);ok {
+		n,found,err:=f.getFrom(db,cached)
+		return n,cached,found,err
+	}
+	docID,body,found,err:=db.GetEntryNodeJSON(key)
+	if err!=nil{return nil,"",false,err}
+	if found {
+		f.engine.cacheEntry(key,docID)
+		n,err:=f.decodeNode(docID,body)
+		return n,docID,err==nil,err
+	}
+	docID,found,err=f.childIDFrom(db,parentID,name)
+	if err!=nil||!found{return nil,docID,found,err}
+	n,found,err:=f.getFrom(db,docID)
+	return n,docID,found,err
+}
+func (f *Filesystem) getChildNodeFromParent(db *native.Database,parent *node,name string) (*node,string,bool,error) {
+	if parent==nil||!parent.Directory{return nil,"",false,errors.New("not a directory")}
+	key:=f.entryDocID(parent.ID,name)
+	if cached,ok:=f.engine.cachedEntry(key);ok {
+		n,found,err:=f.getFrom(db,cached)
+		return n,cached,found,err
+	}
+	docID,body,found,err:=db.GetEntryNodeJSON(key)
+	if err!=nil{return nil,"",false,err}
+	if found {
+		f.engine.cacheEntry(key,docID)
+		n,err:=f.decodeNode(docID,body)
+		return n,docID,err==nil,err
+	}
+	docID,found,err=f.childIDFromParent(db,parent,name)
+	if err!=nil||!found{return nil,docID,found,err}
+	n,found,err:=f.getFrom(db,docID)
+	return n,docID,found,err
 }
 func(f *Filesystem)get(id string)(*node,bool,error){return f.getFrom(f.engine.db,id)}
 func(f *Filesystem)putTo(db *native.Database,id string,n *node)error{body,err:=json.Marshal(n);if err!=nil{return err};return db.PutJSON(id,body)}
@@ -794,19 +836,27 @@ func (f *Filesystem) resolve(name string) (*node,error) {
 
 func (f *Filesystem) resolveFrom(db *native.Database,name string) (*node,error) {
 	clean,err:=cleanPath(name);if err!=nil{return nil,err}
-	currentID:=f.rootID()
-	if clean!="" {
-		for _,part:=range strings.Split(clean,"/") {
-			id,found,e:=f.childIDFrom(db,currentID,part);if e!=nil{return nil,e};if !found{return nil,os.ErrNotExist}
-			prefix:="node::"+f.account+"::"
-			if !strings.HasPrefix(id,prefix){return nil,fmt.Errorf("directory entry %q contains an invalid node ID",part)}
-			currentID=strings.TrimPrefix(id,prefix)
-		}
+	if clean=="" {
+		current,ok,err:=f.getFrom(db,f.rootID())
+		if err!=nil{return nil,err}
+		if !ok{return nil,os.ErrNotExist}
+		return current,nil
 	}
-	current,ok,err:=f.getFrom(db,f.docID(currentID))
-	if err!=nil{return nil,err}
-	if !ok{return nil,os.ErrNotExist}
-	return current,nil
+	currentID:=f.rootID()
+	parts:=strings.Split(clean,"/")
+	prefix:="node::"+f.account+"::"
+	for i,part:=range parts {
+		if i==len(parts)-1 {
+			current,_,found,e:=f.getChildNodeFromParentID(db,currentID,part)
+			if e!=nil{return nil,e}
+			if !found{return nil,os.ErrNotExist}
+			return current,nil
+		}
+		id,found,e:=f.childIDFrom(db,currentID,part);if e!=nil{return nil,e};if !found{return nil,os.ErrNotExist}
+		if !strings.HasPrefix(id,prefix){return nil,fmt.Errorf("directory entry %q contains an invalid node ID",part)}
+		currentID=strings.TrimPrefix(id,prefix)
+	}
+	return nil,os.ErrNotExist
 }
 
 func (f *Filesystem) parent(name string) (*node,string,error) {
@@ -879,8 +929,7 @@ func (f *Filesystem) Remove(ctx context.Context,name string,directory bool)error
 	if err:=ctx.Err();err!=nil{return err}
 	return f.engine.transact(func()error{
 		parent,base,e:=f.parent(name);if e!=nil{return e}
-		id,found,e:=f.childIDFromParent(f.engine.db,parent,base);if e!=nil{return e};if !found{return os.ErrNotExist}
-		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
+		child,docID,found,e:=f.getChildNodeFromParent(f.engine.db,parent,base);if e!=nil{return e};if !found{return os.ErrNotExist}
 		if child.Directory!=directory {if child.Directory{return errors.New("is a directory")};return errors.New("not a directory")}
 		if child.Directory{
 			children,e:=f.engine.db.ListChildren(f.account,child.ID);if e!=nil{return e}
@@ -892,7 +941,7 @@ func (f *Filesystem) Remove(ctx context.Context,name string,directory bool)error
 		delete(parent.Children,base)
 		parent.Revision++;parent.ChangeTime=time.Now().UnixNano()
 		if e=f.put(f.docID(parent.ID),parent);e!=nil{return e}
-		_,e=f.engine.db.Delete(id);return e
+		_,e=f.engine.db.Delete(docID);return e
 	})
 }
 
@@ -907,8 +956,8 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 		var newParent *node
 		newBase:=path.Base(newClean)
 		if oldParentPath==newParentPath{newParent=oldParent}else{newParent,_,e=f.parent(newClean);if e!=nil{return e}}
-		id,entryFound,e:=f.childIDFromParent(f.engine.db,oldParent,oldBase);if e!=nil{return e};if !entryFound{id=""}
-		if id=="" {
+		child,docID,entryFound,e:=f.getChildNodeFromParent(f.engine.db,oldParent,oldBase);if e!=nil{return e}
+		if !entryFound {
 			activeKey:=writerNameKey(f.account,oldParent.ID,oldBase)
 			if active:=f.engine.writers[activeKey];active!=nil{
 				if _,found,e:=f.childIDFromParent(f.engine.db,newParent,newBase);e!=nil{return e}else if found{return os.ErrExist}
@@ -947,7 +996,6 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 			return nil
 		}
 		if _,found,e:=f.childIDFromParent(f.engine.db,newParent,newBase);e!=nil{return e}else if found{return os.ErrExist}
-		child,ok,e:=f.get(id);if e!=nil{return e};if !ok{return os.ErrNotExist}
 		if child.Directory {
 			for p:=newParent;p!=nil;{
 				if p.ID==child.ID{return os.ErrInvalid}
@@ -956,7 +1004,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 			}
 		}
 		if e=f.deleteEntryFrom(f.engine.db,oldParent.ID,oldBase);e!=nil{return e}
-		if e=f.putEntryTo(f.engine.db,newParent.ID,newBase,id);e!=nil{return e}
+		if e=f.putEntryTo(f.engine.db,newParent.ID,newBase,docID);e!=nil{return e}
 		if _,legacy:=oldParent.Children[oldBase];legacy{
 			delete(oldParent.Children,oldBase)
 			if oldParent.ID==newParent.ID{oldParent.Children[newBase]=id}else{newParent.Children[newBase]=id}
@@ -965,7 +1013,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 		if oldParent.ID==newParent.ID {newParent=oldParent} else {newParent.Revision++;newParent.ChangeTime=now}
 		child.ParentID=newParent.ID;child.Name=newBase;child.ChangeTime=now;child.Revision++
 		if active:=f.engine.writers[writerNodeKey(f.account,child.ID)];active!=nil{active.setPath(newParent.ID,newBase,writerNodeKey(f.account,child.ID))}
-		if e=f.put(id,child);e!=nil{return e}
+		if e=f.put(docID,child);e!=nil{return e}
 		if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
 		if oldParent.ID!=newParent.ID{return f.put(f.docID(newParent.ID),newParent)}
 		return nil
@@ -1055,13 +1103,9 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 	if e.closedFlag.Load(){return fail(errors.New("Couchbase Lite engine is closed"),nil)}
 	parent,base,err:=f.parentFrom(writerDB,name)
 	if err!=nil{return fail(err,nil)}
-	var current *node
-	if currentID,found,lookupErr:=f.childIDFromParent(writerDB,parent,base);lookupErr!=nil{return fail(lookupErr,nil)}else if found{
-		current,found,err=f.getFrom(writerDB,currentID)
-		if err!=nil{return fail(err,nil)}
-		if !found{return fail(os.ErrNotExist,nil)}
-		if current.Directory{return fail(errors.New("cannot open a directory for writing"),nil)}
-	}
+	current,_,found,lookupErr:=f.getChildNodeFromParent(writerDB,parent,base)
+	if lookupErr!=nil{return fail(lookupErr,nil)}
+	if found&&current.Directory{return fail(errors.New("cannot open a directory for writing"),nil)}
 	if options.Exclusive&&current!=nil{return fail(os.ErrExist,nil)}
 	newFile:=current==nil
 	if newFile&&options.RequireExisting{return fail(os.ErrNotExist,nil)}
