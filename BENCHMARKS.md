@@ -292,3 +292,14 @@ That is approximately 3.2× the OpenSSH latency, despite slightly fewer allocati
 The concurrent server allocation profile attributes approximately 68.5% of captured allocation space to SSH transport packet reads, 9.9% to the SFTP allocator and 7.9% to the Couchbase chunk-buffer pool. The upload server allocation profile attributes 67.9% to SSH packet reads, 18.1% to the chunk-buffer pool and 9.1% to dirty-chunk flush batching. These short profile captures are diagnostic, not production-wide attribution. They make SSH packet processing and chunk-buffer lifecycle the highest-value next profiling targets. Full Sync remains enabled in supported operation; no-Full-Sync runs are diagnostic only.
 
 All jobs in the benchmark batch completed successfully. Core CI, storage contract/recovery and SFTP protocol/disconnect integration also passed on the subsequent documentation head (workflows #50042517431 and #50042517307). The benchmark artifact is `sftp-benchmarks-d7e662031bd74d13cefaecc8db6ebfef588417d9` (artifact ID 17110636564).
+
+
+### 20.9 Rejected 16 MiB staging-pool experiment (2026-12-17)
+
+[Benchmark workflow #50044189625](https://github.com/zharia/v-sftp/actions/runs/50044189625) completed successfully on commit `2a7e2b5cb72691934570dbdd1f655309b2bd6e7a`. Core CI #50044167697 and the protocol, storage-recovery and OpenSSH interoperability workflows also passed for the experiment's code head.
+
+The experiment is rejected and the 16 MiB pool tier has been reverted in commit `736618d30635da39a2cedbbe1a42c8bf1ec82a58`. Inspection of `flushDirtyChunksBatch` showed that the staging capacity is still explicitly capped at `blobStreamLargeBufferSize` (4 MiB): the 16 MiB pool could not eliminate the multiple-write behaviour it was intended to address. Instead, the allocation profile attributed 49,152 KiB (37.34% of captured allocation space) to the new XL pool constructor, while the 16 MiB upload benchmark showed substantial run-to-run variance (53.13–144.71 MB/s). There was no valid paired old-vs-new result demonstrating a throughput improvement. Keeping a 16 MiB allocation with a 4 MiB effective staging limit would be wasteful.
+
+The 16 MiB upload benchmark did report 138.23, 53.13 and 144.71 MB/s at CPU 1, and 138.80, 139.25 and 138.05 MB/s at CPU 2. These are observations from a single run, not evidence of improvement. The profile also attributed 46.73% of allocation space to SSH `transport.readPacket`; chunk-buffer pool allocations remain material. Future work should first correct the measurement design: compare baseline and candidate in the same workflow on identical workloads, and only enlarge staging capacity if the write loop is also changed to consume that capacity. Full Sync remains enabled in supported operation.
+
+Artifact: `sftp-benchmarks-2a7e2b5cb72691934570dbdd1f655309b2bd6e7a` (ID 17109874504).
