@@ -48,8 +48,8 @@ jobs:
             no-fullsync-benchmarks.txt
             no-fullsync-server-resource-usage.txt
             no-fullsync-server-commit-stats.txt
-            no-fullsync-small-upload.txt
-            no-fullsync-small-upload-resource-usage.txt
+            fullsync-small-upload.txt
+            fullsync-small-upload-resource-usage.txt
             fullsync-small-server-resource-usage.txt
             fullsync-small-server-commit-stats.txt
           if-no-files-found: warn
