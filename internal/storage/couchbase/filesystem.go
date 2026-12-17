@@ -45,10 +45,7 @@ const writerLease = 24 * time.Hour
 
 const writerDBPoolSize = 4
 const writerCommitBatchSize = 16
-// Give concurrently closing writers a short coalescing window. A 1 ms window
-// repeatedly produced batches of only two on the CI runner; 4 ms targets a
-// useful batch without imposing this delay on single-writer workloads.
-const writerCommitBatchWindow = 4 * time.Millisecond
+const writerCommitBatchWindow = time.Millisecond
 
 type writerCommitRequest struct {
 	writer *Writer
