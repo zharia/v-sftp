@@ -242,3 +242,28 @@ All nine current push-triggered workflows completed successfully on commit `6dff
 - [Package validation #50032500829](https://github.com/zharia/v-sftp/actions/runs/50032500829): packaging scripts, manual pages, release snapshot and clean Debian Bookworm package installation.
 
 This is repository-hosted CI evidence. It does not replace production-host acceptance, production storage/CSI restore testing, capacity testing or a sustained soak test.
+
+
+### 20.7 Directory-listing native-fetch A/B (2026-12-17)
+
+The benchmark batch on commit `e1412ccd723d8f87d91402ef3457020ab3cb45d2` completed successfully. It compares the native C-side indexed-entry query plus per-child `CBLCollection_GetDocument` retrieval against the previous Go per-child `GetJSON` path. Both variants use the same 256-entry Couchbase Lite namespace, perform the same filesystem-level metadata construction, and were measured for five samples at CPU settings 1 and 2.
+
+| Variant | Median latency (CPU 1 / CPU 2) | Bytes/op | Allocations/op |
+|---|---:|---:|---:|
+| Native C document retrieval | 3.83 / 3.77 ms | 609.1 KB | 5,173–5,174 |
+| Previous Go per-child fetch | 3.64 / 3.52 ms | 736.0 KB | 5,939–5,940 |
+
+The native path reduces allocated bytes by approximately 17.3% and allocation count by 12.9%, but is approximately 5.3–7.1% slower by median. It therefore does **not** pass the latency objective. The reduction in allocations is not sufficient to justify making this the preferred implementation without a subsequent optimisation that reverses the latency regression.
+
+The end-to-end SFTP directory-list benchmark on the same runner reports:
+
+| Implementation | Median latency (CPU 1 / CPU 2) | Bytes/op | Allocations/op |
+|---|---:|---:|---:|
+| v-sftp | 4.81 / 4.82 ms | 120.6 KB | 1,086 |
+| OpenSSH internal-sftp | 0.89 / 0.93 ms | 129.3 KB | 1,092 |
+
+The SFTP comparison is a loopback, hosted-runner diagnostic, not a production capacity claim. It does show that the remaining latency is not explained by Go allocation count alone: v-sftp allocates slightly fewer bytes and fewer objects in this test, yet takes roughly 5.2× as long.
+
+**Next experiment:** avoid serialising complete Couchbase node documents when the SFTP listing needs only metadata. The current native implementation calls `CBLDocument_CreateJSON` for every child, then Go unmarshals the full node into a structure whose chunks, extents, children and writer state are not used to construct the listing response. A metadata-only native projection is the next candidate. It must preserve account checks, missing-node detection, legacy-child fallback, sort order and all metadata fields. Retain it only if the paired benchmark improves latency, not merely allocation volume.
+
+The benchmark artifact is [sftp-benchmarks-e1412ccd723d8f87d91402ef3457020ab3cb45d2](https://github.com/zharia/v-sftp/actions/runs/50040175904). The benchmark job and artifact upload both completed successfully.
