@@ -3,14 +3,14 @@ name: Storage backend benchmarks
 on:
   push:
     branches: [workstream/storage-adapter]
-    paths: ["benchmarks/trigger-storage.txt", "internal/storage/compactfs/**"]
+    paths: ["benchmarks/trigger-storage.txt", "internal/storage/compactfs/**", ".github/workflows/storage-benchmarks.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: storage-benchmarks-${{ github.ref }}
+  group: storage-benchmarks-${{ github.ref }}-bloop
   cancel-in-progress: false
 
 jobs:
