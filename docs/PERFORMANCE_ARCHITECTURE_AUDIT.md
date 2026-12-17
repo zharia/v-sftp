@@ -656,7 +656,7 @@ All CI workflows completed successfully on documentation head `9fa5e01a91b35267b
 
 ## Directory listing cache experiment
 
-The storage adapter now includes a bounded, process-local cache for completed directory listings. It stores derived `storage.Entry` snapshots only; Couchbase Lite remains authoritative and all writes retain their existing durable publication path with Full Sync enabled. The cache is capped at 512 directories, uses a one-second TTL as a backstop, and uses LRU eviction.
+The storage adapter now includes a bounded, process-local cache for completed directory listings. It stores derived `storage.Entry` snapshots only; Couchbase Lite remains authoritative and all writes retain their existing durable publication path with Full Sync enabled. The cache is capped at 512 directories and 16,384 total entries, skips directories above 4,096 entries, uses a one-second TTL as a backstop, and uses LRU eviction.
 
 Mutation coherence is explicit. Namespace changes and node updates invalidate the cache; writer publication invalidates before and after the durable transaction. A global epoch prevents a directory query that began before invalidation from repopulating stale data afterwards. This first implementation deliberately uses global invalidation rather than a per-account generation map, trading some hit rate for bounded state and a simpler correctness argument. Account identifiers remain part of cache keys, so cached entries cannot be returned across accounts.
 
