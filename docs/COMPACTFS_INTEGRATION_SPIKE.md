@@ -488,6 +488,8 @@ The monolithic workflow has been replaced by three focused workflows:
 
 Each job has its own timeout and artifact. The SFTP comparison jobs can execute concurrently; storage and profiling suites are isolated from one another. The profiling workflow remains available when a benchmark regression warrants deeper investigation.
 
+Routine CI triggers have also been narrowed to the files and components each suite validates: core Go changes trigger core CI; storage/SFTP changes trigger integration; OpenSSH protocol changes trigger end-to-end acceptance; FUSE, container, Kubernetes and packaging changes trigger their respective acceptance workflows. Each workflow still runs on manual dispatch. Documentation-only changes and unrelated workflow edits no longer fan out across every acceptance suite.
+
 This separation intentionally does not weaken correctness tests or alter durability semantics. It removes unrelated work from routine benchmark runs and makes the workflow name, result and artifact correspond to one testing concern. The previous long-running benchmark run is historical evidence from the old workflow; the new workflows must complete successfully before their execution time and output are considered validated.
 
 **Qualification status:** workflow refactor committed on `workstream/storage-adapter`; no branch was created, no merge was performed, and `main` remains untouched.
