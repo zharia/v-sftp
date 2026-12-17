@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -129,4 +130,36 @@ func BenchmarkStorage(b *testing.B) {
 		})
 	})
 
+}
+
+
+// BenchmarkStorageDirectoryQueryVariants isolates the indexed entry scan plus
+// node metadata projection from the SQL++ JOIN experiment at a fixed 256-entry
+// directory size. It is intentionally separate from the end-to-end SFTP suite.
+func BenchmarkStorageDirectoryQueryVariants(b *testing.B) {
+	db, err := cblnative.Open(b.TempDir(), "directory-query-variants")
+	if err != nil { b.Fatal(err) }
+	defer db.Close()
+	const count = 256
+	for i := 0; i < count; i++ {
+		name := fmt.Sprintf("entry-%03d", i)
+		nodeID := fmt.Sprintf("node-%03d", i)
+		entry, _ := json.Marshal(map[string]string{"type":"fsentry","account":"bench","parentId":"root","name":name,"nodeId":nodeID})
+		node, _ := json.Marshal(map[string]any{"type":"fsnode","account":"bench","id":nodeID,"name":name,"directory":false,"mode":420,"uid":1000,"gid":1000,"size":4096,"modTime":1,"accessTime":1,"changeTime":1,"revision":1})
+		if err := db.PutJSON("entry-"+nodeID, entry); err != nil { b.Fatal(err) }
+		if err := db.PutJSON(nodeID, node); err != nil { b.Fatal(err) }
+	}
+	for _, variant := range []struct{name string; run func() ([]cblnative.DirectoryNodeEntry,error)}{
+		{"native-projection", func() ([]cblnative.DirectoryNodeEntry,error) { return db.ListChildrenWithNodes("bench","root") }},
+		{"sqlpp-join", func() ([]cblnative.DirectoryNodeEntry,error) { return db.ListChildrenJoin("bench","root") }},
+	} {
+		b.Run(variant.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i:=0;i<b.N;i++ {
+				entries, err := variant.run()
+				if err != nil { b.Fatal(err) }
+				if len(entries)!=count { b.Fatalf("got %d entries, want %d",len(entries),count) }
+			}
+		})
+	}
 }
