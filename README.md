@@ -179,7 +179,8 @@ v-sftp users disable 42 --yes
 v-sftp users enable 42 --yes
 v-sftp users permissions 42 --permissions r,l --yes
 v-sftp users create --username alice --display-name "Alice Example" --group staff --public-key-file ./alice.pub --yes
-read -rsp 'Initial password: ' password; printf '\n'; printf '%s' "$password" | v-sftp users create --username bob --display-name "Bob Example" --group staff --password-stdin --yes; unset password
+read -rsp 'Initial password: ' password; printf '
+'; printf '%s' "$password" | v-sftp users create --username bob --display-name "Bob Example" --group staff --password-stdin --yes; unset password
 ```
 
 Permission letters are `r`ead, `l`ist, `w`rite and delete (`x`); `none` revokes all four. Creation defaults to read+list. Passwords are accepted only through standard input, never as command-line arguments or environment-derived CLI flags. Public keys are read from a bounded file. Account changes prompt on a terminal; automation must explicitly pass `--yes`.
@@ -202,7 +203,7 @@ The non-interactive CLI is intended for operators and automation. It shares the 
 ./v-sftp service readiness
 ```
 
-Global `--json` (or `--output json`) may appear before or after the command. JSON mode emits a single versioned envelope on stdout with a request ID, success flag, data, and structured error. Exit code 0 means the command completed and reported a healthy result; 2 indicates invalid arguments, unavailable control endpoints, or an unhealthy service. `capabilities` advertises the supported read-only command surface and schema version.
+Global `--json` (or `--output json`) may appear before or after the command. JSON mode emits a single versioned envelope on stdout with a request ID, success flag, data, and structured error. Exit code 0 means the command completed and reported a healthy result; 2 indicates invalid arguments, unavailable control endpoints, or an unhealthy service. `capabilities` advertises the supported command surface and schema version.
 
 `config show` exposes only an allowlist of non-secret settings; database DSNs, credentials, host-key material, and environment contents are never printed. `doctor` checks address syntax and service/control-channel reachability without mutating the service. Connection and log queries use the permission-restricted Unix socket configured by `ADMIN_SOCKET_PATH`.
 
@@ -214,7 +215,7 @@ The default listener is 0.0.0.0:2022. Choose an address appropriate to your netw
 
 ### 3. Filesystem persistence
 
-Couchbase Lite is the sole filesystem persistence engine. The SFTP service and Linux FUSE mount share the same database, configured with `STORAGE_DB_DIR` (default `./data/storage`) and `STORAGE_DB_NAME` (default `v-sftp`). File payload bytes are stored in Couchbase Lite's blob store; ordinary filesystem files are used only for operational assets such as the SSH host key and logs. There is no filesystem backend selector or SQL filesystem fallback.
+Couchbase Lite is the sole persistence engine for accounts, filesystem metadata and payload blobs. The SFTP service and Linux FUSE mount share the same database, configured with `STORAGE_DB_DIR` (default `./data/storage`) and `STORAGE_DB_NAME` (default `v-sftp`). File payload bytes are stored in Couchbase Lite's blob store; ordinary filesystem files are used only for operational assets such as the SSH host key and logs. There is no filesystem backend selector or SQL filesystem fallback.
 
 ## Container and Kubernetes deployment
 
@@ -267,7 +268,8 @@ The importer preserves account IDs, usernames, display/group names, bcrypt hashe
 | STORAGE_DB_DIR | ./data/storage | Couchbase Lite database directory |
 | STORAGE_DB_NAME | v-sftp | Couchbase Lite database name |
 | LOG_PATH | ./logs/sftp.log | Rotating log file |
-| LOG_LEVEL | info | info or debug |\n| ADMIN_SOCKET_PATH | ./data/admin.sock | Local administrative control socket (Unix domain socket) |
+| LOG_LEVEL | info | info or debug |
+| ADMIN_SOCKET_PATH | ./data/admin.sock | Local administrative control socket (Unix domain socket) |
 
 The server creates required data, Couchbase Lite, and log directories as needed. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
 
@@ -349,7 +351,7 @@ See **[ROADMAP.md](ROADMAP.md)** for current priorities and acceptance criteria.
 - Store bcrypt password hashes, never plaintext passwords.
 - Protect the SSH host key and include it in your backup and recovery plan.
 - Restrict network exposure with firewall rules and an appropriate listen address.
-- Back up the database consistently. Database mode places user file content in that database.
+- Back up the unified Couchbase Lite database consistently; it contains account documents, filesystem metadata and user file content.
 - Review the roadmap before treating Couchbase Lite storage as production-ready for multi-instance deployments; lease/reclamation and broader concurrency verification remain active foundation work.
 
 ## Project structure
