@@ -825,17 +825,37 @@ void vs_cbl_reader_close(vs_cbl_reader *reader) {
 void vs_cbl_free(void *ptr) { free(ptr); }
 
 
-// List directory entries and their node documents in one indexed self-join.
-// This avoids one CGo crossing and one document fetch per child in Filesystem.List.
+// Append a fragment to a growable JSON buffer, preserving a trailing NUL.
+static int append_json_bytes(char **buffer, size_t *used, size_t *capacity,
+                             const void *data, size_t length) {
+    if (length > (size_t)-1 - *used - 1) return -1;
+    size_t needed = *used + length + 1;
+    if (needed > *capacity) {
+        size_t next = *capacity ? *capacity : 512;
+        while (next < needed) {
+            if (next > (size_t)-1 / 2) { next = needed; break; }
+            next *= 2;
+        }
+        char *grown = (char *)realloc(*buffer, next);
+        if (!grown) return -1;
+        *buffer = grown;
+        *capacity = next;
+    }
+    if (length) memcpy(*buffer + *used, data, length);
+    *used += length;
+    (*buffer)[*used] = '\0';
+    return 0;
+}
+
+// Query indexed directory entries once, then resolve their node documents
+// inside C. This keeps one CGo boundary without asking SQL++ to self-join
+// and materialize every document as a joined query result.
 int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const char *parent_id,
                                     char **json, size_t *json_len, char *error, size_t error_cap) {
     if (!db || !account || !parent_id || !json || !json_len) {
         snprintf(error, error_cap, "invalid directory node query arguments");
         return -1;
     }
-    // These identifiers are generated internally (numeric account IDs and
-    // root/node IDs). Reject unexpected characters rather than interpolating
-    // arbitrary persisted strings into SQL++.
     const char *allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:_-";
     for (const char *p = account; *p; ++p) {
         if (!strchr(allowed, *p)) {
@@ -852,8 +872,8 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
 
     char query_text[1400];
     int query_len = snprintf(query_text, sizeof(query_text),
-        "SELECT entry.name AS name, entry.nodeId AS nodeId, childdoc AS node "
-        "FROM _ AS entry JOIN _ AS childdoc ON META(childdoc).id = entry.nodeId "
+        "SELECT entry.name AS name, entry.nodeId AS nodeId "
+        "FROM _ AS entry "
         "WHERE entry.type = \"fsentry\" AND entry.account = \"%s\" AND entry.parentId = \"%s\"",
         account, parent_id);
     if (query_len < 0 || (size_t)query_len >= sizeof(query_text)) {
@@ -884,36 +904,63 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
         snprintf(error, error_cap, "out of memory");
         return -1;
     }
-    buffer[used++] = '[';
+    buffer[0] = '\0';
+    int status = append_json_bytes(&buffer, &used, &capacity, "[", 1);
     int first = 1;
-    while (CBLResultSet_Next(results)) {
-        FLSliceResult row = FLValue_ToJSON((FLValue)CBLResultSet_ResultDict(results));
-        size_t needed = used + row.size + 2;
-        if (needed > capacity) {
-            size_t next = capacity;
-            while (next < needed) next *= 2;
-            char *grown = (char *)realloc(buffer, next);
-            if (!grown) {
-                FLSliceResult_Release(row);
-                free(buffer);
-                CBLResultSet_Release(results);
-                CBLQuery_Release(query);
-                snprintf(error, error_cap, "out of memory");
-                return -1;
-            }
-            buffer = grown;
-            capacity = next;
+    while (status == 0 && CBLResultSet_Next(results)) {
+        FLDict row = CBLResultSet_ResultDict(results);
+        FLValue name = FLDict_Get(row, FLSTR("name"));
+        FLValue node_id = FLDict_Get(row, FLSTR("nodeId"));
+        if (!name || !node_id || FLValue_GetType(node_id) != kFLString) {
+            snprintf(error, error_cap, "directory query returned an invalid entry row");
+            status = -1;
+            break;
         }
-        if (!first) buffer[used++] = ',';
-        if (row.size) memcpy(buffer + used, row.buf, row.size);
-        used += row.size;
+
+        const CBLDocument *document = CBLDatabase_GetDocument(
+            db->database, FLValue_AsString(node_id), &cbl_error);
+        if (!document) {
+            if (cbl_error.code != 0) set_error(error, error_cap, &cbl_error);
+            else snprintf(error, error_cap, "directory entry references a missing node document");
+            status = -1;
+            break;
+        }
+
+        FLSliceResult name_json = FLValue_ToJSON(name);
+        FLSliceResult node_id_json = FLValue_ToJSON(node_id);
+        FLSliceResult node_json = CBLDocument_CreateJSON(document);
+        CBLDocument_Release(document);
+        if (!name_json.buf || !node_id_json.buf || !node_json.buf) {
+            if (name_json.buf) FLSliceResult_Release(name_json);
+            if (node_id_json.buf) FLSliceResult_Release(node_id_json);
+            if (node_json.buf) FLSliceResult_Release(node_json);
+            snprintf(error, error_cap, "failed to encode directory node JSON");
+            status = -1;
+            break;
+        }
+
+        if (!first) status = append_json_bytes(&buffer, &used, &capacity, ",", 1);
+        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, "{\\"name\\":", 8);
+        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, name_json.buf, name_json.size);
+        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, ",\\"nodeId\\":", 10);
+        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, node_id_json.buf, node_id_json.size);
+        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, ",\\"node\\":", 8);
+        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, node_json.buf, node_json.size);
+        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, "}", 1);
+
+        FLSliceResult_Release(name_json);
+        FLSliceResult_Release(node_id_json);
+        FLSliceResult_Release(node_json);
         first = 0;
-        FLSliceResult_Release(row);
     }
-    buffer[used++] = ']';
-    buffer[used] = '\0';
+    if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, "]", 1);
     CBLResultSet_Release(results);
     CBLQuery_Release(query);
+    if (status != 0) {
+        free(buffer);
+        if (!error || error_cap == 0 || error[0] == '\0') snprintf(error, error_cap, "out of memory building directory JSON");
+        return -1;
+    }
     *json = buffer;
     *json_len = used;
     return 0;
