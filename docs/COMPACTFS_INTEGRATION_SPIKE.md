@@ -690,3 +690,12 @@ Inspection of the Go benchmark lifecycle identified a credible source of the pro
 The storage workflow now invokes the directory benchmark with `-benchtime=1x -count=3`. This disables iterative calibration while retaining three independent measured samples. Fixture construction and preflight validation remain outside the timed region; explicit phase markers and per-operation context deadlines remain enabled. The benchmark still validates exact listing counts at both fixture sizes.
 
 This is a measurement-harness correction, not a CompactFS implementation change. The new workflow result is pending. If it completes, its single-operation samples should be interpreted as diagnostic latency observations, not as a fully calibrated throughput benchmark. A later steady-state benchmark can reuse a fixture created once per process if finer statistical precision is required.
+
+
+### Correct benchmark lifecycle with Go 1.25
+
+The benchmark has been changed to use Go's `testing.B.Loop` API (available in the repository's Go 1.25 toolchain). Fixture creation and preflight validation now execute once per benchmark sample, before the calibrated loop begins. The measured loop repeatedly lists the same 256- or 5,000-entry directory, allowing normal `-benchtime=300ms -count=3` calibration without rebuilding the fixture for every calibration attempt.
+
+The workflow was also reconstructed after an earlier automated edit malformed the YAML command block. The current definition uses folded YAML shell commands, explicit output files and artifact paths without shell pipelines; this keeps the full benchmark output available both in the job log and as an artifact. The Couchbase benchmark outputs are consolidated into one artifact file. The CompactFS adapter benchmark selector uses a character class to select Write, Read, Namespace and ConcurrentUpload benchmark families while excluding DirectoryList.
+
+The corrected benchmark source commit is `add64c055789fd6adb42e3467c9c63208cccd3e2`. The workflow reconstruction and artifact correction are `ca58b284674891ef8918f7a7a49d36eb65e395b0` and `eaf371955d87c41f606e9f836da0b480534ecfcb`. CI results for this final workflow revision are pending; earlier timeout results remain valid for the earlier benchmark implementation only.
