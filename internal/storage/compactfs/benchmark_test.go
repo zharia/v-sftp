@@ -145,6 +145,9 @@ func BenchmarkCompactFSAdapterDirectoryList(b *testing.B) {
 				b.Fatalf("preflight directory returned %d entries, want %d", len(entries), count)
 			}
 			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=preflight-complete\n", count)
+			// Fixture setup stopped the benchmark timer; B.Loop requires it to
+			// be running when its first iteration is entered.
+			b.StartTimer()
 			b.ReportAllocs()
 			// Go 1.24+ B.Loop keeps setup outside the measured loop and avoids
 			// rerunning this fixture-building function during calibration.
