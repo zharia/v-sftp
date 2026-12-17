@@ -1,10 +1,9 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"context"
-	"database/sql"
 	"fmt"
 	"net"
 	"testing"
@@ -14,7 +13,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 
-	_ "modernc.org/sqlite"
+	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 )
 
 type testConnMetadata struct { username string; remote net.Addr }
@@ -27,12 +26,9 @@ func (testConnMetadata) LocalAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(
 
 func newAuthTestStore(t *testing.T) (*UserStore, []byte, ssh.Signer) {
 	t.Helper()
-	db, err := sql.Open("sqlite", ":memory:")
+	engine, err := couchbasestorage.Open(t.TempDir(), "auth-test")
 	if err != nil { t.Fatal(err) }
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-	_, err = db.Exec(`CREATE TABLE sftp_users (id INTEGER PRIMARY KEY, display_name TEXT, group_name TEXT, username TEXT UNIQUE, password_hash TEXT, public_key TEXT, perms INTEGER, disabled BOOLEAN)`)
-	if err != nil { t.Fatal(err) }
+	t.Cleanup(func() { if err := engine.Close(); err != nil { t.Errorf("close engine: %v", err) } })
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("correct horse"), bcrypt.DefaultCost)
 	if err != nil { t.Fatal(err) }
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
@@ -42,14 +38,15 @@ func newAuthTestStore(t *testing.T) (*UserStore, []byte, ssh.Signer) {
 	signer, err := ssh.NewSignerFromKey(privateKey)
 	if err != nil { t.Fatal(err) }
 	authorized := string(ssh.MarshalAuthorizedKey(publicKey))
-	_, err = db.Exec(`INSERT INTO sftp_users(id,display_name,group_name,username,password_hash,public_key,perms,disabled) VALUES
-		(1,'Alice','users','alice',?,?,15,FALSE),
-		(2,'Disabled','users','disabled',?,?,15,TRUE),
-		(3,'Key Only','users','key-only',NULL,?,15,FALSE),
-		(4,'Malformed','users','malformed',NULL,'not-an-authorized-key',15,FALSE)`,
-		string(passwordHash), authorized, string(passwordHash), authorized, authorized)
-	if err != nil { t.Fatal(err) }
-	store := &UserStore{dbType: "sqlite", db: db, logger: zap.NewNop().Sugar()}
+	store := NewUserStore(engine, zap.NewNop().Sugar())
+	for _, user := range []User{
+		{ID: 1, DisplayName: "Alice", GroupName: "users", Username: "alice", PasswordHash: string(passwordHash), PublicKey: authorized, Perms: 15},
+		{ID: 2, DisplayName: "Disabled", GroupName: "users", Username: "disabled", PasswordHash: string(passwordHash), PublicKey: authorized, Perms: 15, Disabled: true},
+		{ID: 3, DisplayName: "Key Only", GroupName: "users", Username: "key-only", PublicKey: authorized, Perms: 15},
+		{ID: 4, DisplayName: "Malformed", GroupName: "users", Username: "malformed", PublicKey: "not-an-authorized-key", Perms: 15},
+	} {
+		if err := store.ImportAccount(context.Background(), user); err != nil { t.Fatal(err) }
+	}
 	dummy, err := bcrypt.GenerateFromPassword([]byte("invalid-auth-placeholder"), bcrypt.DefaultCost)
 	if err != nil { t.Fatal(err) }
 	return store, dummy, signer
