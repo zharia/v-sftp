@@ -87,7 +87,7 @@ func Run(users UserService) error {
 		healthAddr:  envOr("HEALTH_ADDR", "127.0.0.1:8081"),
 		controlAddr: envOr("ADMIN_SOCKET_PATH", "./data/admin.sock"),
 		backend:     strings.ToLower(envOr("STORAGE_BACKEND", "filesystem")),
-		dbType:      envOr("DB_TYPE", "sqlite"),
+		dbType:      "couchbase-lite",
 		userService: users,
 	}
 	p := tea.NewProgram(m)
