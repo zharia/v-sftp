@@ -320,6 +320,13 @@ func (e *Engine) releaseWriter(writer *Writer) {
 	e.mu.Unlock()
 }
 
+func (e *Engine) hasActiveWriter(key string) bool {
+	e.mu.Lock()
+	_, active := e.writers[key]
+	e.mu.Unlock()
+	return active
+}
+
 func(e *Engine) commitWriter(w *Writer)error{
 	request:=&writerCommitRequest{writer:w,result:make(chan error,1)}
 	e.commitQueue<-request
@@ -802,7 +809,7 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 			changed:=false
 			now := time.Now().UnixNano()
 			if n.Writer != nil && n.Writer.Expires <= now {
-				if _, active := f.engine.writers[writerNodeKey(f.account,n.ID)]; !active {
+				if !f.engine.hasActiveWriter(writerNodeKey(f.account,n.ID)) {
 					if _, deleteErr := f.engine.db.Delete(n.Writer.StageID); deleteErr != nil { return deleteErr }
 					n.Writer = nil
 					changed = true
@@ -810,7 +817,7 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 			}
 			for name, reservation := range n.Reservations {
 				if reservation.Expires > now { continue }
-				if _, active := f.engine.writers[writerNameKey(f.account,n.ID,name)]; active { continue }
+				if f.engine.hasActiveWriter(writerNameKey(f.account,n.ID,name)) { continue }
 				if _, deleteErr := f.engine.db.Delete(reservation.StageID); deleteErr != nil { return deleteErr }
 				delete(n.Reservations, name)
 				changed = true
@@ -959,7 +966,7 @@ func (f *Filesystem) Remove(ctx context.Context,name string,directory bool)error
 			if len(children)>0||len(child.Children)>0||len(child.Reservations)>0{return errors.New("directory not empty")}
 		}
 		if child.Writer!=nil&&child.Writer.Expires>time.Now().UnixNano(){return errConcurrentWriteConflict}
-		if _,active:=f.engine.writers[writerNodeKey(f.account,child.ID)];active{return errConcurrentWriteConflict}
+		if f.engine.hasActiveWriter(writerNodeKey(f.account,child.ID)){return errConcurrentWriteConflict}
 		if e=f.deleteEntryFrom(f.engine.db,parent.ID,base);e!=nil{return e}
 		delete(parent.Children,base)
 		parent.Revision++;parent.ChangeTime=time.Now().UnixNano()
@@ -982,30 +989,34 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 		child,docID,entryFound,e:=f.getChildNodeFromParent(f.engine.db,oldParent,oldBase);if e!=nil{return e}
 		if !entryFound {
 			activeKey:=writerNameKey(f.account,oldParent.ID,oldBase)
-			if active:=f.engine.writers[activeKey];active!=nil{
-				if _,found,e:=f.childIDFromParent(f.engine.db,newParent,newBase);e!=nil{return e}else if found{return os.ErrExist}
+			f.engine.mu.Lock()
+			active:=f.engine.writers[activeKey]
+			if active!=nil{
+				if _,found,e:=f.childIDFromParent(f.engine.db,newParent,newBase);e!=nil{f.engine.mu.Unlock();return e}else if found{f.engine.mu.Unlock();return os.ErrExist}
 				newKey:=writerNameKey(f.account,newParent.ID,newBase)
-				if other:=f.engine.writers[newKey];other!=nil&&other!=active{return os.ErrExist}
+				if other:=f.engine.writers[newKey];other!=nil&&other!=active{f.engine.mu.Unlock();return os.ErrExist}
 				if reservation,exists:=oldParent.Reservations[oldBase];exists{
-					if other,exists:=newParent.Reservations[newBase];exists&&other.ID!=reservation.ID&&other.Expires>time.Now().UnixNano(){return os.ErrExist}
+					if other,exists:=newParent.Reservations[newBase];exists&&other.ID!=reservation.ID&&other.Expires>time.Now().UnixNano(){f.engine.mu.Unlock();return os.ErrExist}
 					delete(oldParent.Reservations,oldBase)
 					now:=time.Now().UnixNano()
 					if oldParent.ID==newParent.ID{
 						oldParent.Reservations[newBase]=reservation
 						oldParent.Revision++;oldParent.ChangeTime=now
-						if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
+						if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{f.engine.mu.Unlock();return e}
 					}else{
 						newParent.Reservations[newBase]=reservation
 						oldParent.Revision++;oldParent.ChangeTime=now;newParent.Revision++;newParent.ChangeTime=now
-						if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
-						if e=f.put(f.docID(newParent.ID),newParent);e!=nil{return e}
+						if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{f.engine.mu.Unlock();return e}
+						if e=f.put(f.docID(newParent.ID),newParent);e!=nil{f.engine.mu.Unlock();return e}
 					}
 				}
 				delete(f.engine.writers,activeKey)
 				f.engine.writers[newKey]=active
 				active.setPath(newParent.ID,newBase,newKey)
+				f.engine.mu.Unlock()
 				return nil
 			}
+			f.engine.mu.Unlock()
 			reservation,exists:=oldParent.Reservations[oldBase]
 			if !exists||reservation.Expires<=time.Now().UnixNano(){return os.ErrNotExist}
 			if _,found,e:=f.childIDFromParent(f.engine.db,newParent,newBase);e!=nil{return e}else if found{return os.ErrExist}
@@ -1035,7 +1046,9 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 		now:=time.Now().UnixNano();oldParent.Revision++;oldParent.ChangeTime=now
 		if oldParent.ID==newParent.ID {newParent=oldParent} else {newParent.Revision++;newParent.ChangeTime=now}
 		child.ParentID=newParent.ID;child.Name=newBase;child.ChangeTime=now;child.Revision++
+		f.engine.mu.Lock()
 		if active:=f.engine.writers[writerNodeKey(f.account,child.ID)];active!=nil{active.setPath(newParent.ID,newBase,writerNodeKey(f.account,child.ID))}
+		f.engine.mu.Unlock()
 		if e=f.put(docID,child);e!=nil{return e}
 		if e=f.put(f.docID(oldParent.ID),oldParent);e!=nil{return e}
 		if oldParent.ID!=newParent.ID{return f.put(f.docID(newParent.ID),newParent)}
