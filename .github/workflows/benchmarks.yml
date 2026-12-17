@@ -249,6 +249,7 @@ jobs:
             storage-benchmark-couchbase.txt
             directory-list-storage.txt
             storage-benchmark-compactfs.txt
+            directory-list-compactfs.txt
             sparse-chunk-lookup.txt
             openssh-resource-usage.txt
             *.pprof
