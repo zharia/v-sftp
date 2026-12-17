@@ -1506,3 +1506,40 @@ func BenchmarkFilesystemDirectoryList(b *testing.B) {
 		}
 	})
 }
+
+
+func TestSortedChunkIndexFindsNextSparseChunkAndBlobExtent(t *testing.T) {
+	chunks := map[uint64]json.RawMessage{
+		9: json.RawMessage(`{}`),
+		2: json.RawMessage(`{}`),
+		7: json.RawMessage(`{}`),
+	}
+	indexes := sortedChunkIndexes(chunks)
+	want := []uint64{2, 7, 9}
+	if len(indexes) != len(want) {
+		t.Fatalf("chunk index length=%d want=%d", len(indexes), len(want))
+	}
+	for i := range want {
+		if indexes[i] != want[i] {
+			t.Fatalf("chunk indexes=%v want=%v", indexes, want)
+		}
+	}
+
+	extents := []blobExtent{{Start: 5, Count: 2}, {Start: 12, Count: 3}}
+	for _, tc := range []struct {
+		index uint64
+		want uint64
+		found bool
+	}{
+		{index: 0, want: 2, found: true},
+		{index: 2, want: 5, found: true},
+		{index: 5, want: 7, found: true},
+		{index: 9, want: 12, found: true},
+		{index: 12, found: false},
+	} {
+		got, found := nextStoredChunkSorted(indexes, extents, tc.index)
+		if got != tc.want || found != tc.found {
+			t.Errorf("nextStoredChunkSorted(%d)=(%d,%t), want (%d,%t)", tc.index, got, found, tc.want, tc.found)
+		}
+	}
+}
