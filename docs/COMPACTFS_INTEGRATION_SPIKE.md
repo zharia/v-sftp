@@ -597,3 +597,47 @@ The exact cause is not yet proven. The boundary is suspicious: the adapter's `di
 A targeted `TestFilesystemListPaginationBoundaries` now exercises 0, 1, 255, 256, 257, 512 and 513 entries, using a five-second context deadline and asserting exact entry counts. This covers empty, partial-page, exact-page and multi-page boundaries without allowing a cursor loop to hang the test process indefinitely. The storage workflow's path filter now includes CompactFS adapter source and test changes, so future pagination fixes automatically rerun the storage qualification suite.
 
 **Status:** regression test committed; execution result is pending. The directory-list timeout remains open until this test runs and the underlying cause is fixed. No reduction of the benchmark dataset or page size has been used to conceal the failure.
+
+
+## 24. Durability and profiling diagnostic results (17 December 2026)
+
+The separated diagnostics did execute successfully:
+
+- [Durability diagnostics run 50159705007](https://github.com/zharia/v-sftp/actions/runs/50159705007) — passed.
+- [Profiling diagnostics run 50159711829](https://github.com/zharia/v-sftp/actions/runs/50159711829) — passed.
+
+### Full Sync cost isolation
+
+The matched small-upload measurements were performed in one job on the same runner and Go process configuration. Medians across the three repetitions:
+
+| Upload size | Full Sync disabled | Full Sync enabled | Enabled/disabled latency |
+| ---: | ---: | ---: | ---: |
+| 4 KiB | 0.662 ms | 1.253 ms | 1.89x |
+| 64 KiB | 0.874 ms | 1.441 ms | 1.65x |
+
+Allocations were nearly unchanged (31 allocs/op in both modes); bytes/op increased modestly with Full Sync. This points to commit/sync latency rather than Go allocation pressure as the principal cost in these small sequential upload cases. The result is consistent with Full Sync being a material contributor, but it is not a justification to disable Full Sync: the faster mode deliberately weakens the acknowledgement durability boundary.
+
+The no-Full-Sync diagnostic suite also completed metadata, random-offset write, append and concurrent-upload cases. Those workloads are diagnostic only and are not directly comparable with the Full Sync upload figures because their operation mixes differ.
+
+### CPU and allocation profiles
+
+The profiling job passed and produced per-case client/server profiles and resource summaries. The strongest preliminary observations:
+
+- 16 MiB upload measured 124.33 MB/s in the short profiling run; download measured 358.90 MB/s. Profiling instrumentation and three-iteration sampling make these diagnostic figures, not replacements for the dedicated throughput workflow.
+- In the concurrent-upload server CPU profile, `runtime.cgocall` accounted for approximately 56% of sampled CPU time. The server's Couchbase C API boundary is therefore a high-value target for subsequent profiling, especially transaction batching and call frequency.
+- The client-side concurrent profile was dominated by syscall/SSH channel write paths, rather than an obvious single application-level allocator.
+- Metadata CPU profiles collected only 10–30 ms of samples and are too small for reliable attribution. Do not draw fine-grained conclusions from them.
+- Allocation profiles were captured at high sampling fidelity for several cases. Their results are available in the run artifact; this workflow's profiling overhead is intentionally not used as a throughput score.
+
+These profiles suggest two distinct optimisation tracks: reduce avoidable C API crossings/transaction overhead in the storage path, and inspect SSH channel/syscall costs in the transfer path. The evidence does not yet isolate a specific code-level change worth making, so no speculative optimisation has been applied.
+
+### Broader CI after pagination test addition
+
+The pagination test commit triggered the existing acceptance matrix. At the time of this documentation update, integration, end-to-end and FUSE acceptance had completed successfully; container, Kubernetes deployment and core CI were still running. The storage benchmark rerun was also still in progress. These in-progress runs are not counted as passes.
+
+### Current engineering disposition
+
+1. Keep Couchbase Lite Full Sync enabled for production; quantify and optimise the cost without silently weakening durability.
+2. Keep CompactFS experimental. Its 100k-entry startup allocation is a significant scaling warning and its directory-list timeout remains unresolved.
+3. Investigate the 256-entry pagination boundary with the newly added bounded regression test before changing the adapter's page traversal.
+4. Use the successful profiling evidence to guide targeted C API and SSH-path investigation; avoid broad optimisation based on short, noisy profiles.
