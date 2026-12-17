@@ -63,3 +63,4 @@ Sparse-read index and active-writer registry audit benchmark batch: 2026-12-17.
 Sparse lookup benchmark workflow syntax corrected; rerun full paired batch: 2026-12-17.
 Rename transaction mutex deadlock fix; rerun complete CI and paired benchmark batch: 2026-12-17.
 Correct sparse lookup not-found test sentinel; rerun complete CI and performance batch: 2026-12-17.
+Directory query reuse paired benchmark after parameter binding.
