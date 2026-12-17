@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"sync"
+	"syscall"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
 )
@@ -283,6 +285,169 @@ func TestFilesystemHidesPrivateUploadsAndReapsAbandonedInodes(t *testing.T) {
 	if _, err := reopenedFS.Stat(ctx, privateTempDirectory+"/upload-abandoned"); !errors.Is(err, os.ErrNotExist) {
 		_ = reopenedFS.Close()
 		t.Fatalf("private upload path Stat error = %v, want not-exist", err)
+	}
+	if err := reopenedFS.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenWriterFollowsRename(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	if err := filesystem.Mkdir(ctx, "before", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := filesystem.Mkdir(ctx, "after", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := filesystem.BeginWrite(ctx, "before/file", storage.WriteOptions{Mode: 0o644})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("survives rename")
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) {
+		_ = writer.Abort()
+		t.Fatalf("write open file: n=%d err=%v", n, err)
+	}
+	if err := filesystem.Rename(ctx, "before/file", "after/moved"); err != nil {
+		_ = writer.Abort()
+		t.Fatalf("rename active writer: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close writer after rename: %v", err)
+	}
+	if _, err := filesystem.Stat(ctx, "before/file"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old path after rename = %v, want not-exist", err)
+	}
+	got, reader := readAll(t, filesystem, "after/moved")
+	_ = reader.Close()
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("renamed writer content = %q, want %q", got, payload)
+	}
+}
+
+func TestConcurrentExclusiveAndReplacementWritersHaveSingleWinner(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	const contenders = 24
+
+	start := make(chan struct{})
+	writers := make(chan storage.Writer, contenders)
+	errs := make(chan error, contenders)
+	var wg sync.WaitGroup
+	for i := 0; i < contenders; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			writer, err := filesystem.BeginWrite(ctx, "exclusive.bin", storage.WriteOptions{Exclusive: true})
+			if err != nil {
+				errs <- err
+				return
+			}
+			writers <- writer
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(writers)
+	close(errs)
+	var winners []storage.Writer
+	for writer := range writers {
+		winners = append(winners, writer)
+	}
+	if len(winners) != 1 {
+		for _, writer := range winners {
+			_ = writer.Abort()
+		}
+		t.Fatalf("exclusive-create winners = %d, want 1", len(winners))
+	}
+	for err := range errs {
+		if !errors.Is(err, os.ErrExist) {
+			_ = winners[0].Abort()
+			t.Fatalf("exclusive-create conflict = %v, want os.ErrExist", err)
+		}
+	}
+	if err := winners[0].Abort(); err != nil {
+		t.Fatal(err)
+	}
+
+	writeCommitted(t, filesystem, "replace.bin", []byte("published version"))
+	start = make(chan struct{})
+	writers = make(chan storage.Writer, 2)
+	errs = make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			writer, err := filesystem.BeginWrite(ctx, "replace.bin", storage.WriteOptions{PreserveExisting: true})
+			if err != nil {
+				errs <- err
+				return
+			}
+			writers <- writer
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(writers)
+	close(errs)
+	winners = winners[:0]
+	for writer := range writers {
+		winners = append(winners, writer)
+	}
+	if len(winners) != 1 {
+		for _, writer := range winners {
+			_ = writer.Abort()
+		}
+		t.Fatalf("replacement-writer winners = %d, want 1", len(winners))
+	}
+	for err := range errs {
+		if !errors.Is(err, syscall.EBUSY) {
+			_ = winners[0].Abort()
+			t.Fatalf("replacement-writer conflict = %v, want EBUSY", err)
+		}
+	}
+	if err := winners[0].Abort(); err != nil {
+		t.Fatal(err)
+	}
+	got, reader := readAll(t, filesystem, "replace.bin")
+	_ = reader.Close()
+	if !bytes.Equal(got, []byte("published version")) {
+		t.Fatalf("aborted replacement changed published file: %q", got)
+	}
+}
+
+func TestFilesystemCloseAbortsActiveWriters(t *testing.T) {
+	engine, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	writer, err := filesystem.BeginWrite(ctx, "unfinished.bin", storage.WriteOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.WriteAt([]byte("must not publish"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := filesystem.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("writer close after filesystem shutdown: %v", err)
+	}
+
+	reopened, err := Open(filepath.Dir(engine.root), "adapter-test", 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopenedFS, err := NewFilesystem(reopened)
+	if err != nil {
+		_ = reopened.Close()
+		t.Fatal(err)
+	}
+	if _, err := reopenedFS.Stat(ctx, "unfinished.bin"); !errors.Is(err, os.ErrNotExist) {
+		_ = reopenedFS.Close()
+		t.Fatalf("shutdown published unfinished writer: %v", err)
 	}
 	if err := reopenedFS.Close(); err != nil {
 		t.Fatal(err)
