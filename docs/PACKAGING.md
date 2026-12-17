@@ -38,7 +38,7 @@ The service stores account documents, username indexes, filesystem metadata and 
 
 ## Linux archive
 
-The tar archive contains the v-sftp executable and documentation, not Couchbase Lite's shared library. Install the Couchbase Lite C 4.1.3 runtime as shown above and ensure the dynamic linker can resolve `libcblite` before running the binary. The archive is built for Linux amd64 only.
+The tar archive contains the v-sftp server, the `v-sftp-migrate-accounts` utility and documentation, but not Couchbase Lite's shared library. Install the Couchbase Lite C 4.1.3 runtime as shown above and ensure the dynamic linker can resolve `libcblite` before running the binary. The archive is built for Linux amd64 only.
 
 ## Nix
 
@@ -48,5 +48,6 @@ The flake currently provides a development shell only. It does not provide a dis
 
 - `man v-sftp` documents the server and configuration.
 - `man v-sftp-mount-couchbase-fuse` documents the Linux Couchbase Lite-backed FUSE mount.
+- `man v-sftp-migrate-accounts` documents the one-time legacy account importer.
 
 A local `.env` file is optional. Process environment variables override values loaded from `.env`; this permits systemd and containers to configure v-sftp without relying on a working-directory file.
