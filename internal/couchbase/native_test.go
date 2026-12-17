@@ -334,6 +334,15 @@ func TestDirectoryQueriesReuseBoundParametersAcrossParents(t *testing.T) {
 			t.Fatalf("node metadata for %q = %v, err=%v", fixture.nodeID, node, err)
 		}
 	}
+	joined, err := db.ListChildrenJoin(fixtures[0].account, fixtures[0].parent)
+	if err != nil { t.Fatalf("joined directory query: %v", err) }
+	if len(joined) != 1 || joined[0].Name != fixtures[0].name || joined[0].NodeID != fixtures[0].nodeID {
+		t.Fatalf("joined directory result = %#v", joined)
+	}
+	var joinedNode map[string]any
+	if err := json.Unmarshal(joined[0].Node, &joinedNode); err != nil || joinedNode["account"] != fixtures[0].account {
+		t.Fatalf("joined node metadata = %v, err=%v", joinedNode, err)
+	}
 
 }
 
