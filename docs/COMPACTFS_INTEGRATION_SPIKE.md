@@ -641,3 +641,34 @@ The pagination test commit triggered the existing acceptance matrix. At the time
 2. Keep CompactFS experimental. Its 100k-entry startup allocation is a significant scaling warning and its directory-list timeout remains unresolved.
 3. Investigate the 256-entry pagination boundary with the newly added bounded regression test before changing the adapter's page traversal.
 4. Use the successful profiling evidence to guide targeted C API and SSH-path investigation; avoid broad optimisation based on short, noisy profiles.
+
+
+## 25. Pagination regression test and benchmark rerun (18 December 2026)
+
+The pagination-boundary regression test has now executed in core CI on commit `4b323be576553b0aa588230b0abfbb097e3b6e7b`:
+
+- [Core CI run 50165628761](https://github.com/zharia/v-sftp/actions/runs/50165628761) — **passed**.
+- `go test -short ./...` passed, including `internal/storage/compactfs`.
+- `go test -race ./internal/storage/compactfs` passed.
+- `go vet ./...` and `go build ./...` passed.
+
+The test covers 0, 1, 255, 256, 257, 512 and 513 entries with a five-second context and exact result-count assertions. This establishes that the adapter's `List` pagination returns correctly at these boundaries in the unit-test configuration. It does **not** establish why the standalone directory-list benchmark times out.
+
+The branch-triggered storage rerun is [run 50165671504](https://github.com/zharia/v-sftp/actions/runs/50165671504), commit `ea8a64d3fc6466ce89fc0440fd2c5e881b14866f`. Its outcomes:
+
+- Couchbase Lite storage/index benchmarks — **passed**.
+- CompactFS adapter storage benchmarks — **passed**.
+- CompactFS namespace startup allocation scaling — **passed**.
+- CompactFS directory-list latency — **failed by external timeout (exit 124)**.
+
+The directory job spent its 20-minute allowance without producing a benchmark result line; the only emitted benchmark case was `entries-256`. Importantly, the Go test process emits no progress marker that proves whether it stalled while constructing the fixture or inside the timed `Filesystem.List` loop. The successful bounded unit test means the earlier cursor-loop hypothesis is no longer sufficient to explain the failure. The failure is now classified more narrowly as an **unlocalised benchmark stall**, not a confirmed pagination defect.
+
+The broader acceptance matrix triggered by the test commit completed successfully: container acceptance, Kubernetes build/schema validation, live Kubernetes deployment and backup/restore, end-to-end acceptance, FUSE acceptance, integration tests, and core CI all passed. These successes do not override the independently failing directory benchmark.
+
+### Next diagnostic action
+
+Instrument the directory benchmark's setup and timed phases separately, and run a single bounded preflight listing before benchmark calibration. Use a bounded context and explicit fixture-progress diagnostics so the next CI artifact identifies whether time is spent populating entries, performing the first listing, or repeating the timed operation. Preserve both the 256- and 5,000-entry cases; do not reduce the fixture or silently treat timeout as a pass.
+
+### Disposition
+
+The pagination boundary regression test is **passing**. The directory-list benchmark remains **unqualified** because its 20-minute timeout persists and the stalled phase is not yet identified. Couchbase Lite with Full Sync remains production; CompactFS remains experimental. No durability policy or production backend decision changes.
