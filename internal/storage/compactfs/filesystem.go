@@ -1,0 +1,632 @@
+package compactfs
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+
+	"github.com/lfhy/compactfs/fs/core"
+	"github.com/lfhy/compactfs/fs/meta"
+
+	"codelabs.co.zm/v-sftp/internal/storage"
+)
+
+const (
+	privateTempDirectory = ".v-sftp-tmp"
+	directoryPageSize    = 256
+	copyBufferSize       = 256 << 10
+)
+
+// Filesystem adapts CompactFS to V-SFTP's storage contract. Every writer
+// targets a private temporary inode; only successful Close publishes it by
+// atomic namespace rename. Existing readers therefore retain the old inode.
+type Filesystem struct {
+	engine *Engine
+	access core.Access
+
+	recoveryMu sync.Mutex
+	recovered  bool
+}
+
+// NewFilesystem creates the protocol-neutral V-SFTP adapter over an already
+// opened account-scoped CompactFS engine.
+func NewFilesystem(engine *Engine) (*Filesystem, error) {
+	if engine == nil {
+		return nil, errors.New("CompactFS engine is required")
+	}
+	access := engine.Access()
+	if access == nil {
+		return nil, os.ErrClosed
+	}
+	return &Filesystem{engine: engine, access: access}, nil
+}
+
+func (f *Filesystem) DurabilityPolicy() string {
+	return "bbolt SyncAlways; Writer.Sync persists to recoverable local raw writeback; Writer.Close atomically renames after local sync; Engine.SyncBackend drains immutable objects"
+}
+
+func (f *Filesystem) EnsureRoot(ctx context.Context) error {
+	entry, err := f.access.GetAttr(ctx, RootInode)
+	if err != nil {
+		return mapCompactError(err)
+	}
+	if entry.Kind != meta.KindDirectory {
+		return syscall.ENOTDIR
+	}
+	return nil
+}
+
+// Recover removes abandoned private upload inodes. CompactFS itself performs
+// raw-cache reference recovery inside core.New before Engine.Open returns.
+func (f *Filesystem) Recover(ctx context.Context) error {
+	f.recoveryMu.Lock()
+	defer f.recoveryMu.Unlock()
+	if f.recovered {
+		return nil
+	}
+	if err := f.EnsureRoot(ctx); err != nil {
+		return err
+	}
+	dir, err := f.lookupTempDirectory(ctx, false)
+	if errors.Is(err, meta.ErrNotFound) {
+		f.recovered = true
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cursor := ""
+	for {
+		page, err := f.access.ReadDirectory(ctx, dir.Inode, cursor, directoryPageSize)
+		if err != nil {
+			return mapCompactError(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, entry := range page {
+			if entry.Kind != meta.KindFile {
+				return fmt.Errorf("unexpected non-file in private upload directory: inode=%d kind=%d", entry.Inode, entry.Kind)
+			}
+			if err := f.access.Unlink(ctx, dir.Inode, entry.Name, meta.UnlinkNonDirectory); err != nil {
+				return mapCompactError(err)
+			}
+		}
+		cursor = page[len(page)-1].Name
+	}
+	f.recovered = true
+	return nil
+}
+
+func (f *Filesystem) ensureRecovered(ctx context.Context) error {
+	return f.Recover(ctx)
+}
+
+func (f *Filesystem) Stat(ctx context.Context, name string) (storage.Metadata, error) {
+	result, err := f.resolve(ctx, name, true, false)
+	if err != nil {
+		return storage.Metadata{}, mapCompactError(err)
+	}
+	return toStorageMetadata(result.Entry), nil
+}
+
+func (f *Filesystem) Read(ctx context.Context, name string) (storage.Reader, error) {
+	result, err := f.resolve(ctx, name, true, false)
+	if err != nil {
+		return nil, mapCompactError(err)
+	}
+	if result.Entry.Kind == meta.KindDirectory {
+		return nil, syscall.EISDIR
+	}
+	if result.Entry.Kind != meta.KindFile {
+		return nil, syscall.EINVAL
+	}
+	file, err := f.access.OpenData(ctx, result.Entry.Inode)
+	if err != nil {
+		return nil, mapCompactError(err)
+	}
+	return &reader{file: file, metadata: toStorageMetadata(result.Entry)}, nil
+}
+
+func (f *Filesystem) List(ctx context.Context, name string) ([]storage.Entry, error) {
+	result, err := f.resolve(ctx, name, true, false)
+	if err != nil {
+		return nil, mapCompactError(err)
+	}
+	if result.Entry.Kind != meta.KindDirectory {
+		return nil, syscall.ENOTDIR
+	}
+	var entries []storage.Entry
+	cursor := ""
+	for {
+		page, err := f.access.ReadDirectory(ctx, result.Entry.Inode, cursor, directoryPageSize)
+		if err != nil {
+			return nil, mapCompactError(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, entry := range page {
+			if result.Entry.Inode == RootInode && entry.Name == privateTempDirectory {
+				continue
+			}
+			entries = append(entries, storage.Entry{Name: entry.Name, Metadata: toStorageMetadata(entry)})
+		}
+		cursor = page[len(page)-1].Name
+	}
+	return entries, nil
+}
+
+func (f *Filesystem) Mkdir(ctx context.Context, name string, mode os.FileMode) error {
+	result, err := f.resolve(ctx, name, false, true)
+	if err != nil {
+		return mapCompactError(err)
+	}
+	if !result.Missing {
+		return os.ErrExist
+	}
+	_, err = f.access.Create(ctx, result.Parent, result.Name, meta.KindDirectory, uint32(mode.Perm()), 0, 0)
+	return mapCompactError(err)
+}
+
+func (f *Filesystem) Remove(ctx context.Context, name string, directory bool) error {
+	result, err := f.resolve(ctx, name, false, false)
+	if err != nil {
+		return mapCompactError(err)
+	}
+	if result.Entry.Inode == RootInode {
+		return syscall.EBUSY
+	}
+	kind := meta.UnlinkNonDirectory
+	if directory {
+		kind = meta.UnlinkDirectory
+	}
+	return mapCompactError(f.access.Unlink(ctx, result.Parent, result.Name, kind))
+}
+
+func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error {
+	source, err := f.resolve(ctx, oldName, false, false)
+	if err != nil {
+		return mapCompactError(err)
+	}
+	if source.Entry.Inode == RootInode {
+		return syscall.EBUSY
+	}
+	destination, err := f.resolve(ctx, newName, false, true)
+	if err != nil {
+		return mapCompactError(err)
+	}
+	return mapCompactError(f.access.RenameEntryFlags(ctx, source.Parent, source.Name, destination.Parent, destination.Name, 0))
+}
+
+// SetMetadata uses the same private-inode publication path as ordinary
+// writes. This preserves existing open readers when size or timestamps change.
+func (f *Filesystem) SetMetadata(ctx context.Context, name string, update storage.MetadataUpdate) error {
+	writer, err := f.BeginWrite(ctx, name, storage.WriteOptions{PreserveExisting: true, RequireExisting: true})
+	if err != nil {
+		return err
+	}
+	if err := writer.SetMetadata(update); err != nil {
+		_ = writer.Abort()
+		return err
+	}
+	return writer.Close()
+}
+
+func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storage.WriteOptions) (storage.Writer, error) {
+	if err := f.ensureRecovered(ctx); err != nil {
+		return nil, err
+	}
+	target, err := f.resolve(ctx, name, true, true)
+	if err != nil {
+		return nil, mapCompactError(err)
+	}
+	if !target.Missing && target.Entry.Kind == meta.KindDirectory {
+		return nil, syscall.EISDIR
+	}
+	if !target.Missing && target.Entry.Kind != meta.KindFile {
+		return nil, syscall.EINVAL
+	}
+	if options.Exclusive && !target.Missing {
+		return nil, os.ErrExist
+	}
+	if options.RequireExisting && target.Missing {
+		return nil, os.ErrNotExist
+	}
+
+	tempDir, err := f.lookupTempDirectory(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	id, err := randomID()
+	if err != nil {
+		return nil, err
+	}
+	tempName := "upload-" + id
+	file, err := f.access.CreateData(ctx, tempDir.Inode, tempName, 0)
+	if err != nil {
+		return nil, mapCompactError(err)
+	}
+
+	mode := uint32(options.Mode.Perm())
+	if mode == 0 {
+		mode = 0o644
+	}
+	writer := &writer{
+		access:       f.access,
+		file:         file,
+		tempParent:   tempDir.Inode,
+		tempName:     tempName,
+		targetParent: target.Parent,
+		targetName:   target.Name,
+		exclusive:    options.Exclusive,
+		appendOnly:   options.Append,
+	}
+	if !target.Missing && (options.PreserveExisting || options.Append) {
+		source, openErr := f.access.OpenData(ctx, target.Entry.Inode)
+		if openErr != nil {
+			_ = writer.Abort()
+			return nil, mapCompactError(openErr)
+		}
+		if err := copyFile(ctx, source, file, target.Entry.Size); err != nil {
+			_ = source.CloseLocal(ctx)
+			_ = writer.Abort()
+			return nil, err
+		}
+		if err := source.CloseLocal(ctx); err != nil {
+			_ = writer.Abort()
+			return nil, mapCompactError(err)
+		}
+		mode = target.Entry.Mode
+		uid, gid := target.Entry.UID, target.Entry.GID
+		modTime, accessTime := target.Entry.ModTime, target.Entry.AccessTime
+		if _, err := file.SetAttr(ctx, core.AttrUpdate{Mode: &mode, UID: &uid, GID: &gid, ModTime: &modTime, AccessTime: &accessTime}); err != nil {
+			_ = writer.Abort()
+			return nil, mapCompactError(err)
+		}
+	} else {
+		if _, err := file.SetAttr(ctx, core.AttrUpdate{Mode: &mode}); err != nil {
+			_ = writer.Abort()
+			return nil, mapCompactError(err)
+		}
+	}
+	return writer, nil
+}
+
+func (f *Filesystem) lookupTempDirectory(ctx context.Context, create bool) (meta.Entry, error) {
+	entry, err := f.access.Lookup(ctx, RootInode, privateTempDirectory)
+	if err == nil {
+		if entry.Kind != meta.KindDirectory {
+			return meta.Entry{}, syscall.ENOTDIR
+		}
+		return entry, nil
+	}
+	if !errors.Is(err, meta.ErrNotFound) || !create {
+		return meta.Entry{}, mapCompactError(err)
+	}
+	entry, err = f.access.Create(ctx, RootInode, privateTempDirectory, meta.KindDirectory, 0o700, 0, 0)
+	if errors.Is(err, meta.ErrExists) {
+		entry, err = f.access.Lookup(ctx, RootInode, privateTempDirectory)
+	}
+	if err != nil {
+		return meta.Entry{}, mapCompactError(err)
+	}
+	if entry.Kind != meta.KindDirectory {
+		return meta.Entry{}, syscall.ENOTDIR
+	}
+	return entry, nil
+}
+
+func (f *Filesystem) resolve(ctx context.Context, name string, followFinal, allowMissing bool) (core.PathResult, error) {
+	clean, err := cleanStoragePath(name)
+	if err != nil {
+		return core.PathResult{}, err
+	}
+	if clean == "" {
+		entry, err := f.access.GetAttr(ctx, RootInode)
+		if err != nil {
+			return core.PathResult{}, err
+		}
+		return core.PathResult{Entry: entry}, nil
+	}
+	return core.ResolvePath(ctx, f.access, clean, core.PathOptions{FollowFinal: followFinal, AllowMissingFinal: allowMissing})
+}
+
+func cleanStoragePath(name string) (string, error) {
+	if strings.IndexByte(name, 0) >= 0 {
+		return "", syscall.EINVAL
+	}
+	clean := strings.TrimPrefix(path.Clean("/"+name), "/")
+	if clean == "." {
+		clean = ""
+	}
+	if clean == privateTempDirectory || strings.HasPrefix(clean, privateTempDirectory+"/") {
+		return "", syscall.ENOENT
+	}
+	return clean, nil
+}
+
+func randomID() (string, error) {
+	var value [16]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(value[:]), nil
+}
+
+func copyFile(ctx context.Context, source, destination core.DataFile, size int64) error {
+	buffer := make([]byte, copyBufferSize)
+	for offset := int64(0); offset < size; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		want := int64(len(buffer))
+		if remaining := size - offset; remaining < want {
+			want = remaining
+		}
+		n, readErr := source.ReadAt(ctx, buffer[:int(want)], offset)
+		if n > 0 {
+			written, writeErr := destination.WriteAt(ctx, buffer[:n], offset)
+			if writeErr != nil {
+				return mapCompactError(writeErr)
+			}
+			if written != n {
+				return io.ErrShortWrite
+			}
+		}
+		if readErr != nil && readErr != io.EOF {
+			return mapCompactError(readErr)
+		}
+		if int64(n) != want {
+			return io.ErrUnexpectedEOF
+		}
+		offset += int64(n)
+	}
+	return nil
+}
+
+func toStorageMetadata(entry meta.Entry) storage.Metadata {
+	mode := os.FileMode(entry.Mode & 0o7777)
+	switch entry.Kind {
+	case meta.KindDirectory:
+		mode |= os.ModeDir
+	case meta.KindSymlink:
+		mode |= os.ModeSymlink
+	}
+	return storage.Metadata{
+		ID:         strconv.FormatUint(entry.Inode, 10),
+		ParentID:   strconv.FormatUint(entry.Parent, 10),
+		Name:       entry.Name,
+		Directory:  entry.Kind == meta.KindDirectory,
+		Mode:       mode,
+		UID:        entry.UID,
+		GID:        entry.GID,
+		Size:       entry.Size,
+		ModTime:    entry.ModTime,
+		AccessTime: entry.AccessTime,
+		ChangeTime: entry.ChangeTime,
+	}
+}
+
+func mapCompactError(err error) error {
+	if err == nil {
+		return nil
+	}
+	switch {
+	case errors.Is(err, meta.ErrNotFound), errors.Is(err, syscall.ENOENT):
+		return os.ErrNotExist
+	case errors.Is(err, meta.ErrExists), errors.Is(err, syscall.EEXIST):
+		return os.ErrExist
+	default:
+		return err
+	}
+}
+
+type reader struct {
+	file     core.DataFile
+	metadata storage.Metadata
+	mu       sync.Mutex
+	closed   bool
+}
+
+func (r *reader) ReadAt(p []byte, off int64) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return 0, os.ErrClosed
+	}
+	return r.file.ReadAt(context.Background(), p, off)
+}
+
+func (r *reader) Metadata() storage.Metadata { return r.metadata }
+
+func (r *reader) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	if err := r.file.CloseLocal(context.Background()); err != nil {
+		return mapCompactError(err)
+	}
+	r.closed = true
+	return nil
+}
+
+type writer struct {
+	mu sync.Mutex
+
+	access       core.Access
+	file         core.DataFile
+	tempParent   uint64
+	tempName     string
+	targetParent uint64
+	targetName   string
+	exclusive    bool
+	appendOnly   bool
+
+	dataClosed bool
+	committed  bool
+	aborted    bool
+}
+
+func (w *writer) WriteAt(p []byte, off int64) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.dataClosed || w.aborted || w.committed {
+		return 0, os.ErrClosed
+	}
+	if w.appendOnly {
+		entry, err := w.file.Stat(context.Background())
+		if err != nil {
+			return 0, mapCompactError(err)
+		}
+		off = entry.Size
+	}
+	return w.file.WriteAt(context.Background(), p, off)
+}
+
+func (w *writer) ReadAt(p []byte, off int64) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.dataClosed || w.aborted || w.committed {
+		return 0, os.ErrClosed
+	}
+	return w.file.ReadAt(context.Background(), p, off)
+}
+
+func (w *writer) Append(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.dataClosed || w.aborted || w.committed {
+		return 0, os.ErrClosed
+	}
+	entry, err := w.file.Stat(context.Background())
+	if err != nil {
+		return 0, mapCompactError(err)
+	}
+	return w.file.WriteAt(context.Background(), p, entry.Size)
+}
+
+func (w *writer) Truncate(size int64) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.dataClosed || w.aborted || w.committed {
+		return os.ErrClosed
+	}
+	return mapCompactError(w.file.Truncate(context.Background(), size))
+}
+
+func (w *writer) Sync() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.dataClosed || w.aborted || w.committed {
+		return os.ErrClosed
+	}
+	return mapCompactError(w.file.Sync(context.Background(), false))
+}
+
+func (w *writer) SetMetadata(update storage.MetadataUpdate) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.dataClosed || w.aborted || w.committed {
+		return os.ErrClosed
+	}
+	if update.Size != nil {
+		if err := w.file.Truncate(context.Background(), *update.Size); err != nil {
+			return mapCompactError(err)
+		}
+	}
+	attributes := core.AttrUpdate{}
+	if update.Mode != nil {
+		mode := uint32(update.Mode.Perm())
+		attributes.Mode = &mode
+	}
+	attributes.UID = update.UID
+	attributes.GID = update.GID
+	attributes.ModTime = update.ModTime
+	attributes.AccessTime = update.AccessTime
+	if attributes.Mode != nil || attributes.UID != nil || attributes.GID != nil || attributes.ModTime != nil || attributes.AccessTime != nil {
+		_, err := w.file.SetAttr(context.Background(), attributes)
+		return mapCompactError(err)
+	}
+	return nil
+}
+
+func (w *writer) State() storage.WriterState {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.dataClosed || w.aborted || w.committed {
+		return storage.WriterState{Active: false}
+	}
+	entry, err := w.file.Stat(context.Background())
+	if err != nil {
+		return storage.WriterState{Active: true}
+	}
+	metadata := toStorageMetadata(entry)
+	metadata.ParentID = strconv.FormatUint(w.targetParent, 10)
+	metadata.Name = w.targetName
+	return storage.WriterState{Metadata: metadata, Active: true}
+}
+
+func (w *writer) Abort() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.committed || w.aborted {
+		return nil
+	}
+	if !w.dataClosed {
+		if err := w.file.CloseLocal(context.Background()); err != nil {
+			return mapCompactError(err)
+		}
+		w.dataClosed = true
+	}
+	err := w.access.Unlink(context.Background(), w.tempParent, w.tempName, meta.UnlinkNonDirectory)
+	if err != nil && !errors.Is(err, meta.ErrNotFound) {
+		return mapCompactError(err)
+	}
+	w.aborted = true
+	return nil
+}
+
+func (w *writer) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.committed {
+		return nil
+	}
+	if w.aborted {
+		return os.ErrClosed
+	}
+	if !w.dataClosed {
+		if err := w.file.CloseLocal(context.Background()); err != nil {
+			return mapCompactError(err)
+		}
+		w.dataClosed = true
+	}
+	flags := meta.RenameFlags(0)
+	if w.exclusive {
+		flags = meta.RenameNoReplace
+	}
+	if err := w.access.RenameEntryFlags(context.Background(), w.tempParent, w.tempName, w.targetParent, w.targetName, flags); err != nil {
+		return mapCompactError(err)
+	}
+	w.committed = true
+	return nil
+}
+
+var (
+	_ storage.Filesystem = (*Filesystem)(nil)
+	_ storage.Reader     = (*reader)(nil)
+	_ storage.Writer     = (*writer)(nil)
+	_ storage.Durability  = (*Filesystem)(nil)
+)
