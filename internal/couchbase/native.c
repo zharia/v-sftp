@@ -852,8 +852,8 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
 
     char query_text[1400];
     int query_len = snprintf(query_text, sizeof(query_text),
-        "SELECT entry.name AS name, entry.nodeId AS nodeId, node AS node "
-        "FROM _ AS entry JOIN _ AS node ON META(node).id = entry.nodeId "
+        "SELECT entry.name AS name, entry.nodeId AS nodeId, childdoc AS node "
+        "FROM _ AS entry JOIN _ AS childdoc ON META(childdoc).id = entry.nodeId "
         "WHERE entry.type = \"fsentry\" AND entry.account = \"%s\" AND entry.parentId = \"%s\"",
         account, parent_id);
     if (query_len < 0 || (size_t)query_len >= sizeof(query_text)) {
