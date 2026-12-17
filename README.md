@@ -23,7 +23,7 @@
 
 **v-sftp is a lightweight, self-hosted SFTP server written in Go.** It gives teams and applications a straightforward way to exchange files over the established SSH File Transfer Protocol, while retaining control over identity, permissions, and data storage.
 
-It supports password and SSH public-key authentication, isolated per-user virtual roots, and a single persistence model: filesystem metadata is stored as Couchbase Lite documents and file contents as Couchbase Lite blobs. SQL is used only for account and authentication records; it is not a filesystem backend.
+It supports password and SSH public-key authentication, isolated per-user virtual roots, and a unified persistence model: account/authentication records and filesystem metadata are Couchbase Lite documents, while file contents are Couchbase Lite blobs. SQL drivers exist only in the separate one-time legacy account importer; the daemon has no SQL runtime backend.
 
 v-sftp is deliberately focused: a dependable SFTP boundary and a sound storage foundation, without requiring a sprawling platform or proprietary storage service.
 
@@ -83,7 +83,7 @@ That is a modest ambition, but a consequential one: **more control over data, fe
        Couchbase Lite account documents
 ```
 
-Couchbase Lite is the sole filesystem persistence engine. There is no backend selector, SQL filesystem implementation, migration path, or host-directory fallback.
+Couchbase Lite is the sole runtime persistence engine for accounts, authentication, filesystem metadata and payload blobs. There is no backend selector, SQL runtime implementation or host-directory payload fallback. A separate one-time utility imports legacy SQLite/PostgreSQL account records; there is no legacy SQL filesystem to migrate.
 
 ## Getting started
 
@@ -134,7 +134,7 @@ The TUI reads the configured health endpoint and database, displaying liveness/r
 
 ### Local management protocol
 
-The daemon owns account administration. The CLI and TUI communicate with it through the versioned, permission-restricted Unix socket; neither client independently updates SQL records. The protocol exposes credential-free user inventory and account mutations, uses Linux kernel peer credentials for mutation attribution, and emits daemon-side audit events. The CLI, TUI and MCP adapter share this authority rather than opening the database independently. See [the protocol specification](docs/ADMIN_CONTROL_PROTOCOL.md) for envelopes, operations, bounds, idempotency and compatibility, and the [agent operations guide](docs/AGENT_OPERATIONS.md) for command examples, JSON output, capabilities discovery and MCP setup.
+The daemon owns account administration. The CLI and TUI communicate with it through the versioned, permission-restricted Unix socket; neither client independently opens or updates the Couchbase Lite account store. The protocol exposes credential-free user inventory and account mutations, uses Linux kernel peer credentials for mutation attribution, and emits daemon-side audit events. The CLI, TUI and MCP adapter share this authority rather than opening the database independently. See [the protocol specification](docs/ADMIN_CONTROL_PROTOCOL.md) for envelopes, operations, bounds, idempotency and compatibility, and the [agent operations guide](docs/AGENT_OPERATIONS.md) for command examples, JSON output, capabilities discovery and MCP setup.
 
 ### Model Context Protocol (MCP)
 
@@ -322,7 +322,7 @@ go vet ./...
 go build ./...
 ```
 
-The core GitHub Actions workflow is intentionally lean: isolated unit tests, vet and compilation only. Couchbase Lite storage-contract tests and SFTP protocol/OpenSSH interoperability live in separate workflows. The FUSE adapter currently compile-checks; automated mount lifecycle acceptance remains outstanding. See [the test strategy](docs/TESTING.md) for exact tiers and local commands.
+The core GitHub Actions workflow is intentionally lean: isolated unit tests, vet and compilation only. Couchbase Lite storage-contract tests and SFTP protocol/OpenSSH interoperability live in separate workflows. Dedicated automated acceptance mounts FUSE in the Linux kernel and exercises the database-backed lifecycle; the separate FUSE workflow is a required release evidence gate. See [the test strategy](docs/TESTING.md) for exact tiers and local commands.
 
 ### Storage benchmarks
 
@@ -340,7 +340,7 @@ See **[BENCHMARKS.md](BENCHMARKS.md)** for methodology, caveats, reproducible co
 
 ## Roadmap
 
-The immediate objective is to finish the Couchbase Lite storage contract: crash-safe staged writes, stable reader lifetimes, SFTP/FUSE interoperability against the same database, packaging the native runtime, and measured performance.
+The storage-adapter implementation now uses Couchbase Lite for accounts, authentication, filesystem metadata and blobs, with staged publication, stable reader lifetimes and shared SFTP/FUSE storage. The remaining work is performance evidence on the current head, production-hardware soak/capacity testing, and external deployment/restore rehearsals.
 
 Policy engines and external storage/data-plane adapters are deliberately deferred until those foundation exit criteria are met.
 
