@@ -1441,7 +1441,6 @@ func BenchmarkFilesystemDirectoryList(b *testing.B) {
 	})
 	b.Run("per-child-document-fetch", func(b *testing.B) {
 		engine, fs := benchmarkDirectoryListingFixture(b, entryCount)
-		ctx := context.Background()
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
