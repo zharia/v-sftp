@@ -172,6 +172,7 @@ func (f *Filesystem) List(ctx context.Context, name string) ([]storage.Entry, er
 		return nil, syscall.ENOTDIR
 	}
 	var entries []storage.Entry
+	parentID := strconv.FormatUint(result.Entry.Inode, 10)
 	cursor := ""
 	for {
 		page, err := f.access.ReadDirectory(ctx, result.Entry.Inode, cursor, directoryPageSize)
@@ -181,11 +182,16 @@ func (f *Filesystem) List(ctx context.Context, name string) ([]storage.Entry, er
 		if len(page) == 0 {
 			break
 		}
+		if entries == nil {
+			// Reserve the first page up front; later pages grow this slice only
+			// when the directory exceeds the initial page size.
+			entries = make([]storage.Entry, 0, len(page))
+		}
 		for _, entry := range page {
 			if result.Entry.Inode == RootInode && entry.Name == privateTempDirectory {
 				continue
 			}
-			entries = append(entries, storage.Entry{Name: entry.Name, Metadata: toStorageMetadata(entry)})
+			entries = append(entries, storage.Entry{Name: entry.Name, Metadata: toStorageMetadataWithParent(entry, parentID)})
 		}
 		cursor = page[len(page)-1].Name
 	}
@@ -514,6 +520,10 @@ func copyFile(ctx context.Context, source, destination core.DataFile, size int64
 }
 
 func toStorageMetadata(entry meta.Entry) storage.Metadata {
+	return toStorageMetadataWithParent(entry, strconv.FormatUint(entry.Parent, 10))
+}
+
+func toStorageMetadataWithParent(entry meta.Entry, parentID string) storage.Metadata {
 	mode := os.FileMode(entry.Mode & 0o7777)
 	switch entry.Kind {
 	case meta.KindDirectory:
@@ -523,7 +533,7 @@ func toStorageMetadata(entry meta.Entry) storage.Metadata {
 	}
 	return storage.Metadata{
 		ID:         strconv.FormatUint(entry.Inode, 10),
-		ParentID:   strconv.FormatUint(entry.Parent, 10),
+		ParentID:   parentID,
 		Name:       entry.Name,
 		Directory:  entry.Kind == meta.KindDirectory,
 		Mode:       mode,
