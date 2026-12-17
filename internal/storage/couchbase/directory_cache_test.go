@@ -23,7 +23,7 @@ func TestDirectoryListingCacheRejectsStaleFillAndCopiesValues(t *testing.T) {
 		t.Fatalf("cache did not retain an independent snapshot: %#v found=%t", cached, found)
 	}
 
-	cache.InvalidateAccount("acct")
+	cache.InvalidateAll()
 	if cache.SetIfUnchanged("acct", "root", epoch, []storage.Entry{{Name: "stale"}}) {
 		t.Fatal("stale in-flight fill was accepted after invalidation")
 	}
