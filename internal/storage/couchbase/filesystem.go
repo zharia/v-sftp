@@ -522,8 +522,8 @@ func (f *Filesystem) childIDFrom(db *native.Database, parentID, name string) (st
 func (f *Filesystem) childIDFromParent(db *native.Database, parent *node, name string) (string, bool, error) {
     if parent == nil || !parent.Directory { return "", false, errors.New("not a directory") }
     key := f.entryDocID(parent.ID, name)
-    if cached, ok := f.engine.entryCache.Load(key); ok {
-        return cached.(string), true, nil
+    if cached, ok := f.engine.cachedEntry(key); ok {
+        return cached, true, nil
     }
     id, found, err := db.GetEntryID(key)
     if err != nil { return "", false, err }
