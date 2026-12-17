@@ -117,7 +117,7 @@ jobs:
           set -o pipefail
           timeout --signal=TERM 20m go test -run '^$' ./internal/storage/compactfs \
             -bench '^BenchmarkCompactFSAdapterDirectoryList$' \
-            -benchmem -benchtime=1x -count=1 -cpu=1 \
+            -benchmem -benchtime=300ms -count=3 -cpu=1 \
             -timeout=19m | tee directory-list-compactfs.txt
       - name: Benchmark sparse chunk-index lookup
         run: |
