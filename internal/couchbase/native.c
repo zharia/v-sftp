@@ -133,7 +133,7 @@ int vs_cbl_get_child_id(vs_cbl_db *db, const char *parent_document_id,
     const CBLDocument *parent = CBLCollection_GetDocument(db->collection, slice_of(parent_document_id), &cbl_error);
     if (!parent) { if (cbl_error.code == 0) return 1; set_error(error, error_cap, &cbl_error); return -1; }
     FLDict props = CBLDocument_Properties(parent);
-    *is_directory = FLValue_AsBool(FLDict_Get(props, FLSTR("Directory")));
+    *is_directory = FLValue_AsBool(FLDict_Get(props, FLSTR("directory")));
     if (!*is_directory) { CBLDocument_Release(parent); return 2; }
     FLString child = {NULL, 0};
     const CBLDocument *entry = CBLCollection_GetDocument(db->collection, slice_of(entry_document_id), &cbl_error);
@@ -143,7 +143,7 @@ int vs_cbl_get_child_id(vs_cbl_db *db, const char *parent_document_id,
     } else if (cbl_error.code != 0) { CBLDocument_Release(parent); set_error(error, error_cap, &cbl_error); return -1; }
     if (!child.buf || child.size == 0) {
         if (entry) { CBLDocument_Release(entry); entry = NULL; }
-        FLDict children = FLValue_AsDict(FLDict_Get(props, FLSTR("Children")));
+        FLDict children = FLValue_AsDict(FLDict_Get(props, FLSTR("children")));
         child = FLValue_AsString(FLDict_Get(children, slice_of(child_name)));
     }
     if (!child.buf || child.size == 0) {
