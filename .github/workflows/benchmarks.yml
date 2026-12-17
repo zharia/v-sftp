@@ -107,7 +107,19 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          go test -run '^
+          go test -run '^$' ./internal/storage/compactfs \
+            -bench '^BenchmarkCompactFSAdapter(Write|Read|Namespace|ConcurrentUpload)$' \
+            -benchmem -benchtime=300ms -count=3 -cpu=1 \
+            -timeout=15m | tee storage-benchmark-compactfs.txt
+      - name: Run bounded CompactFS directory-list benchmark
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -o pipefail
+          go test -run '^$' ./internal/storage/compactfs \
+            -bench '^BenchmarkCompactFSAdapterDirectoryList$' \
+            -benchmem -benchtime=1x -count=1 -cpu=1 \
+            -timeout=20m | tee directory-list-compactfs.txt
       - name: Benchmark sparse chunk-index lookup
         run: |
           go test -run '^$' -bench '^BenchmarkNextStoredChunkLookup$' -benchmem -benchtime=300ms -count=5 -cpu=1,2 -timeout=5m ./internal/storage/couchbase | tee sparse-chunk-lookup.txt
