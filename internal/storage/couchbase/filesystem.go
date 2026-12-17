@@ -1007,7 +1007,7 @@ func (f *Filesystem) Rename(ctx context.Context,oldName,newName string)error{
 		if e=f.putEntryTo(f.engine.db,newParent.ID,newBase,docID);e!=nil{return e}
 		if _,legacy:=oldParent.Children[oldBase];legacy{
 			delete(oldParent.Children,oldBase)
-			if oldParent.ID==newParent.ID{oldParent.Children[newBase]=id}else{newParent.Children[newBase]=id}
+			if oldParent.ID==newParent.ID{oldParent.Children[newBase]=docID}else{newParent.Children[newBase]=docID}
 		}
 		now:=time.Now().UnixNano();oldParent.Revision++;oldParent.ChangeTime=now
 		if oldParent.ID==newParent.ID {newParent=oldParent} else {newParent.Revision++;newParent.ChangeTime=now}
