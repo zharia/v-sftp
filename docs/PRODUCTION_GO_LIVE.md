@@ -43,8 +43,8 @@
 - [ ] Release binaries are built with CGo enabled and linked against the supported native library.
 - [ ] Runtime library availability is verified on a clean target host; package metadata or installation instructions provision it.
 - [ ] The Couchbase Lite database directory and blob store are persisted together.
-- [ ] Account SQL storage is configured and backed up separately from filesystem persistence.
-- [ ] No SQL filesystem schema, backend selector, migration importer, host-directory fallback or legacy filesystem adapter remains.
+- [x] Account documents, username indexes and the account-ID sequence share the unified Couchbase Lite database and are included in cold backup/restore.
+- [x] No SQL runtime backend, filesystem schema, backend selector, host-directory fallback or legacy filesystem adapter remains; the one-time legacy account importer is isolated from the daemon.
 - [ ] Backup/restore preserves Couchbase Lite documents and blobs as one consistent database state.
 - [ ] Restore is tested together with account documents and SSH host identity.
 
