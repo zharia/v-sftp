@@ -27,3 +27,4 @@ Validate fixed concurrent profiling command and capture the 16-client CPU/alloc 
 Capture dedicated concurrent-upload CPU, allocation and commit statistics under 16 clients: 2026-12-17.
 Validate escaped concurrent-profile workflow step and preserve 16-client evidence: 2026-12-17.
 Benchmark parallel pre-creation of CBL blobs on leased writer handles before atomic metadata publication: 2026-12-17.
+Run optimized batched parent metadata publication with corrected split concurrent profiles: 2026-12-17.
