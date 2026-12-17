@@ -111,7 +111,7 @@ jobs:
             -bench '^BenchmarkCompactFSAdapter' \
             -benchmem -benchtime=300ms -count=3 -cpu=1,2 \
             -timeout=15m | tee storage-benchmark-compactfs.txt
-          go test -run '^      - name: Benchmark sparse chunk-index lookup
+      - name: Benchmark sparse chunk-index lookup
         run: |
           go test -run '^$' -bench '^BenchmarkNextStoredChunkLookup$' -benchmem -benchtime=300ms -count=5 -cpu=1,2 -timeout=5m ./internal/storage/couchbase | tee sparse-chunk-lookup.txt
       - name: Run identical SFTP workloads against OpenSSH
