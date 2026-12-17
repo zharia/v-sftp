@@ -7,8 +7,17 @@ on:
       - development
       - workstream/admin-tui
       - workstream/storage-adapter
-    paths-ignore:
-      - "benchmarks/trigger.txt"
+    paths:
+      - "**/*.go"
+      - "*.go"
+      - "internal/**"
+      - "cmd/**"
+      - "adminui/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/ci.yml"
+      - ".github/actions/setup-couchbase-lite/**"
+
   workflow_dispatch: {}
 
 permissions:
