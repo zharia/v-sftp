@@ -143,7 +143,14 @@ jobs:
             V_SFTP_BENCH_SERVER_CPUPROFILE="${label}-server-cpu.pprof" \
               ./sftp-bench.test \
                 "${cpu_args[@]}" \
-                -test.run '^
+                -test.run '^$' \
+                -test.bench "$benchmark" \
+                -test.benchtime="${iterations}x" \
+                -test.count=1 \
+                -test.memprofile="${label}-client-allocs.pprof" \
+                -test.memprofilerate=1 \
+                -test.cpuprofile="${label}-client-cpu.pprof" \
+                | tee "${label}-profile-benchmark.txt"
             go tool pprof -top -alloc_space -nodecount=30 ./sftp-bench.test "${label}-client-allocs.pprof" > "${label}-client-allocations.txt"
             go tool pprof -top -alloc_space -nodecount=30 ./sftp-bench.test "${label}-server-allocs.pprof" > "${label}-server-allocations.txt"
             go tool pprof -top -nodecount=30 ./sftp-bench.test "${label}-client-cpu.pprof" > "${label}-client-cpu.txt"
