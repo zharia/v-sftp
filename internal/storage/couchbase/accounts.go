@@ -378,9 +378,11 @@ func (s *AccountStore) Import(ctx context.Context, account Account) error {
 		if err != nil {
 			return err
 		}
-		if existing, exists, err := s.getByID(account.ID); err != nil {
+		existing, accountExists, err := s.getByID(account.ID)
+		if err != nil {
 			return err
-		} else if exists && !accountsEqual(*existing, account) {
+		}
+		if accountExists && !accountsEqual(*existing, account) {
 			return fmt.Errorf("account ID %d already exists with different data", account.ID)
 		}
 		indexBody, indexExists, err := s.engine.db.GetJSON(accountUsernameDocumentID(account.Username))
@@ -396,9 +398,7 @@ func (s *AccountStore) Import(ctx context.Context, account Account) error {
 				return fmt.Errorf("username %q already belongs to another account", account.Username)
 			}
 		}
-		if _, exists, err := s.getByID(account.ID); err != nil {
-			return err
-		} else if !exists {
+		if !accountExists {
 			if err := s.putAccount(&account); err != nil {
 				return err
 			}
