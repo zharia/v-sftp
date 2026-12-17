@@ -481,3 +481,55 @@ A process-local directory listing cache has been added behind the storage implem
 Correctness takes precedence over hit rate. Mutations conservatively advance a global cache epoch and clear cached listings. An in-flight query may populate the cache only if the epoch has not changed since the query began. Writer publication invalidates both before and after its durable transaction, preventing a stale query racing publication from surviving the commit. The global invalidation is intentionally conservative: one account's mutation can evict another account's cached listings, avoiding an unbounded per-account generation registry in this first iteration.
 
 `BenchmarkStorageDirectoryListCached` measures the warm filesystem listing path; `BenchmarkStorageDirectoryQueryVariants` retains the uncached native projection baseline. Do not claim a performance gain until the paired benchmark artifact reports both, and retain the cache only if end-to-end LIST latency improves materially without regressions in mutation workloads or memory use.
+
+
+## 25. Bounded directory-cache paired benchmark (2026-12-17)
+
+The bounded process-local directory-list cache was evaluated in [paired benchmark workflow #50062116606](https://github.com/zharia/v-sftp/actions/runs/50062116606), on code commit `14ca190fd02b91a8e04ad93bf5dc644b6c896e8b`. The run compared v-sftp/Couchbase Lite with OpenSSH `internal-sftp` on the same Ubuntu 24.04 / AMD EPYC 9V74 runner (4 vCPU, Go 1.25.0, Couchbase Lite C 4.1.3). It used three repetitions at CPU settings 1 and 2, and retained the complete raw output, CPU/allocation profiles and resource reports in [artifact 17120643128](https://github.com/zharia/v-sftp/actions/runs/50062116606/artifacts/17120643128).
+
+### 25.1 Warm directory-list result
+
+The end-to-end SFTP directory-list benchmark repeatedly lists the same 256-entry directory, so it measures the warm-cache path after the initial fill. Median latency:
+
+| CPU setting | v-sftp with cache | OpenSSH + filesystem | v-sftp latency advantage |
+|---|---:|---:|---:|
+| 1 | 0.965 ms | 1.574 ms | 1.63× faster (39% lower latency) |
+| 2 | 1.031 ms | 1.642 ms | 1.59× faster (37% lower latency) |
+
+The isolated storage microbenchmark reports the warm cache at 21.1–21.6 μs (CPU=1) and 18.3–18.4 μs (CPU=2), with 51,346–51,351 B/op and 26 allocs/op. The uncached native metadata-projection query measured 2.57–2.73 ms, 154,752 B/op and 788 allocs/op. This is an approximately 125–143× isolated latency reduction, 67% fewer allocated bytes and 97% fewer allocations for this warm 256-entry lookup. This is a microbenchmark comparison; the end-to-end SFTP improvement is the more relevant result and is approximately 1.6×.
+
+The result validates retaining the cache for read-heavy repeated LIST workloads. It does not establish the same benefit under frequent mutations: invalidation is deliberately global, so a mutation in any account clears all cached directory snapshots. The one-second TTL is a backstop, not the consistency mechanism. The cache remains bounded, process-local and derived; Couchbase Lite remains authoritative.
+
+### 25.2 Remaining filesystem comparison gaps
+
+The same paired run shows that the cache does not address metadata or mutation costs. Pooled median operation latency (CPU=1 / CPU=2):
+
+| Operation | v-sftp / Couchbase Lite | OpenSSH / filesystem | Relative latency |
+|---|---:|---:|---:|
+| Metadata lifecycle | 3.197 / 3.238 ms | 0.474 / 0.518 ms | 6.7× / 6.2× slower |
+| Random-offset overwrite | 3.518 / 3.693 ms | 0.208 / 0.233 ms | 16.9× / 15.8× slower |
+| Append | 2.391 / 2.098 ms | 0.205 / 0.229 ms | 11.7× / 9.2× slower |
+
+Concurrent-upload throughput remains behind the filesystem reference: 39.97 versus 333.47 MB/s at CPU=1, and 150.41 versus 285.26 MB/s at CPU=2. The CPU=1 result is especially poor; retain the raw samples and do not generalise from a single concurrency median.
+
+### 25.3 Full Sync diagnostic
+
+The primary v-sftp results above retain Full Sync. A separate disposable-database run disabled Full Sync strictly for diagnosis. It reduced 4 KiB upload latency from 1.796 / 1.810 ms to 0.683 / 0.694 ms, 64 KiB upload from 1.262 / 1.382 ms to 0.956 / 0.940 ms, metadata lifecycle from 3.197 / 3.238 ms to 1.806 / 1.834 ms, random-offset overwrite from 3.518 / 3.693 ms to 1.471 / 1.489 ms, and append from 2.391 / 2.098 ms to 0.743 / 0.755 ms. The remaining gaps against OpenSSH are still material. These diagnostics do not provide the supported durability contract; Full Sync remains enabled in production configuration.
+
+### 25.4 Profiling findings
+
+The short concurrent server CPU profile attributes 57.1% of sampled CPU to `runtime.cgocall`, 12.5% to `Syscall6`, and 5.4% to memory movement. The upload server profile attributes 22.5% to `runtime.cgocall`, 20.0% to `Syscall6`, and 10.0% each to AES-GCM decryption and futex activity. These are short diagnostic samples, not production-wide attribution.
+
+The concurrent server allocation profile is dominated by SSH transport packet reads (68.2%), SFTP allocator pages (10.3%) and the Couchbase chunk-buffer pool (7.8%). The upload allocation profile is similarly dominated by SSH packet reads (68.1%), then chunk-buffer pool allocations (18.1%) and blob-stream buffer allocation (9.1%). Do not remove the SSH decrypted-packet ownership copy: SFTP request workers outlive the cipher's reusable packet buffer. The next optimisation investigation should target CGo/native transaction crossings and storage buffer lifecycle, not unsafe SSH packet reuse.
+
+### 25.5 CI acceptance
+
+All six workflows for this benchmark commit passed: [core CI #50061988643](https://github.com/zharia/v-sftp/actions/runs/50061988643), [storage/protocol integration #50061988526](https://github.com/zharia/v-sftp/actions/runs/50061988526), [end-to-end OpenSSH acceptance #50061988544](https://github.com/zharia/v-sftp/actions/runs/50061988544), [live Kubernetes deployment and cold backup/restore #50061988579](https://github.com/zharia/v-sftp/actions/runs/50061988579), [package validation #50061988628](https://github.com/zharia/v-sftp/actions/runs/50061988628), and [paired benchmark #50062116606](https://github.com/zharia/v-sftp/actions/runs/50062116606). The benchmark artifact was uploaded successfully. All results are on `workstream/storage-adapter`; `main` was not changed and no branches were created.
+
+### 25.6 Next optimisation work
+
+1. Retain the bounded listing cache; it has now demonstrated an end-to-end warm LIST benefit, not merely a storage microbenchmark improvement.
+2. Instrument metadata lifecycle and mutation operations by native call count, transaction duration, Full Sync commit duration and JSON/Fleece conversion time. The current short profiles show CGo as a major cost centre but do not isolate which calls dominate.
+3. Inspect writer publication and random-offset update paths for redundant native lookups and transaction boundaries. Preserve atomic publication and durable acknowledgement semantics.
+4. Do not implement path-resolution caching or narrower cache invalidation until mixed read/write measurements show that global invalidation is materially reducing hit rate.
+5. Keep Full Sync enabled and keep the filesystem-backed OpenSSH comparison as the acceptance reference.
