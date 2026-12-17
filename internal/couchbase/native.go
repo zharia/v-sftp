@@ -40,6 +40,38 @@ func (db *Database) GetChildID(parentDocumentID, entryDocumentID, childName stri
     return C.GoStringN(output, C.int(outputLen)), true, true, nil
 }
 
+
+func (db *Database) GetEntryID(entryDocumentID string) (string, bool, error) {
+    entry := C.CString(entryDocumentID)
+    defer C.free(unsafe.Pointer(entry))
+    var output *C.char
+    var outputLen C.size_t
+    var message [1024]C.char
+    rc := C.vs_cbl_get_entry_id(db.handle, entry, &output, &outputLen, &message[0], C.size_t(len(message)))
+    if rc == 1 { return "", false, nil }
+    if rc != 0 { return "", false, nativeError(&message) }
+    defer C.vs_cbl_free(unsafe.Pointer(output))
+    return C.GoStringN(output, C.int(outputLen)), true, nil
+}
+
+func (db *Database) GetLegacyChildID(parentDocumentID, childName string) (string, bool, bool, error) {
+    parent := C.CString(parentDocumentID)
+    name := C.CString(childName)
+    defer C.free(unsafe.Pointer(parent))
+    defer C.free(unsafe.Pointer(name))
+    var output *C.char
+    var outputLen C.size_t
+    var isDirectory C.int
+    var message [1024]C.char
+    rc := C.vs_cbl_get_legacy_child_id(db.handle, parent, name, &output, &outputLen, &isDirectory, &message[0], C.size_t(len(message)))
+    if rc == 1 { return "", false, false, nil }
+    if rc == 2 { return "", false, true, nil }
+    if rc == 3 { return "", true, false, nil }
+    if rc != 0 { return "", false, false, nativeError(&message) }
+    defer C.vs_cbl_free(unsafe.Pointer(output))
+    return C.GoStringN(output, C.int(outputLen)), true, true, nil
+}
+
 func (db *Database) ListChildren(account, parentID string) ([]DirectoryEntry, error) {
     caccount := C.CString(account); cparent := C.CString(parentID)
     defer C.free(unsafe.Pointer(caccount)); defer C.free(unsafe.Pointer(cparent))
