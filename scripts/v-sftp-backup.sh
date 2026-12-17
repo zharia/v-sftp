@@ -27,19 +27,6 @@ HOST_KEY_PATH=$(realpath -m "${HOST_KEY_PATH:-$DATA_DIR/host_key}")
 case "$HOST_KEY_PATH" in "$DATA_DIR"/*) ;; *) echo "HOST_KEY_PATH must be inside V_SFTP_DATA_DIR for a complete backup" >&2; exit 1;; esac
 [[ -s "$HOST_KEY_PATH" ]] || { echo "SSH host key does not exist: $HOST_KEY_PATH" >&2; exit 1; }
 
-DB_TYPE=${DB_TYPE:-sqlite}
-case "$DB_TYPE" in
-  sqlite)
-    ACCOUNT_DB_PATH=${DB_DSN:-$DATA_DIR/sftp.db}
-    ACCOUNT_DB_PATH=${ACCOUNT_DB_PATH#file:}
-    [[ "$ACCOUNT_DB_PATH" != *\?* ]] || { echo "SQLite URI options are not supported by the backup script; configure a plain database path" >&2; exit 1; }
-    ACCOUNT_DB_PATH=$(realpath -m "$ACCOUNT_DB_PATH")
-    case "$ACCOUNT_DB_PATH" in "$DATA_DIR"/*) ;; *) echo "SQLite DB_DSN must be inside V_SFTP_DATA_DIR for a complete backup" >&2; exit 1;; esac
-    [[ -f "$ACCOUNT_DB_PATH" ]] || { echo "SQLite account database does not exist: $ACCOUNT_DB_PATH" >&2; exit 1; }
-    ;;
-  postgres) ;;
-  *) echo "unsupported DB_TYPE for backup: $DB_TYPE" >&2; exit 1;;
-esac
 
 ARCHIVE_PARENT=$(dirname "$ARCHIVE")
 mkdir -p "$ARCHIVE_PARENT"
