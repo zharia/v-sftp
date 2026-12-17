@@ -3,8 +3,17 @@ name: Package validation
 on:
   push:
     branches: [main, workstream/storage-adapter]
-    paths-ignore:
-      - "benchmarks/trigger.txt"
+    paths:
+      - "packaging/**"
+      - "scripts/**"
+      - ".goreleaser.yaml"
+      - "cmd/**"
+      - "*.go"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/package.yml"
+      - ".github/actions/**"
+
   workflow_dispatch:
 
 permissions:
