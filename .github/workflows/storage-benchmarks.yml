@@ -27,7 +27,123 @@ jobs:
         run: |
           set -o pipefail
           go test -tags=sftpbench -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=500ms -count=3 -cpu=1 -timeout=12m . | tee couchbase-storage.txt
-          go test -run=DirectoryListingBenchmarkNoTest -bench BenchmarkFilesystemDirectoryList -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=10m ./internal/storage/couchbase | tee couchbase-directory-list.txt
+          go test -run '^ -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=10m ./internal/storage/couchbase | tee couchbase-directory-list.txt
+          go test -run '^$' -bench '^BenchmarkNextStoredChunkLookup$' -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=5m ./internal/storage/couchbase | tee sparse-chunk-lookup.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: couchbase-storage-benchmarks-${{ github.sha }}
+          path: |
+            couchbase-storage.txt
+            couchbase-directory-list.txt
+            sparse-chunk-lookup.txt
+          if-no-files-found: warn
+          retention-days: 90
+
+  compactfs:
+    name: CompactFS adapter storage benchmarks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Benchmark CompactFS adapter operations
+        run: |
+          set -o pipefail
+          go test -run '^$' ./internal/storage/compactfs -bench '^BenchmarkCompactFSAdapter(Write|Read|Namespace|ConcurrentUpload)$' -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=15m | tee compactfs-storage.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compactfs-storage-benchmarks-${{ github.sha }}
+          path: compactfs-storage.txt
+          if-no-files-found: warn
+          retention-days: 90
+
+  compactfs-directory:
+    name: CompactFS directory-list latency and allocations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Measure bounded directory-list workloads
+        run: |
+          set -o pipefail
+          timeout --signal=TERM 20m go test -run '^$' ./internal/storage/compactfs -bench '^BenchmarkCompactFSAdapterDirectoryList$' -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=19m | tee compactfs-directory-list.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compactfs-directory-benchmarks-${{ github.sha }}
+          path: compactfs-directory-list.txt
+          if-no-files-found: warn
+          retention-days: 90
+ -bench '^BenchmarkFilesystemDirectoryList -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=10m ./internal/storage/couchbase | tee couchbase-directory-list.txt
+          go test -run '^$' -bench '^BenchmarkNextStoredChunkLookup$' -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=5m ./internal/storage/couchbase | tee sparse-chunk-lookup.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: couchbase-storage-benchmarks-${{ github.sha }}
+          path: |
+            couchbase-storage.txt
+            couchbase-directory-list.txt
+            sparse-chunk-lookup.txt
+          if-no-files-found: warn
+          retention-days: 90
+
+  compactfs:
+    name: CompactFS adapter storage benchmarks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Benchmark CompactFS adapter operations
+        run: |
+          set -o pipefail
+          go test -run '^$' ./internal/storage/compactfs -bench '^BenchmarkCompactFSAdapter(Write|Read|Namespace|ConcurrentUpload)$' -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=15m | tee compactfs-storage.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compactfs-storage-benchmarks-${{ github.sha }}
+          path: compactfs-storage.txt
+          if-no-files-found: warn
+          retention-days: 90
+
+  compactfs-directory:
+    name: CompactFS directory-list latency and allocations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Measure bounded directory-list workloads
+        run: |
+          set -o pipefail
+          timeout --signal=TERM 20m go test -run '^$' ./internal/storage/compactfs -bench '^BenchmarkCompactFSAdapterDirectoryList$' -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=19m | tee compactfs-directory-list.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compactfs-directory-benchmarks-${{ github.sha }}
+          path: compactfs-directory-list.txt
+          if-no-files-found: warn
+          retention-days: 90
+ -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=10m ./internal/storage/couchbase | tee couchbase-directory-list.txt
           go test -run '^$' -bench '^BenchmarkNextStoredChunkLookup$' -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=5m ./internal/storage/couchbase | tee sparse-chunk-lookup.txt
       - uses: actions/upload-artifact@v4
         if: always()
