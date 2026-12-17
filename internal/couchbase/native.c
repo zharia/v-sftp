@@ -577,6 +577,14 @@ int vs_cbl_blob_writer_finish_object(vs_cbl_blob_writer *writer, vs_cbl_blob **o
     return 0;
 }
 
+vs_cbl_blob *vs_cbl_blob_retain(vs_cbl_blob *blob) {
+    if (!blob || !blob->blob) return NULL;
+    vs_cbl_blob *retained = (vs_cbl_blob *)calloc(1, sizeof(vs_cbl_blob));
+    if (!retained) return NULL;
+    retained->blob = (CBLBlob *)CBLBlob_Retain(blob->blob);
+    return retained;
+}
+
 void vs_cbl_blob_release(vs_cbl_blob *blob) {
     if (!blob) return;
     if (blob->blob) CBLBlob_Release(blob->blob);
