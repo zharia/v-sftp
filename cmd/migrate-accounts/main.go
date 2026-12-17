@@ -54,12 +54,27 @@ func main() {
 	}()
 	accounts := engine.Accounts()
 
+	imported, err := importLegacyAccounts(ctx, source, accounts)
+	if err != nil {
+		fail("%v", err)
+	}
+	count, err := accounts.Count(ctx)
+	if err != nil {
+		fail("verify Couchbase Lite account count: %v", err)
+	}
+	if count < imported {
+		fail("account verification failed: imported %d rows but Couchbase Lite contains %d accounts", imported, count)
+	}
+	fmt.Printf("Imported %d legacy account records; Couchbase Lite now contains %d accounts.\n", imported, count)
+}
+
+func importLegacyAccounts(ctx context.Context, source *sql.DB, accounts *couchbasestorage.AccountStore) (int, error) {
 	rows, err := source.QueryContext(ctx, `SELECT id, display_name, group_name, username,
 		COALESCE(password_hash, ''), COALESCE(public_key, ''), perms, disabled,
 		CAST(created_at AS TEXT)
 		FROM sftp_users ORDER BY id`)
 	if err != nil {
-		fail("read legacy account inventory: %v", err)
+		return 0, fmt.Errorf("read legacy account inventory: %w", err)
 	}
 	defer rows.Close()
 
@@ -72,17 +87,17 @@ func main() {
 			disabled bool
 		)
 		if err := rows.Scan(&id, &displayName, &groupName, &username, &passwordHash, &publicKey, &perms, &disabled, &createdAtText); err != nil {
-			fail("read legacy account row %d: %v", imported+1, err)
+			return imported, fmt.Errorf("read legacy account row %d: %w", imported+1, err)
 		}
 		if id <= 0 || int64(int(id)) != id {
-			fail("legacy account has an unsupported ID %d", id)
+			return imported, fmt.Errorf("legacy account has an unsupported ID %d", id)
 		}
 		if perms < 0 || perms > 255 {
-			fail("legacy account %d has an invalid permission mask %d", id, perms)
+			return imported, fmt.Errorf("legacy account %d has an invalid permission mask %d", id, perms)
 		}
 		createdAt, err := parseLegacyTimestamp(createdAtText)
 		if err != nil {
-			fail("legacy account %d has an invalid creation timestamp %q: %v", id, createdAtText, err)
+			return imported, fmt.Errorf("legacy account %d has an invalid creation timestamp %q: %w", id, createdAtText, err)
 		}
 		account := couchbasestorage.Account{
 			ID: int(id),
@@ -96,21 +111,14 @@ func main() {
 			CreatedAt: createdAt,
 		}
 		if err := accounts.Import(ctx, account); err != nil {
-			fail("import legacy account %d (%s): %v", id, username, err)
+			return imported, fmt.Errorf("import legacy account %d (%s): %w", id, username, err)
 		}
 		imported++
 	}
 	if err := rows.Err(); err != nil {
-		fail("iterate legacy account inventory: %v", err)
+		return imported, fmt.Errorf("iterate legacy account inventory: %w", err)
 	}
-	count, err := accounts.Count(ctx)
-	if err != nil {
-		fail("verify Couchbase Lite account count: %v", err)
-	}
-	if count < imported {
-		fail("account verification failed: imported %d rows but Couchbase Lite contains %d accounts", imported, count)
-	}
-	fmt.Printf("Imported %d legacy account records; Couchbase Lite now contains %d accounts.\n", imported, count)
+	return imported, nil
 }
 
 func parseLegacyTimestamp(value string) (time.Time, error) {
