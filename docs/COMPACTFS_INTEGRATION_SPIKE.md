@@ -726,3 +726,72 @@ Commit `3df4e2f3ea440d34309202d99fe394da75ab48c1` adds the missing `b.StartTimer
 The expanded pagination regression on commit `eb5956cc02af9f648ab305677de108abbbc01564` passed Core CI, integration, end-to-end, FUSE, container, Kubernetes validation and live Kubernetes backup/restore acceptance. The storage benchmark workflow on that commit failed only in the directory benchmark harness with the timer-state error above; its other three benchmark jobs passed.
 
 **Disposition:** the directory-list benchmark is still unqualified pending the timer fix run. The prior timeout should no longer be described as evidence of a stuck `List` implementation: the phase-marker artifacts show preflight listing completed, and the subsequent failure is explicit. Couchbase Lite with Full Sync remains the production backend; CompactFS remains experimental.
+
+
+## 26. Corrected directory benchmark and refreshed storage measurements (18 December 2026)
+
+The timer lifecycle correction in commit `3df4e2f3ea440d34309202d99fe394da75ab48c1` has now passed the complete storage benchmark workflow:
+
+- [Storage backend benchmarks run 50183600945](https://github.com/zharia/v-sftp/actions/runs/50183600945) — **passed**, all four jobs.
+- CompactFS directory-list latency and allocations — **passed**.
+- CompactFS adapter storage benchmarks — **passed**.
+- CompactFS namespace startup allocation scaling — **passed**.
+- Couchbase Lite storage and index benchmarks — **passed**.
+
+The broader acceptance workflows on the same commit also completed successfully: Core CI, integration, end-to-end, kernel-mounted FUSE, container deployment, Kubernetes deployment validation, and live Kubernetes deployment plus backup/restore.
+
+### CompactFS directory listing
+
+The corrected benchmark retained both fixture sizes (256 and 5,000 entries), preflight validation, exact result-count assertions, three calibrated samples and a 300 ms target duration. Median results:
+
+| Entries | Median latency | Bytes/op | Allocs/op |
+| ---: | ---: | ---: | ---: |
+| 256 | 112.898 µs | 147,870 | 177 |
+| 5,000 | 4.898 ms | 4,673,936 | 4,949 |
+
+The 5,000-entry list allocates approximately 935 bytes and one Go allocation per returned entry. Latency scales by approximately 43.4x when the entry count scales by 19.5x; this is broadly linear, with some additional per-page and result-slice overhead. The allocation volume is nevertheless material and warrants targeted profiling before the adapter is accepted for large directories.
+
+The benchmark's preflight list completed for both fixture sizes, and the measured loop completed all three samples. This closes the previous directory-list benchmark stall investigation: the original timeout was caused by benchmark lifecycle/setup behaviour, followed by the stopped-timer misuse of `B.Loop`, not by a demonstrated non-terminating pagination cursor. The independent pagination regression still checks exact names, no duplicates and no omissions through 1,025 entries.
+
+### Refreshed CompactFS adapter microbenchmarks
+
+Representative medians from the same run:
+
+| Workload | Median latency | Bytes/op | Allocs/op |
+| --- | ---: | ---: | ---: |
+| 4 KiB write + local recoverable sync + close | 594.510 µs | 34,311 | 349 |
+| 64 KiB write + local recoverable sync + close | 575.986 µs | 34,602 | 349 |
+| 1 MiB write + local recoverable sync + close | 663.901 µs | 34,646 | 349 |
+| 16 MiB write + local recoverable sync + close | 3.579 ms | 52,593 | 540 |
+| 4 KiB read | 8.095 µs | 480 | 5 |
+| 64 KiB read | 10.183 µs | 481 | 5 |
+| 1 MiB read | 45.647 µs | 482 | 5 |
+| 16 MiB read | 669.213 µs | 3,102 | 20 |
+| Namespace write/stat/rename/remove | 475.687 µs | 36,037 | 415 |
+| Concurrent 64 KiB upload | 720.845 µs | 77,634 | 428 |
+
+These are refreshed measurements on the CompactFS benchmark runner and should not be directly differenced against the earlier run's different runner/hardware. They remain local-recoverable-writeback measurements, not durability-equivalent replacements for Couchbase Full Sync.
+
+### Namespace startup
+
+| Namespace entries | Median Engine.Open | Go heap allocation |
+| ---: | ---: | ---: |
+| 1,000 | 9.948 ms | 3.34 MB / 16,194 allocs |
+| 10,000 | 54.321 ms | 25.50 MB / 125,308 allocs |
+| 100,000 | 669.888 ms | 242.69 MB / 1,214,946 allocs |
+
+The 100,000-entry startup allocation remains approximately 2.43 kB per namespace entry. Process RSS and resident index size remain unmeasured.
+
+### Couchbase baseline refresh
+
+The Couchbase jobs passed. The cached directory-list median was approximately 21.524 µs (51,346 B, 26 allocs); the native-C document-fetch variant was approximately 20.478 µs (51,389 B, 27 allocs). The per-child document-fetch variant was approximately 4.056 ms (736,032 B, 5,939 allocs). These are not an apples-to-apples comparison with the CompactFS 256- and 5,000-entry datasets: the Couchbase benchmark fixture and cache path differ. Do not claim a direct speed ratio from these figures.
+
+The Full Sync Couchbase write medians in this run were approximately 638.021 µs for 4 KiB and 2.380 ms for 1 MiB. CompactFS's local recoverable sync boundary is still weaker/different; no durability-normalised write comparison is established.
+
+### Updated disposition
+
+1. The directory benchmark harness is now functioning and its results are reproducible enough for an initial allocation/latency baseline.
+2. CompactFS directory listing is broadly linear over the measured 256-to-5,000 range, but its per-entry allocation cost deserves profiling and likely optimisation.
+3. Namespace startup allocation remains a significant scaling concern at 100k entries.
+4. Process-level RSS, power-loss recovery, crash consistency, and durability-equivalent comparison remain open.
+5. Couchbase Lite with Full Sync remains the production backend. CompactFS remains experimental; this successful benchmark run does not qualify a migration.
