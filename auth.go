@@ -19,8 +19,8 @@ func passwordAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *
 		defer cancel()
 		user, lookupErr := store.FetchUserByUsername(ctx, conn.User())
 		candidateHash := dummyHash
-		eligible := lookupErr == nil && user != nil && !user.Disabled && user.PasswordHash.Valid
-		if eligible { candidateHash = []byte(user.PasswordHash.String) }
+		eligible := lookupErr == nil && user != nil && !user.Disabled && user.PasswordHash != ""
+		if eligible { candidateHash = []byte(user.PasswordHash) }
 		// Always perform a bcrypt verification, including unknown, disabled,
 		// and key-only accounts, to reduce username-enumeration timing leaks.
 		passwordErr := bcrypt.CompareHashAndPassword(candidateHash, password)
@@ -40,11 +40,11 @@ func publicKeyAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter 
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		user, err := store.FetchUserByUsername(ctx, conn.User())
-		if err != nil || user == nil || user.Disabled || !user.PublicKey.Valid {
+		if err != nil || user == nil || user.Disabled || user.PublicKey == "" {
 			if err != nil { logger.Warnf("Public-key authentication lookup failed: %v", err) }
 			return nil, errors.New("authentication failed")
 		}
-		authorizedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(user.PublicKey.String))
+		authorizedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(user.PublicKey))
 		if err != nil {
 			logger.Warnf("Stored public-key configuration is invalid: %v", err)
 			return nil, errors.New("authentication failed")
