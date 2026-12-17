@@ -3,8 +3,11 @@ package compactfs
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"testing"
+
+	"github.com/lfhy/compactfs/fs/meta"
 )
 
 func TestEngineAccountIsolationAndRawRecovery(t *testing.T) {
@@ -81,5 +84,88 @@ func TestEngineAccountIsolationAndRawRecovery(t *testing.T) {
 	}
 	if n != len(want) || !bytes.Equal(got, want) {
 		t.Fatalf("recovered bytes = %q (%d), want %q (%d)", got[:n], n, want, len(want))
+	}
+}
+
+func TestRenameReplacementPreservesOpenReaderAndNoReplaceIsAtomic(t *testing.T) {
+	ctx := context.Background()
+	engine, err := Open(Config{BaseDir: t.TempDir(), AccountID: "rename-test", RawCacheBytes: 64 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	access := engine.Access()
+
+	writeFile := func(name string, content []byte) {
+		t.Helper()
+		file, err := access.CreateData(ctx, RootInode, name, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := file.WriteAt(ctx, content, 0); err != nil || n != len(content) {
+			t.Fatalf("write %s: n=%d err=%v", name, n, err)
+		}
+		if err := file.Sync(ctx, false); err != nil {
+			t.Fatalf("sync %s: %v", name, err)
+		}
+		if err := file.CloseLocal(ctx); err != nil {
+			t.Fatalf("close %s: %v", name, err)
+		}
+	}
+	readFile := func(name string) []byte {
+		t.Helper()
+		entry, err := access.Lookup(ctx, RootInode, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := access.OpenData(ctx, entry.Inode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = file.CloseLocal(ctx) })
+		buffer := make([]byte, entry.Size)
+		n, err := file.ReadAt(ctx, buffer, 0)
+		if err != nil && err != io.EOF {
+			t.Fatal(err)
+		}
+		return buffer[:n]
+	}
+
+	oldBytes := []byte("old open inode remains readable")
+	newBytes := []byte("new inode is atomically published")
+	writeFile("destination", oldBytes)
+	oldEntry, err := access.Lookup(ctx, RootInode, "destination")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldReader, err := access.OpenData(ctx, oldEntry.Inode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer oldReader.CloseLocal(ctx)
+
+	writeFile("replacement", newBytes)
+	if err := access.RenameEntryFlags(ctx, RootInode, "replacement", RootInode, "destination", 0); err != nil {
+		t.Fatalf("atomic replacement: %v", err)
+	}
+	oldBuffer := make([]byte, len(oldBytes))
+	if n, err := oldReader.ReadAt(ctx, oldBuffer, 0); err != nil && err != io.EOF {
+		t.Fatalf("read old open inode after replacement: %v", err)
+	} else if n != len(oldBytes) || !bytes.Equal(oldBuffer, oldBytes) {
+		t.Fatalf("open reader changed across rename: got %q, want %q", oldBuffer[:n], oldBytes)
+	}
+	if got := readFile("destination"); !bytes.Equal(got, newBytes) {
+		t.Fatalf("published destination = %q, want %q", got, newBytes)
+	}
+
+	writeFile("contender", []byte("must remain unpublished"))
+	if err := access.RenameEntryFlags(ctx, RootInode, "contender", RootInode, "destination", meta.RenameNoReplace); !errors.Is(err, meta.ErrExists) {
+		t.Fatalf("no-replace rename error = %v, want meta.ErrExists", err)
+	}
+	if got := readFile("destination"); !bytes.Equal(got, newBytes) {
+		t.Fatalf("no-replace attempt changed destination: got %q, want %q", got, newBytes)
+	}
+	if _, err := access.Lookup(ctx, RootInode, "contender"); err != nil {
+		t.Fatalf("failed no-replace rename consumed source: %v", err)
 	}
 }
