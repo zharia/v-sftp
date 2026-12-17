@@ -6,7 +6,7 @@ The Linux FUSE adapter exposes one v-sftp account's Couchbase Lite-backed virtua
 
 - Linux with kernel FUSE support and an accessible `/dev/fuse`.
 - The `fusermount3` helper (normally supplied by `fuse3`).
-- The Couchbase Lite C runtime and an existing, enabled account; SQL account storage is configured separately.
+- The Couchbase Lite C runtime and an existing, enabled account. Account records share the same Couchbase Lite database as filesystem metadata and blobs.
 - The account must have both read and list permissions to mount. Write and delete operations are separately gated by account permissions.
 
 The adapter is Linux-only. Other operating systems return an explicit unsupported-platform error.
@@ -70,8 +70,8 @@ The database writer uses bounded in-memory chunk buffering. Staging and publicat
 
 ## Implementation and acceptance boundary
 
-The FUSE adapter is implemented. Its unit and database contract tests cover path validation, permissions, create/exclusive-create, random-offset writes, append conflicts, read-your-writes, truncate/extend, metadata, rename replacement, and open-handle rename. The mounted end-to-end test exercises the adapter through the Linux kernel VFS when `/dev/fuse` is available.
+The FUSE adapter is implemented. Its unit and database contract tests cover path validation, permissions, create/exclusive-create, random-offset writes, append conflicts, read-your-writes, truncate/extend, metadata, rename replacement, and open-handle rename. The dedicated kernel-mounted FUSE acceptance workflow provisions `/dev/fuse`, sets `REQUIRE_FUSE_MOUNT=1`, and exercises the adapter through the Linux kernel VFS. A missing device or failed mount is a hard failure in that workflow.
 
 A missing host-level acceptance result must not be read as missing FUSE functionality: it means the completed adapter has not yet been verified against every target host's kernel, FUSE helper, service account and database deployment.
 
-A passing CI run does not prove that the target host permits FUSE mounts. Before enabling writable FUSE in production, run the mounted acceptance test on the actual kernel, FUSE helper, service account, and database deployment. Exercise unmount with open handles, process termination, concurrent SFTP/FUSE writes, and recovery after an interrupted upload. Keep FUSE disabled in production until that host-level acceptance is recorded.
+The repository-hosted mounted lifecycle acceptance has passed. That does not prove that every target host permits FUSE mounts. Before enabling writable FUSE in production, repeat the acceptance on the actual kernel, FUSE helper, service account, and database deployment. Exercise unmount with open handles, process termination, concurrent SFTP/FUSE writes, and recovery after an interrupted upload. Keep FUSE experimental until that host-level acceptance is recorded.
