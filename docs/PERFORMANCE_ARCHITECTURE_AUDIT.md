@@ -138,7 +138,7 @@ The account/authentication store still uses the legacy `database/sql` subsystem,
 2. Add fixed-iteration write-amplification instrumentation and transaction/blob counters.
 3. Replace remaining hot-path whole-document JSON round-trips with typed Fleece reads/writes.
 4. Profile remaining blob-save and Full Sync costs before changing durability.
-5. Complete the separate account/authentication migration to Couchbase Lite.
+5. Re-run paired SFTP/OpenSSH benchmarks after the account migration, shared-blob batching and contiguous blob-write changes; use profiles to select the next bottleneck.
 
 
 ## 11. Corrected process-isolated benchmark and allocation findings
