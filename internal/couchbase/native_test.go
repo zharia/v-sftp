@@ -188,3 +188,53 @@ func TestDatabaseGetChildIDResultSemantics(t *testing.T) {
         t.Fatalf("missing parent: id=%q found=%t directory=%t err=%v", id, found, isDirectory, err)
     }
 }
+
+
+func TestPutJSONWithBlobsSupportsRepeatedSharedBlobReferences(t *testing.T) {
+    db, err := Open(t.TempDir(), "shared-blob-reference-test")
+    if err != nil { t.Fatal(err) }
+    defer db.Close()
+
+    const logicalChunkSize = 32 * 1024
+    payload := make([]byte, logicalChunkSize*2)
+    for i := range payload { payload[i] = byte(i*31 + 7) }
+    writer, err := db.NewBlobWriter()
+    if err != nil { t.Fatal(err) }
+    if err := writer.Write(payload); err != nil { writer.Close(); t.Fatal(err) }
+    blob, err := writer.FinishObject()
+    if err != nil { t.Fatal(err) }
+    defer blob.Close()
+
+    placeholder := json.RawMessage(`{"__v_sftp_blob_index":0}`)
+    body, err := json.Marshal(map[string]any{
+        "type":"file",
+        "size":logicalChunkSize*3,
+        "extents":[]any{
+            map[string]any{"start":0,"count":1,"blob":placeholder,"offset":0},
+            map[string]any{"start":2,"count":1,"blob":placeholder,"offset":logicalChunkSize},
+        },
+    })
+    if err != nil { t.Fatal(err) }
+    if err := db.Begin(); err != nil { t.Fatal(err) }
+    if err := db.PutJSONWithBlobs("shared-blob-file", body, []*Blob{blob}); err != nil {
+        _ = db.End(false)
+        t.Fatal(err)
+    }
+    if err := db.End(true); err != nil { t.Fatal(err) }
+
+    reader, _, exists, err := db.OpenReader("shared-blob-file")
+    if err != nil || !exists { t.Fatalf("open shared-blob reader: exists=%t err=%v", exists, err) }
+    defer reader.Close()
+    first := make([]byte, logicalChunkSize)
+    if n, err := reader.ReadChunk(0, 0, first); err != nil || n != len(first) || !bytes.Equal(first, payload[:logicalChunkSize]) {
+        t.Fatalf("first shared extent: n=%d err=%v", n, err)
+    }
+    second := make([]byte, logicalChunkSize)
+    if n, err := reader.ReadChunk(2, 0, second); err != nil || n != len(second) || !bytes.Equal(second, payload[logicalChunkSize:]) {
+        t.Fatalf("second shared extent: n=%d err=%v", n, err)
+    }
+    hole := make([]byte, 1)
+    if n, err := reader.ReadChunk(1, 0, hole); err != nil || n != 0 {
+        t.Fatalf("sparse hole read: n=%d err=%v", n, err)
+    }
+}
