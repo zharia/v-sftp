@@ -695,21 +695,27 @@ func (f *Filesystem) getFrom(db *native.Database,id string) (*node, bool, error)
 	if err!=nil{return nil,false,err}
 	return n,true,nil
 }
+func (f *Filesystem) validNodeDocumentID(id string) bool {
+	return strings.HasPrefix(id,"node::"+f.account+"::")
+}
 func (f *Filesystem) getChildNodeFromParentID(db *native.Database,parentID,name string) (*node,string,bool,error) {
 	key:=f.entryDocID(parentID,name)
 	if cached,ok:=f.engine.cachedEntry(key);ok {
+		if !f.validNodeDocumentID(cached){return nil,cached,false,fmt.Errorf("directory entry %q contains an invalid node ID",name)}
 		n,found,err:=f.getFrom(db,cached)
 		return n,cached,found,err
 	}
 	docID,body,found,err:=db.GetEntryNodeJSON(key)
 	if err!=nil{return nil,"",false,err}
 	if found {
+		if !f.validNodeDocumentID(docID){return nil,docID,false,fmt.Errorf("directory entry %q contains an invalid node ID",name)}
 		f.engine.cacheEntry(key,docID)
 		n,err:=f.decodeNode(docID,body)
 		return n,docID,err==nil,err
 	}
 	docID,found,err=f.childIDFrom(db,parentID,name)
 	if err!=nil||!found{return nil,docID,found,err}
+	if !f.validNodeDocumentID(docID){return nil,docID,false,fmt.Errorf("directory entry %q contains an invalid node ID",name)}
 	n,found,err:=f.getFrom(db,docID)
 	return n,docID,found,err
 }
@@ -717,18 +723,21 @@ func (f *Filesystem) getChildNodeFromParent(db *native.Database,parent *node,nam
 	if parent==nil||!parent.Directory{return nil,"",false,errors.New("not a directory")}
 	key:=f.entryDocID(parent.ID,name)
 	if cached,ok:=f.engine.cachedEntry(key);ok {
+		if !f.validNodeDocumentID(cached){return nil,cached,false,fmt.Errorf("directory entry %q contains an invalid node ID",name)}
 		n,found,err:=f.getFrom(db,cached)
 		return n,cached,found,err
 	}
 	docID,body,found,err:=db.GetEntryNodeJSON(key)
 	if err!=nil{return nil,"",false,err}
 	if found {
+		if !f.validNodeDocumentID(docID){return nil,docID,false,fmt.Errorf("directory entry %q contains an invalid node ID",name)}
 		f.engine.cacheEntry(key,docID)
 		n,err:=f.decodeNode(docID,body)
 		return n,docID,err==nil,err
 	}
 	docID,found,err=f.childIDFromParent(db,parent,name)
 	if err!=nil||!found{return nil,docID,found,err}
+	if !f.validNodeDocumentID(docID){return nil,docID,false,fmt.Errorf("directory entry %q contains an invalid node ID",name)}
 	n,found,err:=f.getFrom(db,docID)
 	return n,docID,found,err
 }
