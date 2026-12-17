@@ -402,7 +402,7 @@ int vs_cbl_put_json_with_blobs(vs_cbl_db *db, const char *document_id,
         CBLDocument_Release(document);
         return -1;
     }
-    for (uint32_t i = 0; extents && i < FLMutableArray_Count(extents); ++i) {
+    for (uint32_t i = 0; extents && i < FLArray_Count((FLArray)extents); ++i) {
         FLMutableDict extent = FLMutableArray_GetMutableDict(extents, i);
         if (!extent) continue;
         FLMutableDict blob_ref = FLMutableDict_GetMutableDict(extent, FLSTR("blob"));
