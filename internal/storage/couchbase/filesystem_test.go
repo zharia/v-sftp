@@ -1237,22 +1237,22 @@ func TestDirectoryEntryCacheTracksNamespaceMutations(t *testing.T) {
     if err != nil { t.Fatal(err) }
     oldKey := fs.entryDocID(parent.ID, "file.txt")
     if _, err := fs.resolve("cached/file.txt"); err != nil { t.Fatal(err) }
-    if cached, ok := engine.entryCache.Load(oldKey); !ok || cached.(string) == "" {
+    if cached, ok := engine.cachedEntry(oldKey); !ok || cached == "" {
         t.Fatal("directory entry lookup did not populate cache")
     }
 
     if err := fs.Rename(ctx, "cached/file.txt", "cached/renamed.txt"); err != nil { t.Fatal(err) }
-    if _, ok := engine.entryCache.Load(oldKey); ok {
+    if _, ok := engine.cachedEntry(oldKey); ok {
         t.Fatal("rename left stale source entry in cache")
     }
     newKey := fs.entryDocID(parent.ID, "renamed.txt")
     if _, err := fs.resolve("cached/renamed.txt"); err != nil { t.Fatal(err) }
-    if _, ok := engine.entryCache.Load(newKey); !ok {
+    if _, ok := engine.cachedEntry(newKey); !ok {
         t.Fatal("renamed entry was not cached after lookup")
     }
 
     if err := fs.Remove(ctx, "cached/renamed.txt", false); err != nil { t.Fatal(err) }
-    if _, ok := engine.entryCache.Load(newKey); ok {
+    if _, ok := engine.cachedEntry(newKey); ok {
         t.Fatal("remove left stale entry in cache")
     }
     if _, err := fs.Stat(ctx, "cached/renamed.txt"); !errors.Is(err, os.ErrNotExist) {
