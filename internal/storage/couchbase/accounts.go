@@ -204,6 +204,8 @@ func (s *AccountStore) Count(ctx context.Context) (int, error) {
 }
 
 func (s *AccountStore) SetDisabled(ctx context.Context, id int, disabled bool) error {
+	if err := s.valid(); err != nil { return err }
+	if err := ctx.Err(); err != nil { return err }
 	if id <= 0 {
 		return errors.New("account ID must be positive")
 	}
@@ -224,6 +226,8 @@ func (s *AccountStore) SetDisabled(ctx context.Context, id int, disabled bool) e
 }
 
 func (s *AccountStore) SetPermissions(ctx context.Context, id int, perms uint8) error {
+	if err := s.valid(); err != nil { return err }
+	if err := ctx.Err(); err != nil { return err }
 	if id <= 0 {
 		return errors.New("account ID must be positive")
 	}
@@ -364,7 +368,7 @@ func (s *AccountStore) Import(ctx context.Context, account Account) error {
 		if existing, exists, err := s.getByID(account.ID); err != nil {
 			return err
 		} else if exists {
-			if *existing == account {
+			if accountsEqual(*existing, account) {
 				return nil
 			}
 			return fmt.Errorf("account ID %d already exists with different data", account.ID)
@@ -411,4 +415,16 @@ func (s *AccountStore) putAccount(account *Account) error {
 		return err
 	}
 	return s.engine.db.PutJSON(accountDocumentID(account.ID), body)
+}
+
+func accountsEqual(a, b Account) bool {
+	return a.ID == b.ID &&
+		a.DisplayName == b.DisplayName &&
+		a.GroupName == b.GroupName &&
+		a.Username == b.Username &&
+		a.PasswordHash == b.PasswordHash &&
+		a.PublicKey == b.PublicKey &&
+		a.Perms == b.Perms &&
+		a.Disabled == b.Disabled &&
+		a.CreatedAt.Equal(b.CreatedAt)
 }
