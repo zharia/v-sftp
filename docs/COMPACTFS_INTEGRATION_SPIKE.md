@@ -467,3 +467,10 @@ This establishes that the current Couchbase-backed V-SFTP implementation remains
 - The benchmark host is a shared hosted VM; results are a baseline, not a production capacity claim.
 
 **Outcome unchanged:** Couchbase Lite remains the production backend. CompactFS qualification remains open. The next useful work is to capture the CompactFS directory-list result, quantify namespace startup/RSS at 100k and 1m entries, and add an end-to-end CompactFS-backed SFTP comparison only after the adapter is wired behind the existing storage contract without changing its semantics. OS-crash/power-loss qualification and dependency/licence/vulnerability review also remain open.
+
+
+## 21. Directory-list benchmark output audit (17 December 2026)
+
+The corrected artifact manifest worked: run [50142145201](https://github.com/zharia/v-sftp/actions/runs/50142145201) contains `directory-list-compactfs.txt`. Inspection found a second issue in the benchmark invocation rather than the adapter: it used `-benchtime=1x`, and Go emitted only a one-iteration allocation line (`0 B/op, 0 allocs/op`) without a usable elapsed-time result. The fixture setup completed for both 256 and 5,000 entries, and both cases passed, but this is not a latency measurement.
+
+The benchmark source correctly stops the timer while populating entries, then resets it before repeated calls to `Filesystem.List`. The workflow now runs this benchmark with `-benchtime=300ms -count=3`, so it will report meaningful ns/op and allocation measurements while retaining fixture setup outside the timed region. No directory-list performance claim is made from run 50142145201; the next artifact must supply the actual timing data.
