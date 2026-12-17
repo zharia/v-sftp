@@ -699,3 +699,10 @@ The benchmark has been changed to use Go's `testing.B.Loop` API (available in th
 The workflow was also reconstructed after an earlier automated edit malformed the YAML command block. The current definition uses folded YAML shell commands, explicit output files and artifact paths without shell pipelines; this keeps the full benchmark output available both in the job log and as an artifact. The Couchbase benchmark outputs are consolidated into one artifact file. The CompactFS adapter benchmark selector uses a character class to select Write, Read, Namespace and ConcurrentUpload benchmark families while excluding DirectoryList.
 
 The corrected benchmark source commit is `add64c055789fd6adb42e3467c9c63208cccd3e2`. The workflow reconstruction and artifact correction are `ca58b284674891ef8918f7a7a49d36eb65e395b0` and `eaf371955d87c41f606e9f836da0b480534ecfcb`. CI results for this final workflow revision are pending; earlier timeout results remain valid for the earlier benchmark implementation only.
+
+
+### Expanded pagination assertions and final benchmark workflow
+
+The pagination regression now checks not merely the result count but also that every expected filename appears exactly once. Coverage extends through 1,025 entries, exercising four full 256-entry pages plus a trailing entry. The per-case deadline was raised to ten seconds to accommodate the larger fixture without making a stalled cursor unbounded.
+
+The storage workflow has been reconstructed as valid, independently logged benchmark steps with separate artifacts. The corrected workflow run is [#50176046169](https://github.com/zharia/v-sftp/actions/runs/50176046169), on commit `434211bf7f27ce5cd9749eb6ac3b84ec8a8df28b`. It is running all four benchmark jobs against the `B.Loop` implementation. The latest expanded pagination test is commit `eb5956cc02af9f648ab305677de108abbbc01564`; its CI is pending/running separately. No new benchmark measurements are asserted until the jobs finish.
