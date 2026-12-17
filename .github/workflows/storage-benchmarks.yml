@@ -104,7 +104,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          timeout --signal=TERM 35m go test -run '^$' ./internal/storage/compactfs -bench '^BenchmarkCompactFSEngineOpenNamespaceScale$' -benchmem -benchtime=1x -count=3 -cpu=1 -timeout=34m | tee compactfs-namespace-open.txt
+          timeout --signal=TERM 35m go test -run '^$' ./internal/storage/compactfs -bench '^BenchmarkCompactFSEngineOpenNamespaceScale$' -benchmem -benchtime=3x -count=1 -cpu=1 -timeout=34m | tee compactfs-namespace-open.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
