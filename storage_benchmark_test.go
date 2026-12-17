@@ -134,8 +134,8 @@ func BenchmarkStorage(b *testing.B) {
 
 
 // BenchmarkStorageDirectoryQueryVariants isolates the indexed entry scan plus
-// node metadata projection from the SQL++ JOIN experiment at a fixed 256-entry
-// directory size. It is intentionally separate from the end-to-end SFTP suite.
+// node metadata projection at a fixed 256-entry directory size. It is separate
+// from the end-to-end SFTP suite.
 func BenchmarkStorageDirectoryQueryVariants(b *testing.B) {
 	db, err := cblnative.Open(b.TempDir(), "directory-query-variants")
 	if err != nil { b.Fatal(err) }
