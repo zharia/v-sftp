@@ -528,7 +528,7 @@ func (f *Filesystem) childIDFromParent(db *native.Database, parent *node, name s
     id, found, err := db.GetEntryID(key)
     if err != nil { return "", false, err }
     if found {
-        f.engine.entryCache.Store(key, id)
+        f.engine.cacheEntry(key, id)
         return id, true, nil
     }
     if legacyID := parent.Children[name]; legacyID != "" { return legacyID, true, nil }
@@ -547,7 +547,7 @@ func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID stri
 func (f *Filesystem) deleteEntryFrom(db *native.Database, parentID, name string) error {
     key := f.entryDocID(parentID, name)
     if _, err := db.Delete(key); err != nil { return err }
-    f.engine.entryCache.Delete(key)
+    f.engine.invalidateEntry(key)
     return nil
 }
 
