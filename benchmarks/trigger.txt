@@ -12,3 +12,4 @@ Benchmark process-local writer ownership and lease-transaction removal against t
 Benchmark the independent Couchbase Lite writer-handle pool against the OpenSSH baseline.
 Benchmark the batched durable publication coordinator against the OpenSSH baseline.
 Benchmark streamed 16 MiB blob extents and cached native reader streams against the OpenSSH baseline.
+Process-isolated SFTP benchmark and per-process allocation/CPU profile batch: 2026-12-17.
