@@ -417,7 +417,7 @@ func (s *AccountStore) Import(ctx context.Context, account Account) error {
 		}
 		return nil
 	})
-}}
+}
 
 func (s *AccountStore) putAccount(account *Account) error {
 	account.Type = "account"
