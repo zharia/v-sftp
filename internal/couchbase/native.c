@@ -9,6 +9,8 @@
 struct vs_cbl_db {
     CBLDatabase *database;
     CBLCollection *collection;
+    CBLQuery *list_children_query;
+    CBLQuery *list_children_with_nodes_query;
 };
 
 struct vs_cbl_reader {
@@ -101,6 +103,8 @@ int vs_cbl_open(const char *directory, const char *name, int full_sync, vs_cbl_d
 
 int vs_cbl_close(vs_cbl_db *db, char *error, size_t error_cap) {
     if (!db) return 0;
+    if (db->list_children_query) CBLQuery_Release(db->list_children_query);
+    if (db->list_children_with_nodes_query) CBLQuery_Release(db->list_children_with_nodes_query);
     CBLError cbl_error = {0};
     int ok = CBLDatabase_Close(db->database, &cbl_error);
     if (!ok) set_error(error, error_cap, &cbl_error);
@@ -334,22 +338,48 @@ int vs_cbl_get_legacy_child_id(vs_cbl_db *db, const char *parent_document_id,
     return 0;
 }
 
+static CBLQuery *get_directory_query(vs_cbl_db *db, CBLQuery **cached,
+                                             const char *query_text,
+                                             const char *account, const char *parent_id,
+                                             char *error, size_t error_cap) {
+    if (!*cached) {
+        CBLError cbl_error = {0};
+        int error_pos = -1;
+        *cached = CBLDatabase_CreateQuery(db->database, kCBLN1QLLanguage,
+            slice_of(query_text), &error_pos, &cbl_error);
+        if (!*cached) {
+            set_error(error, error_cap, &cbl_error);
+            return NULL;
+        }
+    }
+
+    FLMutableDict parameters = FLMutableDict_New();
+    if (!parameters) {
+        snprintf(error, error_cap, "could not allocate directory query parameters");
+        return NULL;
+    }
+    FLMutableDict_SetString(parameters, FLSTR("ACCOUNT"), slice_of(account));
+    FLMutableDict_SetString(parameters, FLSTR("PARENT"), slice_of(parent_id));
+    CBLQuery_SetParameters(*cached, (FLDict)parameters);
+    FLMutableDict_Release(parameters);
+    return *cached;
+}
+
 int vs_cbl_list_children(vs_cbl_db *db, const char *account, const char *parent_id,
                          char **json, size_t *json_len, char *error, size_t error_cap) {
-    char query_text[1024];
-    int query_len = snprintf(query_text, sizeof(query_text),
-        "SELECT name, nodeId FROM _ WHERE type = \"fsentry\" AND account = \"%s\" AND parentId = \"%s\"",
-        account, parent_id);
-    if (query_len < 0 || (size_t)query_len >= sizeof(query_text)) { snprintf(error, error_cap, "directory query is too long"); return -1; }
-    CBLError cbl_error = {0}; int error_pos = -1;
-    CBLQuery *query = CBLDatabase_CreateQuery(db->database, kCBLN1QLLanguage,
-        (FLSlice){query_text, (size_t)query_len}, &error_pos, &cbl_error);
-    if (!query) { set_error(error, error_cap, &cbl_error); return -1; }
+    static const char query_text[] =
+        "SELECT name, nodeId FROM _ WHERE type = \"fsentry\" "
+        "AND account = $ACCOUNT AND parentId = $PARENT";
+    CBLQuery *query = get_directory_query(db, &db->list_children_query,
+        query_text, account, parent_id, error, error_cap);
+    if (!query) return -1;
+
+    CBLError cbl_error = {0};
     CBLResultSet *results = CBLQuery_Execute(query, &cbl_error);
-    if (!results) { set_error(error, error_cap, &cbl_error); CBLQuery_Release(query); return -1; }
+    if (!results) { set_error(error, error_cap, &cbl_error); return -1; }
     size_t capacity = 256, used = 0;
     char *buffer = (char *)malloc(capacity);
-    if (!buffer) { CBLResultSet_Release(results); CBLQuery_Release(query); snprintf(error, error_cap, "out of memory"); return -1; }
+    if (!buffer) { CBLResultSet_Release(results); snprintf(error, error_cap, "out of memory"); return -1; }
     buffer[used++] = '['; int first = 1;
     while (CBLResultSet_Next(results)) {
         FLSliceResult row = FLValue_ToJSON((FLValue)CBLResultSet_ResultDict(results));
@@ -357,17 +387,18 @@ int vs_cbl_list_children(vs_cbl_db *db, const char *account, const char *parent_
         if (needed > capacity) {
             size_t next = capacity; while (next < needed) next *= 2;
             char *grown = (char *)realloc(buffer, next);
-            if (!grown) { FLSliceResult_Release(row); free(buffer); CBLResultSet_Release(results); CBLQuery_Release(query); snprintf(error, error_cap, "out of memory"); return -1; }
+            if (!grown) { FLSliceResult_Release(row); free(buffer); CBLResultSet_Release(results); snprintf(error, error_cap, "out of memory"); return -1; }
             buffer = grown; capacity = next;
         }
         if (!first) buffer[used++] = ',';
         if (row.size) memcpy(buffer + used, row.buf, row.size);
         used += row.size; first = 0; FLSliceResult_Release(row);
     }
-    buffer[used++] = ']'; buffer[used] = '\0';
-    CBLResultSet_Release(results); CBLQuery_Release(query);
+    buffer[used++] = ']'; buffer[used] = '\\0';
+    CBLResultSet_Release(results);
     *json = buffer; *json_len = used; return 0;
 }
+
 
 int vs_cbl_get_json(vs_cbl_db *db, const char *document_id, char **json, size_t *json_len, char *error, size_t error_cap) {
     CBLError cbl_error = {0};
@@ -900,29 +931,18 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
         }
     }
 
-    char query_text[1400];
-    int query_len = snprintf(query_text, sizeof(query_text),
+    static const char query_text[] =
         "SELECT entry.name AS name, entry.nodeId AS nodeId "
         "FROM _ AS entry "
-        "WHERE entry.type = \"fsentry\" AND entry.account = \"%s\" AND entry.parentId = \"%s\"",
-        account, parent_id);
-    if (query_len < 0 || (size_t)query_len >= sizeof(query_text)) {
-        snprintf(error, error_cap, "directory node query is too long");
-        return -1;
-    }
+        "WHERE entry.type = \"fsentry\" AND entry.account = $ACCOUNT AND entry.parentId = $PARENT";
 
+    CBLQuery *query = get_directory_query(db, &db->list_children_with_nodes_query,
+        query_text, account, parent_id, error, error_cap);
+    if (!query) return -1;
     CBLError cbl_error = {0};
-    int error_pos = -1;
-    CBLQuery *query = CBLDatabase_CreateQuery(db->database, kCBLN1QLLanguage,
-        (FLSlice){query_text, (size_t)query_len}, &error_pos, &cbl_error);
-    if (!query) {
-        set_error(error, error_cap, &cbl_error);
-        return -1;
-    }
     CBLResultSet *results = CBLQuery_Execute(query, &cbl_error);
     if (!results) {
         set_error(error, error_cap, &cbl_error);
-        CBLQuery_Release(query);
         return -1;
     }
 
@@ -930,7 +950,6 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
     char *buffer = (char *)malloc(capacity);
     if (!buffer) {
         CBLResultSet_Release(results);
-        CBLQuery_Release(query);
         snprintf(error, error_cap, "out of memory");
         return -1;
     }
@@ -983,7 +1002,6 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
     }
     if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, "]", 1);
     CBLResultSet_Release(results);
-    CBLQuery_Release(query);
     if (status != 0) {
         free(buffer);
         if (!error || error_cap == 0 || error[0] == '\0') snprintf(error, error_cap, "out of memory building directory JSON");
