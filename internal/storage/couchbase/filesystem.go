@@ -77,6 +77,7 @@ type Engine struct {
 	writerWG sync.WaitGroup
 	dbWriteMu sync.RWMutex
 	blobWriterMu sync.Mutex
+	entryCache sync.Map
 	maxCommitBatchSize int
 	commitBatchCount uint64
 	committedWriterCount uint64
@@ -466,11 +467,18 @@ func (f *Filesystem) entryDocID(parentID, name string) string {
     return fmt.Sprintf("entry::%s::%s::%x", f.account, parentID, digest[:])
 }
 func (f *Filesystem) childIDFrom(db *native.Database, parentID, name string) (string, bool, error) {
-    // The indexed fsentry is the common path. Avoid passing unused legacy
-    // lookup arguments through cgo and avoid fetching the parent document.
-    id, found, err := db.GetEntryID(f.entryDocID(parentID, name))
+    // The entry cache is safe because the engine holds an exclusive process
+    // lock for the database lifetime; all namespace mutations invalidate it.
+    key := f.entryDocID(parentID, name)
+    if cached, ok := f.engine.entryCache.Load(key); ok {
+        return cached.(string), true, nil
+    }
+    id, found, err := db.GetEntryID(key)
     if err != nil { return "", false, err }
-    if found { return id, true, nil }
+    if found {
+        f.engine.entryCache.Store(key, id)
+        return id, true, nil
+    }
 
     // Only pre-migration directories need the legacy inline Children lookup.
     id, found, isDirectory, err := db.GetLegacyChildID(f.docID(parentID), name)
@@ -484,19 +492,34 @@ func (f *Filesystem) childIDFrom(db *native.Database, parentID, name string) (st
 // round trip. This is the normal create/rename/remove path after migration.
 func (f *Filesystem) childIDFromParent(db *native.Database, parent *node, name string) (string, bool, error) {
     if parent == nil || !parent.Directory { return "", false, errors.New("not a directory") }
-    id, found, err := db.GetEntryID(f.entryDocID(parent.ID, name))
+    key := f.entryDocID(parent.ID, name)
+    if cached, ok := f.engine.entryCache.Load(key); ok {
+        return cached.(string), true, nil
+    }
+    id, found, err := db.GetEntryID(key)
     if err != nil { return "", false, err }
-    if found { return id, true, nil }
+    if found {
+        f.engine.entryCache.Store(key, id)
+        return id, true, nil
+    }
     if legacyID := parent.Children[name]; legacyID != "" { return legacyID, true, nil }
     return "", false, nil
 }
 func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID string) error {
     entry := directoryEntry{Type:"fsentry", Account:f.account, ParentID:parentID, Name:name, NodeID:nodeID}
     body, err := json.Marshal(entry); if err != nil { return err }
-    return db.PutJSON(f.entryDocID(parentID, name), body)
+    key := f.entryDocID(parentID, name)
+    if err := db.PutJSON(key, body); err != nil { return err }
+    // Invalidate rather than eagerly publish: this may be inside a transaction
+    // which can still roll back. A subsequent read repopulates committed state.
+    f.engine.entryCache.Delete(key)
+    return nil
 }
 func (f *Filesystem) deleteEntryFrom(db *native.Database, parentID, name string) error {
-    _, err := db.Delete(f.entryDocID(parentID, name)); return err
+    key := f.entryDocID(parentID, name)
+    if _, err := db.Delete(key); err != nil { return err }
+    f.engine.entryCache.Delete(key)
+    return nil
 }
 
 func (f *Filesystem) rootID() string { return "root::" + f.account }
