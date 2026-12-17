@@ -940,11 +940,11 @@ int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const ch
         }
 
         if (!first) status = append_json_bytes(&buffer, &used, &capacity, ",", 1);
-        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, "{\"name\":"", 8);
+        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, "{\"name\":", 8);
         if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, name_json.buf, name_json.size);
-        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, ",\"nodeId\":"", 10);
+        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, ",\"nodeId\":", 10);
         if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, node_id_json.buf, node_id_json.size);
-        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, ",\"node\":"", 8);
+        if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, ",\"node\":", 8);
         if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, node_json.buf, node_json.size);
         if (status == 0) status = append_json_bytes(&buffer, &used, &capacity, "}", 1);
 
