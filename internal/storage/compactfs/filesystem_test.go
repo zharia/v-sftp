@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
@@ -240,7 +241,50 @@ func TestFilesystemHidesPrivateUploadsAndReapsAbandonedInodes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened, err := Open(Config{BaseDir: engine.root[:len(engine.root)-len(engine.root)], AccountID: "adapter-test", RawCacheBytes: 64 << 20})
-	_ = reopened
-	_ = err
+	base := filepath.Dir(engine.root)
+	reopenedEngine, err := Open(Config{BaseDir: base, AccountID: "adapter-test", RawCacheBytes: 64 << 20})
+	if err != nil {
+		t.Fatalf("reopen account engine: %v", err)
+	}
+	reopenedFS, err := NewFilesystem(reopenedEngine)
+	if err != nil {
+		_ = reopenedEngine.Close()
+		t.Fatal(err)
+	}
+	if err := reopenedFS.Recover(ctx); err != nil {
+		_ = reopenedFS.Close()
+		t.Fatalf("recover abandoned upload: %v", err)
+	}
+	recoveredDir, err := reopenedFS.lookupTempDirectory(ctx, false)
+	if err != nil {
+		_ = reopenedFS.Close()
+		t.Fatal(err)
+	}
+	entries, err := reopenedFS.access.ReadDirectory(ctx, recoveredDir.Inode, "", directoryPageSize)
+	if err != nil {
+		_ = reopenedFS.Close()
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		_ = reopenedFS.Close()
+		t.Fatalf("abandoned upload entries remain after recovery: %+v", entries)
+	}
+	rootEntries, err := reopenedFS.List(ctx, "/")
+	if err != nil {
+		_ = reopenedFS.Close()
+		t.Fatal(err)
+	}
+	for _, entry := range rootEntries {
+		if entry.Name == privateTempDirectory {
+			_ = reopenedFS.Close()
+			t.Fatal("private upload directory leaked into SFTP listing")
+		}
+	}
+	if _, err := reopenedFS.Stat(ctx, privateTempDirectory+"/upload-abandoned"); !errors.Is(err, os.ErrNotExist) {
+		_ = reopenedFS.Close()
+		t.Fatalf("private upload path Stat error = %v, want not-exist", err)
+	}
+	if err := reopenedFS.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
