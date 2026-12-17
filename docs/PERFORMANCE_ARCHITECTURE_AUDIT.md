@@ -3,7 +3,7 @@
 **Repository:** `zharia/v-sftp`  
 **Branch:** `workstream/storage-adapter`  
 **Audit scope:** SFTP data path, Couchbase Lite persistence, concurrency, recovery and benchmark behaviour.  
-**Current implementation:** process-local writer ownership is implemented; its comparative benchmark is being triggered.
+**Current implementation:** process-local writer ownership and shared-blob batching are implemented; the paired benchmark on the current storage-adapter implementation has completed.
 
 ## Executive finding
 
@@ -421,3 +421,27 @@ Commit `097edf766796c61920d25db19c4dbdb822d98981` passed all eight repository-ho
 No full benchmark run exists for commit `097edf766796c61920d25db19c4dbdb822d98981`. Core CI compiled the full benchmark harness, but compilation is not execution. The branch-specific performance workflow did not produce a run from its push trigger; the current-head benchmark batch therefore still requires a manual GitHub Actions dispatch with `workstream/storage-adapter` selected.
 
 The next batch must repeat the paired OpenSSH/v-sftp workloads, include 8- and 16-client concurrent uploads, small-file and metadata operations, random-offset writes, append, directory listing, Full Sync comparison, CPU/allocation profiles and commit/blob-batch statistics. Do not claim the shared-blob or namespace changes improved throughput until the raw artifact is inspected. Production-host/CSI restore and production-hardware capacity/soak acceptance remain separate external gates.
+
+
+## 17. Paired benchmark results after unified account persistence and blob batching
+
+The full SFTP/OpenSSH batch completed successfully on 2026-12-17 in [workflow #50023866321](https://github.com/zharia/v-sftp/actions/runs/50023866321), commit `4c1daaf887c3b12e2bf0fe1932b04f551d7a6c83`. The runner was Ubuntu 24.04 on an AMD EPYC 9V74 virtual machine (4 vCPU, 15 GiB RAM), Go 1.25.0 and Couchbase Lite C 4.1.3. Three 300 ms samples were collected at CPU settings 1 and 2. The workflow artifact retains the complete raw samples and profiles.
+
+The result confirms that contiguous large writes are no longer the primary problem: 16 MiB uploads reached 152–160 MB/s, effectively matching OpenSSH at 151–156 MB/s. 16 MiB downloads reached 564–592 MB/s versus 629–683 MB/s for OpenSSH (roughly 10–13% lower).
+
+Small-file and metadata costs remain materially worse:
+- 4 KiB upload: 0.70 / 0.43 MB/s versus 6.17 / 6.65 MB/s.
+- 64 KiB upload: 23.69 / 23.33 MB/s versus 99.04 / 88.37 MB/s.
+- Metadata lifecycle: 2.68 / 5.12 ms versus 0.50 / 0.54 ms.
+- Random-offset overwrite: 2.02 / 1.89 ms versus 0.22 / 0.25 ms.
+- Append: 1.18 / 1.23 ms versus 0.21 / 0.24 ms.
+- Concurrent upload: 61 / 146 MB/s versus 329 / 272 MB/s with eight / sixteen clients.
+
+Compared with the earlier recorded baseline, metadata lifecycle improved from 7.41 ms to 2.68 ms on CPU=1, random-offset writes from 4.99 ms to 2.02 ms, append from 4.88 ms to 1.18 ms, and large downloads from 440 MB/s to 564 MB/s. These are directional cross-run improvements, not controlled A/B measurements: runner conditions and benchmark harness revisions may differ.
+
+The server profiles point to the next bottleneck:
+- Concurrent-upload CPU shows `runtime.cgocall` at 62.9% of sampled CPU; `BlobWriter.Write` is 24.2% cumulative and SFTP `openWriter` 22.6%.
+- Metadata CPU shows 42.9% `runtime.cgocall`, 14.3% `Syscall6` and a smaller `reflect.maplen` signal.
+- Concurrent allocation is led by SSH packet decoding (66.4%), SFTP allocator pages (10.0%) and chunk-buffer pooling (9.2%).
+
+The profiles are short diagnostic captures, not stable production attribution. The evidence suggests reducing CGo crossings and repeated document fetches on the open/write/metadata path, with typed Fleece or combined native operations considered only where profiles demonstrate fewer calls/copies. A no-Full-Sync diagnostic improved some operations inconsistently and did not close the gap; Full Sync remains the runtime durability policy. The next benchmark revision should add small sequential uploads to the Full Sync isolation matrix.

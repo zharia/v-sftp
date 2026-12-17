@@ -34,7 +34,7 @@ The only remaining gates are environment-specific and cannot be truthfully compl
 - Repeat performance, capacity and soak testing on the intended production hardware before making service-level commitments.
 - Complete release-owner approval, security/dependency review, release artefacts and rollback rehearsal as recorded in [the production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
 
-The current-head paired SFTP/OpenSSH benchmark batch has been triggered as workflow [#50023866321](https://github.com/zharia/v-sftp/actions/runs/50023866321) against commit `4c1daaf887c3b12e2bf0fe1932b04f551d7a6c83`. Its result and raw artifact must be reviewed before making performance claims. Repository CI success is not production approval. Writable FUSE remains experimental until separately accepted on the target host.
+The current-head paired SFTP/OpenSSH benchmark batch completed successfully as workflow [#50023866321](https://github.com/zharia/v-sftp/actions/runs/50023866321) against commit `4c1daaf887c3b12e2bf0fe1932b04f551d7a6c83`. It confirms 16 MiB upload parity but shows substantial small-file and metadata latency gaps; detailed results and next optimisation targets are in [BENCHMARKS.md](BENCHMARKS.md). Repository CI success is not production approval. Writable FUSE remains experimental until separately accepted on the target host.
 
 ## Explicitly out of scope
 
