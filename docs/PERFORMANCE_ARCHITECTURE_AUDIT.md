@@ -547,3 +547,10 @@ The protocol-level directory listing still measures 5.080 / 5.143 ms for v-sftp 
 The current concurrent allocation profile attributes approximately 68.5% to SSH transport packet reads, 9.9% to the SFTP allocator and 7.9% to the storage chunk-buffer pool. The upload profile attributes approximately 67.9% to SSH packet reads, 18.1% to the chunk-buffer pool and 9.1% to dirty-chunk flush batching. Profiles are short captures and must not be presented as stable production-wide proportions. They nevertheless identify two concrete follow-ups: inspect SSH packet-read allocation reuse without changing cryptographic/protocol semantics, and inspect chunk-buffer allocation/pooling and dirty-chunk batch sizing under upload load. Full Sync remains enabled in supported operation.
 
 The benchmark batch, core CI, storage contract/recovery integration and SFTP protocol/disconnect integration all passed. Benchmark artifact: `sftp-benchmarks-d7e662031bd74d13cefaecc8db6ebfef588417d9` (ID 17110636564).
+
+
+### 17.7 Rejected 16 MiB staging tier
+
+The 16 MiB pool-tier experiment in [workflow #50044189625](https://github.com/zharia/v-sftp/actions/runs/50044189625) is rejected. The batch staging code still caps the actual buffer at 4 MiB, so the new pool's 16 MiB capacity was not consumed by the blob write loop. Its constructor accounted for 49,152 KiB (37.34%) of the captured allocation profile, and upload throughput varied widely in the single run (53.13–144.71 MB/s at CPU 1). No paired baseline demonstrated a speedup. The XL pool was removed in commit `736618d30635da39a2cedbbe1a42c8bf1ec82a58`; the existing 4 MiB staging limit is restored.
+
+Do not repeat this experiment by changing the pool size alone. A valid future test must change both the staging-capacity selection and the write-loop capacity cap, preserve the existing maximum coalesced-run semantics, and compare baseline/candidate under identical SFTP transfer conditions in one workflow. The profile's 46.73% SSH transport packet-read allocation share remains a separate high-priority target. Full Sync remains enabled for supported operation.
