@@ -161,3 +161,31 @@ func TestAccountStoreSharesFilesystemDatabaseAndSurvivesRestart(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if account.ID != id || account.Username != "persistent" { t.Fatalf("account did not survive restart: %#v", account) }
 }
+
+func TestAccountStoreSparseImportedIDsUseIndexedInventory(t *testing.T) {
+	engine, err := Open(t.TempDir(), "account-store-sparse-ids")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	store := engine.Accounts()
+	ctx := context.Background()
+	account := Account{
+		ID: 1_000_000_000,
+		DisplayName: "Sparse ID",
+		GroupName: "legacy",
+		Username: "sparse-id",
+		Perms: 3,
+		CreatedAt: time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC),
+	}
+	if err := store.Import(ctx, account); err != nil { t.Fatal(err) }
+	count, err := store.Count(ctx)
+	if err != nil || count != 1 { t.Fatalf("sparse account count=%d err=%v, want 1", count, err) }
+	accounts, err := store.List(ctx)
+	if err != nil { t.Fatal(err) }
+	if len(accounts) != 1 || accounts[0].ID != account.ID { t.Fatalf("sparse account inventory=%#v", accounts) }
+
+	nextID, err := store.CreatePassword(ctx, "next-account", "Next Account", "staff", "correct horse battery staple", 3)
+	if err != nil { t.Fatal(err) }
+	if nextID != account.ID+1 { t.Fatalf("next account ID=%d, want %d", nextID, account.ID+1) }
+	count, err = store.Count(ctx)
+	if err != nil || count != 2 { t.Fatalf("account count after create=%d err=%v, want 2", count, err) }
+}
