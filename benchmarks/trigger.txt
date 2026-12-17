@@ -21,3 +21,4 @@ Revert 4 ms commit window after paired benchmark showed no batch-size or through
 Correct concurrent benchmark parallelism: 8/16 SFTP clients with -cpu=1,2; measure actual batching and contention: 2026-12-17.
 Test 4 ms commit coalescing with corrected 8/16 concurrent SFTP clients: 2026-12-17.
 Benchmark sixteen independent Couchbase Lite writer handles and 16 concurrent SFTP writers; validate commit batching: 2026-12-17.
+Benchmark 16-handle pool and 4 ms commit coalescing against OpenSSH with MaxStartups raised for 16 clients: 2026-12-17.
