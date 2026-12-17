@@ -61,6 +61,7 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - name: Install and prepare isolated OpenSSH baseline
         run: |
           sudo apt-get update
