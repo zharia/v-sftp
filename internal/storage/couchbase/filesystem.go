@@ -77,7 +77,8 @@ type Engine struct {
 	writerWG sync.WaitGroup
 	dbWriteMu sync.RWMutex
 	blobWriterMu sync.Mutex
-	entryCache sync.Map
+	entryCacheMu sync.RWMutex
+	entryCache map[string]string
 	maxCommitBatchSize int
 	commitBatchCount uint64
 	committedWriterCount uint64
@@ -462,6 +463,34 @@ func (e *Engine) closeReader(reader *native.Reader) {
 	reader.Close()
 }
 
+const maxCachedDirectoryEntries = 65536
+
+func (e *Engine) cachedEntry(key string) (string, bool) {
+    e.entryCacheMu.RLock()
+    id, ok := e.entryCache[key]
+    e.entryCacheMu.RUnlock()
+    return id, ok
+}
+
+func (e *Engine) cacheEntry(key, id string) {
+    e.entryCacheMu.Lock()
+    if e.entryCache == nil {
+        e.entryCache = make(map[string]string)
+    }
+    if len(e.entryCache) >= maxCachedDirectoryEntries {
+        // A bounded reset avoids retaining an unbounded namespace index.
+        clear(e.entryCache)
+    }
+    e.entryCache[key] = id
+    e.entryCacheMu.Unlock()
+}
+
+func (e *Engine) invalidateEntry(key string) {
+    e.entryCacheMu.Lock()
+    delete(e.entryCache, key)
+    e.entryCacheMu.Unlock()
+}
+
 func (f *Filesystem) entryDocID(parentID, name string) string {
     digest := sha256.Sum256([]byte(name))
     return fmt.Sprintf("entry::%s::%s::%x", f.account, parentID, digest[:])
@@ -470,13 +499,13 @@ func (f *Filesystem) childIDFrom(db *native.Database, parentID, name string) (st
     // The entry cache is safe because the engine holds an exclusive process
     // lock for the database lifetime; all namespace mutations invalidate it.
     key := f.entryDocID(parentID, name)
-    if cached, ok := f.engine.entryCache.Load(key); ok {
-        return cached.(string), true, nil
+    if cached, ok := f.engine.cachedEntry(key); ok {
+        return cached, true, nil
     }
     id, found, err := db.GetEntryID(key)
     if err != nil { return "", false, err }
     if found {
-        f.engine.entryCache.Store(key, id)
+        f.engine.cacheEntry(key, id)
         return id, true, nil
     }
 
@@ -512,7 +541,7 @@ func (f *Filesystem) putEntryTo(db *native.Database, parentID, name, nodeID stri
     if err := db.PutJSON(key, body); err != nil { return err }
     // Invalidate rather than eagerly publish: this may be inside a transaction
     // which can still roll back. A subsequent read repopulates committed state.
-    f.engine.entryCache.Delete(key)
+    f.engine.invalidateEntry(key)
     return nil
 }
 func (f *Filesystem) deleteEntryFrom(db *native.Database, parentID, name string) error {
