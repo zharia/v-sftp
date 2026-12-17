@@ -619,7 +619,7 @@ func(r *Reader)ReadAt(p []byte,off int64)(int,error){
 	r.mu.Lock();defer r.mu.Unlock()
 	if r.reader==nil||r.engine.closedFlag.Load(){return 0,os.ErrClosed}
 	if off<0{return 0,os.ErrInvalid};if len(p)==0{return 0,nil};if off>=r.meta.Size{return 0,io.EOF}
-	want:=int64(len(p));if rem:=r.meta.Size-off;want=rem{want=rem};done:=int64(0)
+	want:=int64(len(p));if rem:=r.meta.Size-off;want>rem{want=rem};done:=int64(0)
 	for done<want{
 		absolute:=off+done;index:=uint64(absolute/chunkSize);within:=uint64(absolute%chunkSize)
 		if !hasStoredChunk(r.chunks,r.extents,index){
