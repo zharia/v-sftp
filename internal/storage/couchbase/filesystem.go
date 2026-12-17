@@ -963,7 +963,7 @@ func(w *Writer) WriteAt(p []byte,off int64)(int,error){
 	return w.writeAtLocked(p,off)
 }
 func(w *Writer) writeAtLocked(p []byte,off int64)(int,error){
-	if w.closed{return 0,os.ErrClosed};if off<0{return 0,os.ErrInvalid}
+	if w.closed{return 0,os.ErrClosed};if w.commitPrepared{return 0,errors.New("writer publication is pending; retry Close or Abort")};if off<0{return 0,os.ErrInvalid}
 	if w.appendOnly{off=w.size}
 	if len(p)==0{return 0,nil}
 	if off>int64(^uint64(0)>>1)-int64(len(p)){return 0,os.ErrInvalid}
@@ -1009,7 +1009,7 @@ func(w *Writer) ReadAt(p []byte,off int64)(int,error){
 	if done<int64(len(p)){return int(done),io.EOF};return int(done),nil
 }
 func(w *Writer) Truncate(size int64)error{
-	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed};if size<0{return os.ErrInvalid};if size==w.size{return nil}
+	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed};if w.commitPrepared{return errors.New("writer publication is pending; retry Close or Abort")};if size<0{return os.ErrInvalid};if size==w.size{return nil}
 	if size<w.size{
 		last:=uint64(size/chunkSize);within:=size%chunkSize;keep:=last
 		if within>0{buf,err:=w.readChunk(int64(last));if err!=nil{return err};clear(buf[within:]);w.dirty[int64(last)]=buf;keep++}
@@ -1020,7 +1020,7 @@ func(w *Writer) Truncate(size int64)error{
 	w.size=size;w.stageValid=false;return nil
 }
 func(w *Writer) SetMetadata(u storage.MetadataUpdate)error{
-	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed}
+	w.mu.Lock();defer w.mu.Unlock();if w.closed{return os.ErrClosed};if w.commitPrepared{return errors.New("writer publication is pending; retry Close or Abort")}
 	if u.UID!=nil || u.GID!=nil { return storage.ErrUnsupportedMetadata }
 	if u.Mode!=nil{w.mode=uint32(u.Mode.Perm());w.stageValid=false};if u.UID!=nil{w.uid=*u.UID;w.stageValid=false};if u.GID!=nil{w.gid=*u.GID;w.stageValid=false}
 	if u.ModTime!=nil{w.modTime=*u.ModTime;w.stageValid=false};if u.AccessTime!=nil{w.accessTime=*u.AccessTime;w.stageValid=false}
@@ -1109,9 +1109,14 @@ func(w *Writer) clearDirtyChunksLocked(){
 	for _,chunk:=range w.dirty{releaseChunkBuffer(chunk)}
 	w.dirty=make(map[int64][]byte)
 }
+func(w *Writer) releasePendingBlobs(){
+	for _,blob:=range w.pendingBlobs{blob.Close()}
+	w.pendingBlobs=nil
+}
 
 func(w *Writer) syncLocked()error{
 	if w.closed{return os.ErrClosed}
+	if w.commitPrepared{return errors.New("writer publication is pending; retry Close or Abort")}
 	if w.stageValid{return nil}
 	expires:=time.Now().Add(writerLease).UnixNano()
 	err:=w.transact(func()error{
@@ -1195,7 +1200,10 @@ func(w *Writer) publishInTransaction(db *native.Database,parents map[string]pend
 	if current!=nil{n.Directory=false;if w.modTime.IsZero(){n.ModTime=current.ModTime};if w.accessTime.IsZero(){n.AccessTime=current.AccessTime}}
 	if !w.modTime.IsZero(){n.ModTime=w.modTime.UnixNano()}
 	if !w.accessTime.IsZero(){n.AccessTime=w.accessTime.UnixNano()}
-	if err=w.fs.putTo(db,nodeDocID,n);err!=nil{return err}
+	if len(w.pendingBlobs)>0 {
+		body,marshalErr:=json.Marshal(n);if marshalErr!=nil{return marshalErr}
+		if err=db.PutJSONWithBlobs(nodeDocID,body,w.pendingBlobs);err!=nil{return err}
+	}else if err=w.fs.putTo(db,nodeDocID,n);err!=nil{return err}
 	if w.newFile{
 		if err=w.fs.putEntryTo(db,targetParentID,targetName,nodeDocID);err!=nil{return err}
 		parent:=parentUpdate.value
@@ -1210,6 +1218,8 @@ func(w *Writer) Close()error{
 	w.mu.Lock();defer w.mu.Unlock();if w.closed{return nil}
 	if err:=w.fs.engine.commitWriter(w);err!=nil{return err}
 	w.closed=true
+	w.clearDirtyChunksLocked()
+	w.releasePendingBlobs()
 	if w.baseReader!=nil{w.baseReader.Close();w.baseReader=nil}
 	if w.stageReader!=nil{w.stageReader.Close();w.stageReader=nil}
 	w.fs.engine.releaseWriter(w)
@@ -1235,6 +1245,7 @@ func(w *Writer) Abort()error{
 		if err!=nil{return err}
 	}
 	w.clearDirtyChunksLocked()
+	w.releasePendingBlobs()
 	w.closed=true
 	if w.baseReader!=nil{w.baseReader.Close();w.baseReader=nil}
 	if w.stageReader!=nil{w.stageReader.Close();w.stageReader=nil}
@@ -1246,6 +1257,7 @@ func(w *Writer) forceClose()error{
 	w.mu.Lock();if w.closed{w.mu.Unlock();return nil}
 	if w.baseReader!=nil{w.baseReader.Close();w.baseReader=nil};if w.stageReader!=nil{w.stageReader.Close();w.stageReader=nil}
 	w.clearDirtyChunksLocked()
+	w.releasePendingBlobs()
 	writerDB:=w.db;w.db=nil;w.closed=true;w.mu.Unlock()
 	var err error;if writerDB!=nil{err=writerDB.Close()}
 	w.fs.engine.releaseWriter(w);w.fs.engine.writerPool<-nil;w.fs.engine.writerWG.Done();return err
