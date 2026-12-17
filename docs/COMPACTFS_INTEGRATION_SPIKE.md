@@ -234,7 +234,7 @@ The isolated adapter is now implemented in `internal/storage/compactfs/filesyste
 - A transient process-local writer registry prevents conflicting writers and namespace operations from invalidating active writer targets. It is not a persistent reservation or lease subsystem.
 - Existing readers retain their opened inode while a replacement is published. The adapter preserves the V-SFTP reader contract by binding metadata at open and reading through the opened data handle.
 
-The adapter tests cover unpublished visibility, overwrite publication, exclusive-create conflict, abort, random-offset writes, append, sparse extension, truncation, unlink/rename with open handles, temporary-file recovery, and active-writer coordination. These tests establish process-level semantics only; they do not prove OS-crash or power-loss durability.
+The adapter tests cover unpublished visibility, overwrite publication, exclusive-create conflict, abort, random-offset writes, append, sparse extension, truncation, unlink/rename with open handles, temporary-file recovery, and active-writer coordination. The engine test suite now also launches a child process, performs local durable sync, and terminates it with `os.Exit` without closing the file, core or raw-writeback store. The parent reopens the volume and verifies the acknowledged bytes. This is an abrupt process-termination test; it does not prove OS-crash or power-loss durability.
 
 ### CI result
 
