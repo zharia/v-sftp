@@ -1174,10 +1174,9 @@ func(w *Writer) prepareCommit()error{
 		if current.Revision!=w.baseRevision{return errConcurrentWriteConflict}
 		if w.stagePersisted&&(current.Writer==nil||current.Writer.ID!=w.id){return errWriterStageLeaseLost}
 	}
-	// This only writes content-addressed blobs; no namespace document is
-	// visible until publishInTransaction commits the references.
-	// Blob preparation is deferred to the commit coordinator, which owns
-	// the database handle that will publish the resulting blob references.
+	// This phase only validates the current revision and writer lease.
+	// The commit coordinator creates and attaches blobs using the publication
+	// database handle so the blob and file document share one transaction.
 	return nil
 }
 
