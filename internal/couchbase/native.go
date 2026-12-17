@@ -95,6 +95,8 @@ type BlobWriter struct {
 	handle *C.vs_cbl_blob_writer
 }
 
+type Blob struct { handle *C.vs_cbl_blob }
+
 func nativeError(buf *[1024]C.char) error {
 	message := C.GoString(&buf[0])
 	if message == "" {
@@ -192,6 +194,34 @@ func (db *Database) PutJSON(id string, body []byte) error {
 	return nil
 }
 
+
+func (db *Database) PutJSONWithBlobs(id string, body []byte, blobs []*Blob) error {
+    if len(blobs) == 0 { return db.PutJSON(id, body) }
+    cid := C.CString(id)
+    defer C.free(unsafe.Pointer(cid))
+    var bodyPtr *C.char
+    if len(body) > 0 { bodyPtr = (*C.char)(unsafe.Pointer(&body[0])) }
+
+    arrayBytes := C.size_t(len(blobs)) * C.size_t(unsafe.Sizeof(uintptr(0)))
+    raw := C.malloc(arrayBytes)
+    if raw == nil { return errors.New("allocate native blob pointer array") }
+    defer C.free(raw)
+    nativeBlobs := unsafe.Slice((**C.vs_cbl_blob)(raw), len(blobs))
+    for i, blob := range blobs {
+        if blob == nil || blob.handle == nil { return fmt.Errorf("prepared Couchbase Lite blob %d is closed", i) }
+        nativeBlobs[i] = blob.handle
+    }
+
+    var message [1024]C.char
+    if C.vs_cbl_put_json_with_blobs(db.handle, cid, bodyPtr, C.size_t(len(body)),
+        (**C.vs_cbl_blob)(raw), C.size_t(len(blobs)), &message[0], C.size_t(len(message))) != 0 {
+        return nativeError(&message)
+    }
+    runtime.KeepAlive(body)
+    runtime.KeepAlive(blobs)
+    return nil
+}
+
 func (db *Database) Delete(id string) (bool, error) {
 	cid := C.CString(id)
 	defer C.free(unsafe.Pointer(cid))
@@ -251,6 +281,25 @@ func (w *BlobWriter) Finish() ([]byte,error) {
 	if C.vs_cbl_blob_writer_finish(w.db.handle,handle,&output,&outputLen,&message[0],C.size_t(len(message)))!=0{return nil,nativeError(&message)}
 	defer C.vs_cbl_free(unsafe.Pointer(output))
 	return C.GoBytes(unsafe.Pointer(output),C.int(outputLen)),nil
+}
+
+
+func (w *BlobWriter) FinishObject() (*Blob, error) {
+    if w == nil || w.handle == nil { return nil, errors.New("Couchbase Lite blob writer is closed") }
+    handle := w.handle
+    w.handle = nil
+    var blob *C.vs_cbl_blob
+    var message [1024]C.char
+    if C.vs_cbl_blob_writer_finish_object(handle, &blob, &message[0], C.size_t(len(message))) != 0 {
+        return nil, nativeError(&message)
+    }
+    return &Blob{handle:blob}, nil
+}
+
+func (blob *Blob) Close() {
+    if blob == nil || blob.handle == nil { return }
+    C.vs_cbl_blob_release(blob.handle)
+    blob.handle = nil
 }
 
 func (w *BlobWriter) Close() {
