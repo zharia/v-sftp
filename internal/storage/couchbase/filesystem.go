@@ -320,13 +320,6 @@ func (e *Engine) releaseWriter(writer *Writer) {
 	e.mu.Unlock()
 }
 
-func (e *Engine) hasActiveWriter(key string) bool {
-	e.mu.Lock()
-	_, active := e.writers[key]
-	e.mu.Unlock()
-	return active
-}
-
 func(e *Engine) commitWriter(w *Writer)error{
 	request:=&writerCommitRequest{writer:w,result:make(chan error,1)}
 	e.commitQueue<-request
