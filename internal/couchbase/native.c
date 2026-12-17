@@ -823,3 +823,98 @@ void vs_cbl_reader_close(vs_cbl_reader *reader) {
 }
 
 void vs_cbl_free(void *ptr) { free(ptr); }
+
+
+// List directory entries and their node documents in one indexed self-join.
+// This avoids one CGo crossing and one document fetch per child in Filesystem.List.
+int vs_cbl_list_children_with_nodes(vs_cbl_db *db, const char *account, const char *parent_id,
+                                    char **json, size_t *json_len, char *error, size_t error_cap) {
+    if (!db || !account || !parent_id || !json || !json_len) {
+        snprintf(error, error_cap, "invalid directory node query arguments");
+        return -1;
+    }
+    // These identifiers are generated internally (numeric account IDs and
+    // root/node IDs). Reject unexpected characters rather than interpolating
+    // arbitrary persisted strings into SQL++.
+    const char *allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:_-";
+    for (const char *p = account; *p; ++p) {
+        if (!strchr(allowed, *p)) {
+            snprintf(error, error_cap, "invalid account identifier for directory query");
+            return -1;
+        }
+    }
+    for (const char *p = parent_id; *p; ++p) {
+        if (!strchr(allowed, *p)) {
+            snprintf(error, error_cap, "invalid parent identifier for directory query");
+            return -1;
+        }
+    }
+
+    char query_text[1400];
+    int query_len = snprintf(query_text, sizeof(query_text),
+        "SELECT entry.name AS name, entry.nodeId AS nodeId, node AS node "
+        "FROM _ AS entry JOIN _ AS node ON META(node).id = entry.nodeId "
+        "WHERE entry.type = \"fsentry\" AND entry.account = \"%s\" AND entry.parentId = \"%s\"",
+        account, parent_id);
+    if (query_len < 0 || (size_t)query_len >= sizeof(query_text)) {
+        snprintf(error, error_cap, "directory node query is too long");
+        return -1;
+    }
+
+    CBLError cbl_error = {0};
+    int error_pos = -1;
+    CBLQuery *query = CBLDatabase_CreateQuery(db->database, kCBLN1QLLanguage,
+        (FLSlice){query_text, (size_t)query_len}, &error_pos, &cbl_error);
+    if (!query) {
+        set_error(error, error_cap, &cbl_error);
+        return -1;
+    }
+    CBLResultSet *results = CBLQuery_Execute(query, &cbl_error);
+    if (!results) {
+        set_error(error, error_cap, &cbl_error);
+        CBLQuery_Release(query);
+        return -1;
+    }
+
+    size_t capacity = 512, used = 0;
+    char *buffer = (char *)malloc(capacity);
+    if (!buffer) {
+        CBLResultSet_Release(results);
+        CBLQuery_Release(query);
+        snprintf(error, error_cap, "out of memory");
+        return -1;
+    }
+    buffer[used++] = '[';
+    int first = 1;
+    while (CBLResultSet_Next(results)) {
+        FLSliceResult row = FLValue_ToJSON((FLValue)CBLResultSet_ResultDict(results));
+        size_t needed = used + row.size + 2;
+        if (needed > capacity) {
+            size_t next = capacity;
+            while (next < needed) next *= 2;
+            char *grown = (char *)realloc(buffer, next);
+            if (!grown) {
+                FLSliceResult_Release(row);
+                free(buffer);
+                CBLResultSet_Release(results);
+                CBLQuery_Release(query);
+                snprintf(error, error_cap, "out of memory");
+                return -1;
+            }
+            buffer = grown;
+            capacity = next;
+        }
+        if (!first) buffer[used++] = ',';
+        if (row.size) memcpy(buffer + used, row.buf, row.size);
+        used += row.size;
+        first = 0;
+        FLSliceResult_Release(row);
+    }
+    buffer[used++] = ']';
+    buffer[used] = '\\0';
+    CBLResultSet_Release(results);
+    CBLQuery_Release(query);
+    *json = buffer;
+    *json_len = used;
+    return 0;
+}
