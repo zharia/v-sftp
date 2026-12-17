@@ -24,6 +24,7 @@ int vs_cbl_blob_writer_open(vs_cbl_db *db, vs_cbl_blob_writer **out, char *error
 int vs_cbl_blob_writer_write(vs_cbl_blob_writer *writer, const void *data, size_t data_len, char *error, size_t error_cap);
 int vs_cbl_blob_writer_finish(vs_cbl_db *db, vs_cbl_blob_writer *writer, char **json, size_t *json_len, char *error, size_t error_cap);
 int vs_cbl_blob_writer_finish_object(vs_cbl_blob_writer *writer, vs_cbl_blob **out, char *error, size_t error_cap);
+vs_cbl_blob *vs_cbl_blob_retain(vs_cbl_blob *blob);
 void vs_cbl_blob_release(vs_cbl_blob *blob);
 void vs_cbl_blob_writer_close(vs_cbl_blob_writer *writer);
 int vs_cbl_reader_open(vs_cbl_db *db, const char *document_id, vs_cbl_reader **out, char **json, size_t *json_len, char *error, size_t error_cap);
