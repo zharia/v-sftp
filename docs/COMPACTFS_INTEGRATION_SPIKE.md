@@ -679,3 +679,5 @@ The pagination boundary regression test is **passing**. The directory-list bench
 Commit `6fef752d0acbb6158937b9ce5343cfb8e4b66727` adds explicit phase markers to the directory benchmark: engine open, fixture population progress, preflight listing, and completion of the preflight. It also bounds fixture setup to three minutes and each listing call to 30 seconds. The fixture sizes remain unchanged (256 and 5,000 entries).
 
 This is diagnostic instrumentation, not a claimed fix. The next branch-triggered storage run must identify the last emitted phase before the benchmark can be classified as a setup stall or a listing stall. The new CI result is pending.
+
+The phase-marker implementation was committed in two steps: `6fef752d0acbb6158937b9ce5343cfb8e4b66727` introduced the diagnostics and `ca931454eb0221f7a0bd929aea3c8cf86445f38c` corrected the marker line endings so each phase is independently visible in Actions logs. The storage rerun on the first commit is still running; a second run for the corrected commit is queued. Neither is counted as a pass.
