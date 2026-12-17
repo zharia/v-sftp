@@ -12,7 +12,8 @@ RUN apt-get update \
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp .
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp . \
+    && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp-migrate-accounts ./cmd/migrate-accounts
 
 FROM mirror.gcr.io/library/debian:bookworm-slim
 RUN apt-get update \
@@ -27,7 +28,7 @@ RUN apt-get update \
     && mkdir -p /var/lib/v-sftp/logs /var/lib/v-sftp/storage \
     && chown -R 10001:10001 /var/lib/v-sftp
 WORKDIR /app
-COPY --from=build --chown=10001:10001 /out/v-sftp /usr/local/bin/v-sftp
+COPY --from=build --chown=10001:10001 /out/v-sftp /usr/local/bin/v-sftp\nCOPY --from=build --chown=10001:10001 /out/v-sftp-migrate-accounts /usr/local/bin/v-sftp-migrate-accounts
 COPY --from=build --chown=10001:10001 /src/sqlite_ddl.sql /src/postgres_ddl.sql ./
 ENV LISTEN_ADDR=0.0.0.0:2022 \
     HEALTH_ADDR=0.0.0.0:8081 \
