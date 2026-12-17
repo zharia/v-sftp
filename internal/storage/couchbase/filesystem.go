@@ -545,7 +545,10 @@ func (f *Filesystem) resolveFrom(db *native.Database,name string) (*node,error) 
 			currentID=strings.TrimPrefix(id,prefix)
 		}
 	}
-	return f.getFrom(db,f.docID(currentID))
+	current,ok,err:=f.getFrom(db,f.docID(currentID))
+	if err!=nil{return nil,err}
+	if !ok{return nil,os.ErrNotExist}
+	return current,nil
 }
 
 func (f *Filesystem) parent(name string) (*node,string,error) {

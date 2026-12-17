@@ -140,17 +140,27 @@ int vs_cbl_get_child_id(vs_cbl_db *db, const char *parent_document_id,
     if (entry) {
         FLDict entry_props = CBLDocument_Properties(entry);
         child = FLValue_AsString(FLDict_Get(entry_props, FLSTR("nodeId")));
-        CBLDocument_Release(entry);
     } else if (cbl_error.code != 0) { CBLDocument_Release(parent); set_error(error, error_cap, &cbl_error); return -1; }
     if (!child.buf || child.size == 0) {
+        if (entry) { CBLDocument_Release(entry); entry = NULL; }
         FLDict children = FLValue_AsDict(FLDict_Get(props, FLSTR("Children")));
         child = FLValue_AsString(FLDict_Get(children, slice_of(child_name)));
     }
-    CBLDocument_Release(parent);
-    if (!child.buf || child.size == 0) return 3;
+    if (!child.buf || child.size == 0) {
+        if (entry) CBLDocument_Release(entry);
+        CBLDocument_Release(parent);
+        return 3;
+    }
     char *copy = (char *)malloc(child.size + 1);
-    if (!copy) { snprintf(error, error_cap, "out of memory"); return -1; }
+    if (!copy) {
+        if (entry) CBLDocument_Release(entry);
+        CBLDocument_Release(parent);
+        snprintf(error, error_cap, "out of memory");
+        return -1;
+    }
     memcpy(copy, child.buf, child.size); copy[child.size] = '\0';
+    if (entry) CBLDocument_Release(entry);
+    CBLDocument_Release(parent);
     *node_id = copy; *node_id_len = child.size;
     return 0;
 }

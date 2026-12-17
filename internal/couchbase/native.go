@@ -10,6 +10,7 @@ package couchbase
 import "C"
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime"
