@@ -54,7 +54,7 @@ That is a modest ambition, but a consequential one: **more control over data, fe
 | User isolation | Per-user virtual filesystem root |
 | Permissions | Read, list, write, and delete permission bits |
 | Filesystem persistence | Couchbase Lite C documents and database-resident blobs |
-| Account persistence | SQLite or PostgreSQL |
+| Account persistence | Couchbase Lite account documents |
 | File layout | Chunked Couchbase Lite blobs with document metadata |
 | Writes | Staged writes and atomic publication on successful close |
 | Operations | Environment-based configuration, rotating logs, liveness and readiness probes |
@@ -80,7 +80,7 @@ That is a modest ambition, but a consequential one: **more control over data, fe
                     \\           /
                   atomic transactions
 
-       SQL account/authentication database (separate)
+       Couchbase Lite account documents
 ```
 
 Couchbase Lite is the sole filesystem persistence engine. There is no backend selector, SQL filesystem implementation, migration path, or host-directory fallback.
@@ -207,9 +207,9 @@ Global `--json` (or `--output json`) may appear before or after the command. JSO
 
 `config show` exposes only an allowlist of non-secret settings; database DSNs, credentials, host-key material, and environment contents are never printed. `doctor` checks address syntax and service/control-channel reachability without mutating the service. Connection and log queries use the permission-restricted Unix socket configured by `ADMIN_SOCKET_PATH`.
 
-This initial CLI is read-only. User mutations and agent-facing management tools will follow once the daemon owns a shared management service and versioned control protocol; the CLI will not independently update SQL records.
+User administration is performed through the daemon's versioned local management socket. The daemon owns the account store; the CLI and TUI never open or mutate the database directly.
 
-Storage diagnostics are exposed through `v-sftp storage status`, `v-sftp storage inspect`, `doctor`, and the MCP read-only tools `storage_status` / `storage_inspect`. Filesystem diagnostics identify the Couchbase Lite engine separately from the SQL account database. They do not expose file contents or perform staging cleanup.
+Storage diagnostics are exposed through `v-sftp storage status`, `v-sftp storage inspect`, `doctor`, and the MCP read-only tools `storage_status` / `storage_inspect`. Storage diagnostics report the unified Couchbase Lite database and account count. They do not expose file contents or perform staging cleanup.
 
 The default listener is 0.0.0.0:2022. Choose an address appropriate to your network and firewall configuration.
 
@@ -219,11 +219,11 @@ Couchbase Lite is the sole filesystem persistence engine. The SFTP service and L
 
 ## Container and Kubernetes deployment
 
-A non-root OCI image and Kustomize deployment are provided. The supported initial profile is a single replica with persistent storage for the Couchbase Lite filesystem database (including blobs), SQL account database and SSH host key. PostgreSQL is supported for account records through a separate overlay, but horizontal scaling remains disabled pending multi-process storage and host-key acceptance. See the [Kubernetes deployment guide](deploy/kubernetes/README.md).
+A non-root OCI image and Kustomize deployment are provided. The supported initial profile is a single replica with one persistent Couchbase Lite database for filesystem documents, account records and blobs, plus the SSH host key. Horizontal scaling remains disabled pending multi-process storage and host-key acceptance. See the [Kubernetes deployment guide](deploy/kubernetes/README.md).
 
 ## User accounts and permissions
 
-User records are stored in sftp_users. The schema is bootstrapped from sqlite_ddl.sql for SQLite or postgres_ddl.sql for PostgreSQL.
+User records are stored as Couchbase Lite account documents in the same database as filesystem metadata. Account IDs, username indexes and the sequence counter are committed transactionally. Password hashes remain bcrypt hashes; public keys are stored in OpenSSH authorized-key form.
 
 The main fields include username, display and group names, bcrypt password hash, optional OpenSSH public key, permissions, and disabled status. Filesystem roots are virtual and keyed by account ID in Couchbase Lite; no host root path is stored in the account record.
 
@@ -236,16 +236,28 @@ The main fields include username, display and group names, bcrypt password hash,
 
 Combine values to grant multiple permissions. For example, 7 grants read, list, and write.
 
-Illustrative SQLite account:
+Create accounts through the daemon-owned management interface:
 
-```sql
-INSERT INTO sftp_users
-  (display_name, group_name, username, password_hash, public_key, perms, disabled)
-VALUES
-  ('Alice Doe', 'default', 'alice', '$2y$...bcrypt-hash...', NULL, 7, 0);
+```sh
+v-sftp users create --username alice --display-name "Alice Doe" --group default --public-key-file ./alice.pub --permissions r,l,w
+printf '%s' "$SFTP_PASSWORD" | v-sftp users create --username bob --display-name "Bob Doe" --group default --password-stdin --permissions r,l,w
 ```
 
-Use a real bcrypt hash and an appropriately provisioned account. Public keys should be supplied in the standard single-line OpenSSH authorized-key format. Virtual filesystem roots are keyed by account ID in Couchbase Lite.
+Virtual filesystem roots are keyed by account ID in Couchbase Lite. Do not write account documents directly; the account store maintains username indexes and monotonic IDs transactionally.
+
+### Migrating existing SQL accounts
+
+Before upgrading an installation that still has the legacy SQLite or PostgreSQL account database, stop the v-sftp daemon and run the one-time importer against the existing database:
+
+```sh
+# SQLite
+v-sftp-migrate-accounts --source-type sqlite --source-dsn ./data/sftp.db --storage-dir ./data/storage --storage-name v-sftp
+
+# PostgreSQL
+v-sftp-migrate-accounts --source-type postgres --source-dsn "$LEGACY_POSTGRES_DSN" --storage-dir ./data/storage --storage-name v-sftp
+```
+
+The importer preserves account IDs, usernames, display/group names, bcrypt hashes, public keys, permissions, disabled flags and creation timestamps. Re-running an identical import is safe; conflicting IDs or usernames fail closed. Verify the imported inventory with `v-sftp users list` before starting the upgraded daemon. Retain a cold backup of the legacy database until authentication and account inventory have been verified. The daemon itself no longer reads `DB_TYPE` or `DB_DSN`.
 
 ## Configuration reference
 
