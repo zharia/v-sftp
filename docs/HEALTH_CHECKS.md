@@ -7,11 +7,11 @@ v-sftp exposes an HTTP probe listener alongside the SSH/SFTP listener. It suppor
 | Endpoint | Meaning | Healthy response |
 |---|---|---|
 | `GET /livez` | Process liveness; does not depend on databases | HTTP 200, `{"status":"live"}` |
-| `GET /readyz` or `GET /healthz` | Service readiness; checks startup completion, SQL account database connectivity and Couchbase Lite filesystem engine connectivity | HTTP 200, `{"status":"ready"}` |
+| `GET /readyz` or `GET /healthz` | Service readiness; checks startup completion and unified Couchbase Lite database connectivity | HTTP 200, `{"status":"ready"}` |
 
 Both endpoints also accept `HEAD`. Other methods return HTTP 405. Responses are JSON and carry `Cache-Control: no-store`. Failure responses use HTTP 503 and do not disclose database errors, DSNs, paths or credentials.
 
-**Liveness deliberately does not depend on storage.** Restarting a healthy process because a database is briefly unavailable can amplify an outage. Use readiness to remove the instance from service while either persistence dependency is unavailable.
+**Liveness deliberately does not depend on storage.** Restarting a healthy process because the embedded database is briefly unavailable can amplify an outage. Use readiness to remove the instance from service while persistence is unavailable.
 
 ## Configuration
 
@@ -37,7 +37,7 @@ For Kubernetes, set `HEALTH_ADDR=0.0.0.0:8081` and use separate liveness and rea
 ## Semantics and limitations
 
 - The listener starts after SSH bind, configuration validation, host-key loading and both persistence engines initialise.
-- Readiness performs bounded connectivity checks against the SQL account database and Couchbase Lite filesystem engine.
-- A successful readiness response does not prove every table or filesystem operation is writable; schema, blob durability and recovery correctness belong in startup checks and acceptance tests.
+- Readiness performs one bounded connectivity check against the unified Couchbase Lite database.
+- A successful readiness response does not prove every account or filesystem operation is writable; document integrity, blob durability and recovery correctness belong in acceptance tests.
 - Liveness does not prove that an SSH client can authenticate or complete an SFTP transfer. Use protocol-level synthetic checks for that.
 - The probe server is not a metrics endpoint and does not reveal connection counts or user information.
