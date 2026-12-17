@@ -839,3 +839,19 @@ The code change is accepted as a semantics-preserving optimisation: all eight fu
 
 Couchbase Lite with Full Sync remains the production backend. CompactFS remains experimental pending durability-equivalent testing, crash/power-loss qualification, process RSS and large-namespace scaling, dependency/security review, and paired end-to-end benchmarks using identical acknowledgement durability boundaries.
 
+## 28. Isolating directory-list allocation stages
+
+The first post-optimisation measurements show a clear allocation reduction for 256 entries but only a modest directional change at 5,000 entries. To identify where the remaining per-entry cost originates, a focused benchmark has been added in commit `d83cd5f95fba8f6b77824790ccac792028008834`.
+
+The new `BenchmarkCompactFSDirectoryListStages` uses one prebuilt 5,000-entry namespace and measures three paths independently:
+
+1. **RawPageTraversal** — repeated `core.Access.ReadDirectory` pagination without adapter conversion.
+2. **MetadataConversion** — conversion of preloaded `meta.Entry` values into `storage.Entry` values, excluding page reads.
+3. **FullAdapterList** — the public `Filesystem.List` operation, including path resolution, page traversal and conversion.
+
+Fixture creation and flattening of the source metadata are outside each timed loop. Each stage reports Go allocations and uses the same namespace. The storage workflow now includes this benchmark alongside the existing 256- and 5,000-entry end-to-end list cases (workflow revision `fabeae6fd91aa6605286194ed81cd014860f672b`).
+
+**CI status at documentation time:** the new code commit's core, end-to-end and live Kubernetes acceptance workflows were running; Kubernetes deployment validation was queued. The storage benchmark workflow triggered by the workflow revision had not yet been confirmed complete. No stage-level allocation result is claimed until its artifact is inspected.
+
+The next decision is evidence-led: if raw page traversal dominates, investigate CompactFS page materialisation/index representation; if conversion dominates, reduce adapter-side per-entry formatting/allocation without changing metadata semantics; if the difference is mostly in full-list overhead, inspect path resolution and pagination coordination. Do not trade away complete enumeration or metadata fidelity for a lower allocation count.
+
