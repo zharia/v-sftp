@@ -83,7 +83,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          # Fixture creation lives in the benchmark function. Use one measured iteration per sample to prevent Go's calibration from rebuilding thousands of namespace entries repeatedly. The benchmark itself validates the complete listing.
+          # B.Loop keeps fixture construction outside the calibrated measurement loop.
           timeout --signal=TERM 20m go test -run '^
       - uses: actions/upload-artifact@v4
         if: always()
@@ -148,7 +148,8 @@ jobs:
           path: compactfs-namespace-open.txt
           if-no-files-found: warn
           retention-days: 90
- -benchmem -benchtime=1x -count=3 -cpu=1 -timeout=19m | tee compactfs-directory-list.txt
+ -benchmem -benchtime=300ms -count=3 -cpu=1 -timeout=19m > compactfs-directory-list.txt 2>&1
+          cat compactfs-directory-list.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
