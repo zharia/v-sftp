@@ -1405,6 +1405,39 @@ func TestFilesystemListUsesJoinedNodeSnapshots(t *testing.T) {
 }
 
 
+func TestFilesystemListMetadataProjectionMatchesStat(t *testing.T) {
+	engine, err := Open(t.TempDir(), "directory-metadata-projection")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	fs := engine.ForUser(9106)
+	ctx := context.Background()
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	if err := fs.Mkdir(ctx, "listing", 0750); err != nil { t.Fatal(err) }
+	if err := fs.Mkdir(ctx, "listing/subdir", 0710); err != nil { t.Fatal(err) }
+	writer, err := fs.BeginWrite(ctx, "listing/alpha.bin", storage.WriteOptions{Mode:0640})
+	if err != nil { t.Fatal(err) }
+	payload := []byte("metadata projection")
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) {
+		_ = writer.Abort()
+		t.Fatalf("write metadata fixture: n=%d err=%v", n, err)
+	}
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+
+	entries, err := fs.List(ctx, "listing")
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 2 { t.Fatalf("listed %d entries, want 2", len(entries)) }
+	for _, entry := range entries {
+		want, err := fs.Stat(ctx, "listing/"+entry.Name)
+		if err != nil { t.Fatalf("stat %q: %v", entry.Name, err) }
+		if entry.Metadata != want {
+			t.Errorf("listed metadata for %q differs from Stat:\nlist: %#v\nstat: %#v", entry.Name, entry.Metadata, want)
+		}
+	}
+	if entries[0].Name != "alpha.bin" || entries[1].Name != "subdir" {
+		t.Fatalf("directory entries are not sorted: %#v", entries)
+	}
+}
+
 func benchmarkDirectoryListingFixture(b *testing.B, count int) (*Engine, *Filesystem) {
 	b.Helper()
 	engine, err := Open(b.TempDir(), "directory-list-benchmark")
