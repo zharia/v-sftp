@@ -32,9 +32,9 @@ func (db *Database) GetChildID(parentDocumentID, entryDocumentID, childName stri
     defer C.free(unsafe.Pointer(parent)); defer C.free(unsafe.Pointer(entry)); defer C.free(unsafe.Pointer(name))
     var output *C.char; var outputLen C.size_t; var isDirectory C.int; var message [1024]C.char
     rc := C.vs_cbl_get_child_id(db.handle, parent, entry, name, &output, &outputLen, &isDirectory, &message[0], C.size_t(len(message)))
-    if rc == 1 { return "", false, false, nil }
-    if rc == 2 { return "", false, true, nil }
-    if rc == 3 { return "", true, false, nil }
+    if rc == 1 { return "", false, false, nil } // parent document is absent
+    if rc == 2 { return "", false, false, nil } // parent exists but is not a directory
+    if rc == 3 { return "", false, true, nil }  // child is absent; parent is a directory
     if rc != 0 { return "", false, false, nativeError(&message) }
     defer C.vs_cbl_free(unsafe.Pointer(output))
     return C.GoStringN(output, C.int(outputLen)), true, true, nil
