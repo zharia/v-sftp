@@ -146,13 +146,14 @@ func BenchmarkCompactFSAdapterDirectoryList(b *testing.B) {
 			}
 			fmt.Fprintf(os.Stderr, "directory benchmark: entries=%d phase=preflight-complete\n", count)
 			b.ReportAllocs()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
+			// Go 1.24+ B.Loop keeps setup outside the measured loop and avoids
+			// rerunning this fixture-building function during calibration.
+			for b.Loop() {
 				listCtx, listCancel := context.WithTimeout(context.Background(), 30*time.Second)
 				entries, err := fs.List(listCtx, "listing")
 				listCancel()
 				if err != nil {
-					b.Fatalf("timed list iteration %d: %v", i, err)
+					b.Fatalf("timed list: %v", err)
 				}
 				if len(entries) != count {
 					b.Fatalf("directory returned %d entries, want %d", len(entries), count)
