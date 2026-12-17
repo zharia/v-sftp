@@ -1535,7 +1535,7 @@ func TestSortedChunkIndexFindsNextSparseChunkAndBlobExtent(t *testing.T) {
 		{index: 2, want: 5, found: true},
 		{index: 5, want: 7, found: true},
 		{index: 9, want: 12, found: true},
-		{index: 12, found: false},
+		{index: 12, want: ^uint64(0), found: false},
 	} {
 		got, found := nextStoredChunkSorted(indexes, extents, tc.index)
 		if got != tc.want || found != tc.found {
