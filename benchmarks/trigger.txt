@@ -23,3 +23,4 @@ Test 4 ms commit coalescing with corrected 8/16 concurrent SFTP clients: 2026-12
 Benchmark sixteen independent Couchbase Lite writer handles and 16 concurrent SFTP writers; validate commit batching: 2026-12-17.
 Benchmark 16-handle pool and 4 ms commit coalescing against OpenSSH with MaxStartups raised for 16 clients: 2026-12-17.
 Capture CPU and allocation profiles for 16-client concurrent SFTP upload to isolate transaction and lock contention: 2026-12-17.
+Validate fixed concurrent profiling command and capture the 16-client CPU/alloc profile: 2026-12-17.
