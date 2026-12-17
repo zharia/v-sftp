@@ -231,7 +231,7 @@ int vs_cbl_get_entry_id(vs_cbl_db *db, const char *entry_document_id,
         return -1;
     }
     memcpy(copy, child.buf, child.size);
-    copy[child.size] = '\\0';
+    copy[child.size] = '\0';
     *node_id = copy;
     *node_id_len = child.size;
     CBLDocument_Release(entry);
@@ -272,7 +272,7 @@ int vs_cbl_get_legacy_child_id(vs_cbl_db *db, const char *parent_document_id,
         return -1;
     }
     memcpy(copy, child.buf, child.size);
-    copy[child.size] = '\\0';
+    copy[child.size] = '\0';
     *node_id = copy;
     *node_id_len = child.size;
     CBLDocument_Release(parent);
