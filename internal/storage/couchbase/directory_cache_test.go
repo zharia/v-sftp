@@ -9,7 +9,7 @@ import (
 
 func TestDirectoryListingCacheRejectsStaleFillAndCopiesValues(t *testing.T) {
 	cache := newDirectoryListingCache()
-	entries, epoch, found := cache.Get("acct", "root")
+	_, epoch, found := cache.Get("acct", "root")
 	if found || epoch != 0 {
 		t.Fatalf("initial cache lookup: found=%t epoch=%d", found, epoch)
 	}
