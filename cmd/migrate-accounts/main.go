@@ -19,12 +19,16 @@ import (
 func main() {
 	var (
 		sourceType = flag.String("source-type", "sqlite", "legacy source driver: sqlite or postgres")
-		sourceDSN = flag.String("source-dsn", os.Getenv("LEGACY_DB_DSN"), "legacy account database DSN (or LEGACY_DB_DSN environment variable)")
+		sourceDSN = flag.String("source-dsn", "", "legacy account database DSN (or LEGACY_DB_DSN environment variable)")
 		storageDir = flag.String("storage-dir", "./data/storage", "Couchbase Lite database directory")
 		storageName = flag.String("storage-name", "v-sftp", "Couchbase Lite database name")
 	)
 	flag.Parse()
-	if strings.TrimSpace(*sourceDSN) == "" {
+	dsn := strings.TrimSpace(*sourceDSN)
+	if dsn == "" {
+		dsn = strings.TrimSpace(os.Getenv("LEGACY_DB_DSN"))
+	}
+	if dsn == "" {
 		fail("provide --source-dsn or set LEGACY_DB_DSN")
 	}
 	driver := strings.ToLower(strings.TrimSpace(*sourceType))
@@ -34,7 +38,7 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	source, err := sql.Open(driver, *sourceDSN)
+	source, err := sql.Open(driver, dsn)
 	if err != nil {
 		fail("open legacy account database: %v", err)
 	}
