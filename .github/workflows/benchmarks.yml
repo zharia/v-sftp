@@ -106,6 +106,62 @@ jobs:
               -bench '^BenchmarkSFTP' \
               -benchmem -benchtime=300ms -count=3 -cpu=1,2 \
               -timeout=35m . | tee sftp-benchmark-openssh.txt
+      - name: Profile isolated v-sftp allocation hot paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -tags=sftpbench -run '^        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-benchmarks-${{ github.sha }}
+          path: |
+            benchmark-environment.txt
+            benchmark-resource-usage.txt
+            sftp-benchmark-v-sftp.txt
+            sftp-benchmark-openssh.txt
+            storage-benchmark-couchbase.txt
+            openssh-resource-usage.txt
+            *.pprof
+            *-allocations.txt
+            *-cpu.txt
+            *-profile-benchmark.txt
+          if-no-files-found: warn
+          retention-days: 90
+ -c -o sftp-bench.test .
+          profile_case() {
+            local label="$1"
+            local benchmark="$2"
+            local iterations="$3"
+            V_SFTP_BENCH_SERVER_MEMPROFILE="${label}-server-allocs.pprof" \
+            V_SFTP_BENCH_SERVER_CPUPROFILE="${label}-server-cpu.pprof" \
+              ./sftp-bench.test \
+                -test.run '^        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-benchmarks-${{ github.sha }}
+          path: |
+            benchmark-environment.txt
+            benchmark-resource-usage.txt
+            sftp-benchmark-v-sftp.txt
+            sftp-benchmark-openssh.txt
+            storage-benchmark-couchbase.txt
+            openssh-resource-usage.txt
+          if-no-files-found: warn
+          retention-days: 90
+ \
+                -test.bench "$benchmark" \
+                -test.benchtime="${iterations}x" \
+                -test.count=1 \
+                -test.memprofile="${label}-client-allocs.pprof" \
+                -test.memprofilerate=1 \
+                -test.cpuprofile="${label}-client-cpu.pprof" \
+                | tee "${label}-profile-benchmark.txt"
+            go tool pprof -top -alloc_space -nodecount=30 ./sftp-bench.test "${label}-client-allocs.pprof" > "${label}-client-allocations.txt"
+            go tool pprof -top -alloc_space -nodecount=30 ./sftp-bench.test "${label}-server-allocs.pprof" > "${label}-server-allocations.txt"
+            go tool pprof -top -nodecount=30 ./sftp-bench.test "${label}-client-cpu.pprof" > "${label}-client-cpu.txt"
+            go tool pprof -top -nodecount=30 ./sftp-bench.test "${label}-server-cpu.pprof" > "${label}-server-cpu.txt"
+          }
+          profile_case upload 'BenchmarkSFTPTransfer/upload/16MiB' 3
+          profile_case download 'BenchmarkSFTPTransfer/download/16MiB' 3
+          profile_case metadata 'BenchmarkSFTPMetadata' 10
       - name: Preserve raw benchmark evidence
         if: always()
         uses: actions/upload-artifact@v4
