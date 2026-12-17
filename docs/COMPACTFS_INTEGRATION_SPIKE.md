@@ -260,3 +260,43 @@ The benchmark workflow now runs these beside the Couchbase Lite storage-layer mi
 4. Run process termination recovery tests at each boundary; separately qualify OS-crash and power-loss behaviour using a controlled VM/block-device harness.
 5. Audit the actual built binary, module graph, licences and vulnerabilities for the expanded CompactFS dependency tree.
 6. Only after those results, decide whether to wire CompactFS into account selection. Couchbase remains the production backend; no migration or main-branch change has occurred.
+
+
+## 16. First paired benchmark results (17 December 2026)
+
+The SFTP performance benchmark workflow completed successfully at commit `87fd19b557b15dca83b21db24dd7e680ca2fd70c`. Its artifact contains both `storage-benchmark-compactfs.txt` and `storage-benchmark-couchbase.txt`, along with environment details and CPU/allocation profiles.
+
+Runner: Linux x86_64, Go 1.25.0, Azure VM, AMD EPYC 9V74, 4 vCPUs, 15 GiB RAM. These are hosted-runner measurements, not target-hardware results.
+
+### CompactFS adapter observations
+
+Across the three samples per CPU setting:
+
+- 4 KiB writes: approximately 0.266–0.321 ms/op, 24.7–25.4 KiB allocated and 280–282 allocations/op.
+- 4 KiB reads: approximately 8.0–8.23 µs/op, 480 B and 5 allocations/op.
+- 1 MiB writes: highly variable, approximately 0.356–1.30 ms/op (with one additional 0.974 ms sample), roughly 24.8–26.3 KiB allocated.
+- 1 MiB reads: approximately 45.5–55.6 µs/op, 482 B and 5 allocations/op.
+- 16 MiB writes: highly variable, approximately 2.48–131 ms/op across samples; the outlier makes the current short-run throughput unsuitable as a stable estimate.
+- 16 MiB reads: approximately 0.74–1.22 ms/op, around 3.0 KiB and 20 allocations/op.
+- Namespace create/stat/rename/remove: approximately 0.28–0.61 ms/op, 26.7–28.2 KiB and 345–357 allocations/op.
+- Parallel independent 64 KiB uploads: approximately 0.46–1.25 ms/op, 62–63 KiB and 336–338 allocations/op.
+
+### Couchbase comparison and interpretation
+
+The Couchbase 4 KiB write samples were approximately 0.62–1.20 ms/op, while 4 KiB reads were approximately 4.0–4.16 µs/op. Its 1 MiB writes were approximately 2.51–5.61 ms/op and reads approximately 40.7–40.9 µs/op. Couchbase namespace write/stat/rename/remove measured approximately 1.63–2.34 ms/op.
+
+On this runner and this microbenchmark, CompactFS appears faster for small-file publication and 1 MiB writes, while Couchbase reads are faster in the sampled 4 KiB and 1 MiB cases. These results are directional only. They are not yet a fair durability-equivalent comparison: CompactFS `Writer.Sync` is configured to acknowledge recoverable local raw writeback, whereas backend object drain is a stronger boundary. The benchmark's `Writer.Close` and cleanup behaviour must also be checked against the exact Couchbase benchmark path before treating write timings as equivalent.
+
+The 16 MiB write variance is material. Do not extrapolate these results to production throughput, concurrency saturation or native-filesystem parity.
+
+### Decision
+
+The benchmark is sufficient to justify continuing the spike; it is not sufficient to select CompactFS. Next benchmark work must:
+1. Separate local-recoverable sync, backend-drained sync and close/publication timings as distinct operations for both adapters.
+2. Increase benchtime and sample count, pin CPU parallelism, and report median plus dispersion rather than selecting the best sample.
+3. Add native filesystem baselines under the same durability boundaries.
+4. Measure cold and warm reads separately.
+5. Add 100k/1m namespace residency and startup tests before attempting 10m.
+6. Retain the raw artifact and exact runner metadata for every comparison.
+
+The workflow run succeeded. The benchmark output is retained in Actions artifact `sftp-benchmarks-87fd19b557b15dca83b21db24dd7e680ca2fd70c`. No migration decision follows from these preliminary measurements.
