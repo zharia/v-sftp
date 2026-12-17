@@ -1543,3 +1543,37 @@ func TestSortedChunkIndexFindsNextSparseChunkAndBlobExtent(t *testing.T) {
 		}
 	}
 }
+
+
+func TestConcurrentRecoverAndWriterCloseSynchronizeRegistry(t *testing.T) {
+	engine, err := Open(t.TempDir(), "recover-writer-registry-race")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	fs := engine.ForUser(91)
+	if err := fs.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+
+	writer, err := fs.BeginWrite(ctx, "pending.bin", storage.WriteOptions{Mode: 0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("pending"), 0); err != nil { t.Fatal(err) }
+	if err := writer.Sync(); err != nil { t.Fatal(err) }
+
+	parent, found, err := fs.get(fs.rootID())
+	if err != nil || !found { t.Fatalf("load root: found=%t err=%v", found, err) }
+	reservation := parent.Reservations["pending.bin"]
+	reservation.Expires = time.Now().Add(-time.Minute).UnixNano()
+	parent.Reservations["pending.bin"] = reservation
+	if err := fs.put(fs.rootID(), parent); err != nil { t.Fatal(err) }
+
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	go func() { <-start; results <- fs.Recover(ctx) }()
+	go func() { <-start; results <- writer.Close() }()
+	close(start)
+	for i := 0; i < 2; i++ {
+		if err := <-results; err != nil { t.Fatalf("concurrent operation: %v", err) }
+	}
+	if _, err := fs.Stat(ctx, "pending.bin"); err != nil {
+		t.Fatalf("published file missing after concurrent recovery/close: %v", err)
+	}
+}
