@@ -37,7 +37,10 @@ jobs:
       - uses: ./.github/actions/setup-couchbase-lite
 
       - name: Download modules
-        run: go mod download
+        run: |
+          go mod download
+          go mod download github.com/lfhy/compactfs@v1.0.3
+          grep '^github.com/lfhy/compactfs v1.0.3 ' go.sum
 
       - name: Unit tests (Couchbase Lite filesystem, account documents and legacy importer)
         run: go test -short ./...
