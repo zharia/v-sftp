@@ -23,6 +23,10 @@ struct vs_cbl_blob_writer {
     CBLBlobWriteStream *stream;
 };
 
+struct vs_cbl_blob {
+    CBLBlob *blob;
+};
+
 static FLSlice slice_of(const char *value) {
     FLSlice s = { value, value ? strlen(value) : 0 };
     return s;
@@ -360,6 +364,76 @@ int vs_cbl_put_json(vs_cbl_db *db, const char *document_id, const char *json, si
     return 0;
 }
 
+
+int vs_cbl_put_json_with_blobs(vs_cbl_db *db, const char *document_id,
+                               const char *json, size_t json_len,
+                               vs_cbl_blob **blobs, size_t blob_count,
+                               char *error, size_t error_cap) {
+    if (!db || !document_id || (!json && json_len) || (blob_count && !blobs)) {
+        snprintf(error, error_cap, "invalid blob document arguments");
+        return -1;
+    }
+
+    CBLError cbl_error = {0};
+    CBLDocument *document = CBLCollection_GetMutableDocument(
+        db->collection, slice_of(document_id), &cbl_error);
+    if (!document && cbl_error.code != 0) {
+        set_error(error, error_cap, &cbl_error);
+        return -1;
+    }
+    if (!document) document = CBLDocument_CreateWithID(slice_of(document_id));
+    if (!document) {
+        snprintf(error, error_cap, "could not allocate Couchbase Lite document");
+        return -1;
+    }
+
+    FLSlice body = { json, json_len };
+    if (!CBLDocument_SetJSON(document, body, &cbl_error)) {
+        set_error(error, error_cap, &cbl_error);
+        CBLDocument_Release(document);
+        return -1;
+    }
+
+    size_t attached = 0;
+    FLMutableDict properties = CBLDocument_MutableProperties(document);
+    FLMutableArray extents = FLMutableDict_GetMutableArray(properties, FLSTR("extents"));
+    if (blob_count && !extents) {
+        snprintf(error, error_cap, "blob placeholders are missing from filesystem extents");
+        CBLDocument_Release(document);
+        return -1;
+    }
+    for (uint32_t i = 0; extents && i < FLMutableArray_Count(extents); ++i) {
+        FLMutableDict extent = FLMutableArray_GetMutableDict(extents, i);
+        if (!extent) continue;
+        FLMutableDict blob_ref = FLMutableDict_GetMutableDict(extent, FLSTR("blob"));
+        if (!blob_ref) continue;
+        FLValue index_value = FLDict_Get((FLDict)blob_ref, FLSTR("__v_sftp_blob_index"));
+        if (!index_value) continue;
+        int64_t index = FLValue_AsInt(index_value);
+        if (index < 0 || (uint64_t)index >= blob_count || !blobs[index] || !blobs[index]->blob) {
+            snprintf(error, error_cap, "filesystem extent contains an invalid prepared blob index");
+            CBLDocument_Release(document);
+            return -1;
+        }
+        FLSlot_SetBlob(FLMutableDict_Set(extent, FLSTR("blob")), blobs[index]->blob);
+        attached++;
+    }
+    if (attached != blob_count) {
+        snprintf(error, error_cap, "prepared blob count does not match filesystem extent placeholders");
+        CBLDocument_Release(document);
+        return -1;
+    }
+
+    if (!CBLCollection_SaveDocumentWithConcurrencyControl(
+            db->collection, document, kCBLConcurrencyControlFailOnConflict, &cbl_error)) {
+        set_error(error, error_cap, &cbl_error);
+        CBLDocument_Release(document);
+        return -1;
+    }
+    CBLDocument_Release(document);
+    return 0;
+}
+
 int vs_cbl_delete(vs_cbl_db *db, const char *document_id, char *error, size_t error_cap) {
     CBLError cbl_error = {0};
     const CBLDocument *document = CBLCollection_GetDocument(db->collection, slice_of(document_id), &cbl_error);
@@ -470,6 +544,43 @@ int vs_cbl_blob_writer_finish(vs_cbl_db *db, vs_cbl_blob_writer *writer, char **
         return -1;
     }
     return 0;
+}
+
+
+int vs_cbl_blob_writer_finish_object(vs_cbl_blob_writer *writer, vs_cbl_blob **out,
+                                     char *error, size_t error_cap) {
+    if (!writer || !writer->stream || !out) {
+        snprintf(error, error_cap, "invalid retained blob writer arguments");
+        if (writer) vs_cbl_blob_writer_close(writer);
+        return -1;
+    }
+    *out = NULL;
+    CBLBlobWriteStream *stream = writer->stream;
+    writer->stream = NULL;
+    CBLBlob *blob = CBLBlob_CreateWithStream(FLSTR("application/octet-stream"), stream);
+    if (!blob) {
+        CBLBlobWriter_Close(stream);
+        free(writer);
+        snprintf(error, error_cap, "could not finish Couchbase Lite blob stream");
+        return -1;
+    }
+    vs_cbl_blob *retained = (vs_cbl_blob *)calloc(1, sizeof(vs_cbl_blob));
+    if (!retained) {
+        CBLBlob_Release(blob);
+        free(writer);
+        snprintf(error, error_cap, "out of memory retaining Couchbase Lite blob");
+        return -1;
+    }
+    retained->blob = blob;
+    *out = retained;
+    free(writer);
+    return 0;
+}
+
+void vs_cbl_blob_release(vs_cbl_blob *blob) {
+    if (!blob) return;
+    if (blob->blob) CBLBlob_Release(blob->blob);
+    free(blob);
 }
 
 void vs_cbl_blob_writer_close(vs_cbl_blob_writer *writer) {
