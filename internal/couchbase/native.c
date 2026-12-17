@@ -391,7 +391,7 @@ int vs_cbl_list_children(vs_cbl_db *db, const char *account, const char *parent_
         if (row.size) memcpy(buffer + used, row.buf, row.size);
         used += row.size; first = 0; FLSliceResult_Release(row);
     }
-    buffer[used++] = ']'; buffer[used] = '\\0';
+    buffer[used++] = ']'; buffer[used] = '\0';
     CBLResultSet_Release(results);
     *json = buffer; *json_len = used; return 0;
 }
