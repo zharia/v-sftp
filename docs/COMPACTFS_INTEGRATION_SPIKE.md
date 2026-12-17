@@ -672,3 +672,10 @@ Instrument the directory benchmark's setup and timed phases separately, and run 
 ### Disposition
 
 The pagination boundary regression test is **passing**. The directory-list benchmark remains **unqualified** because its 20-minute timeout persists and the stalled phase is not yet identified. Couchbase Lite with Full Sync remains production; CompactFS remains experimental. No durability policy or production backend decision changes.
+
+
+### Benchmark stall instrumentation added
+
+Commit `6fef752d0acbb6158937b9ce5343cfb8e4b66727` adds explicit phase markers to the directory benchmark: engine open, fixture population progress, preflight listing, and completion of the preflight. It also bounds fixture setup to three minutes and each listing call to 30 seconds. The fixture sizes remain unchanged (256 and 5,000 entries).
+
+This is diagnostic instrumentation, not a claimed fix. The next branch-triggered storage run must identify the last emitted phase before the benchmark can be classified as a setup stall or a listing stall. The new CI result is pending.
