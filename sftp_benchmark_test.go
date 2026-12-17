@@ -168,6 +168,11 @@ func BenchmarkSFTPConcurrentUpload(b *testing.B) {
 	workspace := ""
 	if err:=func()error{sshClient,client:=server.client(b);defer sshClient.Close();defer client.Close();workspace=benchmarkWorkspace(b, client);return client.Mkdir(path.Join(workspace,"parallel"))}();err!=nil{b.Fatal(err)}
 	var sequence atomic.Uint64
+	// RunParallel otherwise creates only GOMAXPROCS workers. With the benchmark
+	// matrix's -cpu=1,2 that caps this workload at one or two clients and makes
+	// the commit coordinator's maximum batch size look artificially bounded.
+	// Exercise 8 and 16 simultaneous SFTP clients instead.
+	b.SetParallelism(8)
 	b.SetBytes(int64(len(payload)));b.ReportAllocs();b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB){
 		sshClient,client,err:=dialSFTPBenchmarkClient(server)
