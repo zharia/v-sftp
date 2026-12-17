@@ -374,35 +374,39 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 		appendOnly:     options.Append,
 	}
 	f.writers[key] = writer
+	writer.mu.Lock()
 	f.writerMu.Unlock()
 
-	if !target.Missing && (options.PreserveExisting || options.Append) {
-		source, openErr := f.access.OpenData(ctx, target.Entry.Inode)
-		if openErr != nil {
-			_ = writer.Abort()
-			return nil, mapCompactError(openErr)
+	setupErr := func() error {
+		if !target.Missing && (options.PreserveExisting || options.Append) {
+			source, openErr := f.access.OpenData(ctx, target.Entry.Inode)
+			if openErr != nil {
+				return mapCompactError(openErr)
+			}
+			if err := copyFile(ctx, source, file, target.Entry.Size); err != nil {
+				_ = source.CloseLocal(ctx)
+				return err
+			}
+			if err := source.CloseLocal(ctx); err != nil {
+				return mapCompactError(err)
+			}
+			mode = target.Entry.Mode
+			uid, gid := target.Entry.UID, target.Entry.GID
+			modTime, accessTime := target.Entry.ModTime, target.Entry.AccessTime
+			if _, err := file.SetAttr(ctx, core.AttrUpdate{Mode: &mode, UID: &uid, GID: &gid, ModTime: &modTime, AccessTime: &accessTime}); err != nil {
+				return mapCompactError(err)
+			}
+		} else {
+			if _, err := file.SetAttr(ctx, core.AttrUpdate{Mode: &mode}); err != nil {
+				return mapCompactError(err)
+			}
 		}
-		if err := copyFile(ctx, source, file, target.Entry.Size); err != nil {
-			_ = source.CloseLocal(ctx)
-			_ = writer.Abort()
-			return nil, err
-		}
-		if err := source.CloseLocal(ctx); err != nil {
-			_ = writer.Abort()
-			return nil, mapCompactError(err)
-		}
-		mode = target.Entry.Mode
-		uid, gid := target.Entry.UID, target.Entry.GID
-		modTime, accessTime := target.Entry.ModTime, target.Entry.AccessTime
-		if _, err := file.SetAttr(ctx, core.AttrUpdate{Mode: &mode, UID: &uid, GID: &gid, ModTime: &modTime, AccessTime: &accessTime}); err != nil {
-			_ = writer.Abort()
-			return nil, mapCompactError(err)
-		}
-	} else {
-		if _, err := file.SetAttr(ctx, core.AttrUpdate{Mode: &mode}); err != nil {
-			_ = writer.Abort()
-			return nil, mapCompactError(err)
-		}
+		return nil
+	}()
+	writer.mu.Unlock()
+	if setupErr != nil {
+		_ = writer.Abort()
+		return nil, setupErr
 	}
 	return writer, nil
 }
