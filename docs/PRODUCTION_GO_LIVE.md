@@ -5,7 +5,7 @@
 ## Release decision
 
 - [ ] Release and operational owners identified.
-- [ ] Supported deployment profile documented: Linux, one v-sftp process, unified Couchbase Lite database for accounts, filesystem metadata and blobs.
+- [x] Supported deployment profile documented: Linux, one v-sftp process, unified Couchbase Lite database for accounts, filesystem metadata and blobs.
 - [ ] Every P0 gate below closed with reproducible evidence.
 - [ ] Applicable P1 gates closed or an explicit exception approved.
 - [ ] Clean installation, upgrade, backup and restore rehearsals completed.
@@ -39,21 +39,21 @@
 
 ## P0 — Native dependency and persistence
 
-- [ ] Couchbase Lite C version is pinned and installed by CI/package build.
-- [ ] Release binaries are built with CGo enabled and linked against the supported native library.
-- [ ] Runtime library availability is verified on a clean target host; package metadata or installation instructions provision it.
-- [ ] The Couchbase Lite database directory and blob store are persisted together.
+- [x] Couchbase Lite C version is pinned and installed by CI/package build.
+- [x] Release binaries are built with CGo enabled and linked against the supported native library.
+- [x] Runtime library availability is verified in a clean Debian Bookworm package-install environment; package metadata provisions it.
+- [x] The Couchbase Lite database directory and blob store are persisted together.
 - [x] Account documents, username indexes and the account-ID sequence share the unified Couchbase Lite database and are included in cold backup/restore.
 - [x] No SQL runtime backend, filesystem schema, backend selector, host-directory fallback or legacy filesystem adapter remains; the one-time legacy account importer is isolated from the daemon.
-- [ ] Backup/restore preserves Couchbase Lite documents and blobs as one consistent database state.
-- [ ] Restore is tested together with account documents and SSH host identity.
+- [x] Backup/restore preserves Couchbase Lite documents and blobs as one consistent database state.
+- [x] Restore is tested together with account documents and SSH host identity.
 
 ## P0 — SFTP protocol and FUSE acceptance
 
 - [ ] OpenSSH SFTP client acceptance covers upload, download, overwrite, append, random-offset writes, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps.
 - [ ] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths and large files.
 - [ ] A second independent SFTP client is tested.
-- [ ] SFTP and Linux FUSE use the same Couchbase Lite database and storage contract.
+- [x] SFTP and Linux FUSE use the same Couchbase Lite database and storage contract.
 - [ ] FUSE tests cover create, read, write, flush/fsync, release, rename, unlink, truncate, sparse reads and restart recovery.
 - [ ] FUSE ownership presentation and unsupported operations are documented.
 - [ ] Writable FUSE receives separate approval; SFTP production readiness does not imply FUSE production readiness.
@@ -63,7 +63,7 @@
 - [ ] Host keys are created atomically, reject symlinks, are regular files and have restrictive permissions.
 - [ ] Existing host identity survives restart, upgrade, package reinstall and Pod replacement.
 - [ ] Host-key backup, restore, replacement and rotation are documented and tested.
-- [ ] Password and public-key authentication cover valid, invalid, disabled and malformed credentials.
+- [x] Password and public-key authentication cover valid, invalid, disabled and malformed credentials.
 - [ ] Authentication failures do not reveal whether a username exists or which credential check failed.
 - [ ] Connection, authentication-attempt and concurrent-session limits are tested.
 - [ ] Passwords, private keys, credentials, connection strings and file contents never enter logs.
@@ -71,10 +71,10 @@
 ## P0 — Deployment
 
 - [ ] OCI image builds reproducibly for every claimed architecture and is published with immutable tags, provenance and an SBOM.
-- [ ] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
-- [ ] Couchbase Lite state (accounts, metadata and blobs), host key and logs persist across container/Pod replacement.
+- [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
+- [x] Couchbase Lite state (accounts, metadata and blobs), host key and logs persist across container/Pod replacement.
 - [ ] SIGTERM stops new sessions and gives active handlers a bounded shutdown window.
-- [ ] Startup, liveness and readiness probes are tested against dependency failures.
+- [x] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
 - [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback rehearsal.
@@ -90,7 +90,7 @@
 - [ ] Alerts cover service unavailability, database errors, staging growth and disk exhaustion.
 - [ ] Operators can inspect effective configuration without exposing secrets.
 - [ ] Backup retention, encryption, off-host storage, access control, RPO and RTO are defined and demonstrated.
-- [ ] Restore is tested into a clean environment, including users, permissions, filesystem metadata, blobs and host identity.
+- [x] Restore is tested into a clean environment, including users, permissions, filesystem metadata, blobs and host identity.
 
 ## P1 — Packaging and upgrades
 
@@ -124,10 +124,19 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 ## Evidence ledger
 
-Record commit, workflow run, test name, platform and result. A checkbox is complete only when the evidence covers the stated invariant on the exact commit being promoted. The latest implementation acceptance baseline is commit `79851973a2206965d24bd9d5e3fd0433b3714eed` on `workstream/storage-adapter`. The eight repository-hosted acceptance workflows below passed on that exact implementation commit.
+Record commit, workflow run, test name, platform and result. A checkbox is complete only when the evidence covers the stated invariant on the exact commit being promoted. The latest implementation acceptance baseline is commit `097edf766796c61920d25db19c4dbdb822d98981` on `workstream/storage-adapter`. All eight repository-hosted acceptance workflows passed on that exact commit; it includes the unified Couchbase Lite account store, idempotent legacy importer, sparse-ID inventory, shared-blob batching and updated backup/restore path.
 
 | Gate | Commit | CI run / test | Environment | Result |
 |---|---|---|---|---|
+| Current Core CI | `097edf766796c61920d25db19c4dbdb822d98981` | [Core CI #50022745808](https://github.com/zharia/v-sftp/actions/runs/50022745808) | GitHub-hosted Linux; Couchbase Lite C 4.1.3 | Passed: unit tests, race check, vet, all-package compile and benchmark-harness compile. |
+| Current SFTP integration | `097edf766796c61920d25db19c4dbdb822d98981` | [Integration #50022746128](https://github.com/zharia/v-sftp/actions/runs/50022746128) | GitHub-hosted Linux | Passed. |
+| Current OpenSSH/end-to-end acceptance | `097edf766796c61920d25db19c4dbdb822d98981` | [End-to-end #50022745445](https://github.com/zharia/v-sftp/actions/runs/50022745445) | GitHub-hosted Linux | Passed. |
+| Current kernel-mounted FUSE acceptance | `097edf766796c61920d25db19c4dbdb822d98981` | [FUSE #50022745428](https://github.com/zharia/v-sftp/actions/runs/50022745428) | GitHub-hosted Linux with kernel FUSE | Passed. |
+| Current container persistence and account restart | `097edf766796c61920d25db19c4dbdb822d98981` | [Container #50022745635](https://github.com/zharia/v-sftp/actions/runs/50022745635) | GitHub-hosted Docker runner | Passed; creates an account and verifies it survives container restart. |
+| Current Kubernetes manifest validation | `097edf766796c61920d25db19c4dbdb822d98981` | [Kubernetes validation #50022745860](https://github.com/zharia/v-sftp/actions/runs/50022745860) | Kubernetes schema validation | Passed; retired PostgreSQL overlay is no longer part of the deployment. |
+| Current live Kubernetes PVC backup/restore | `097edf766796c61920d25db19c4dbdb822d98981` | [Live Kubernetes #50022745535](https://github.com/zharia/v-sftp/actions/runs/50022745535) | Disposable kind cluster | Passed; SFTP data, account records and host identity survived cold PVC backup/restore. Production CSI/storage-class acceptance remains external. |
+| Current Debian package and migration utility | `097edf766796c61920d25db19c4dbdb822d98981` | [Package validation #50022745505](https://github.com/zharia/v-sftp/actions/runs/50022745505) | Clean Debian Bookworm environment | Passed; server and importer binaries, native linkage and all manual pages validated. The migration help test also verifies that LEGACY_DB_DSN is not printed. |
+| Current-head full SFTP/OpenSSH benchmark batch | `097edf766796c61920d25db19c4dbdb822d98981` | No run created | GitHub Actions branch workflow | Pending manual dispatch. Core CI compiled the benchmark harness but did not execute the performance batch; no speedup is claimed. |
 | Storage contract, persistence, recovery, process ownership and concurrency | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Core CI #49903326010](https://github.com/zharia/v-sftp/actions/runs/49903326010) | GitHub-hosted Linux; Couchbase Lite C 4.1.3 | Passed. Includes competing exclusive create, mkdir, rename destination and replacement-writer reservation tests; process-level shared database access remains unsupported and fenced. |
 | SFTP integration and storage adapter behaviour | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Integration tests #49903325974](https://github.com/zharia/v-sftp/actions/runs/49903325974) | GitHub-hosted Linux; OpenSSH integration | Passed. |
 | End-to-end SFTP protocol acceptance | `3dd99970f322ff74a23183e316d713cfa5d10484` | [End-to-end acceptance #49903326004](https://github.com/zharia/v-sftp/actions/runs/49903326004) | GitHub-hosted Linux | Passed. |
@@ -149,7 +158,7 @@ Record commit, workflow run, test name, platform and result. A checkbox is compl
 | Production host / production Kubernetes CSI restore rehearsal | — | Not run | Intended production environment not connected to this workstream | Outstanding external acceptance; do not infer completion from kind. |
 | Production-hardware performance, capacity and soak validation | — | Not run | Intended production hardware not available to CI | Outstanding external acceptance; no production SLO is asserted. |
 
-The eight automated workflows listed above passed on implementation commit `79851973a2206965d24bd9d5e3fd0433b3714eed`. The refreshed benchmark batch was separately triggered on `c523f4d30a0c091f4690cc96cbed3c5968e36edc`; its result remains pending until the workflow and artifact are verified.
+All eight automated workflows passed on implementation commit `097edf766796c61920d25db19c4dbdb822d98981`. The full performance batch has not been executed on this commit; the branch-specific benchmark workflow needs a manual dispatch and its raw artifact must be reviewed before any throughput claim. Production CSI restore and production-hardware capacity/soak tests remain outstanding.
 
 ## Change-control rule
 

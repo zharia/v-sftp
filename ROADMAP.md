@@ -26,7 +26,7 @@ Couchbase Lite C is the sole runtime persistence engine for accounts, authentica
 
 ## Remaining acceptance work
 
-The repository-hosted implementation and acceptance work for this workstream is complete. The exact implementation commit `79851973a2206965d24bd9d5e3fd0433b3714eed` passed all eight acceptance workflows: Core CI, SFTP integration, end-to-end/OpenSSH acceptance, kernel-mounted FUSE, container deployment, Kubernetes validation, live Kubernetes backup/restore, and package validation.
+The unified Couchbase Lite account/filesystem implementation passed all eight repository-hosted acceptance workflows on commit `097edf766796c61920d25db19c4dbdb822d98981`: Core CI, SFTP integration, end-to-end/OpenSSH acceptance, kernel-mounted FUSE, container deployment, Kubernetes validation, live Kubernetes backup/restore and package validation.
 
 The only remaining gates are environment-specific and cannot be truthfully completed by GitHub-hosted CI:
 
@@ -34,7 +34,7 @@ The only remaining gates are environment-specific and cannot be truthfully compl
 - Repeat performance, capacity and soak testing on the intended production hardware before making service-level commitments.
 - Complete release-owner approval, security/dependency review, release artefacts and rollback rehearsal as recorded in [the production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
 
-The full SFTP/OpenSSH comparison and Couchbase Lite benchmark batch is being rerun on the current workstream head; its raw artifact and result must be recorded before treating the refreshed benchmark evidence as complete. Repository CI success is not production approval. Writable FUSE remains experimental until separately accepted on the target host.
+The current-head full SFTP/OpenSSH benchmark batch has not run. The branch-specific benchmark workflow did not create a run from its push trigger and requires manual dispatch from GitHub Actions with `workstream/storage-adapter` selected. Core CI compiled the benchmark harness, but that is not benchmark execution. Record and inspect the raw artifact before making performance claims. Repository CI success is not production approval. Writable FUSE remains experimental until separately accepted on the target host.
 
 ## Explicitly out of scope
 

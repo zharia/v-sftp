@@ -1,7 +1,7 @@
 # Workstream: unified Couchbase Lite persistence
 
 **Branch:** `workstream/storage-adapter`  
-**Status:** Couchbase Lite is the sole account, authentication and filesystem persistence engine
+**Status:** Unified Couchbase Lite account, authentication and filesystem implementation passed all eight repository-hosted acceptance workflows on commit 097edf766796c61920d25db19c4dbdb822d98981; current-head performance evidence remains pending
 
 ## Decision
 
@@ -27,7 +27,7 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - File contents are stored as a sparse map from chunk index to Couchbase Lite blob reference. Missing chunk indices represent zero-filled holes, so large sparse files do not allocate a dense array of empty chunk references. Payload bytes remain in Couchbase Lite's own blob store, not ordinary payload files.
 - Unchanged chunk references are reused when content changes; changed chunks become new blobs.
 - Directories are documents with parent-child relationships.
-- Accounts are `account::user::<id>` documents; a SHA-256 username index and monotonic ID sequence are updated atomically with each account mutation.
+- Accounts are `account::user::<id>` documents; a SHA-256 username index and monotonic ID sequence with a sorted account-ID inventory are updated atomically with each account mutation. Listing follows actual IDs, so sparse legacy IDs do not cause a scan across numeric gaps.
 - Writer staging state is represented in Couchbase Lite documents and blobs.
 
 ## Required semantics
@@ -62,15 +62,16 @@ No adapter above the storage contract may depend on Couchbase APIs. There is no 
 - [x] Complete kernel-mounted FUSE acceptance and clean-host Debian package installation (CI acceptance passed on 402aa726).
 - [x] Add cold Couchbase Lite whole-data-directory backup/restore utilities, checksum/path validation, and a real database round-trip test covering live-lock refusal, payload/account rewind, host-key restoration, and tampered-archive rejection (Core CI pass).
 - [x] Add disposable kind-cluster deployment, PVC binding, SFTP account/file creation, cold PVC backup, post-backup mutation, full restore, and verification of the original file/account/host-key (live Kubernetes acceptance pass; latest run [#49903326003](https://github.com/zharia/v-sftp/actions/runs/49903326003)).
-- [x] Move account/authentication persistence into the shared Couchbase Lite database; add stable account IDs, transactional username indexes, account inventory, mutations and restart persistence tests.
+- [x] Move account/authentication persistence into the shared Couchbase Lite database; add stable account IDs, transactional username indexes, sorted sparse-ID inventory, mutations and restart persistence tests.
 - [x] Add an idempotent SQLite/PostgreSQL legacy account importer preserving IDs, bcrypt hashes, public keys, permissions, disabled state and timestamps; remove SQL runtime configuration, DDL, PostgreSQL overlay and SQL-specific backup/restore logic.
 - [ ] Repeat deployment and restore acceptance on the intended production host/cluster and its actual CSI/storage provider; repository kind acceptance does not validate that external environment.
-- [x] Run the full loopback SFTP comparison and Couchbase Lite storage microbenchmark batch against this operational implementation; both v-sftp and OpenSSH benchmark suites passed on CI (Ubuntu 24.04, Go 1.25.0, Intel Xeon 6975P-C, Couchbase Lite 4.1.3-2). Raw artifact: [benchmark run 49900919453](https://github.com/zharia/v-sftp/actions/runs/49900919453).
+- [x] Preserve the earlier full loopback SFTP/OpenSSH and Couchbase Lite microbenchmark baseline (run [#49900919453](https://github.com/zharia/v-sftp/actions/runs/49900919453)); this is historical evidence from before the account-store and shared-blob changes, not a benchmark of the current head.
+- [ ] Re-run the full paired SFTP/OpenSSH benchmark batch on the current head after shared-blob batching and unified account persistence; the branch-specific workflow requires manual dispatch and has not produced a current-head run.
 - [ ] Repeat performance and capacity tests on intended production hardware before making service-level commitments.
 
 ## Remaining external acceptance
 
-The filesystem implementation has established repository acceptance. The unified account-store migration and shared-blob batching changes are now undergoing fresh CI and integration acceptance; the benchmark evidence must be regenerated for the current revision. The unchecked production items also require the intended host/cluster, its actual CSI/storage provider and target hardware, which cannot be truthfully completed by the disposable kind runner. The release-wide gates, evidence ledger and remaining P0/P1/P2 checks are tracked in [Production Go-Live Checklist](../PRODUCTION_GO_LIVE.md). Do not promote this branch as production-approved until those environment-specific gates have passing evidence and an explicit release approval.
+The unified account-store migration, sparse-ID inventory, shared-blob batching and documentation changes passed all eight repository-hosted acceptance workflows on commit 097edf766796c61920d25db19c4dbdb822d98981. The current-head paired benchmark remains pending manual dispatch. The unchecked production items also require the intended host/cluster, its actual CSI/storage provider and target hardware, which cannot be truthfully completed by the disposable kind runner. The release-wide gates, evidence ledger and remaining P0/P1/P2 checks are tracked in [Production Go-Live Checklist](../PRODUCTION_GO_LIVE.md). Do not promote this branch as production-approved until those environment-specific gates have passing evidence and an explicit release approval.
 
 ## Constraints
 

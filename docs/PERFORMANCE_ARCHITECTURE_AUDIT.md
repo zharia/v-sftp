@@ -376,3 +376,48 @@ A process restart resets the per-engine recovery state, so crash recovery still 
 The concurrent server profile has shifted away from JSON decoding and toward native Couchbase Lite calls. The isolated upload CPU profile attributes about 22% of sampled CPU time to BlobWriter.Write. The writer already coalesces adjacent 32 KiB chunks, but the stream buffer capped each native write at 1 MiB.
 
 The stream path now uses a size-classed buffer: 1 MiB for ordinary runs and up to 4 MiB for large contiguous runs. A 16 MiB sequential extent therefore requires four native blob-writer write calls instead of sixteen. Small writes retain the 1 MiB pool and do not inherit the larger buffer's clearing cost. This is an optimisation hypothesis, not yet a claimed speedup; the next paired benchmark measures it.
+
+
+## 16. Unified account persistence and cross-writer blob batching
+
+### 16.1 Account/authentication storage is now Couchbase Lite-native
+
+The remaining SQL account store has been removed from the daemon. Account records, filesystem nodes, directory-entry documents and payload blobs now share the Engine's primary Couchbase Lite database handle, process lock and transaction coordinator. There is no second account database connection and no SQL runtime path.
+
+The account data model is:
+- `account::user::<id>`: account document, including bcrypt hash and/or OpenSSH public key.
+- `account::username::<sha256(username)>`: deterministic username-to-ID index.
+- `account::sequence`: monotonic next ID plus a sorted inventory of existing account IDs.
+
+Account creation, username uniqueness, account document publication and sequence/index updates occur in one Couchbase Lite transaction. Import preserves legacy numeric IDs, so account-scoped filesystem roots remain associated with the same users. The sorted ID inventory avoids scanning the numeric ID range when legacy SQL databases contain gaps; inventory traversal is proportional to the number of actual accounts rather than the highest historical ID.
+
+The one-time `v-sftp-migrate-accounts` utility is deliberately isolated from the daemon. It reads legacy SQLite or PostgreSQL rows, preserving IDs, usernames, display/group names, bcrypt hashes, public keys, permissions, disabled flags and creation timestamps. Re-importing identical records is idempotent; conflicting IDs or usernames fail closed. The source database is never modified. SQLite and PostgreSQL drivers are linked into this migration utility, not the v-sftp server.
+
+The account-store tests cover transactional ID allocation under concurrent creates, duplicate usernames, sparse imported IDs, restart persistence, credential preservation and idempotent import. The cold backup/restore regression now verifies that account documents rewind together with filesystem metadata, blobs and host identity. Container and disposable Kubernetes acceptance also create accounts and verify persistence across restart/restore.
+
+### 16.2 Shared blob batching across independent writers
+
+The writer commit coordinator now coalesces dirty chunks from multiple independent file writers into a shared Couchbase Lite blob. Each file retains its own extent metadata and blob offset, while the shared blob is retained by each published file document. The regression test uses sixteen independent writer connections and verifies:
+- every file's bytes survive commit and readback;
+- extents have distinct offsets into the shared blob;
+- the files actually reference the same shared blob rather than creating one blob per writer.
+
+This addresses repeated blob creation for concurrent small uploads. It is a correctness and allocation-reduction hypothesis, not a measured throughput claim. The shared-blob path and the larger contiguous per-writer blob buffers have not yet received a fresh paired SFTP/OpenSSH benchmark on the current revision.
+
+### 16.3 Current implementation acceptance
+
+Commit `097edf766796c61920d25db19c4dbdb822d98981` passed all eight repository-hosted acceptance workflows:
+- Core CI, including unit tests, Couchbase storage race checks, vet, full package compilation and benchmark-harness compilation: [#50022745808](https://github.com/zharia/v-sftp/actions/runs/50022745808).
+- SFTP integration: [#50022746128](https://github.com/zharia/v-sftp/actions/runs/50022746128).
+- End-to-end/OpenSSH interoperability: [#50022745445](https://github.com/zharia/v-sftp/actions/runs/50022745445).
+- Kernel-mounted FUSE: [#50022745428](https://github.com/zharia/v-sftp/actions/runs/50022745428).
+- Container deployment and account persistence across restart: [#50022745635](https://github.com/zharia/v-sftp/actions/runs/50022745635).
+- Kubernetes manifest validation: [#50022745860](https://github.com/zharia/v-sftp/actions/runs/50022745860).
+- Live Kubernetes PVC backup/restore with account and host-key verification: [#50022745535](https://github.com/zharia/v-sftp/actions/runs/50022745535).
+- Debian package and manual-page validation, including the migration utility and DSN non-disclosure check: [#50022745505](https://github.com/zharia/v-sftp/actions/runs/50022745505).
+
+### 16.4 Remaining performance evidence
+
+No full benchmark run exists for commit `097edf766796c61920d25db19c4dbdb822d98981`. Core CI compiled the full benchmark harness, but compilation is not execution. The branch-specific performance workflow did not produce a run from its push trigger; the current-head benchmark batch therefore still requires a manual GitHub Actions dispatch with `workstream/storage-adapter` selected.
+
+The next batch must repeat the paired OpenSSH/v-sftp workloads, include 8- and 16-client concurrent uploads, small-file and metadata operations, random-offset writes, append, directory listing, Full Sync comparison, CPU/allocation profiles and commit/blob-batch statistics. Do not claim the shared-blob or namespace changes improved throughput until the raw artifact is inspected. Production-host/CSI restore and production-hardware capacity/soak acceptance remain separate external gates.
