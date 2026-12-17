@@ -3,8 +3,16 @@ name: Kubernetes live deployment and backup/restore acceptance
 on:
   push:
     branches: [main, workstream/storage-adapter]
-    paths-ignore:
-      - "benchmarks/trigger.txt"
+    paths:
+      - "deploy/kubernetes/**"
+      - "cmd/**"
+      - "internal/**"
+      - "*.go"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/kubernetes-live-acceptance.yml"
+      - ".github/actions/**"
+
   workflow_dispatch: {}
 
 permissions:
