@@ -77,3 +77,4 @@ Rerun full paired SFTP benchmark and cache correctness suite after removing unus
 
 CompactFS storage-adapter comparison: run paired SFTP/OpenSSH suite plus Couchbase Lite and CompactFS adapter microbenchmarks; preserve environment, allocations and resource artifacts. Target revision: 896b78b0c7f6b967ba82e7f6e183543fa17eb22c.
 Durability-boundary benchmark batch: 38922cf07c8f8af397e5e1fe4f026eed8154319d
+Corrected durability benchmark batch: 543db7986f2af9689ee24b4876c386cd277d201a
