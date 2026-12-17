@@ -436,7 +436,7 @@ func TestFilesystemCloseAbortsActiveWriters(t *testing.T) {
 		t.Fatalf("writer close after filesystem shutdown: %v", err)
 	}
 
-	reopened, err := Open(filepath.Dir(engine.root), "adapter-test", 64<<20)
+	reopened, err := Open(Config{BaseDir: filepath.Dir(engine.root), AccountID: "adapter-test", RawCacheBytes: 64 << 20})
 	if err != nil {
 		t.Fatal(err)
 	}
