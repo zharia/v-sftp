@@ -1,19 +1,19 @@
 # v-sftp Roadmap
 
-The filesystem data plane is Couchbase Lite C exclusively. SQL remains only for account and authentication records. This is a new development: there is no production filesystem data to migrate and no legacy SQL filesystem to preserve.
+Couchbase Lite C is the sole runtime persistence engine for accounts, authentication, filesystem metadata and payload blobs. A separate one-time importer reads legacy SQLite/PostgreSQL account databases; the daemon has no SQL runtime backend. This is a new development: there is no production filesystem data to migrate and no legacy SQL filesystem to preserve.
 
 **Current posture: NOT APPROVED FOR PRODUCTION.** The production go-live checklist in [docs/PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md) remains authoritative.
 
 ## Completed foundation
 
-- [x] Select Couchbase Lite C as the sole filesystem persistence engine.
+- [x] Select Couchbase Lite C as the sole account and filesystem persistence engine.
 - [x] Define an engine-neutral, account-scoped storage contract.
 - [x] Implement the project-owned CGo bridge and CI native dependency setup.
 - [x] Store filesystem nodes as Couchbase Lite documents and file payloads as database-resident blobs.
 - [x] Implement staged writes, chunk reuse, random-offset writes, append, truncate and atomic publication.
 - [x] Preserve stable node identity across rename and stable open-reader snapshots across replacement and unlink.
 - [x] Route SFTP and Linux FUSE adapters through the same storage contract and database.
-- [x] Remove SQL filesystem tables, runtime implementation, backend selection and migration machinery.
+- [x] Remove SQL filesystem tables, runtime implementation, backend selection and migration machinery; isolate legacy account import in a one-time tool.
 - [x] Reject unsupported UID/GID ownership updates explicitly.
 - [x] Enable Couchbase Lite full-sync durability.
 - [x] Verify sparse extension, truncate/re-extend, zero-fill and a 1 TiB sparse logical file without dense chunk allocation.
