@@ -27,10 +27,12 @@ import (
 const chunkSize = 32 * 1024
 const maxBlobRunSize = 16 * 1024 * 1024
 const maxBlobRunChunks = maxBlobRunSize / chunkSize
+const blobStreamSmallBufferSize = 128 * 1024
 const blobStreamBufferSize = 1024 * 1024
 const blobStreamLargeBufferSize = 4 * 1024 * 1024
 
 var chunkBufferPool = sync.Pool{New:func()any{return make([]byte,chunkSize)}}
+var blobStreamSmallBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamSmallBufferSize)}}
 var blobStreamBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamBufferSize)}}
 var blobStreamLargeBufferPool = sync.Pool{New:func()any{return make([]byte,0,blobStreamLargeBufferSize)}}
 
@@ -1099,7 +1101,7 @@ func(w *Writer) flushDirtyChunksWithDB(db *native.Database, nativeMu *sync.Mutex
 			bufferCap:=runChunks*chunkSize;if bufferCap>blobStreamLargeBufferSize{bufferCap=blobStreamLargeBufferSize}
 			if streamBuffer==nil||cap(streamBuffer)<bufferCap{
 				if streamBuffer!=nil{clear(streamBuffer[:streamBufferHighWater]);streamBufferPool.Put(streamBuffer[:0])}
-				if bufferCap>blobStreamBufferSize{streamBufferPool=&blobStreamLargeBufferPool}else{streamBufferPool=&blobStreamBufferPool}
+				if bufferCap<=blobStreamSmallBufferSize{streamBufferPool=&blobStreamSmallBufferPool}else if bufferCap>blobStreamBufferSize{streamBufferPool=&blobStreamLargeBufferPool}else{streamBufferPool=&blobStreamBufferPool}
 				streamBuffer=streamBufferPool.Get().([]byte)
 				streamBufferHighWater=0
 				if cap(streamBuffer)<bufferCap{streamBuffer=make([]byte,0,bufferCap)}
