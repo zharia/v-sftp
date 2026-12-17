@@ -554,3 +554,34 @@ The benchmark batch, core CI, storage contract/recovery integration and SFTP pro
 The 16 MiB pool-tier experiment in [workflow #50044189625](https://github.com/zharia/v-sftp/actions/runs/50044189625) remains unproven and was reverted pending a paired comparison. A 16 MiB-capacity pool buffer does permit `flushDirtyChunksBatch` to accumulate a larger buffer and issue a larger `BlobWriter.Write`; the 4 MiB expression bounds only the fallback allocation when the pooled capacity is insufficient. The profile attributed 49,152 KiB (37.34%) of allocation space to the XL pool constructor, while the single-run upload throughput varied widely (53.13–144.71 MB/s at CPU 1). Since the workflow had no matched 4 MiB baseline, it cannot establish a performance win or loss. The XL pool was removed in commit `736618d30635da39a2cedbbe1a42c8bf1ec82a58` pending a proper A/B.
 
 Do not repeat this experiment without a matched baseline. A valid future test must compare the existing 4 MiB and candidate 16 MiB staging tiers under identical SFTP transfer conditions in one workflow, record actual native blob-write call counts and sizes, and preserve the maximum coalesced-run semantics. The profile's 46.73% SSH transport packet-read allocation share remains a separate high-priority target. Full Sync remains enabled for supported operation.
+
+
+## 18. Sparse-read indexing and active-writer registry audit (2026-12-17)
+
+### 18.1 Sparse committed-reader lookup
+
+The committed-reader ReadAt path previously called nextStoredChunk whenever it encountered a hole. That helper scanned every populated entry in the chunk map to find the next stored chunk. A read crossing multiple sparse holes could therefore repeat an O(populated-chunks) map scan for each hole.
+
+Committed readers now build a sorted immutable chunk-index slice once when the document snapshot is opened. Hole traversal uses binary search over that index and the already sorted blob extents. The mutable writer path retains the map-based helper because its dirty/chunk maps change during the writer lifetime. The index is snapshot-scoped and does not alter blob offsets, extents, zero-fill semantics, or reader revision consistency.
+
+A focused unit test verifies sorted chunk ordering and selection of the next chunk/extent. This is an algorithmic reduction in lookup work; no throughput claim is made until a sparse-read benchmark is run on the same runner before and after the change.
+
+### 18.2 Active-writer registry synchronization
+
+An integration audit found direct reads and mutations of Engine.writers in recovery, remove and rename paths that were not consistently protected by Engine.mu. Writer registration, shutdown snapshots and writer release already used that mutex, so the unguarded paths could race with writer close/release under concurrent SFTP sessions.
+
+The registry reads in recovery/remove now use a mutex-protected helper. Rename holds the registry mutex while it checks/moves the writer key and updates the writer path, and while it updates a writer's path after a committed rename. A concurrent recovery/writer-close regression test exercises the previously exposed lifecycle boundary. The core race detector is the acceptance gate for this change.
+
+### 18.3 SSH packet allocation finding
+
+The allocation profile's golang.org/x/crypto/ssh transport readPacket allocation is not a simple reusable scratch buffer. In x/crypto v0.43.0, connectionState.readPacket copies the decrypted packet into a fresh slice because the packet cipher may return memory backed by an internal buffer that is overwritten by the next packet. v-sftp dispatches SFTP requests to worker goroutines, so returning that storage to a pool before all packet consumers finish would create packet corruption and a cross-request data race.
+
+The SFTP server already enables sftp.WithRSAllocator(). That allocator reuses SFTP packet-decoding pages, but it cannot remove the SSH transport's ownership copy. Do not patch or fork x/crypto merely to suppress this allocation. A viable future optimisation would need an explicit packet-lifetime/ownership API or synchronous transport-consumer design, plus race, rekey, disconnect and OpenSSH interoperability tests. Preserve the current secure copy until such a design exists.
+
+### 18.4 Other integration observations
+
+- ListChildrenWithNodes compiles a Couchbase Lite query for each directory listing and serialises result rows to JSON before Go decodes them. Query reuse or a typed native result path may reduce work, but requires a separate API/lifetime assessment and a paired directory-listing benchmark.
+- The directory-entry cache is bounded at 65,536 entries and reset wholesale at the limit. This bounds memory but can cause a cache cold-start under high namespace churn; consider a bounded eviction policy only if workload profiles show repeated reset churn.
+- Engine.Close does not maintain an explicit registry of outstanding committed readers. SFTP request teardown normally closes handles, but shutdown with leaked/outstanding readers deserves a dedicated lifecycle test before changing ownership or close semantics.
+- The native directory query currently interpolates account and parent identifiers into its query string. Those values are internally generated (numeric account IDs and generated node IDs), but parameter binding would be a stronger invariant if supported by the pinned Couchbase Lite C API.
+- Full Sync remains enabled in production. No optimisation in this audit changes that durability setting.
