@@ -34,12 +34,12 @@ The only remaining gates are environment-specific and cannot be truthfully compl
 - Repeat performance, capacity and soak testing on the intended production hardware before making service-level commitments.
 - Complete release-owner approval, security/dependency review, release artefacts and rollback rehearsal as recorded in [the production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
 
-The current-head full SFTP/OpenSSH benchmark batch has not run. The branch-specific benchmark workflow did not create a run from its push trigger and requires manual dispatch from GitHub Actions with `workstream/storage-adapter` selected. Core CI compiled the benchmark harness, but that is not benchmark execution. Record and inspect the raw artifact before making performance claims. Repository CI success is not production approval. Writable FUSE remains experimental until separately accepted on the target host.
+The current-head paired SFTP/OpenSSH benchmark batch has been triggered as workflow [#50023866321](https://github.com/zharia/v-sftp/actions/runs/50023866321) against commit `4c1daaf887c3b12e2bf0fe1932b04f551d7a6c83`. Its result and raw artifact must be reviewed before making performance claims. Repository CI success is not production approval. Writable FUSE remains experimental until separately accepted on the target host.
 
 ## Explicitly out of scope
 
 - SQL filesystem storage or SQL filesystem schema.
-- Filesystem data migration/import tooling.
+- Filesystem payload migration/import tooling (account migration is provided separately).
 - Runtime storage-backend selection or fallback.
 - Host-directory roots or payload files outside Couchbase Lite.
 - Multi-process or multi-replica access to one Couchbase Lite database directory.
