@@ -3,8 +3,15 @@ name: Integration tests
 on:
   push:
     branches: [main, workstream/storage-adapter]
-    paths-ignore:
-      - "benchmarks/trigger.txt"
+    paths:
+      - "*.go"
+      - "internal/storage/**"
+      - "internal/sftp/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/integration.yml"
+      - ".github/actions/setup-couchbase-lite/**"
+
   schedule:
     - cron: "17 3 * * 2"
   workflow_dispatch: {}
