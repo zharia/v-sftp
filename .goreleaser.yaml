@@ -40,7 +40,7 @@ nfpms:
     vendor: Zharia
     homepage: https://zharia.github.io/v-sftp/
     maintainer: v-sftp contributors
-    description: Self-hosted SFTP server with Couchbase Lite document-and-blob filesystem storage and SQL account records.
+    description: Self-hosted SFTP server with unified Couchbase Lite document-and-blob filesystem and account storage.
     license: MIT
     formats: [deb]
     builds: [v-sftp]
