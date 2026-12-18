@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"sync"
 	"time"
 )
@@ -66,6 +67,44 @@ func sortConnections(connections []ConnectionSummary) {
 	})
 }
 
+
+func removeStaleSocket(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		return errors.New("admin control path exists and is not a Unix socket; refusing to replace it")
+	}
+
+	conn, dialErr := net.DialTimeout("unix", path, 150*time.Millisecond)
+	if dialErr == nil {
+		_ = conn.Close()
+		return errors.New("admin control socket is already active")
+	}
+	if !errors.Is(dialErr, syscall.ECONNREFUSED) && !errors.Is(dialErr, os.ErrNotExist) {
+		return fmt.Errorf("cannot establish whether admin control socket is stale: %w", dialErr)
+	}
+
+	current, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, current) {
+		return errors.New("admin control socket changed during stale-socket check; refusing to remove it")
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove stale admin control socket: %w", err)
+	}
+	return nil
+}
+
 func Listen(path string, snapshot func() Snapshot, logPath string) (*Server, error) {
 	return listen(path, snapshot, logPath, nil, nil)
 }
@@ -82,9 +121,7 @@ func listen(path string, snapshot func() Snapshot, logPath string, service Manag
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	if _, err := os.Lstat(path); err == nil {
-		return nil, errors.New("admin control socket path already exists; refusing to replace it")
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := removeStaleSocket(path); err != nil {
 		return nil, err
 	}
 	listener, err := net.Listen("unix", path)
