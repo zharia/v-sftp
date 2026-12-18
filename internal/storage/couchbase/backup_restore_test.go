@@ -99,6 +99,27 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("backup checksum missing: %v", err)
 	}
 
+	// Backup and restore must agree that the configured data root is a real
+	// directory rather than a symlink alias.
+	dataAlias := filepath.Join(filepath.Dir(dataDir), "v-sftp-data-alias")
+	if err := os.Symlink(dataDir, dataAlias); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	aliasArchive := filepath.Join(filepath.Dir(dataDir), "v-sftp-alias-backup.tar.gz")
+	aliasCmd := exec.Command("sudo", "env",
+		"V_SFTP_DATA_DIR="+dataAlias,
+		"STORAGE_DB_DIR="+storageDir,
+		"STORAGE_DB_NAME=backup-restore-test",
+		"FILESYSTEM_STORAGE_DIR="+filesystemDir,
+		"HOST_KEY_PATH="+filepath.Join(dataAlias, "host_key"),
+		"bash", backupScript, aliasArchive)
+	if output, err := aliasCmd.CombinedOutput(); err == nil {
+		t.Fatalf("backup unexpectedly accepted a symlink data root: %s", output)
+	}
+	if _, err := os.Stat(aliasArchive); !os.IsNotExist(err) {
+		t.Fatalf("symlink-root backup archive must not be published, stat err=%v", err)
+	}
+
 	// A backup must not succeed with entries that the restore contract rejects.
 	unsafeBackup := filepath.Join(filepath.Dir(dataDir), "v-sftp-unsafe-backup.tar.gz")
 	unsafeLink := filepath.Join(dataDir, "unsafe-link")
