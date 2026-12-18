@@ -154,7 +154,11 @@ func main() {
 		accountDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
 		engine, err := couchbasestorage.Open(accountDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 		if err != nil { log.Fatalf("Couchbase Lite account store open failed: %v", err) }
-		defer engine.Close()
+		defer func() {
+			if err := engine.Close(); err != nil {
+				log.Printf("Couchbase Lite shutdown failed: %v", err)
+			}
+		}()
 		store := NewUserStore(engine, nil)
 		if store == nil { log.Fatal("Couchbase Lite account store is unavailable") }
 		maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 32)
@@ -163,7 +167,11 @@ func main() {
 		if err != nil { log.Fatalf("Invalid filesystem cache configuration: %v", err) }
 		manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"), RawCacheBytes:rawCacheBytes, MaxOpenVolumes:maxOpenVolumes})
 		if err != nil { log.Fatalf("CompactFS open failed: %v", err) }
-		defer manager.Close()
+		defer func() {
+			if err := manager.Close(); err != nil {
+				log.Printf("CompactFS shutdown failed: %v", err)
+			}
+		}()
 		if err := runCompactFSFuse(store, manager, os.Args[2], os.Args[3]); err != nil { log.Fatalf("FUSE mount failed: %v", err) }
 		return
 	}
@@ -190,7 +198,11 @@ func main() {
 	accountDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
 	accountEngine, err := couchbasestorage.Open(accountDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 	if err != nil { logger.Fatalf("Failed to open account database: %v", err) }
-	defer accountEngine.Close()
+	defer func() {
+		if err := accountEngine.Close(); err != nil {
+			logger.Errorf("Couchbase Lite shutdown failed: %v", err)
+		}
+	}()
 	store := NewUserStore(accountEngine, logger)
 	if store == nil { logger.Fatal("Failed to initialise account store.") }
 
@@ -295,7 +307,11 @@ func main() {
 	if err != nil {
 		logger.Fatalf("Failed to start local administrative control socket: %v", err)
 	}
-	defer adminServer.Close()
+	defer func() {
+		if err := adminServer.Close(); err != nil {
+			logger.Errorf("Administrative control shutdown failed: %v", err)
+		}
+	}()
 	logger.Infof("Local administrative control socket listening at %s", adminSocketPath)
 	var sessions sync.WaitGroup
 	connectionSlots := make(chan struct{}, 256)
@@ -439,7 +455,9 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = healthServer.Shutdown(ctx)
+	if err := healthServer.Shutdown(ctx); err != nil {
+		logger.Errorf("Health endpoint shutdown failed: %v", err)
+	}
 	logger.Info("v-sftp shutdown complete")
 }
 
