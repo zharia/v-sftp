@@ -50,6 +50,7 @@ type Server struct {
 	listener net.Listener
 	path string
 	closeOnce sync.Once
+	closeErr error
 	wg sync.WaitGroup
 	management ManagementService
 	audit AuditFunc
@@ -158,16 +159,15 @@ func listen(path string, snapshot func() Snapshot, logPath string, service Manag
 }
 
 func (s *Server) Close() error {
-	var err error
 	s.closeOnce.Do(func() {
-		err = s.listener.Close()
+		s.closeErr = s.listener.Close()
 		s.wg.Wait()
 		removeErr := os.Remove(s.path)
-		if err == nil && removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			err = removeErr
+		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			s.closeErr = errors.Join(s.closeErr, removeErr)
 		}
 	})
-	return err
+	return s.closeErr
 }
 
 func Fetch(ctx context.Context, path string) (Snapshot, error) {
