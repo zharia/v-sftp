@@ -254,3 +254,174 @@ func TestSFTPRejectsSymbolicAndHardLinks(t *testing.T) {
 		}
 	}
 }
+
+
+// TestSFTPConcurrentSessionsIsolateAccountsAndWriters exercises independent
+// protocol sessions against the same and different CompactFS account volumes.
+func TestSFTPConcurrentSessionsIsolateAccountsAndWriters(t *testing.T) {
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir: privateTestStorageDir(t)})
+	if err != nil { t.Fatal(err) }
+	defer func() { if err := manager.Close(); err != nil { t.Errorf("close CompactFS manager: %v", err) } }()
+
+	ctx := context.Background()
+	accountOne, err := manager.ForUser(ctx, 101)
+	if err != nil { t.Fatal(err) }
+	accountTwo, err := manager.ForUser(ctx, 202)
+	if err != nil { t.Fatal(err) }
+
+	newClient := func(username string, filesystem storage.Filesystem) *sftp.Client {
+		handler := &SftpHandler{
+			user: &User{Username: username, Perms: PermRead | PermList | PermWrite | PermDelete},
+			logger: zap.NewNop().Sugar(),
+			fs: filesystem,
+		}
+		return startSFTPProtocolPair(t, handler)
+	}
+	first := newClient("account-one-a", accountOne)
+	second := newClient("account-one-b", accountOne)
+	otherAccount := newClient("account-two", accountTwo)
+
+	// A staged writer reserves the destination across sessions for the same
+	// account. A second session must not silently replace that active writer.
+	firstWriter, err := first.OpenFile("shared.bin", os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	if err != nil { t.Fatal(err) }
+	firstPayload := []byte("first session wins")
+	if n, err := firstWriter.WriteAt(firstPayload, 0); err != nil || n != len(firstPayload) {
+		t.Fatalf("first session staged write=%d err=%v", n, err)
+	}
+	if _, err := second.OpenFile("shared.bin", os.O_WRONLY|os.O_TRUNC); err == nil {
+		t.Fatal("second session opened a destination already reserved by the first session")
+	}
+
+	// A different account may use the same virtual pathname without seeing or
+	// modifying the first account's staged inode.
+	otherPayload := []byte("isolated account payload")
+	otherWriter, err := otherAccount.Create("shared.bin")
+	if err != nil { t.Fatalf("create same virtual path in another account: %v", err) }
+	if n, err := otherWriter.Write(otherPayload); err != nil || n != len(otherPayload) {
+		t.Fatalf("other-account write=%d err=%v", n, err)
+	}
+	if err := otherWriter.Close(); err != nil { t.Fatal(err) }
+	if err := firstWriter.Close(); err != nil { t.Fatal(err) }
+
+	readAll := func(client *sftp.Client, name string) []byte {
+		t.Helper()
+		file, err := client.Open(name)
+		if err != nil { t.Fatalf("open %q: %v", name, err) }
+		got, readErr := io.ReadAll(file)
+		closeErr := file.Close()
+		if readErr != nil { t.Fatalf("read %q: %v", name, readErr) }
+		if closeErr != nil { t.Fatalf("close %q: %v", name, closeErr) }
+		return got
+	}
+	if got := readAll(second, "shared.bin"); !bytes.Equal(got, firstPayload) {
+		t.Fatalf("second same-account session read %q, want %q", got, firstPayload)
+	}
+	if got := readAll(otherAccount, "shared.bin"); !bytes.Equal(got, otherPayload) {
+		t.Fatalf("other account read %q, want %q", got, otherPayload)
+	}
+
+	// Concurrent sessions writing distinct names in one account must make
+	// independent progress without serialising or corrupting each other's data.
+	type result struct { name string; payload []byte; err error }
+	results := make(chan result, 2)
+	for _, item := range []struct{ client *sftp.Client; name string; payload []byte }{
+		{first, "parallel-a.bin", bytes.Repeat([]byte("A"), 256<<10)},
+		{second, "parallel-b.bin", bytes.Repeat([]byte("B"), 256<<10)},
+	} {
+		item := item
+		go func() {
+			file, err := item.client.Create(item.name)
+			if err != nil { results <- result{name:item.name, err:err}; return }
+			n, writeErr := file.Write(item.payload)
+			closeErr := file.Close()
+			if writeErr == nil && n != len(item.payload) { writeErr = io.ErrShortWrite }
+			results <- result{name:item.name, payload:item.payload, err:errors.Join(writeErr, closeErr)}
+		}()
+	}
+	for range 2 {
+		got := <-results
+		if got.err != nil { t.Fatalf("concurrent upload %q: %v", got.name, got.err) }
+		if actual := readAll(second, got.name); !bytes.Equal(actual, got.payload) {
+			t.Fatalf("concurrent upload %q was corrupted", got.name)
+		}
+	}
+}
+
+// TestSFTPLargeUnicodeDeepAndSparseFiles covers the filesystem shapes that
+// ordinary small-file protocol tests do not exercise.
+func TestSFTPLargeUnicodeDeepAndSparseFiles(t *testing.T) {
+	client := startSFTPProtocolPair(t, &SftpHandler{
+		user: &User{Username: "large-file-user", Perms: PermRead | PermList | PermWrite | PermDelete},
+		logger: zap.NewNop().Sugar(),
+		fs: testSFTPFilesystem(t),
+	})
+
+	components := []string{"資料", "深い", "nested-03", "nested-04", "nested-05", "nested-06", "nested-07", "nested-08", "nested-09", "nested-10", "nested-11", "nested-12"}
+	path := ""
+	for _, component := range components {
+		if path == "" { path = component } else { path += "/" + component }
+		if err := client.Mkdir(path); err != nil { t.Fatalf("mkdir %q: %v", path, err) }
+	}
+
+	const largeSize = 16 << 20
+	largePayload := make([]byte, largeSize)
+	for i := range largePayload { largePayload[i] = byte((i*31 + 7) % 251) }
+	largePath := path + "/large.bin"
+	large, err := client.Create(largePath)
+	if err != nil { t.Fatal(err) }
+	if n, err := large.Write(largePayload); err != nil || n != len(largePayload) {
+		t.Fatalf("large upload=%d err=%v", n, err)
+	}
+	if err := large.Close(); err != nil { t.Fatal(err) }
+	info, err := client.Stat(largePath)
+	if err != nil || info.Size() != largeSize { t.Fatalf("large file stat=%v err=%v", info, err) }
+	download, err := client.Open(largePath)
+	if err != nil { t.Fatal(err) }
+	downloaded, readErr := io.ReadAll(download)
+	closeErr := download.Close()
+	if readErr != nil || closeErr != nil { t.Fatalf("large download read=%v close=%v", readErr, closeErr) }
+	if !bytes.Equal(downloaded, largePayload) { t.Fatal("large SFTP round-trip payload differs") }
+
+	// A sparse logical file must retain its distant extent without allocating
+	// or transferring the intervening hole as payload.
+	sparsePath := path + "/sparse.bin"
+	sparse, err := client.OpenFile(sparsePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	if err != nil { t.Fatal(err) }
+	const sparseOffset = int64(64 << 20)
+	if n, err := sparse.WriteAt([]byte("TAIL"), sparseOffset); err != nil || n != 4 {
+		t.Fatalf("sparse write=%d err=%v", n, err)
+	}
+	if err := sparse.Close(); err != nil { t.Fatal(err) }
+	info, err = client.Stat(sparsePath)
+	if err != nil || info.Size() != sparseOffset+4 { t.Fatalf("sparse stat=%v err=%v", info, err) }
+	sparseRead, err := client.Open(sparsePath)
+	if err != nil { t.Fatal(err) }
+	hole := make([]byte, 32)
+	if n, err := sparseRead.ReadAt(hole, 32<<20); err != nil || n != len(hole) {
+		_ = sparseRead.Close()
+		t.Fatalf("sparse hole read=%d err=%v", n, err)
+	}
+	if !bytes.Equal(hole, make([]byte, len(hole))) {
+		_ = sparseRead.Close()
+		t.Fatalf("sparse hole returned non-zero bytes: %v", hole)
+	}
+	tail := make([]byte, 4)
+	if n, err := sparseRead.ReadAt(tail, sparseOffset); err != nil || n != 4 || string(tail) != "TAIL" {
+		_ = sparseRead.Close()
+		t.Fatalf("sparse tail=%q n=%d err=%v", tail, n, err)
+	}
+	if err := sparseRead.Close(); err != nil { t.Fatal(err) }
+
+	// Many small files exercise directory growth and listing pagination.
+	for i := 0; i < 300; i++ {
+		name := fmt.Sprintf("%s/small-%03d", path, i)
+		file, err := client.Create(name)
+		if err != nil { t.Fatalf("create %q: %v", name, err) }
+		if _, err := file.Write([]byte("small")); err != nil { _ = file.Close(); t.Fatalf("write %q: %v", name, err) }
+		if err := file.Close(); err != nil { t.Fatalf("close %q: %v", name, err) }
+	}
+	entries, err := client.ReadDir(path)
+	if err != nil { t.Fatal(err) }
+	if len(entries) != 302 { t.Fatalf("deep directory entries=%d, want 302", len(entries)) }
+}
