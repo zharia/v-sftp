@@ -2,59 +2,55 @@
 
 ## Overview
 
-v-sftp is an open-source, self-hosted SFTP service written in Go. SSH/SFTP remains the protocol boundary; Couchbase Lite C is the sole runtime persistence engine for account records, filesystem metadata and file payload blobs.
+v-sftp is an open-source, self-hosted SFTP service written in Go. It keeps SSH/SFTP as the protocol boundary and separates identity from file persistence:
 
-The design deliberately keeps filesystem state, authentication identities and account metadata within one embedded transactional database. There is no SQL runtime backend, separate SQL account service or host-directory payload fallback. A one-time migration utility can import legacy SQLite or PostgreSQL account records into Couchbase Lite.
+- **Couchbase Lite C** stores account and authentication records.
+- **CompactFS** stores per-account filesystem metadata and file content.
+- **SFTP and Linux FUSE** use the same CompactFS account volumes.
 
-## Why this architecture
+There is no SQL runtime filesystem or account backend, and no host-directory fallback for user payloads. SQLite and PostgreSQL are supported only as one-time account migration sources.
 
-- One database ownership and backup boundary for accounts, metadata and payloads.
-- Transactional account creation, username uniqueness, account-ID allocation and filesystem namespace updates.
-- Database-resident blobs avoid scattering file payloads across ordinary host paths.
-- Chunk-indexed sparse files avoid dense allocation for unwritten regions.
-- Stable file identity and staged writer publication support rename, replacement and concurrent readers.
-- A project-owned CGo bridge uses the supported Couchbase Lite C API rather than an abandoned Go binding.
-- Existing bcrypt hashes and OpenSSH public keys can be imported without changing account identity.
+## Filesystem architecture
 
-## Storage architecture
+CompactFS is the standard filesystem engine for SFTP and Linux FUSE. Each account receives an isolated volume under `FILESYSTEM_STORAGE_DIR`. The volume contains bbolt namespace metadata, immutable chunk objects and recoverable raw-writeback state.
 
-- Couchbase Lite C is the sole runtime persistence engine.
-- Account documents use stable numeric IDs; SHA-256 username index documents and a monotonic ID sequence are updated transactionally.
-- Filesystem nodes are documents with account ID, parent ID, name, type, mode, size and timestamps.
-- File payloads are stored as chunk-indexed Couchbase Lite blob references.
-- Unchanged chunk references are reused when content changes; changed chunks become new blobs.
-- Full-sync durability is retained for published writes.
-- The daemon owns the database process lock and transaction coordinator. Multiple processes opening the same database directory remain unsupported.
+The v-sftp adapter preserves a staged-write contract: content is written to private temporary inodes and atomically published into the namespace when the writer closes successfully. Existing readers retain their original inode across replacement. Sparse files avoid allocating storage for unwritten regions, and directory listings use a bounded cache.
+
+A daemon-owned volume manager shares one CompactFS engine per account across concurrent SFTP sessions. Multiple independent server processes or replicas opening the same account volume are not supported.
 
 ## SFTP and FUSE
 
-The SFTP server and Linux FUSE adapter use the same storage contract and Couchbase Lite database. Implemented operations include metadata lookup, directory listing, chunk-backed reads, staged writes, read-your-writes, append, truncate, metadata updates, directory operations and transactional rename.
+The service supports password and SSH public-key authentication, isolated per-account virtual roots, account-level read/list/write/delete permissions, and standard SFTP file and namespace operations.
 
-FUSE is an adapter over the same account-scoped virtual filesystem; it does not introduce a second persistence implementation.
+The Linux FUSE adapter mounts the same CompactFS account volume used by SFTP. Changes made through one interface are visible through the other. FUSE writes are staged and atomically published on successful release; the adapter invalidates the kernel's cached directory entry after publication so subsequent path lookups resolve the new inode.
+
+The historical `mount-couchbase-fuse` command remains as a compatibility alias for `mount-fuse`; it no longer mounts Couchbase filesystem data. See [the FUSE guide](COUCHBASE_FUSE.md) for requirements and supported operations.
+
+## Accounts and identity
+
+Account documents, username indexes and account-ID allocation are maintained transactionally in Couchbase Lite. Password hashes use bcrypt; public keys use OpenSSH authorized-key form. The account store remains separate from file payload persistence.
+
+## Migration and data safety
+
+Existing installations may contain file data in the former Couchbase Lite filesystem. The one-time `v-sftp-migrate-filesystem` utility copies each account's directory tree into CompactFS, verifies file content with SHA-256 read-back, preserves file modes and file modification/access timestamps, and refuses conflicting destination content or metadata. Restart skips only identical content and metadata. Directory structure and modes are preserved.
+
+The daemon and direct FUSE mounts refuse to start while legacy filesystem data remains unmigrated. Stop the service and mounts, take a cold backup, migrate, and verify representative SFTP reads and writes before removing the source data. Backups must include the Couchbase Lite account database, all CompactFS account volumes and the SSH host key as one consistent snapshot.
 
 ## Operations and deployment
 
-- Readiness checks the unified Couchbase Lite database.
-- Cold backup/restore preserves account documents, filesystem metadata, blobs and SSH host identity together.
-- The supported Kubernetes profile is a single replica with a persistent volume; multi-replica access is not enabled.
-- Linux amd64 Debian and OCI packaging include the native Couchbase Lite runtime.
-- The release includes a separate v-sftp-migrate-accounts utility for one-time import from legacy SQLite or PostgreSQL account databases.
+- Readiness checks startup completion and Couchbase Lite account-store connectivity; it does not claim to perform a per-request CompactFS integrity check.
+- Storage diagnostics report account-store and CompactFS filesystem health separately.
+- Backup and restore preserve both storage roots and the SSH host identity.
+- The supported initial deployment profile is one Linux process and one persistent data volume. Multi-replica access is deferred.
+- Linux amd64 Debian and OCI packaging are provided; the native Couchbase Lite runtime is required for the account store.
 
-## Performance work
+## Performance
 
-The performance programme measures the actual Couchbase Lite adapter and compares SFTP transfers with OpenSSH. It covers small and large transfers, random-offset writes, append, metadata operations, directory listing and concurrent clients. Historical SQLite filesystem benchmarks are not representative of the current architecture.
+The project maintains separate storage microbenchmarks and paired end-to-end SFTP comparisons against OpenSSH. Results are workload-dependent: recent paired runs show large uploads competitive with or faster than OpenSSH in some configurations, while small transfers and downloads remain slower. See [BENCHMARKS.md](../BENCHMARKS.md) for the methodology and full measurements. No claim of universal superiority is made.
 
-Shared-blob upload batching reduces repeated blob creation for concurrent small writers. Its correctness is covered by regression tests; fresh paired benchmarks and storage profiles are required before claiming a throughput improvement.
+## Explicitly deferred
 
-## Configuration and migration
-
-Build with Go 1.25 or later, CGo enabled, a C compiler and the pinned Couchbase Lite C runtime. Configure through process environment variables or an optional .env file. The principal storage settings are STORAGE_DB_DIR and STORAGE_DB_NAME.
-
-For an existing installation, stop the daemon and run v-sftp-migrate-accounts against the old SQLite or PostgreSQL account database. The importer preserves account IDs, bcrypt hashes, public keys, permissions, disabled flags and timestamps. Verify account lookup and authentication before discarding the old source backup.
-
-## Explicit non-goals
-
-- SQL as a runtime account or filesystem backend.
-- A second filesystem persistence adapter or host-directory payload store.
-- Concurrent multi-process or multi-replica access to one Couchbase Lite database directory.
-- Claiming production throughput or capacity from GitHub-hosted CI timings alone.
+- Multi-process or multi-replica access to a shared CompactFS account volume.
+- Production enablement of writable FUSE before target-host acceptance and separate approval.
+- Removal of Couchbase Lite before account persistence is migrated to a replacement store.
+- Production throughput SLOs before target-hardware capacity and soak testing.
