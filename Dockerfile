@@ -4,6 +4,7 @@ ARG SOURCE_DATE_EPOCH=0
 # Couchbase Lite is a native library. Build on the target architecture rather
 # than cross-compiling a Go binary against the wrong architecture's C library.
 FROM docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
+ARG SOURCE_DATE_EPOCH
 WORKDIR /src
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl build-essential \
@@ -17,9 +18,11 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp . \
     && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp-migrate-accounts ./cmd/migrate-accounts \
-    && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp-migrate-filesystem ./cmd/migrate-filesystem
+    && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp-migrate-filesystem ./cmd/migrate-filesystem \
+    && touch -d "@${SOURCE_DATE_EPOCH}" /out/v-sftp /out/v-sftp-migrate-accounts /out/v-sftp-migrate-filesystem
 
 FROM docker.io/library/ubuntu:noble@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+ARG SOURCE_DATE_EPOCH
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates curl \
@@ -28,7 +31,7 @@ RUN apt-get update \
     && apt-get update \
     && apt-get install -y --no-install-recommends libcblite-community=4.1.3-2 tzdata \
     && apt-get purge -y --auto-remove curl \
-    && rm -rf /var/lib/apt/lists/* couchbase-release-1.0-noarch.deb \
+    && rm -rf /var/lib/apt/lists/* couchbase-release-1.0-noarch.deb /var/log/apt/* /var/log/dpkg.log /var/log/alternatives.log \
     && groupadd --system --gid 10001 v-sftp \
     && useradd --system --uid 10001 --gid v-sftp --home-dir /var/lib/v-sftp --no-create-home v-sftp \
     && mkdir -p /var/lib/v-sftp/logs /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems \
