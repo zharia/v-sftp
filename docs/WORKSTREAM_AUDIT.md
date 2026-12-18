@@ -393,3 +393,11 @@ The workstream is not ready for release until all of the following are true:
 - Added `docs/OPERATIONS_TROUBLESHOOTING.md` with lock, disk-full, corruption, backup/restore, interruption, host-key, shutdown and capacity procedures, plus an operator-owned RPO/RTO, encryption and retention policy record. Updated health, testing, packaging, workstream and production go-live documentation.
 
 | 18 Dec 2026 | FUSE compilation/errno and test-fixture corrections; backup lock empty-file handling; restore PID-unique rollback; Prometheus transfer/connection/storage capacity metrics; operational runbook and scope reconciliation. | `1fe3bd01d24ad807f12477f7c99cdace8de71c98`; `b83e5d5d975c9ab2e23270bcbcf29bee2609ee9b`; `4d686cba601bb2ff675d45e31cc8a95c05017014`; `3c70b67e5a0aecd3e51f78befdd7e2710e7b0964`; `4bff1cee7795c0ead6551ab3af6db6fdb8418dbb`; `16b15e954aa42ea50911fb2e44370f9fe77b5b40`; `e3732f4130ddd83b8183c4207a5e0de231effb9a` |
+
+
+### Debian package lifecycle acceptance extension — 18 December 2026
+
+- Extended `package.yml` beyond clean installation to construct a synthetic higher-version package with an identical payload, exercise dpkg's actual upgrade transition, then remove and reinstall the package.
+- The workflow seeds sentinels in the account-store tree, CompactFS tree, host-key path and generated environment configuration; it verifies all survive upgrade, package removal and reinstall, and confirms private storage-root modes are restored.
+- This specifically closes the previous evidence gap around Debian package upgrade/removal preservation. The acceptance rerun is tracked separately because the workflow change is newer than the implementation SHA used by the original package pass.
+- Workflow update: `705d86194ddf9e6cabb1c624db373eccdec9050b`; run #50256367456.
