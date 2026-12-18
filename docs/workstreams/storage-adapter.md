@@ -41,7 +41,18 @@ The paired CompactFS-versus-Couchbase storage microbenchmarks show CompactFS adv
 
 ## Consolidated validation
 
-The final validation suite is to be run once after implementation and documentation are complete. No workflow result from an earlier commit is represented as validation of the consolidated branch head. Record exact commit SHAs and workflow run IDs here after that final pass.
+The consolidated repository-hosted acceptance suite passed. The final product-code commit is `9a18fe4cce1f469d338e795424069e766b91572a`.
+
+- Core CI: [#50226344209](https://github.com/zharia/v-sftp/actions/runs/50226344209) — passed, including migration tests against a real Couchbase Lite filesystem source, Couchbase Lite and CompactFS race checks, vet and full compilation.
+- SFTP integration: [#50226168959](https://github.com/zharia/v-sftp/actions/runs/50226168959) — passed with the protocol fixture backed by CompactFS.
+- OpenSSH end-to-end: [#50226078069](https://github.com/zharia/v-sftp/actions/runs/50226078069) — passed with the real client fixture backed by CompactFS, including atomic overwrite.
+- Kernel-mounted FUSE: [#50226344097](https://github.com/zharia/v-sftp/actions/runs/50226344097) — passed, including dentry invalidation and old-open-descriptor snapshot semantics.
+- Container persistence: [#50226344219](https://github.com/zharia/v-sftp/actions/runs/50226344219) — passed.
+- Kubernetes schema/image validation: [#50226344144](https://github.com/zharia/v-sftp/actions/runs/50226344144) — passed.
+- Kubernetes live deployment and cold PVC backup/restore: [#50226344066](https://github.com/zharia/v-sftp/actions/runs/50226344066) — passed.
+- Debian package and manual-page validation: [#50226344136](https://github.com/zharia/v-sftp/actions/runs/50226344136) — passed.
+
+Integration and OpenSSH acceptance ran on earlier commits in the same final series; subsequent commits only strengthened FUSE and migration acceptance tests. No production data-path code changed after those runs. The production go-live checklist records the exact tested SHAs and remaining external acceptance gates.
 
 ## Branch and release policy
 
