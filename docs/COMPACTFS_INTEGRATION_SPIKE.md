@@ -1080,3 +1080,10 @@ This result rules out slow path resolution as the explanation for CompactFS's sl
 The corrected benchmark workflow passed all five jobs. Core CI, storage contract/recovery integration, SFTP protocol integration, FUSE, OpenSSH interoperability, container restart, Kubernetes build/schema validation and live Kubernetes deployment/backup/restore also passed for the benchmark code revision. The earlier malformed workflow revision failed before running jobs and is superseded by the corrected successful run.
 
 Couchbase Lite remains the production backend. These microbenchmarks establish a path-resolution advantage for CompactFS, not an overall backend winner or a reason to migrate without workload-weighted and durability-qualified evidence.
+
+
+## 35. CompactFS read-path configuration correction
+
+The adapter previously passed `option.WithRead(core.ReadConfig{})` to CompactFS. This is an explicit opt-out: it disables the decoded immutable-chunk cache and sequential read-ahead. The upstream CompactFS default is a bounded 128 MiB decoded cache, four concurrent loads, four-chunk read-ahead, and raw refill. This made the earlier adapter read benchmark unrepresentative of the intended production configuration.
+
+The explicit zero-value override has been removed. CompactFS now uses its documented defaults, preserving the bounded cache and read-ahead. The earlier Couchbase-versus-CompactFS read numbers must not be treated as evidence of an inherent CompactFS read-path disadvantage; they were measured with CompactFS's read cache disabled. No additional diagnostic benchmark is being introduced. The existing storage benchmark and integration suite are sufficient to validate this configuration change.
