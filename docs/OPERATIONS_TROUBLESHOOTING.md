@@ -138,3 +138,10 @@ The deployment owner must complete and approve these values before production us
 | Incident escalation owner | __________________ |
 
 Record the approved values in the operational change record and test a restore against the stated RPO/RTO. Do not treat the presence of a backup script as a defined backup service.
+
+
+## CompactFS descriptor and capacity envelope
+
+The default service configuration permits 32 open account volumes with a 4 MiB raw writeback cache per volume. The repository-runner envelope test (Storage backend benchmarks #50334449835, artifact `17244840992`) measured 8,265 open file descriptors, 354 goroutines and a 15.4 MiB RSS increase after opening and writing one file in each volume. The measured on-disk footprint was approximately 1 MiB metadata, 1.875 MiB immutable objects and 1.878 MiB raw writeback. This is a controlled acceptance observation, not a universal hardware capacity guarantee.
+
+The packaged systemd unit sets `LimitNOFILE=16384` to avoid the common systemd default of 1,024 descriptors being exhausted at the configured volume cap. If changing `FILESYSTEM_MAX_OPEN_VOLUMES` or `FILESYSTEM_RAW_CACHE_BYTES`, reassess descriptor, memory and disk capacity together; do not raise the volume cap without a corresponding file-descriptor budget. Container/orchestrator deployments must likewise provide a nofile limit above the measured process requirement. Production hardware still requires a sustained soak and disk-full/quota policy validation.
