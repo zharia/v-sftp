@@ -22,7 +22,6 @@
 - [x] Retained `v-sftp-migrate-filesystem` as an optional import utility for development/recovery scenarios; it is not part of the supported fresh-install production path or release acceptance.
 - [x] The optional import utility verifies copied bytes and metadata and is covered by its own tests. No migration of seeded development data is required or planned for production.
 - [x] The optional import utility preserves directory structure and modes; CompactFS's current filesystem contract does not expose directory timestamp updates.
-- [x] Added daemon-startup and direct-FUSE-mount guards that refuse operation while legacy Couchbase filesystem data remains unmigrated.
 - [x] Added CompactFS/FUSE adapter and kernel-mounted lifecycle coverage. Optional import-utility tests remain separate from production acceptance.
 - [x] Updated storage diagnostics to distinguish CompactFS filesystem storage from Couchbase account-store health.
 - [x] Updated backup/restore, container and Kubernetes configuration, release packaging, manuals, README and operator documentation for the two-store layout.
@@ -45,7 +44,7 @@ Backups must include the complete Couchbase Lite account database, all CompactFS
 
 The paired CompactFS/OpenSSH end-to-end run #7 (18 December 2026) shows large uploads at or above the OpenSSH baseline in several configurations: 16 MiB upload was 7.2% faster with one CPU and 18.9% faster with two CPUs; 1 MiB upload was 15.2% faster with two CPUs. Small uploads and downloads still trail OpenSSH. These results support adopting CompactFS as the standard filesystem engine; they do not claim that V-SFTP is faster than OpenSSH for every workload.
 
-The paired CompactFS-versus-Couchbase storage microbenchmarks show CompactFS advantages in writes and warm directory listings, while Couchbase Lite retains read advantages in some tested paths. That is not a sufficient reason to retain Couchbase as the SFTP filesystem backend. The migration decision is based on the complete storage architecture and measured end-to-end behaviour, not a claim of universal microbenchmark superiority.
+The paired CompactFS-versus-Couchbase storage microbenchmarks show CompactFS advantages in writes and warm directory listings, while Couchbase Lite retains read advantages in some tested paths. That is not a sufficient reason to retain Couchbase as the SFTP filesystem backend. The storage-engine decision is based on the complete storage architecture and measured end-to-end behaviour, not a claim of universal microbenchmark superiority.
 
 ## Operations
 
