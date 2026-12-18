@@ -38,8 +38,26 @@ func (l *authAttemptLimiter) Allow(remote string, now time.Time) bool {
 }
 
 func (l *authAttemptLimiter) AllowAccount(username string, now time.Time) bool {
-	if strings.TrimSpace(username) == "" { return false }
+	if !validAuthUsername(username) { return false }
 	return l.allowKey("account:"+strings.ToLower(username), now)
+}
+
+func validAuthUsername(username string) bool {
+	if len(username) == 0 || len(username) > 64 {
+		return false
+	}
+	for i := 0; i < len(username); i++ {
+		c := username[i]
+		alphaNumeric := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if i == 0 {
+			if !alphaNumeric { return false }
+			continue
+		}
+		if !alphaNumeric && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 func (l *authAttemptLimiter) allowKey(key string, now time.Time) bool {
