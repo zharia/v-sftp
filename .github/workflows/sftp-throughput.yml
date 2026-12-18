@@ -25,7 +25,6 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      - uses: ./.github/actions/setup-couchbase-lite
       - name: Capture benchmark environment
         run: |
           { echo "commit=$(git rev-parse HEAD)"; go version; uname -a; lscpu; free -h; } | tee benchmark-environment.txt
@@ -69,14 +68,13 @@ jobs:
           done
           cat /tmp/sshd-v-sftp-benchmark.log
           exit 1
-      - name: Benchmark V-SFTP (Couchbase Lite)
+      - name: Benchmark V-SFTP (CompactFS)
         shell: bash
         env:
-          V_SFTP_BENCH_SERVER_USAGE: v-sftp-server-resource-usage.txt
-          V_SFTP_BENCH_SERVER_STATS: v-sftp-server-commit-stats.txt
+          V_SFTP_BENCH_SERVER_USAGE: compactfs-server-resource-usage.txt
         run: |
           set -o pipefail
-          /usr/bin/time -v -o v-sftp-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTPTransfer' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee v-sftp-benchmark.txt
+          /usr/bin/time -v -o v-sftp-compactfs-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTPTransfer' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee v-sftp-compactfs-benchmark.txt
       - name: Benchmark identical workloads against OpenSSH
         shell: bash
         env:
@@ -95,7 +93,6 @@ jobs:
             v-sftp-benchmark.txt
             v-sftp-resource-usage.txt
             v-sftp-server-resource-usage.txt
-            v-sftp-server-commit-stats.txt
             openssh-benchmark.txt
             openssh-resource-usage.txt
           if-no-files-found: warn
