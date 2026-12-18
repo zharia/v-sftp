@@ -302,9 +302,9 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("original database was not usable after interrupted restore: %v", err)
 	}
-	account, err = engine.Accounts().GetByUsername(ctx, "backup-user")
-	if err != nil || !account.Disabled {
-		t.Fatalf("interrupted restore changed the live account state: account=%#v err=%v", account, err)
+	accountAfterInterrupt, err := engine.Accounts().GetByUsername(ctx, "backup-user")
+	if err != nil || !accountAfterInterrupt.Disabled {
+		t.Fatalf("interrupted restore changed the live account state: account=%#v err=%v", accountAfterInterrupt, err)
 	}
 	reader, err = engine.ForUser(73).Read(ctx, "recovery/record.bin")
 	if err != nil {
