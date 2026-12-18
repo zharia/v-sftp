@@ -3,16 +3,18 @@
 package processlock
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
 
 // Acquire takes the repository-wide exclusive storage-owner lock. The lock
 // file is deliberately outside either engine's internal lock namespace and
-// is shared by the daemon, FUSE, migration, backup and restore utilities.
+// is shared by the daemon, FUSE, backup and restore utilities.
 func Acquire(storageDir string) (func() error, error) {
 	if storageDir == "" {
 		return nil, fmt.Errorf("storage directory is required for process lock")
@@ -57,21 +59,20 @@ func Acquire(storageDir string) (func() error, error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("storage is already owned by another v-sftp process (lock %s): %w", path, err)
 	}
-	var released bool
+	var once sync.Once
+	var releaseErr error
 	release := func() error {
-		if released {
-			return nil
-		}
-		released = true
-		unlockErr := unix.Flock(int(f.Fd()), unix.LOCK_UN)
-		closeErr := f.Close()
-		if unlockErr != nil {
-			return fmt.Errorf("unlock storage process lock: %w", unlockErr)
-		}
-		if closeErr != nil {
-			return fmt.Errorf("close storage process lock: %w", closeErr)
-		}
-		return nil
+		once.Do(func() {
+			unlockErr := unix.Flock(int(f.Fd()), unix.LOCK_UN)
+			closeErr := f.Close()
+			if unlockErr != nil {
+				releaseErr = fmt.Errorf("unlock storage process lock: %w", unlockErr)
+			}
+			if closeErr != nil {
+				releaseErr = errors.Join(releaseErr, fmt.Errorf("close storage process lock: %w", closeErr))
+			}
+		})
+		return releaseErr
 	}
 	return release, nil
 }
