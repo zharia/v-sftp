@@ -83,7 +83,7 @@ That is a modest ambition, but a consequential one: **more control over data, fe
        Couchbase Lite account documents
 ```
 
-Couchbase Lite is the sole runtime persistence engine for accounts, authentication, filesystem metadata and payload blobs. There is no backend selector, SQL runtime implementation or host-directory payload fallback. A separate one-time utility imports legacy SQLite/PostgreSQL account records; there is no legacy SQL filesystem to migrate.
+CompactFS is the standard SFTP filesystem engine. It stores each account's namespace metadata, immutable chunk objects and recoverable raw-writeback data under `FILESYSTEM_STORAGE_DIR`. Couchbase Lite is retained for account/authentication records and the legacy Couchbase FUSE mount during the transition. The SFTP data plane does not read or write the Couchbase filesystem. Existing Couchbase filesystem content must be migrated before upgrading an installation that contains user files; switching the SFTP data plane does not implicitly copy that content.
 
 ## Getting started
 
@@ -91,7 +91,7 @@ Couchbase Lite is the sole runtime persistence engine for accounts, authenticati
 
 - Go **1.25.0** or later.
 - An optional `.env` configuration file, or equivalent process environment variables.
-- Couchbase Lite C native runtime and development headers (provisioned by the CI/package build).
+- Couchbase Lite C native runtime and development headers for the account database (provisioned by the CI/package build).
 - A C compiler and CGo enabled for source builds.
 - A host key path writable by the service.
 
@@ -102,6 +102,7 @@ Create a .env file in the working directory:
 ```dotenv
 STORAGE_DB_DIR=./data/storage
 STORAGE_DB_NAME=v-sftp
+FILESYSTEM_STORAGE_DIR=./data/filesystems
 LISTEN_ADDR=0.0.0.0:2022
 HEALTH_ADDR=127.0.0.1:8081
 HOST_KEY_PATH=./data/host_key
@@ -215,15 +216,17 @@ The default listener is 0.0.0.0:2022. Choose an address appropriate to your netw
 
 ### 3. Filesystem persistence
 
-Couchbase Lite is the sole persistence engine for accounts, filesystem metadata and payload blobs. The SFTP service and Linux FUSE mount share the same database, configured with `STORAGE_DB_DIR` (default `./data/storage`) and `STORAGE_DB_NAME` (default `v-sftp`). File payload bytes are stored in Couchbase Lite's blob store; ordinary filesystem files are used only for operational assets such as the SSH host key and logs. There is no filesystem backend selector or SQL filesystem fallback.
+The SFTP service uses CompactFS by default. Each account receives an isolated CompactFS volume under `FILESYSTEM_STORAGE_DIR` (default `./data/filesystems`), containing a bbolt metadata database, immutable local chunk objects and a recoverable raw-writeback cache. The daemon keeps one engine open per active account and shares it across that account's concurrent SFTP sessions. `STORAGE_DB_DIR` and `STORAGE_DB_NAME` now identify the Couchbase Lite account database; they no longer select the SFTP filesystem backend.
+
+Couchbase Lite remains required for account/authentication records and for the explicitly named legacy `mount-couchbase-fuse` command. The FUSE mount has not yet been ported to CompactFS and must not be mistaken for the SFTP data path. Backups must include both the account database and the complete CompactFS directory tree.
 
 ## Container and Kubernetes deployment
 
-A non-root OCI image and Kustomize deployment are provided. The supported initial profile is a single replica with one persistent Couchbase Lite database for filesystem documents, account records and blobs, plus the SSH host key. Horizontal scaling remains disabled pending multi-process storage and host-key acceptance. See the [Kubernetes deployment guide](deploy/kubernetes/README.md).
+A non-root OCI image and Kustomize deployment are provided. The supported initial profile is a single replica with one persistent volume containing the Couchbase Lite account database, CompactFS account volumes, and SSH host key. Horizontal scaling remains disabled pending multi-process storage and host-key acceptance. See the [Kubernetes deployment guide](deploy/kubernetes/README.md).
 
 ## User accounts and permissions
 
-User records are stored as Couchbase Lite account documents in the same database as filesystem metadata. Account IDs, username indexes and the sequence counter are committed transactionally. Password hashes remain bcrypt hashes; public keys are stored in OpenSSH authorized-key form.
+User records are stored as Couchbase Lite account documents. Account IDs, username indexes and the sequence counter are committed transactionally. Filesystem metadata and payload chunks are stored separately by CompactFS. Password hashes remain bcrypt hashes; public keys are stored in OpenSSH authorized-key form.
 
 The main fields include username, display and group names, bcrypt password hash, optional OpenSSH public key, permissions, and disabled status. Filesystem roots are virtual and keyed by account ID in Couchbase Lite; no host root path is stored in the account record.
 
@@ -243,7 +246,7 @@ v-sftp users create --username alice --display-name "Alice Doe" --group default 
 printf '%s' "$SFTP_PASSWORD" | v-sftp users create --username bob --display-name "Bob Doe" --group default --password-stdin --permissions r,l,w
 ```
 
-Virtual filesystem roots are keyed by account ID in Couchbase Lite. Do not write account documents directly; the account store maintains username indexes and monotonic IDs transactionally.
+CompactFS volumes are isolated by account ID. Do not write account documents directly; the account store maintains username indexes and monotonic IDs transactionally.
 
 ### Migrating existing SQL accounts
 
@@ -266,17 +269,18 @@ The importer preserves account IDs, usernames, display/group names, bcrypt hashe
 |---|---|---|
 | LISTEN_ADDR | 0.0.0.0:2022 | SSH/SFTP listen address |
 | HOST_KEY_PATH | ./data/host_key | SSH host private-key path |
-| STORAGE_DB_DIR | ./data/storage | Couchbase Lite database directory |
-| STORAGE_DB_NAME | v-sftp | Couchbase Lite database name |
+| STORAGE_DB_DIR | ./data/storage | Couchbase Lite account database directory |
+| STORAGE_DB_NAME | v-sftp | Couchbase Lite account database name |
+| FILESYSTEM_STORAGE_DIR | ./data/filesystems | CompactFS account-volume root |
 | LOG_PATH | ./logs/sftp.log | Rotating log file |
 | LOG_LEVEL | info | info or debug |
 | ADMIN_SOCKET_PATH | ./data/admin.sock | Local administrative control socket (Unix domain socket) |
 
-The server creates required data, Couchbase Lite, and log directories as needed. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
+The server creates required account-database, CompactFS, and log directories as needed. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
 
 ## Linux FUSE database mount
 
-On Linux, v-sftp can expose one Couchbase Lite-backed user's virtual root as a local filesystem mount backed by Couchbase Lite. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, staged writes, basic directory/file removal, and transactional file/directory rename.
+On Linux, the legacy `mount-couchbase-fuse` command can expose one Couchbase Lite-backed user's virtual root. This remains a separate legacy path; normal SFTP sessions use CompactFS. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, staged writes, basic directory/file removal, and transactional file/directory rename.
 
 Requirements:
 - Linux with kernel FUSE support.
@@ -352,7 +356,7 @@ See **[ROADMAP.md](ROADMAP.md)** for current priorities and acceptance criteria.
 - Store bcrypt password hashes, never plaintext passwords.
 - Protect the SSH host key and include it in your backup and recovery plan.
 - Restrict network exposure with firewall rules and an appropriate listen address.
-- Back up the unified Couchbase Lite database consistently; it contains account documents, filesystem metadata and user file content.
+- Back up the Couchbase Lite account database and the complete CompactFS filesystem tree together, along with the SSH host key.
 - Review the roadmap before treating Couchbase Lite storage as production-ready for multi-instance deployments; lease/reclamation and broader concurrency verification remain active foundation work.
 
 ## Project structure
@@ -364,7 +368,7 @@ See **[ROADMAP.md](ROADMAP.md)** for current priorities and acceptance criteria.
 ├── store.go
 ├── internal/
 │   ├── couchbase/       # Project-owned CGo bridge
-│   └── storage/         # Storage contract and Couchbase Lite adapter
+│   └── storage/         # Storage contract, CompactFS SFTP adapter and legacy Couchbase adapter
 ├── cmd/migrate-accounts/ # One-time legacy SQL account importer
 ├── bench/
 ├── .github/workflows/
