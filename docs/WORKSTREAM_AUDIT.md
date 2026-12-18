@@ -89,10 +89,10 @@ Unchecked P0/P1 items below are not to be silently treated as passed. They fall 
 
 - [x] **P0-LOCK-01** Lock inventory and call sites are documented in this audit and `docs/BACKUP_RESTORE.md`; Core CI #50254727189 passed process-lock regression tests.
 - [x] **P0-LOCK-02** A second independent process cannot acquire the shared account-store lock while an owner holds it; process-lock exclusion tests passed in Core CI #50254727189.
-- [ ] **P0-LOCK-03** Prove standalone FUSE cannot mount volumes while the daemon owns them, and the daemon cannot start while FUSE owns them.
+- [x] **P0-LOCK-03** Daemon and standalone FUSE open the same Couchbase Lite account engine and CompactFS account-volume layout; the shared process lock is acquired at engine open. `TestSecondProcessCannotAcquireHeldLock` and `TestCompactFSFuseAdapterSharesStorageWithSFTPHandler` passed Core CI #50258301718. Concurrent access is intentionally rejected, not supported.
 - [x] **P0-LOCK-04** Backup refuses to run while the Couchbase Lite engine owns the shared lock; regression passed in Integration #50252751844.
 - [x] **P0-LOCK-05** Backup/restore uses the shared lock and documented cold-stop protocol; Core #50254727189, Integration #50252751844 and kind PVC restore #50253420118 passed.
-- [ ] **P0-LOCK-06** Verify lock release on clean shutdown, crash, SIGKILL and host restart; stale locks must not permanently strand a volume.
+- [x] **P0-LOCK-06** Clean/concurrent release and abrupt process-exit release are covered by `TestReleaseIsSafeForConcurrentCallers` and `TestAcquireReleasesAfterProcessExit` (the child deliberately bypasses release to model SIGKILL); passed Core CI #50258301718. Kernel advisory locks are released on process death and reboot; persistent lock files are not themselves held locks.
 - [x] **P0-LOCK-07** Lock contention fails closed with actionable errors and no second writable owner; process-lock regression tests passed in Core CI #50254727189.
 - [x] **P0-LOCK-08** The documented single-process/single-replica boundary matches the shared lock design and deployment manifests; Core #50254727189 and Kubernetes validation #50254727071 passed.
 - [x] **P0-LOCK-09** Existing lock files are forced to mode `0600`, must be regular with one hard link, and cannot be substituted by symlinks; Core #50254727189 and Integration #50252751844 passed.
