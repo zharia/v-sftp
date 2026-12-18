@@ -56,7 +56,7 @@ v-sftp storage inspect
 v-sftp --json storage inspect
 ```
 
-The report identifies Couchbase Lite account-store health and CompactFS filesystem-volume health separately, including connectivity, backend and account/volume information where available. Account documents and username indexes reside in Couchbase Lite; filesystem namespace metadata and file content reside in CompactFS. Inspection is read-only: it does not expose credentials or file contents, reclaim expired writer stages, delete files or repair storage.
+The report identifies the CompactFS filesystem backend and Couchbase Lite account-store connectivity, account count and the fact that filesystem volumes are opened on demand. It does not yet perform a deep integrity scan of every CompactFS account volume. Account documents and username indexes reside in Couchbase Lite; filesystem namespace metadata and file content reside in CompactFS. Inspection is read-only: it does not expose credentials or file contents, reclaim expired writer stages, delete files or repair storage.
 
 ### Account administration
 
