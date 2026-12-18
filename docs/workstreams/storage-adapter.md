@@ -8,8 +8,8 @@
 
 1. SSH/SFTP authentication and account administration use the Couchbase Lite account store.
 2. SFTP filesystem operations use `internal/storage/compactfs`.
-3. Linux FUSE resolves the account through Couchbase Lite, then mounts the same CompactFS account volume used by SFTP.
-4. A daemon-owned `compactfs.Manager` keeps one engine open per account and shares it across concurrent sessions. CompactFS takes a process lock on each account's raw writeback store, so independent processes must not open the same account volume.
+3. Linux FUSE resolves the account through Couchbase Lite, then mounts the same on-disk CompactFS account volume used by SFTP.
+4. The SFTP daemon owns one `compactfs.Manager` and shares each account engine across concurrent sessions. The standalone FUSE command creates its own manager, but it is an exclusive alternate process mode: Couchbase Lite and CompactFS raw-writeback locks prevent the daemon and FUSE mount from opening the same data concurrently. Stop one before starting the other.
 5. Each account's CompactFS metadata, immutable objects and raw writeback live below `FILESYSTEM_STORAGE_DIR`, isolated by a hash of the account ID.
 6. The CompactFS adapter preserves V-SFTP's staged writer contract: writes target private temporary inodes and successful close publishes by namespace rename.
 
