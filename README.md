@@ -368,3 +368,6 @@ MIT — see [LICENSE](LICENSE).
 
 
 **Filesystem link semantics:** regular files and directories are supported. Symbolic links and hard links are deliberately unsupported: SFTP link requests are rejected, and FUSE does not expose link creation or readlink operations. No path is resolved through a filesystem symlink.
+
+
+**Metadata limitations:** SFTP and FUSE preserve regular permission bits and explicit modification/access timestamps. Reads do not automatically advance access time. UID/GID changes (`chown`) and special mode bits are unsupported; FUSE presents files as owned by the mounting service account. Directory mode and timestamp updates are supported.
