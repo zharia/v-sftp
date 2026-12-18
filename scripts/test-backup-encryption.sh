@@ -5,7 +5,8 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 DATA="$WORK/data"
-mkdir -m 0700 -p "$DATA/storage/v-sftp.cblite2" "$DATA/filesystems"
+mkdir -p "$DATA/storage/v-sftp.cblite2" "$DATA/filesystems"
+chmod 0700 "$DATA" "$DATA/storage" "$DATA/storage/v-sftp.cblite2" "$DATA/filesystems"
 printf 'test host identity\n' > "$DATA/host_key"
 chmod 0600 "$DATA/host_key"
 printf 'account fixture\n' > "$DATA/storage/v-sftp.cblite2/account.db"
