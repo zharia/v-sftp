@@ -27,31 +27,25 @@ For each item, record the implementation commit, exact validation run or reprodu
 
 ## 2. Executive disposition
 
-### Architecture decision
+### Repository implementation
 
-CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite remains the account/authentication store. Production starts with freshly provisioned accounts and empty CompactFS volumes; legacy-data migration is explicitly out of scope. SFTP and FUSE use the same per-account CompactFS on-disk layout, but are intended to be operated as mutually exclusive process modes. SFTP file and directory creation applies configurable `SFTP_UMASK` (default `022`) to requested modes.
+- The storage adapter, account-store ownership, staged publication, process locking, backup/restore, host-key handling, daemon/FUSE lifecycle, packaging and deployment changes are implemented.
+- The previous repository acceptance baseline passed Core CI, SFTP integration, container persistence, Kubernetes schema/image validation, kind PVC cold backup/restore, kernel FUSE acceptance, OpenSSH interoperability and Debian package installation. Exact historical runs are recorded in Section 11 and `docs/PRODUCTION_GO_LIVE.md`.
+- A subsequent expanded OpenSSH run exposed a real FSETSTAT defect: OpenSSH's `put -p` sends file-handle metadata before CLOSE, while the server attempted to mutate the not-yet-published namespace entry. The SFTP handler now routes metadata to the matching active staged writer and serializes that update against close/abort. The OpenSSH append fixture was also corrected to model the client's resume semantics (local source contains the existing remote prefix plus appended suffix).
+- The fix and expanded OpenSSH timestamp/mode assertions are on candidate commit `4ead19cdc3eac597cbf4581f37d720fb0c8077a1`. Consolidated Core, Integration, OpenSSH, Container, Kubernetes and Debian package lifecycle acceptance is running; do not mark expanded OpenSSH acceptance closed until its run passes.
+- Debian package acceptance has been extended to exercise a synthetic higher-version dpkg upgrade, removal and reinstall while verifying account-store, filesystem-store, host-key and generated configuration sentinels survive. The package workflow restores and asserts private storage-root modes.
 
-### Implementation and repository validation disposition
+### Explicit architecture boundaries
 
-- [x] **CLOSED — REPOSITORY VALIDATED:** CompactFS manager and per-account filesystem adapter; Core CI #50254727189 and Integration #50252751844 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** SFTP and Linux FUSE use the shared CompactFS layout; SFTP integration #50252751844, OpenSSH #50254727097 and kernel FUSE #50252143253 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Backup/restore, container, Kubernetes and Debian package changes; Core #50254727189, Integration #50252751844, Container #50254727063, Kubernetes #50254727071/#50253420118 and Package #50252751665 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Staged publication, FUSE dentry invalidation and failed-writer cleanup; Core #50254727189, Integration #50252751844 and FUSE #50252143253 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Path confinement, SFTP permission handling and FUSE metadata/errno semantics; Core #50254727189, Integration #50252751844 and FUSE #50252143253 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Host-key publication, authentication bounds and shutdown/resource changes; Core #50254727189, Container #50254727063 and live Kubernetes #50253420118 passed. Target supervisor timing remains external.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Regression coverage added and passed in Core #50254727189, Integration #50252751844, OpenSSH #50254727097 and FUSE #50252143253.
-- [x] **CLOSED:** Architecture, operations, health, packaging, backup/restore and production go-live documentation reconciled.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Private Prometheus metrics endpoint, storage capacity/inode gauges, health-check documentation and operator troubleshooting/recovery runbook; Core #50254727189 and Integration #50252751844 passed. Target scrape ACLs/alerts remain external.
+- CompactFS retains opened account volumes until daemon shutdown. Safe idle-volume eviction is not implemented because the storage API does not expose close-safe leases for active operations, writers and open handles. The fail-closed cap is 32 volumes by default and raw cache is 4 MiB per volume (128 MiB configured raw-cache budget). Representative hardware RSS/FD/volume sizing remains open.
+- Production is a single daemon process / single Kubernetes replica. Shared multi-replica writable storage is unsupported.
+- Existing SFTP sessions retain the account and permission snapshot established at authentication. Disablement and permission changes apply to new sessions; immediate revocation requires terminating the existing session or restarting the daemon.
+- SFTP/FUSE namespace support is regular files and directories only. Symlink and hard-link operations are explicitly unsupported.
+- Account and filesystem migration is not a production requirement. All existing data is seeded development data; clean fresh provisioning is the supported path.
 
-### Material outstanding items
+### Remaining acceptance, not unimplemented product work
 
-- **KNOWN ISSUE:** No consolidated validation has been deliberately run against the final branch head.
-- **KNOWN ISSUE:** The go-live checklist retains historical passing evidence for earlier SHAs. Its checked items are not evidence that the current branch head has passed; the final consolidated run must rerun the applicable gates and reconcile the ledger against exact current SHAs.
-- **IMPLEMENTED; VALIDATION PENDING:** A shared advisory lock at `STORAGE_DB_DIR/.v-sftp-process.lock` is acquired once by the Couchbase Lite engine used by daemon and standalone FUSE. Backup and restore use the same lock path through `flock`, validate the opened inode against the pathname, reject symlink/hard-link substitutions, and retain service ownership when a root-run maintenance script creates the lock file. The daemon does not acquire a second lock around `couchbasestorage.Open`, because separate `flock` descriptors would self-contend. Backup now also rejects symlink, hard-link and special-node entries before publishing an archive, matching restore's accepted archive types. Failure to produce a complete verbose archive listing is itself fatal; the listing is staged in a temporary file so validation does not require loading the archive index into memory.
-- **CAPACITY BOUNDARY (intentional):** The CompactFS manager retains opened account volumes until shutdown and deliberately does not evict them: a volume may be referenced by an active SFTP/FUSE operation, writer or open handle, and the current storage contract has no lease/refcount API with which to prove safe eviction. `FILESYSTEM_MAX_OPEN_VOLUMES` therefore imposes a fail-closed cap (default 32); exceeding it returns an explicit error rather than closing a potentially active volume. This is safe but constrains a single daemon's account concurrency. Capacity beyond the configured cap requires a future lease-aware lifecycle design; do not implement opportunistic eviction.
-- **KNOWN ISSUE:** Production Couchbase Lite connections use Full Sync; account creation and credential/permission updates are performed within a single database transaction. Clean-restart persistence and abrupt-process-exit recovery regression cases have been added; execution remains part of consolidated validation. Host power-loss guarantees remain dependent on the native library and storage device honouring sync requests.
-- **KNOWN ISSUE:** Production FUSE approval, production storage-class restore, target-host acceptance and hardware soak remain external release gates.
-- **RESOLVED IMPLEMENTATION DEFECT:** Container image and Debian post-install previously created Couchbase Lite/CompactFS roots with group/world-accessible modes, contradicting the runtime's strict 0700 checks. The image now sets private modes, Debian install/upgrade enforces them, and Kubernetes uses a narrowly scoped PVC-permission init container before starting the non-root application. Container and package acceptance workflows now assert the resulting modes; execution remains pending.
+Unchecked P0/P1 items below are not to be silently treated as passed. They fall into three classes: (1) missing or incomplete regression coverage, (2) repository checks that still need explicit evidence mapping, and (3) external production/operator gates. External gates are listed in Section 12. The most material remaining technical items are publication-boundary crash recovery/durability, account-root isolation under adversarial path inputs, active-upload shutdown timing, dependency/native-library security review, log redaction/rotation, and representative hardware capacity/soak.
 
 ## 3. P0 — Data integrity, confinement and storage lifecycle
 
