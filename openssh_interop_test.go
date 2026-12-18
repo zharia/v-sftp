@@ -97,6 +97,7 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	downloaded := filepath.Join(base, "downloaded.txt")
 	replacementDownloaded := filepath.Join(base, "replacement-downloaded.txt")
 	appendedDownloaded := filepath.Join(base, "appended-downloaded.txt")
+	// OpenSSH sends FSETSTAT against the still-open staged writer for put -p.
 	batch := strings.Join([]string{
 		"mkdir remote-dir",
 		"put -p " + localFile + " remote-dir/upload.txt",
