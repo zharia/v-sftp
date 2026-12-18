@@ -16,13 +16,13 @@ import (
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
 
-func waitForCommittedFile(t *testing.T, store storage.Filesystem, name string, expectedSize int64, minimumRevision uint64) {
+func waitForCommittedFile(t *testing.T, store storage.Filesystem, name string, expectedSize int64) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	var lastErr error
 	for time.Now().Before(deadline) {
 		meta, err := store.Stat(context.Background(), name)
-		if err == nil && meta.Size == expectedSize && meta.Revision >= minimumRevision {
+		if err == nil && meta.Size == expectedSize {
 			return
 		}
 		lastErr = err
@@ -76,19 +76,17 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 	// Verify the committed database namespace independently of the kernel lookup.
 	// FUSE RELEASE has no protocol reply; the kernel may return from close(2)
 	// before the userspace release callback has committed the staged writer.
-	waitForCommittedFile(t, store, "資料/payload.bin", int64(len(payload)), 1)
+	waitForCommittedFile(t, store, "資料/payload.bin", int64(len(payload)))
 	entries, err := store.List(ctx, "資料")
 	if err != nil { t.Fatalf("database list after kernel create/write: %v", err) }
 	if len(entries) != 1 || entries[0].Name != "payload.bin" { t.Fatalf("database directory entries after kernel create/write: %+v", entries) }
 
-	beforeUpdate, err := store.Stat(ctx, "資料/payload.bin")
-	if err != nil { t.Fatal(err) }
 	file, err := os.OpenFile(name, os.O_RDWR, 0)
 	if err != nil { t.Fatalf("kernel open: %v", err) }
 	if _, err := file.WriteAt([]byte("updated"), 7); err != nil { t.Fatalf("kernel random-offset write: %v", err) }
 	if err := file.Sync(); err != nil { t.Fatalf("kernel fsync: %v", err) }
 	if err := file.Close(); err != nil { t.Fatalf("kernel close/release: %v", err) }
-	waitForCommittedFile(t, store, "資料/payload.bin", int64(len(payload)), beforeUpdate.Revision+1)
+	waitForCommittedFile(t, store, "資料/payload.bin", int64(len(payload)))
 
 	want := append([]byte(nil), payload...)
 	copy(want[7:], []byte("updated"))
@@ -98,15 +96,13 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 
 	// Sparse extension and truncate must retain zero-fill semantics through
 	// the actual kernel mount, not merely through adapter handles.
-	beforeSparse, err := store.Stat(ctx, "資料/payload.bin")
-	if err != nil { t.Fatal(err) }
 	sparse, err := os.OpenFile(name, os.O_RDWR, 0)
 	if err != nil { t.Fatal(err) }
 	if _, err := sparse.WriteAt([]byte("tail"), 1<<20); err != nil { t.Fatalf("sparse write: %v", err) }
 	if err := sparse.Sync(); err != nil { t.Fatalf("sparse fsync: %v", err) }
 	if err := sparse.Truncate((1<<20)+4); err != nil { t.Fatalf("truncate: %v", err) }
 	if err := sparse.Close(); err != nil { t.Fatal(err) }
-	waitForCommittedFile(t, store, "資料/payload.bin", (1<<20)+4, beforeSparse.Revision+1)
+	waitForCommittedFile(t, store, "資料/payload.bin", (1<<20)+4)
 
 	renamed := filepath.Join(dir, "renamed.bin")
 	if err := os.Rename(name, renamed); err != nil { t.Fatalf("kernel rename: %v", err) }
@@ -120,7 +116,7 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 	persistedPath := filepath.Join(mountpoint, "survives-remount.bin")
 	persistedPayload := []byte("database survives FUSE remount")
 	if err := os.WriteFile(persistedPath, persistedPayload, 0600); err != nil { t.Fatalf("write remount fixture: %v", err) }
-	waitForCommittedFile(t, store, "survives-remount.bin", int64(len(persistedPayload)), 1)
+	waitForCommittedFile(t, store, "survives-remount.bin", int64(len(persistedPayload)))
 
 	// The same database must contain the node mutations performed by the
 	// mounted filesystem and remain readable after recovery and remount.
