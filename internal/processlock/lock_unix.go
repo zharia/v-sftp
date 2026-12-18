@@ -30,20 +30,32 @@ func Acquire(storageDir string) (func() error, error) {
 	if err != nil {
 		return nil, fmt.Errorf("canonicalise storage directory for process lock: %w", err)
 	}
-	info, err := os.Stat(canonicalDir)
+	path := filepath.Join(canonicalDir, ".v-sftp-process.lock")
+	dirFD, err := unix.Open(canonicalDir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
+		return nil, fmt.Errorf("open storage directory %q without following symlinks: %w", canonicalDir, err)
+	}
+	var directoryStat unix.Stat_t
+	if err := unix.Fstat(dirFD, &directoryStat); err != nil {
+		_ = unix.Close(dirFD)
 		return nil, fmt.Errorf("inspect storage directory for process lock: %w", err)
 	}
-	if !info.IsDir() {
+	if directoryStat.Mode&unix.S_IFMT != unix.S_IFDIR {
+		_ = unix.Close(dirFD)
 		return nil, fmt.Errorf("storage path for process lock is not a directory: %s", canonicalDir)
 	}
-	if info.Mode().Perm()&0077 != 0 {
-		return nil, fmt.Errorf("storage directory %q has insecure permissions %04o; require 0700", canonicalDir, info.Mode().Perm())
+	if directoryStat.Mode&0077 != 0 {
+		_ = unix.Close(dirFD)
+		return nil, fmt.Errorf("storage directory %q has insecure permissions %04o; require 0700", canonicalDir, directoryStat.Mode&0777)
 	}
-	path := filepath.Join(canonicalDir, ".v-sftp-process.lock")
-	fd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
+	fd, err := unix.Openat(dirFD, ".v-sftp-process.lock", unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
+	dirCloseErr := unix.Close(dirFD)
 	if err != nil {
 		return nil, fmt.Errorf("open storage process lock %q without following symlinks: %w", path, err)
+	}
+	if dirCloseErr != nil {
+		_ = unix.Close(fd)
+		return nil, fmt.Errorf("close storage directory after opening process lock: %w", dirCloseErr)
 	}
 	var stat unix.Stat_t
 	if err := unix.Fstat(fd, &stat); err != nil {
