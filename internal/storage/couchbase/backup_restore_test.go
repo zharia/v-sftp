@@ -151,6 +151,32 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Root-run backup must not follow a symlink planted at the process-lock
+	// pathname or chmod/chown its target.
+	lockPath := filepath.Join(storageDir, ".v-sftp-process.lock")
+	savedLockPath := lockPath + ".saved"
+	if err := os.Rename(lockPath, savedLockPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc/passwd", lockPath); err != nil {
+		_ = os.Rename(savedLockPath, lockPath)
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	lockAttackArchive := filepath.Join(filepath.Dir(dataDir), "v-sftp-lock-attack.tar.gz")
+	lockAttackErr := run(backupScript, lockAttackArchive)
+	if err := os.Remove(lockPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(savedLockPath, lockPath); err != nil {
+		t.Fatal(err)
+	}
+	if lockAttackErr == nil {
+		t.Fatal("backup unexpectedly followed a symlinked process-lock path")
+	}
+	if _, err := os.Stat(lockAttackArchive); !os.IsNotExist(err) {
+		t.Fatalf("backup with a symlinked process lock must not be published, stat err=%v", err)
+	}
+
 	// Mutate the live database after the backup so restore has to rewind it.
 	engine, err = Open(storageDir, "backup-restore-test")
 	if err != nil {
