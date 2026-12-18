@@ -3,8 +3,8 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
-**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, account migration and filesystem migration; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added; validation pending.  
-**Latest implementation commit:** `31c279147c5e846a6ff9580db0358aa77cb6b012`  
+**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, account migration and filesystem migration; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
+**Latest implementation commit:** `a612171072b248111a2598ced75fc8de40c4e499`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -306,4 +306,5 @@ The workstream is not ready for release until all of the following are true:
 | 18 Dec 2026 | Added shared advisory process ownership lock to daemon, FUSE, account migration and filesystem migration; recorded validation-pending status. | see branch history |
 | 18 Dec 2026 | Enforced restrictive permissions and single-link integrity for the shared process-lock file. | `5e395ff2899d2afa32a098784b5c63e5e40c560b` |
 | 18 Dec 2026 | Added process-lock regression coverage for exclusive ownership, release/reacquisition, mode enforcement, symlink rejection and hard-link rejection. | `15ab54db083bbd95bc054df438bf32bf3d8caf06` |
-| 18 Dec 2026 | Added configurable fail-closed maximum for retained CompactFS account volumes and documented capacity behaviour. | `46f63e50462680c3df1f26eea3655a8042d8509e`; `fe7db6b4a732c6cb2af79d66968da986f8e0f140`; `31c279147c5e846a6ff9580db0358aa77cb6b012` |
+| 18 Dec 2026 | Added configurable fail-closed maximum for retained CompactFS account volumes and documented capacity behaviour. | `46f63e50462680c3df1f26eea3655a8042d8509e`; `fe7db6b4a732c6cb2af79d66968da986f8e0f140`; `31c279147c5e846a6ff9580db0358aa77cb6b012`; `a612171072b248111a2598ced75fc8de40c4e499` |
+| 18 Dec 2026 | Added manager capacity-limit regression coverage. | `0b4e520debff8cbc2f49ca0e4a36d01db9d05962` |
