@@ -185,7 +185,7 @@ read -rsp 'Initial password: ' password; printf '
 '; printf '%s' "$password" | v-sftp users create --username bob --display-name "Bob Example" --group staff --password-stdin --yes; unset password
 ```
 
-Permission letters are `r`ead, `l`ist, `w`rite and delete (`x`); `none` revokes all four. Creation defaults to read+list. Passwords are accepted only through standard input, never as command-line arguments or environment-derived CLI flags. Public keys are read from a bounded file. Account changes prompt on a terminal; automation must explicitly pass `--yes`.
+Permission letters are `r`ead, `l`ist, `w`rite and delete (`x`); `none` revokes all four. Creation defaults to read+list. Passwords are accepted only through standard input, never as command-line arguments or environment-derived CLI flags. Public keys are read from a bounded file. Account changes prompt on a terminal; automation must explicitly pass `--yes`. Disablement and permission changes affect new authentication/session setup; established SFTP sessions retain their account snapshot until disconnected. For immediate revocation, terminate the affected session or restart the daemon.
 
 Pass `--request-id ID` to bind a mutation to a caller-generated idempotency key. Reuse the same ID and identical command when retrying after an interrupted response; use a new ID for a different operation. Combine this with `--json` for machine-readable success and error envelopes. Request IDs are echoed in the CLI response.
 
