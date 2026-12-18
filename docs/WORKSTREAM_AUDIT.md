@@ -3,8 +3,8 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
-**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon and FUSE; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `458dd532b01d4166a4dfeb78093b78e357edc311`  
+**Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
+**Latest implementation commit:** `b11dc1f82c18dc6f5ec8e1915fc0dae81931c115`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -101,7 +101,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [ ] **P0-LOCK-08** Verify the documented single-process/single-replica support boundary matches actual Couchbase Lite and CompactFS locking behaviour.
 - [ ] **P0-LOCK-09** Verify an existing lock file is forced to mode `0600`, is a regular file with exactly one hard link, and cannot be replaced through a symlink.
 
-**Known issue K-01:** The backup/restore scripts already used `.v-sftp-process.lock`, but the daemon and FUSE did not acquire it. A shared `internal/processlock` implementation has now been added and wired into those entry points. K-01 remains open pending the consolidated contention/crash-recovery evidence. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
+**Known issue K-01:** The backup/restore scripts already used `.v-sftp-process.lock`, but the daemon and FUSE did not acquire it. A shared `internal/processlock` implementation has now been added and wired into those entry points. K-01 remains open pending consolidated contention/crash-recovery evidence; a regression test now asserts that an external acquisition is rejected while Couchbase Lite is open and succeeds after engine close. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
 
 ## 4. P0 — Fresh installation, backup and restore
 
@@ -327,3 +327,5 @@ The workstream is not ready for release until all of the following are true:
 - Account database and CompactFS storage roots now fail closed unless they are real directories with private `0700` permissions. This avoids silently chmodding an arbitrary operator-supplied path while preventing broad access to persisted state.
 
 - Account disablement and permission updates affect subsequent authentication/session setup. Existing SFTP sessions retain their established account snapshot; operators requiring immediate revocation must terminate the active session or restart the daemon. This is an explicit operational boundary, not an implicit live-revocation guarantee.
+
+- Corrected a self-contention defect: the daemon, FUSE and legacy maintenance commands no longer acquire a second advisory lock around `couchbasestorage.Open`. The Couchbase Lite engine acquires the hardened shared lock once, and backup/restore use that same inode. Added a regression test for external contention and release after engine close.
