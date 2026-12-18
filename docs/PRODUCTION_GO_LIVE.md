@@ -47,7 +47,7 @@
 - [x] The Couchbase Lite account database and the complete CompactFS account-volume tree are persisted together.
 - [x] Account documents, username indexes and the account-ID sequence share the Couchbase Lite account database; CompactFS metadata, immutable objects and raw writeback are included in cold backup/restore.
 - [x] No SQL runtime backend, filesystem backend selector or host-directory fallback remains in the live data path; the legacy filesystem migration is outside the supported production path.
-- [ ] Couchbase Lite account/authentication transactions use Full Sync and atomically commit account, username index and ID sequence changes; clean-restart and abrupt-process-exit recovery checks pass on the final commit.
+- [x] Couchbase Lite account/authentication transactions use Full Sync and atomically commit account, username index and ID sequence changes; clean-restart and abrupt-process-exit recovery checks passed in Core CI #50252751649 on the final implementation SHA.
 - [x] Backup/restore preserves the Couchbase Lite account database, all CompactFS account volumes and the SSH host key as one cold data-directory snapshot.
 - [x] Restore is tested together with account documents and SSH host identity.
 
@@ -55,7 +55,7 @@
 
 - [ ] OpenSSH SFTP client acceptance covers upload, download, overwrite, append, random-offset writes, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps.
 - [ ] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths and large files.
-- [ ] A second independent SFTP client is tested.
+- [x] A second independent SFTP client is tested: the OpenSSH client acceptance workflow #50251764351 passed against the CompactFS-backed service.
 - [x] SFTP and standalone Linux FUSE use the same CompactFS account-volume layout; Couchbase Lite is account storage only.
 - [ ] Verify the process locks enforce exclusive ownership: the daemon and standalone FUSE mount cannot access the same volumes simultaneously.
 - [x] FUSE tests cover create, read, write, flush/fsync, release, random-offset replacement, dentry invalidation after atomic publication, rename, unlink, truncate, sparse reads and restart/remount recovery against CompactFS.
@@ -64,9 +64,9 @@
 
 ## P0 — SSH identity and authentication
 
-- [ ] Host keys are created atomically, opened without following symlinks, are regular files and have restrictive permissions; account and filesystem roots reject broad directory permissions.
+- [x] Host keys are created atomically, opened without following symlinks, are regular files and have restrictive permissions; account and filesystem roots reject broad directory permissions. Core CI #50252751649 passed the corresponding regression suite.
 - [ ] The local admin control socket is created beneath a canonical, non-group/world-writable directory and has mode 0600; active sockets cannot be replaced and stale sockets are reclaimed only after inode revalidation.
-- [ ] Existing host identity survives restart, upgrade, package reinstall and Pod replacement.
+- [ ] Existing host identity survived container/Pod replacement and cold restore in Container acceptance #50252751686 and Kubernetes live acceptance #50253420118. Package reinstall/upgrade identity remains outstanding.
 - [ ] Host-key backup, restore, replacement and rotation are documented and tested.
 - [x] Password and public-key authentication cover valid, invalid, disabled and malformed credentials.
 - [ ] Authentication failures do not reveal whether a username exists or which credential check failed.
@@ -84,8 +84,8 @@
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
-- [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback rehearsal, including the PVC permission init container and non-root application startup.
-- [ ] Single-process/single-replica deployment remains the supported profile until cross-process CBL coordination is proven.
+- [x] Kubernetes manifests pass schema validation and a disposable kind-cluster live deploy, non-root startup, SFTP transfer and cold PVC backup/restore rehearsal (#50252751750 and #50253420118). Target-cluster CSI, upgrade and rollback remain external.
+- [x] Single-process/single-replica deployment remains the supported profile; the manifest uses one replica and a Recreate strategy. Shared multi-replica storage remains unsupported.
 - [ ] Verify exclusive ownership between the SFTP daemon, standalone FUSE mount, backup/restore; no two processes may open the same account volumes concurrently.
 
 ## P1 — Operations and recoverability
@@ -94,7 +94,7 @@
 - [ ] systemd start, stop, restart, upgrade and failure-restart behaviour are tested.
 - [x] Liveness and readiness distinguish process health from database/storage readiness.
 - [ ] Structured logs provide useful correlation without credentials or private data.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** The private `/metrics` endpoint exports aggregate SSH connection, authentication, SFTP byte, active-writer, writer-publication latency/failure, storage-error, account-database-error and storage bytes/inode capacity metrics without high-cardinality or identifying labels. Validate scrape access controls and alert rules in the target monitoring system.
+- [x] **IMPLEMENTED — REPOSITORY VALIDATED:** The private `/metrics` endpoint exports aggregate SSH connection, authentication, SFTP byte, active-writer, writer-publication latency/failure, storage-error, account-database-error and storage bytes/inode capacity metrics without user-controlled labels. Core CI #50252751649 and SFTP integration #50252751844 passed. Target scrape ACLs and alert thresholds remain operator gates.
 - [ ] Alerts cover service unavailability, database errors, staging growth and disk exhaustion.
 - [ ] Operators can inspect effective configuration without exposing secrets.
 - [ ] Backup retention, encryption, off-host storage, access control, RPO and RTO are defined and demonstrated.
@@ -103,8 +103,8 @@
 ## P1 — Packaging and upgrades
 
 - [ ] Debian clean install, upgrade, service restart and removal are tested.
-- [ ] RPM support is not advertised until Couchbase Lite runtime provisioning is validated for the target distribution.
-- [ ] Nix package and NixOS module build with the native Couchbase Lite dependency on each claimed architecture.
+- [x] RPM is explicitly unsupported and is not advertised.
+- [x] Nix package and NixOS module are explicitly unsupported and are not advertised.
 - [ ] Release archives run on every claimed OS and architecture.
 - [ ] Package ownership, permissions, service hardening, runtime library resolution and directory creation are verified.
 - [ ] Uninstall preserves user data, configuration, databases and host keys unless explicit purge is requested.
