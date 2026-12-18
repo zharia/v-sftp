@@ -24,7 +24,6 @@ const (
 	privateTempDirectory = ".v-sftp-tmp"
 	directoryPageSize    = 256
 	copyBufferSize       = 256 << 10
-	readerReadAheadSize  = 256 << 10
 )
 
 // Filesystem adapts CompactFS to V-SFTP's storage contract. Every writer
@@ -711,16 +710,6 @@ type reader struct {
 	metadata storage.Metadata
 	mu       sync.RWMutex
 	closed   bool
-
-	// Sequential SFTP reads commonly arrive as many small ReadAt requests.
-	// Keep one bounded window per open reader so the immutable CompactFS
-	// chunk/namespace lookup is not repeated for every packet.
-	cacheMu       sync.Mutex
-	cacheStart    int64
-	cacheEnd      int64
-	cache         []byte
-	lastReadEnd   int64
-	lastReadValid bool
 }
 
 func (r *reader) ReadAt(p []byte, off int64) (int, error) {
@@ -729,69 +718,7 @@ func (r *reader) ReadAt(p []byte, off int64) (int, error) {
 	if r.closed {
 		return 0, os.ErrClosed
 	}
-	if len(p) == 0 {
-		return 0, nil
-	}
-	if off < 0 {
-		return 0, syscall.EINVAL
-	}
-	if off >= r.metadata.Size {
-		return 0, io.EOF
-	}
-
-	r.cacheMu.Lock()
-	defer r.cacheMu.Unlock()
-
-	if len(r.cache) != 0 && off >= r.cacheStart && off+int64(len(p)) <= r.cacheEnd {
-		start := int(off - r.cacheStart)
-		n := copy(p, r.cache[start:start+len(p)])
-		end := off + int64(n)
-		if !r.lastReadValid || end > r.lastReadEnd {
-			r.lastReadEnd = end
-		}
-		r.lastReadValid = true
-		if n < len(p) {
-			return n, io.EOF
-		}
-		return n, nil
-	}
-
-	if r.lastReadValid && off == r.lastReadEnd && len(p) <= readerReadAheadSize {
-		want := int64(readerReadAheadSize)
-		if remaining := r.metadata.Size - off; remaining < want {
-			want = remaining
-		}
-		buffer := make([]byte, int(want))
-		n, err := r.file.ReadAt(context.Background(), buffer, off)
-		if err != nil && err != io.EOF {
-			r.cache, r.lastReadValid = nil, false
-			return n, err
-		}
-		r.cacheStart, r.cacheEnd = off, off+int64(n)
-		r.cache = buffer[:n]
-		copied := copy(p, r.cache)
-		r.lastReadEnd, r.lastReadValid = off+int64(copied), copied > 0
-		if copied < len(p) {
-			return copied, io.EOF
-		}
-		return copied, nil
-	}
-
-	// Random and oversized reads retain the direct path; only a confirmed
-	// sequential stream earns the extra bounded read-ahead allocation.
-	r.cache = nil
-	r.cacheStart, r.cacheEnd = 0, 0
-	// Do not serialize unrelated/random reads behind a single per-handle
-	// cache lock. Concurrent direct reads remain parallel; completion order
-	// only advances the sequential frontier and can never move it backwards.
-	r.cacheMu.Unlock()
-	n, err := r.file.ReadAt(context.Background(), p, off)
-	r.cacheMu.Lock()
-	end := off + int64(n)
-	if n > 0 && (!r.lastReadValid || end > r.lastReadEnd) {
-		r.lastReadEnd, r.lastReadValid = end, true
-	}
-	return n, err
+	return r.file.ReadAt(context.Background(), p, off)
 }
 
 func (r *reader) Metadata() storage.Metadata { return r.metadata }
@@ -805,11 +732,6 @@ func (r *reader) Close() error {
 	if err := r.file.CloseLocal(context.Background()); err != nil {
 		return mapCompactError(err)
 	}
-	r.cacheMu.Lock()
-	r.cache = nil
-	r.cacheStart, r.cacheEnd, r.lastReadEnd = 0, 0, 0
-	r.lastReadValid = false
-	r.cacheMu.Unlock()
 	r.closed = true
 	return nil
 }
