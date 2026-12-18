@@ -37,7 +37,8 @@ RUN apt-get update \
     && mkdir -p /var/lib/v-sftp/logs /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems \
     && chmod 0750 /var/lib/v-sftp /var/lib/v-sftp/logs \
     && chmod 0700 /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems \
-    && chown -R 10001:10001 /var/lib/v-sftp
+    && chown -R 10001:10001 /var/lib/v-sftp \
+    && find / -xdev -depth -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /out/v-sftp /usr/local/bin/v-sftp
 COPY --from=build --chown=10001:10001 /out/v-sftp-migrate-accounts /usr/local/bin/v-sftp-migrate-accounts
