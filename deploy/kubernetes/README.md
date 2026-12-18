@@ -1,6 +1,6 @@
 # Kubernetes deployment
 
-The supported starting point is a single-replica, non-root Deployment installed with Kustomize. It persists one Couchbase Lite database containing accounts, filesystem metadata and blobs, together with the SSH host identity, on one persistent volume. SFTP is exposed through a ClusterIP Service; the HTTP health listener remains internal to the Pod.
+The supported starting point is a single-replica, non-root Deployment installed with Kustomize. One persistent volume contains the Couchbase Lite account database, the complete CompactFS account-volume tree, and the SSH host identity. SFTP is exposed through a ClusterIP Service; the HTTP health listener remains internal to the Pod.
 
 ## Build and publish
 
@@ -22,7 +22,7 @@ kubectl -n default rollout status deployment/v-sftp
 kubectl -n default get pods,svc,pvc -l app.kubernetes.io/name=v-sftp
 ```
 
-The ConfigMap configures Couchbase Lite at `/var/lib/v-sftp/storage` for account documents, filesystem metadata and file blobs. The database and `/var/lib/v-sftp/host_key` reside on the persistent volume. The Deployment uses `Recreate` and one replica; multiple processes must not share the database until cross-process writer fencing and recovery are proven.
+The ConfigMap configures Couchbase Lite at `/var/lib/v-sftp/storage` for account and authentication records, and CompactFS at `/var/lib/v-sftp/filesystems` for filesystem namespace metadata, immutable objects and raw-writeback recovery state. The database, filesystem tree and `/var/lib/v-sftp/host_key` reside on the persistent volume. The Deployment uses `Recreate` and one replica; multiple processes must not share the database or account volumes until cross-process writer fencing and recovery are proven.
 
 The included Service is ClusterIP and does not expose SFTP publicly. Configure a LoadBalancer Service, TCP-capable ingress controller or controlled external TCP mapping for client access. The health port 8081 is not exposed by a Service.
 
@@ -41,7 +41,7 @@ For an existing SQL-backed installation, run the packaged `v-sftp-migrate-accoun
 - Startup and liveness use `/livez`, which does not depend on storage availability.
 - Readiness uses `/readyz`, which checks the unified Couchbase Lite database.
 - Kubelet probes use the Pod IP on port 8081; the ConfigMap sets `HEALTH_ADDR=0.0.0.0:8081`.
-- SIGTERM/SIGINT marks the Pod unready and stops new SSH accepts. Existing sessions receive a bounded drain window; forced termination can still interrupt in-flight transfers.
+- SIGTERM/SIGINT marks the Pod unready and stops new SSH accepts. The server allows a 20-second graceful drain, closes remaining transports, then waits for handler exit before closing storage. The Deployment grants 45 seconds; clients should still retry interrupted transfers.
 
 ## Security posture
 
@@ -54,6 +54,6 @@ For an existing SQL-backed installation, run the packaged `v-sftp-migrate-accoun
 
 ## Explicit limitations
 
-- This base is single-replica and single-process only. Do not increase replicas or run overlapping server processes against the same database.
+- This base is single-replica and single-process only. Do not increase replicas or run overlapping server processes against the same database or CompactFS account volumes. Standalone FUSE is an exclusive alternate owner and cannot run while the daemon is active.
 - Database FUSE is not enabled inside this container. A FUSE mount requires `/dev/fuse` and additional host/kernel permissions; do not add privileged mode or host-device access to the SFTP server Pod.
 - Repository CI now deploys the base manifests and performs a cold PVC backup/restore on kind. This does not validate the target cluster's CSI driver, storage class, external SFTP exposure, network policies or operational backup target; complete those checks before production use.
