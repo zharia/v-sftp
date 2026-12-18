@@ -1,48 +1,46 @@
 # v-sftp Roadmap
 
-Couchbase Lite C is the sole runtime persistence engine for accounts, authentication, filesystem metadata and payload blobs. A separate one-time importer reads legacy SQLite/PostgreSQL account databases; the daemon has no SQL runtime backend. This is a new development: there is no production filesystem data to migrate and no legacy SQL filesystem to preserve.
+**Current storage decision:** CompactFS is the standard SFTP filesystem engine. Couchbase Lite remains the account/authentication store and the backend for the legacy Couchbase FUSE command while the migration work is completed.
 
 **Current posture: NOT APPROVED FOR PRODUCTION.** The production go-live checklist in [docs/PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md) remains authoritative.
 
-## Completed foundation
+## Completed in the CompactFS adoption
 
-- [x] Select Couchbase Lite C as the sole account and filesystem persistence engine.
-- [x] Define an engine-neutral, account-scoped storage contract.
-- [x] Implement the project-owned CGo bridge and CI native dependency setup.
-- [x] Store filesystem nodes as Couchbase Lite documents and file payloads as database-resident blobs.
-- [x] Implement staged writes, chunk reuse, random-offset writes, append, truncate and atomic publication.
-- [x] Preserve stable node identity across rename and stable open-reader snapshots across replacement and unlink.
-- [x] Route SFTP and Linux FUSE adapters through the same storage contract and database.
-- [x] Remove SQL filesystem tables, runtime implementation, backend selection and migration machinery; isolate legacy account import in a one-time tool.
-- [x] Reject unsupported UID/GID ownership updates explicitly.
-- [x] Enable Couchbase Lite full-sync durability.
-- [x] Verify sparse extension, truncate/re-extend, zero-fill and a 1 TiB sparse logical file without dense chunk allocation.
-- [x] Verify staged-writer sync, abort, restart recovery, expired-stage reclamation and stable reader lifecycle.
-- [x] Renew active staged-writer leases during long idle sessions.
-- [x] Serialize writer close/write and append operations; verify concurrent append records exactly once under the race detector.
-- [x] Enforce single-process ownership of each database directory with a kernel advisory lock. A separate-process acceptance test proves a second process is denied while the owner is active and can acquire ownership after clean shutdown. Concurrent server processes sharing one database are explicitly unsupported.
-- [x] Verify SFTP upload/download, random-offset writes, append, truncate, exclusive create, rename, delete, disconnect rollback and OpenSSH interoperability.
-- [x] Verify SFTP and FUSE adapter handles observe the same Couchbase Lite documents and blobs.
+- [x] Pin CompactFS as a Go dependency and implement the account-isolated storage adapter.
+- [x] Preserve V-SFTP's staged-write publication contract using private temporary inodes and namespace rename.
+- [x] Restore CompactFS's bounded decoded-chunk cache and read-ahead defaults.
+- [x] Allow concurrent ReadAt calls on shared readers while preserving exclusive close semantics.
+- [x] Add a daemon-lifetime manager that shares one CompactFS engine per account across concurrent SFTP sessions.
+- [x] Route production SFTP filesystem operations through CompactFS.
+- [x] Configure persistent CompactFS storage for containers and Kubernetes.
+- [x] Add manager tests for account isolation, shared volume reuse and restart persistence.
+- [x] Update backup/restore scripts and operator guidance to include the CompactFS volume tree.
+- [x] Record paired end-to-end CompactFS/OpenSSH results and the remaining throughput gaps in [BENCHMARKS.md](BENCHMARKS.md).
 
-## Remaining acceptance work
+## Remaining implementation work
 
-The unified Couchbase Lite account/filesystem implementation passed all eight repository-hosted acceptance workflows on commit `097edf766796c61920d25db19c4dbdb822d98981`: Core CI, SFTP integration, end-to-end/OpenSSH acceptance, kernel-mounted FUSE, container deployment, Kubernetes validation, live Kubernetes backup/restore and package validation.
+1. **Filesystem migration utility:** import existing Couchbase Lite filesystem trees into CompactFS without data loss. It must be restartable, verify content, preserve directory structure and file metadata, and refuse destructive overwrite.
+2. **Upgrade guard:** existing installations must not silently start with empty CompactFS roots while their files remain in Couchbase Lite. Require migration or an explicit clean-install path.
+3. **FUSE decision:** port the legacy Couchbase Lite FUSE adapter to CompactFS, or retire that command and its native runtime dependency.
+4. **Storage health:** report CompactFS filesystem health and Couchbase account-store health separately.
+5. **Documentation and packaging:** remove stale claims that Couchbase Lite stores SFTP file payloads, update migration/restore/release instructions, and review the reduced native dependency footprint once FUSE is resolved.
+6. **Acceptance:** pass core, race, SFTP, OpenSSH, container, Kubernetes, backup/restore and package workflows on the exact final migration commit.
 
-The only remaining gates are environment-specific and cannot be truthfully completed by GitHub-hosted CI:
+## Data safety
 
-- Repeat deployment, restore and operational acceptance on the intended production host/cluster and its actual CSI/storage provider.
-- Repeat performance, capacity and soak testing on the intended production hardware before making service-level commitments.
-- Complete release-owner approval, security/dependency review, release artefacts and rollback rehearsal as recorded in [the production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
+Existing installations may have file payloads and namespace metadata in Couchbase Lite. The new SFTP data plane uses CompactFS and does not transparently read that old filesystem. Do not upgrade an installation with existing user files until the migration utility has copied and verified them. Preserve a cold backup of the original data until post-migration SFTP reads and writes are accepted.
 
-The paired SFTP/OpenSSH benchmark completed successfully as workflow [#50028102782](https://github.com/zharia/v-sftp/actions/runs/50028102782) against commit `997bab821ce02a93e4450c445d3c699a2a3f8875`. Removing the duplicate writer-open Stat preflight narrowed the small-file gap; Couchbase Lite namespace-operation latency remains the next optimisation target. Detailed results and profiles are in [BENCHMARKS.md](BENCHMARKS.md). Repository CI success is not production approval. Writable FUSE remains experimental until separately accepted on the target host.
+The persistent data directory must contain the Couchbase Lite account database, all CompactFS account-volume directories, and the SSH host key. Backup and restore must treat these as one cold snapshot.
 
-## Explicitly out of scope
+## Performance
 
-- SQL filesystem storage or SQL filesystem schema.
-- Filesystem payload migration/import tooling (account migration is provided separately).
-- Runtime storage-backend selection or fallback.
-- Host-directory roots or payload files outside Couchbase Lite.
-- Multi-process or multi-replica access to one Couchbase Lite database directory.
-- SlateDB and Hyrx++ storage dependencies.
+The paired CompactFS/OpenSSH end-to-end run #7 (18 December 2026) showed 16 MiB uploads 7.2% faster with one CPU and 18.9% faster with two CPUs; 1 MiB uploads were 15.2% faster with two CPUs. Small uploads and downloads still trail OpenSSH. These results support CompactFS as the standard filesystem engine without claiming superiority in every workload. The exact table and methodology are in [BENCHMARKS.md](BENCHMARKS.md).
 
-Update this roadmap only when implementation and the corresponding acceptance evidence exist. A passing unit-test workflow is not, by itself, production acceptance.
+## Explicitly deferred
+
+- Multi-process or multi-replica access to one CompactFS account volume.
+- FUSE support on CompactFS until separately implemented and accepted.
+- Removal of Couchbase Lite before account persistence and the legacy FUSE dependency have been addressed.
+- Production performance SLOs before target-hardware capacity and soak testing.
+
+Update this roadmap only when implementation and corresponding acceptance evidence exist. A passing unit-test workflow is not production acceptance.
