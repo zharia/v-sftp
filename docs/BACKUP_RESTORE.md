@@ -25,6 +25,33 @@ systemctl is-active --quiet v-sftp.service
 
 The packaged utilities are installed at `/usr/lib/v-sftp/v-sftp-backup.sh` and `/usr/lib/v-sftp/v-sftp-restore.sh`; the runbook is installed under `/usr/share/doc/v-sftp/` (Debian may compress documentation files). From a source checkout, invoke the corresponding `scripts/` file with `bash`. Both utilities require root. The backup utility takes the shared storage process lock for the complete archive operation without truncating the lock file. It validates both storage roots and includes the whole data directory, preserving numeric ownership, ACLs and extended attributes; it verifies the tar stream and rejects symlinks, hard links and special nodes before publishing an archive, so the backup utility cannot produce an archive that its own restore utility will refuse. It writes a SHA-256 sidecar. Keep backups encrypted at rest and restrict access: they contain user data, account records and the SSH host private key.
 
+## Encrypted cold backups (recommended for production)
+
+The backup utility supports recipient-based encryption with [age](https://age-encryption.org/). Install the age CLI on the backup host and provision a recipient public key through the secret-management system; do not store the recipient's private identity on the server being backed up.
+
+Set V_SFTP_BACKUP_RECIPIENT to the age public recipient and V_SFTP_BACKUP_REQUIRE_ENCRYPTION=1, then run:
+
+    sudo --preserve-env=V_SFTP_BACKUP_RECIPIENT,V_SFTP_BACKUP_REQUIRE_ENCRYPTION \
+      bash /usr/lib/v-sftp/v-sftp-backup.sh \
+      /secure-backups/v-sftp-YYYYMMDDTHHMMSSZ.tar.gz.age
+
+When V_SFTP_BACKUP_REQUIRE_ENCRYPTION=1, backup fails closed unless a recipient is configured. The utility encrypts the completed archive before publishing it and calculates the SHA-256 sidecar over the encrypted artifact. The temporary plaintext archive is private (umask 077) and removed after publication. Without the mandatory setting, an unencrypted archive remains possible for development; production schedules should set the requirement explicitly.
+
+Restore requires the separately escrowed age identity. Verify the encrypted archive checksum, decrypt it to a private temporary location, then create a checksum for the authenticated plaintext archive before invoking the normal restore utility:
+
+    cd /secure-backups
+    sha256sum --check v-sftp-YYYYMMDDTHHMMSSZ.tar.gz.age.sha256
+    umask 077
+    age --decrypt --identity /secure-keys/v-sftp-backup-identity.txt \
+      --output /secure-restore/v-sftp-YYYYMMDDTHHMMSSZ.tar.gz \
+      v-sftp-YYYYMMDDTHHMMSSZ.tar.gz.age
+    cd /secure-restore
+    sha256sum v-sftp-YYYYMMDDTHHMMSSZ.tar.gz > v-sftp-YYYYMMDDTHHMMSSZ.tar.gz.sha256
+    sudo bash /usr/lib/v-sftp/v-sftp-restore.sh \
+      /secure-restore/v-sftp-YYYYMMDDTHHMMSSZ.tar.gz
+
+Keep the identity outside the backup archive, restrict it to the restore operators (0600), and maintain an independently tested recovery copy. The repository cannot choose the organisation's age recipient, private-key escrow, off-host destination, retention schedule, access-control policy, RPO or RTO. Those remain operator-owned go-live decisions. A local encrypted archive alone is not an off-host backup.
+
 ## Linux host restore
 
 Restore is destructive to the current data directory. The script requires a regular, non-symlink archive and checksum in a non-group/world-writable directory, stops an active systemd service, validates the checksum and archive paths, rejects symlinks/hard links and special filesystem nodes, extracts to a staging directory, verifies the Couchbase Lite account database, CompactFS filesystem directory and host key, locks the staged storage owner file, and swaps the restored tree into place. It retains the pre-restore tree beside the restored directory for rollback. HUP, INT and TERM during the two-rename installation window trigger an automatic attempt to put the original tree back before staging cleanup. SIGKILL, kernel failure or power loss cannot be trapped; if the data directory is absent after such an interruption, do not start v-sftp. Inspect the matching `/var/lib/v-sftp.pre-restore.*` directory and restore the intended original tree to `V_SFTP_DATA_DIR` before restarting. If systemd was running the service, restore stops it and deliberately leaves it stopped so the operator can verify the restored state before starting it.
