@@ -135,7 +135,7 @@ This is a target matrix, not a claim that production acceptance has passed.
 | OCI container, single replica | Repository-tested deployment target | Target registry, storage, network, secrets and restore acceptance |
 | Kubernetes, single replica | Repository-tested on disposable kind only | Target cluster CSI/storage-class, ingress, network policy and restore rehearsal |
 | Debian package | Linux amd64 candidate | Clean-host install/upgrade/removal and final-SHA package validation |
-| Linux archive | Linux amd64 only | Clean-host runtime-library and execution validation |
+| Linux archive | Not advertised / unsupported | Use the Debian Linux amd64 package for the initial supported deployment |
 | RPM, Nix, Windows, macOS, non-amd64 | Unsupported | Do not advertise or deploy |
 
 ## Evidence ledger
