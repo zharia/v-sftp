@@ -7,7 +7,7 @@ The Linux FUSE adapter exposes one v-sftp account's CompactFS-backed virtual roo
 - Linux with kernel FUSE support and an accessible `/dev/fuse`.
 - The `fusermount3` helper (normally supplied by `fuse3`).
 - An existing, enabled account in the Couchbase Lite account store.
-- A writable `FILESYSTEM_STORAGE_DIR` shared with the SFTP daemon.
+- A writable `FILESYSTEM_STORAGE_DIR` pointing at the same persistent volume used by the SFTP daemon. The daemon and standalone FUSE mount are mutually exclusive owners; they cannot run simultaneously.
 - The account must have read and list permissions to mount. Write and delete operations are separately gated by account permissions.
 
 The adapter is Linux-only. Other operating systems return an explicit unsupported-platform error.
