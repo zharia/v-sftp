@@ -1,0 +1,34 @@
+@prefix v: <https://zharia.github.io/v-sftp/ontology#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+v:ServiceShape a sh:NodeShape ; sh:targetClass v:Service ;
+  sh:property [ sh:path v:backedByAccountStore ; sh:class v:AccountStore ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path v:backedByFilesystemEngine ; sh:class v:FilesystemEngine ; sh:minCount 1 ; sh:maxCount 1 ] .
+v:AccountShape a sh:NodeShape ; sh:targetClass v:Account ;
+  sh:property [ sh:path v:accountIdentifier ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path v:confinedTo ; sh:class v:VirtualRoot ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path v:hasVolume ; sh:class v:FilesystemVolume ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path v:hasAuthorizationPolicy ; sh:class v:AuthorizationPolicy ; sh:minCount 1 ; sh:maxCount 1 ] .
+v:AuthorizationPolicyShape a sh:NodeShape ; sh:targetClass v:AuthorizationPolicy ;
+  sh:property [ sh:path v:policyForAccount ; sh:class v:Account ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path v:grantsPermission ; sh:class v:Permission ; sh:minCount 1 ] .
+v:SessionShape a sh:NodeShape ; sh:targetClass v:SFTPSession ;
+  sh:property [ sh:path v:sessionAccount ; sh:class v:Account ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path v:sessionPolicy ; sh:class v:AuthorizationPolicy ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path v:usesTransport ; sh:class v:SSHTransport ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path v:usesProtocol ; sh:class v:SFTPProtocol ; sh:minCount 1 ; sh:maxCount 1 ] .
+v:VolumeShape a sh:NodeShape ; sh:targetClass v:FilesystemVolume ;
+  sh:property [ sh:path v:volumeEngine ; sh:class v:FilesystemEngine ; sh:minCount 1 ; sh:maxCount 1 ] ;
+  sh:property [ sh:path v:ownedBy ; sh:class v:ProcessOwner ; sh:minCount 1 ; sh:maxCount 1 ] .
+v:StagedWriteShape a sh:NodeShape ; sh:targetClass v:StagedWrite ;
+  sh:property [ sh:path v:publicationState ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ; sh:in ( "staged" "published" "aborted" ) ] ;
+  sh:property [ sh:path v:targetsFile ; sh:class v:FileObject ; sh:minCount 1 ; sh:maxCount 1 ] .
+v:OwnershipLeaseShape a sh:NodeShape ; sh:targetClass v:OwnershipLease ;
+  sh:property [ sh:path v:exclusive ; sh:datatype xsd:boolean ; sh:hasValue true ; sh:minCount 1 ; sh:maxCount 1 ] .
+v:FUSEMountShape a sh:NodeShape ; sh:targetClass v:FUSEMount ;
+  sh:property [ sh:path v:exposesVolume ; sh:class v:FilesystemVolume ; sh:minCount 1 ; sh:maxCount 1 ] .
+v:BackupShape a sh:NodeShape ; sh:targetClass v:BackupSnapshot ;
+  sh:property [ sh:path v:backupCreatedAt ; sh:datatype xsd:dateTime ; sh:minCount 1 ; sh:maxCount 1 ] .
+v:RestoreShape a sh:NodeShape ; sh:targetClass v:RestoreOperation ;
+  sh:property [ sh:path v:restoresSnapshot ; sh:class v:BackupSnapshot ; sh:minCount 1 ; sh:maxCount 1 ] .

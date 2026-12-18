@@ -1,0 +1,99 @@
+@prefix v: <https://zharia.github.io/v-sftp/ontology#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+
+<https://zharia.github.io/v-sftp/ontology> a owl:Ontology ;
+  owl:versionIRI <https://zharia.github.io/v-sftp/ontology/1.0.0> ;
+  owl:versionInfo "1.0.0" ;
+  dcterms:title "v-sftp Domain Ontology"@en ;
+  dcterms:description "Formal vocabulary for identity, protocol, authorization, virtual filesystem, storage, write-publication, ownership and recovery concepts implemented by v-sftp."@en ;
+  dcterms:license <https://opensource.org/license/mit/> ;
+  dcterms:creator "v-sftp project" ;
+  dcterms:issued "2026-12-18"^^xsd:date ;
+  rdfs:comment "Describes the supported single-process Linux service model. It does not assert unsupported multi-writer, multi-replica or unconditional hardware power-loss guarantees."@en .
+
+v:Service a owl:Class ; rdfs:label "SFTP service"@en ; rdfs:comment "A running service coordinating SSH/SFTP sessions, identity, authorization and storage."@en .
+v:Account a owl:Class ; rdfs:label "Account"@en ; rdfs:comment "An independently authenticated identity with a confined virtual root and isolated filesystem volume."@en .
+v:Credential a owl:Class ; rdfs:label "Credential"@en .
+v:PasswordCredential a owl:Class ; rdfs:subClassOf v:Credential ; rdfs:label "Password credential"@en .
+v:PublicKeyCredential a owl:Class ; rdfs:subClassOf v:Credential ; rdfs:label "SSH public-key credential"@en .
+v:AuthorizationPolicy a owl:Class ; rdfs:label "Authorization policy"@en ; rdfs:comment "Account-scoped permissions evaluated for SFTP operations; sessions retain their authentication-time policy snapshot."@en .
+v:Permission a owl:Class ; rdfs:label "Permission"@en .
+v:ReadPermission a owl:NamedIndividual, v:Permission ; rdfs:label "Read"@en .
+v:ListPermission a owl:NamedIndividual, v:Permission ; rdfs:label "List"@en .
+v:WritePermission a owl:NamedIndividual, v:Permission ; rdfs:label "Write"@en .
+v:DeletePermission a owl:NamedIndividual, v:Permission ; rdfs:label "Delete"@en .
+v:VirtualRoot a owl:Class ; rdfs:label "Virtual root"@en ; rdfs:comment "The namespace boundary through which an account addresses its filesystem."@en .
+
+v:Session a owl:Class ; rdfs:label "Session"@en .
+v:SFTPSession a owl:Class ; rdfs:subClassOf v:Session ; rdfs:label "SFTP session"@en .
+v:SSHTransport a owl:Class ; rdfs:label "SSH transport"@en .
+v:SFTPProtocol a owl:Class ; rdfs:label "SSH File Transfer Protocol"@en .
+
+v:AccountStore a owl:Class ; rdfs:label "Account store"@en ; rdfs:comment "Persistence for account and authentication records; currently Couchbase Lite C."@en .
+v:FilesystemEngine a owl:Class ; rdfs:label "Filesystem engine"@en ; rdfs:comment "Persistence and namespace engine for filesystem metadata and file content; currently CompactFS."@en .
+v:CompactFS a owl:Class ; rdfs:subClassOf v:FilesystemEngine ; rdfs:label "CompactFS"@en .
+v:CouchbaseLiteStore a owl:Class ; rdfs:subClassOf v:AccountStore ; rdfs:label "Couchbase Lite account store"@en .
+v:FilesystemVolume a owl:Class ; rdfs:label "Filesystem volume"@en ; rdfs:comment "An isolated CompactFS volume associated with one account."@en .
+v:DirectoryEntry a owl:Class ; rdfs:label "Directory entry"@en .
+v:FileObject a owl:Class ; rdfs:subClassOf v:DirectoryEntry ; rdfs:label "File object"@en .
+v:DirectoryObject a owl:Class ; rdfs:subClassOf v:DirectoryEntry ; rdfs:label "Directory object"@en .
+v:ImmutableChunk a owl:Class ; rdfs:label "Immutable chunk"@en ; rdfs:comment "An immutable local content object referenced by filesystem metadata."@en .
+
+v:WriteOperation a owl:Class ; rdfs:label "Write operation"@en .
+v:StagedWrite a owl:Class ; rdfs:subClassOf v:WriteOperation ; rdfs:label "Staged write"@en ; rdfs:comment "A private replacement. Sync makes staged state recoverable but does not expose the replacement in the namespace."@en .
+v:PublicationEvent a owl:Class ; rdfs:subClassOf prov:Activity ; rdfs:label "Publication event"@en ; rdfs:comment "Successful close/release makes the completed staged file visible atomically."@en .
+v:DurabilityEvent a owl:Class ; rdfs:subClassOf prov:Activity ; rdfs:label "Durability event"@en .
+v:SyncEvent a owl:Class ; rdfs:subClassOf v:DurabilityEvent ; rdfs:label "Sync event"@en ; rdfs:comment "Persists recoverable staged state without publishing the replacement namespace entry."@en .
+v:CloseEvent a owl:Class ; rdfs:subClassOf v:PublicationEvent ; rdfs:label "Successful close publication"@en .
+v:ProcessOwner a owl:Class ; rdfs:label "Process owner"@en ; rdfs:comment "The single active process holding exclusive ownership of the account store and writable filesystem volumes."@en .
+v:OwnershipLease a owl:Class ; rdfs:label "Ownership lease"@en ; rdfs:comment "An exclusive process-ownership claim; concurrent writable owners are unsupported."@en .
+
+v:FUSEMount a owl:Class ; rdfs:label "FUSE mount"@en ; rdfs:comment "A Linux kernel mount exposing a CompactFS volume as an alternative exclusive owner, not a concurrent writer beside the daemon."@en .
+v:BackupSnapshot a owl:Class ; rdfs:subClassOf prov:Entity ; rdfs:label "Cold backup snapshot"@en ; rdfs:comment "A quiesced backup of account store, filesystem volumes and SSH host identity."@en .
+v:RestoreOperation a owl:Class ; rdfs:subClassOf prov:Activity ; rdfs:label "Restore operation"@en .
+
+v:hasAccount a owl:ObjectProperty ; rdfs:domain v:Service ; rdfs:range v:Account .
+v:hasCredential a owl:ObjectProperty ; rdfs:domain v:Account ; rdfs:range v:Credential .
+v:hasAuthorizationPolicy a owl:ObjectProperty ; rdfs:domain v:Account ; rdfs:range v:AuthorizationPolicy .
+v:policyForAccount a owl:ObjectProperty ; rdfs:domain v:AuthorizationPolicy ; rdfs:range v:Account .
+v:grantsPermission a owl:ObjectProperty ; rdfs:domain v:AuthorizationPolicy ; rdfs:range v:Permission .
+v:confinedTo a owl:ObjectProperty ; rdfs:domain v:Account ; rdfs:range v:VirtualRoot .
+v:hasVolume a owl:ObjectProperty ; rdfs:domain v:Account ; rdfs:range v:FilesystemVolume .
+v:backedByAccountStore a owl:ObjectProperty ; rdfs:domain v:Service ; rdfs:range v:AccountStore .
+v:backedByFilesystemEngine a owl:ObjectProperty ; rdfs:domain v:Service ; rdfs:range v:FilesystemEngine .
+v:volumeEngine a owl:ObjectProperty ; rdfs:domain v:FilesystemVolume ; rdfs:range v:FilesystemEngine .
+v:containsEntry a owl:ObjectProperty ; rdfs:domain v:FilesystemVolume ; rdfs:range v:DirectoryEntry .
+v:containsChunk a owl:ObjectProperty ; rdfs:domain v:FileObject ; rdfs:range v:ImmutableChunk .
+v:hasSession a owl:ObjectProperty ; rdfs:domain v:Service ; rdfs:range v:SFTPSession .
+v:sessionAccount a owl:ObjectProperty ; rdfs:domain v:SFTPSession ; rdfs:range v:Account .
+v:sessionPolicy a owl:ObjectProperty ; rdfs:domain v:SFTPSession ; rdfs:range v:AuthorizationPolicy .
+v:usesTransport a owl:ObjectProperty ; rdfs:domain v:SFTPSession ; rdfs:range v:SSHTransport .
+v:usesProtocol a owl:ObjectProperty ; rdfs:domain v:SFTPSession ; rdfs:range v:SFTPProtocol .
+v:ownedBy a owl:ObjectProperty ; rdfs:domain v:FilesystemVolume ; rdfs:range v:ProcessOwner .
+v:holdsOwnership a owl:ObjectProperty ; rdfs:domain v:ProcessOwner ; rdfs:range v:OwnershipLease .
+v:ownsResource a owl:ObjectProperty ; rdfs:domain v:OwnershipLease .
+v:stagesWrite a owl:ObjectProperty ; rdfs:domain v:SFTPSession ; rdfs:range v:StagedWrite .
+v:targetsFile a owl:ObjectProperty ; rdfs:domain v:StagedWrite ; rdfs:range v:FileObject .
+v:generatesEvent a owl:ObjectProperty ; rdfs:domain v:WriteOperation ; rdfs:range v:DurabilityEvent .
+v:publishesFile a owl:ObjectProperty ; rdfs:domain v:PublicationEvent ; rdfs:range v:FileObject .
+v:exposesVolume a owl:ObjectProperty ; rdfs:domain v:FUSEMount ; rdfs:range v:FilesystemVolume .
+v:createsSnapshot a owl:ObjectProperty ; rdfs:domain v:BackupSnapshot ; rdfs:range prov:Entity .
+v:restoresSnapshot a owl:ObjectProperty ; rdfs:domain v:RestoreOperation ; rdfs:range v:BackupSnapshot .
+
+v:accountIdentifier a owl:DatatypeProperty ; rdfs:domain v:Account ; rdfs:range xsd:string .
+v:virtualPath a owl:DatatypeProperty ; rdfs:domain v:DirectoryEntry ; rdfs:range xsd:string .
+v:contentLength a owl:DatatypeProperty ; rdfs:domain v:FileObject ; rdfs:range xsd:nonNegativeInteger .
+v:chunkCount a owl:DatatypeProperty ; rdfs:domain v:FileObject ; rdfs:range xsd:nonNegativeInteger .
+v:publicationState a owl:DatatypeProperty ; rdfs:domain v:StagedWrite ; rdfs:range xsd:string .
+v:sessionEstablishedAt a owl:DatatypeProperty ; rdfs:domain v:SFTPSession ; rdfs:range xsd:dateTime .
+v:processIdentifier a owl:DatatypeProperty ; rdfs:domain v:ProcessOwner ; rdfs:range xsd:integer .
+v:exclusive a owl:DatatypeProperty ; rdfs:domain v:OwnershipLease ; rdfs:range xsd:boolean .
+v:backupCreatedAt a owl:DatatypeProperty ; rdfs:domain v:BackupSnapshot ; rdfs:range xsd:dateTime .
+
+[] a owl:AllDisjointClasses ; owl:members ( v:Account v:Credential v:Session v:FilesystemVolume v:DirectoryEntry v:ProcessOwner v:BackupSnapshot ) .
+[] a owl:AllDisjointClasses ; owl:members ( v:AccountStore v:FilesystemEngine v:AuthorizationPolicy v:VirtualRoot v:OwnershipLease ) .

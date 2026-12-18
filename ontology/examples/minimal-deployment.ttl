@@ -1,0 +1,15 @@
+@prefix v: <https://zharia.github.io/v-sftp/ontology#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+v:service a v:Service ; v:backedByAccountStore v:accounts ; v:backedByFilesystemEngine v:compactfs ; v:hasAccount v:account-alice ; v:hasSession v:session-alice .
+v:accounts a v:CouchbaseLiteStore .
+v:compactfs a v:CompactFS .
+v:account-alice a v:Account ; v:accountIdentifier "alice" ; v:hasCredential v:alice-key ; v:hasAuthorizationPolicy v:alice-policy ; v:confinedTo v:alice-root ; v:hasVolume v:alice-volume .
+v:alice-key a v:PublicKeyCredential .
+v:alice-root a v:VirtualRoot .
+v:alice-policy a v:AuthorizationPolicy ; v:policyForAccount v:account-alice ; v:grantsPermission v:ReadPermission, v:ListPermission, v:WritePermission .
+v:alice-volume a v:FilesystemVolume ; v:volumeEngine v:compactfs ; v:ownedBy v:daemon-owner .
+v:daemon-owner a v:ProcessOwner ; v:processIdentifier 4201 ; v:holdsOwnership v:exclusive-lease .
+v:exclusive-lease a v:OwnershipLease ; v:exclusive true ; v:ownsResource v:alice-volume .
+v:session-alice a v:SFTPSession ; v:sessionAccount v:account-alice ; v:sessionPolicy v:alice-policy ; v:usesTransport v:ssh ; v:usesProtocol v:sftp ; v:sessionEstablishedAt "2026-12-18T12:00:00Z"^^xsd:dateTime .
+v:ssh a v:SSHTransport .
+v:sftp a v:SFTPProtocol .

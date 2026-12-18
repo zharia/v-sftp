@@ -1,0 +1,26 @@
+name: Ontology validation
+on:
+  push:
+    branches: [main, workstream/storage-adapter]
+    paths: ["ontology/**", "scripts/validate-ontology.py", ".github/workflows/ontology.yml"]
+  pull_request:
+    paths: ["ontology/**", "scripts/validate-ontology.py", ".github/workflows/ontology.yml"]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  validate:
+    name: RDF syntax and SHACL conformance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ontology/requirements.txt
+      - name: Install ontology validators
+        run: python -m pip install -r ontology/requirements.txt
+      - name: Parse ontology and validate example graph
+        run: python scripts/validate-ontology.py
