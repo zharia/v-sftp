@@ -5,11 +5,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"syscall"
 	"testing"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
 	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
+	"github.com/hanwen/go-fuse/v2/fuse"
 	"github.com/pkg/sftp"
 	"go.uber.org/zap"
 )
@@ -51,6 +53,19 @@ func TestCompactFSFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
 
 	user := &User{ID:71, Username:"shared-adapter", Perms:PermRead|PermList|PermWrite|PermDelete}
 	sftpHandler := &SftpHandler{user:user, fs:filesystem, logger:zap.NewNop().Sugar()}
+
+	// FUSE exposes every node as owned by the mounting service account,
+	// matching default_permissions and the documented no-chown model.
+	seedOwner, err := filesystem.BeginWrite(ctx, "owner.bin", storage.WriteOptions{Mode: 0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := seedOwner.WriteAt([]byte("owner"), 0); err != nil { t.Fatal(err) }
+	if err := seedOwner.Close(); err != nil { t.Fatal(err) }
+	ownerNode := &couchbaseFuseNode{store: filesystem, name: "owner.bin", perms: user.Perms}
+	ownerAttr := &fuse.AttrOut{}
+	if errno := ownerNode.Getattr(ctx, nil, ownerAttr); errno != 0 { t.Fatalf("FUSE Getattr: %v", errno) }
+	if ownerAttr.Uid != uint32(os.Getuid()) || ownerAttr.Gid != uint32(os.Getgid()) {
+		t.Fatalf("FUSE owner = %d:%d, want mounting process %d:%d", ownerAttr.Uid, ownerAttr.Gid, os.Getuid(), os.Getgid())
+	}
 
 	// Seed a database node, then exercise FUSE's actual random-access writer.
 	seed, err := filesystem.BeginWrite(ctx, "from-fuse.bin", storage.WriteOptions{Mode:0600})
