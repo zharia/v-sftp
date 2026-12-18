@@ -119,7 +119,14 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	port := listener.Addr().(*net.TCPAddr).Port
 	cmd := exec.CommandContext(ctx, sftpBinary, "-b", batchPath, "-P", fmt.Sprint(port), "-i", clientKeyPath, "-oBatchMode=yes", "-oIdentitiesOnly=yes", "-oStrictHostKeyChecking=no", "-oUserKnownHostsFile=/dev/null", "-oLogLevel=ERROR", "interop@127.0.0.1")
 	output, err := cmd.CombinedOutput()
-	if err != nil { t.Fatalf("OpenSSH sftp failed: %v\n%s", err, output) }
+	if err != nil {
+		select {
+		case serverErr := <-serverDone:
+			t.Fatalf("OpenSSH sftp failed: %v; SFTP server returned: %v\n%s", err, serverErr, output)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("OpenSSH sftp failed: %v; SFTP server did not report completion\n%s", err, output)
+		}
+	}
 	if ctx.Err() != nil { t.Fatalf("OpenSSH sftp timed out: %v", ctx.Err()) }
 	got, err := os.ReadFile(downloaded)
 	if err != nil { t.Fatalf("read downloaded file: %v", err) }
