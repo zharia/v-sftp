@@ -616,3 +616,24 @@ func TestExclusivePublicationConflictLeavesDestinationUntouched(t *testing.T) {
 		t.Fatalf("aborted failed publication left private temporary entries: %+v", entries)
 	}
 }
+
+func TestRemoveDirectoryRejectsActiveChildWriter(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	if err := filesystem.Mkdir(ctx, "active-parent", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := filesystem.BeginWrite(ctx, "active-parent/pending.bin", storage.WriteOptions{Mode: 0o600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := filesystem.Remove(ctx, "active-parent", true); !errors.Is(err, syscall.EBUSY) {
+		t.Fatalf("remove directory with active child writer = %v, want EBUSY", err)
+	}
+	if err := writer.Abort(); err != nil {
+		t.Fatalf("abort child writer: %v", err)
+	}
+	if err := filesystem.Remove(ctx, "active-parent", true); err != nil {
+		t.Fatalf("remove empty directory after writer abort: %v", err)
+	}
+}
