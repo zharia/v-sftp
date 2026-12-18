@@ -14,7 +14,7 @@ import (
 	"go.uber.org/zap"
 )
 
-func TestCompactFSFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
+// TestCompactFSFuseAdapterSharesStorageWithSFTPHandler proves FUSE and SFTP share one CompactFS account volume.\nfunc TestCompactFSFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
 	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:t.TempDir()})
 	if err != nil { t.Fatal(err) }
 	defer manager.Close()
