@@ -1,6 +1,6 @@
 # Couchbase Lite is a native library. Build on the target architecture rather
 # than cross-compiling a Go binary against the wrong architecture's C library.
-FROM mirror.gcr.io/library/golang:1.27.5-bookworm AS build
+FROM mirror.gcr.io/library/golang:1.27.5-noble AS build
 WORKDIR /src
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl build-essential \
@@ -16,7 +16,7 @@ RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp . \
     && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp-migrate-accounts ./cmd/migrate-accounts \
     && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp-migrate-filesystem ./cmd/migrate-filesystem
 
-FROM mirror.gcr.io/library/debian:bookworm-slim
+FROM mirror.gcr.io/library/ubuntu:noble
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates curl \
