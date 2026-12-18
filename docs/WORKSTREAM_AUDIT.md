@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `f36e0f858a04aac0a69c20fa100dd3b15e28d55b`  
+**Latest implementation commit:** `e573898752ba4a8dd4fff7198ca1d83c54d5a6b7`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -59,9 +59,9 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [ ] **P0-PATH-02** Prove the CompactFS adapter independently rejects traversal and cannot be bypassed by callers other than SFTP.
 - [ ] **P0-PATH-04** Prove FUSE lookup, create, rename, link-like operations (if supported), getattr and readdir cannot escape the mounted account root.
 - [ ] **P0-PATH-05** Verify account IDs map to distinct, stable volume directories and that malformed or colliding identifiers fail closed.
-- [ ] **P0-PATH-06** Verify POSIX backslash filename behaviour is consistent across SFTP, FUSE ; backslash is a valid filename character on Linux, not a path separator.
+- [ ] **P0-PATH-06** Verify POSIX backslash filename behaviour is consistent across SFTP and FUSE; backslash is a valid filename character on Linux, not a path separator.
 - [ ] **P0-PATH-07** Verify Unicode normalization and case-sensitivity behaviour is documented and consistent; do not silently normalize distinct names into collisions.
-- [ ] **P0-PATH-08** Verify symlink handling explicitly. Either reject symlinks at the virtual filesystem boundary or define and test safe semantics; never follow a link outside the account root.
+- [ ] **P0-PATH-08** Verify the explicit no-links contract: SFTP symbolic/hard-link operations are rejected and FUSE exposes no link operations; never follow a link outside the account root.
 
 ### 3.2 Namespace and file semantics
 
@@ -334,3 +334,5 @@ The workstream is not ready for release until all of the following are true:
 
 - Fixed directory-removal races with in-flight child uploads: `Remove(directory)` now returns `EBUSY` while an active writer targets that directory, and a regression case verifies removal succeeds after abort.
 - Added a restore regression case proving a checksum-valid archive containing a symlink is rejected before the live data tree is replaced.
+
+- The storage namespace is intentionally regular-files-and-directories only. SFTP symbolic and hard-link requests now return `EOPNOTSUPP`; FUSE does not implement link creation/readlink. Added integration regression coverage for both SFTP link request types.
