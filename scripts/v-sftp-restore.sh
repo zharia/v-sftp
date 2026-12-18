@@ -18,8 +18,16 @@ fi
 for command in flock tar sha256sum realpath stat; do
   command -v "$command" >/dev/null || { echo "required command not found: $command" >&2; exit 1; }
 done
-[[ -f "$ARCHIVE" && -f "$ARCHIVE.sha256" ]] || { echo "archive and checksum sidecar are both required" >&2; exit 1; }
-(cd "$(dirname "$ARCHIVE")" && sha256sum --check "$(basename "$ARCHIVE").sha256")
+[[ -f "$ARCHIVE" && ! -L "$ARCHIVE" && -f "$ARCHIVE.sha256" && ! -L "$ARCHIVE.sha256" ]] || { echo "archive and checksum sidecar must both be regular, non-symlink files" >&2; exit 1; }
+ARCHIVE_PARENT=$(realpath -e "$(dirname "$ARCHIVE")")
+ARCHIVE="$ARCHIVE_PARENT/$(basename "$ARCHIVE")"
+ARCHIVE_PARENT_MODE=$(stat -c '%a' "$ARCHIVE_PARENT")
+if (( (8#$ARCHIVE_PARENT_MODE & 0022) != 0 )); then
+  echo "archive directory must not be group- or world-writable: $ARCHIVE_PARENT (mode $ARCHIVE_PARENT_MODE)" >&2
+  exit 1
+fi
+[[ -f "$ARCHIVE" && ! -L "$ARCHIVE" && -f "$ARCHIVE.sha256" && ! -L "$ARCHIVE.sha256" ]] || { echo "archive or checksum sidecar changed during path validation" >&2; exit 1; }
+(cd "$ARCHIVE_PARENT" && sha256sum --check "$(basename "$ARCHIVE").sha256")
 
 [[ -d "$DATA_DIR" && ! -L "$DATA_DIR" ]] || { echo "data directory must be an existing real directory: $DATA_DIR" >&2; exit 1; }
 DATA_DIR=$(realpath -e "$DATA_DIR")
