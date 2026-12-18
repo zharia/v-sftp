@@ -2,7 +2,7 @@
 
 **Branch:** `workstream/storage-adapter`  
 **Decision:** CompactFS is the standard SFTP filesystem engine.  
-**Transition:** Couchbase Lite remains the account/authentication store and the backend for the legacy Couchbase FUSE command. It is no longer used by SFTP file operations.
+**Transition:** Couchbase Lite remains the account/authentication store and migration source only. Both SFTP and Linux FUSE use the shared CompactFS account volumes.
 
 ## Current architecture
 
@@ -16,7 +16,7 @@
 
 - [x] Added a daemon-lifetime CompactFS manager with one shared engine per account.
 - [x] Routed production SFTP session filesystem access through CompactFS.
-- [x] Retained Couchbase Lite solely for account/authentication records and the explicitly named legacy FUSE path.
+- [x] Retained Couchbase Lite solely for account/authentication records and one-time legacy filesystem migration.
 - [x] Added manager tests for shared engine reuse, account isolation, restart persistence and closed-manager behaviour.
 - [x] Added `FILESYSTEM_STORAGE_DIR` to container, Kubernetes and example environment configuration.
 - [x] Updated backup/restore scripts to validate and archive both storage roots inside the persistent data directory.
@@ -26,15 +26,15 @@
 
 - [x] Implement `v-sftp-migrate-filesystem`: copy each account's Couchbase filesystem tree, preserve file bytes/modes/timestamps, verify SHA-256 read-back, skip identical files on restart and refuse conflicting overwrites. Focused migration tests are included; final CI is pending.
 - [ ] Add an upgrade/startup guard for installations with existing Couchbase filesystem content. Documentation now requires migration before upgrade, but the daemon does not yet automatically detect and block an unmigrated legacy root.
-- [ ] Port the legacy Couchbase FUSE adapter to CompactFS or explicitly retire the FUSE command and its native dependency.
-- [ ] Update storage diagnostics to report CompactFS filesystem health separately from Couchbase account-store health.
+- [x] Ported the FUSE adapter and kernel-mounted acceptance to the shared CompactFS account volumes; `mount-couchbase-fuse` remains a compatibility alias for `mount-fuse`.
+- [x] Updated storage diagnostics to distinguish CompactFS filesystem storage from Couchbase account-store health.
 - [ ] Validate CompactFS startup recovery and account volume lifecycle through full SFTP, disconnect, restart and deployment acceptance.
 - [ ] Review and update release, package, backup, restore, Kubernetes and operational documentation for the two-store layout.
 - [ ] Review whether Couchbase Lite can be removed after account persistence has been moved to a lightweight account store; this is not a prerequisite for CompactFS being the SFTP filesystem default.
 
 ## Data safety
 
-Existing installations may have user files in Couchbase Lite. The new SFTP path does not read those files. Do not upgrade an installation containing user data until `v-sftp-migrate-filesystem` has completed and the migrated files have been verified. Keep the original database backup until post-migration SFTP reads and writes have been accepted.
+Existing installations may have user files in Couchbase Lite. The new SFTP and FUSE paths do not read those files. Do not upgrade an installation containing user data until `v-sftp-migrate-filesystem` has completed and the migrated files have been verified. Keep the original database backup until post-migration SFTP reads and writes have been accepted.
 
 Backups must include the complete Couchbase Lite account database, all CompactFS account-volume directories, and the SSH host key. Both storage roots must be inside `V_SFTP_DATA_DIR` for the repository backup/restore scripts.
 
