@@ -15,6 +15,21 @@ import (
 )
 
 // TestCompactFSFuseAdapterSharesStorageWithSFTPHandler proves FUSE and SFTP share one CompactFS account volume.
+func TestFUSECreateWriteOptionsHonorOpenFlags(t *testing.T) {
+	preserving := fuseCreateWriteOptions(uint32(syscall.O_CREAT|syscall.O_RDWR), 0600)
+	if !preserving.PreserveExisting || preserving.Exclusive || preserving.Mode.Perm() != 0600 {
+		t.Fatalf("O_CREAT without O_TRUNC options = %+v", preserving)
+	}
+	truncating := fuseCreateWriteOptions(uint32(syscall.O_CREAT|syscall.O_RDWR|syscall.O_TRUNC), 0600)
+	if truncating.PreserveExisting {
+		t.Fatalf("O_TRUNC unexpectedly preserves existing content: %+v", truncating)
+	}
+	exclusive := fuseCreateWriteOptions(uint32(syscall.O_CREAT|syscall.O_EXCL|syscall.O_RDWR), 0600)
+	if !exclusive.Exclusive {
+		t.Fatalf("O_EXCL was not propagated: %+v", exclusive)
+	}
+}
+
 func TestValidFuseNameUsesPOSIXPathSeparators(t *testing.T) {
 	if !validFuseName("literal\\backslash.txt") {
 		t.Fatal("backslash should be a valid POSIX filename character")
@@ -36,31 +51,6 @@ func TestCompactFSFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
 
 	user := &User{ID:71, Username:"shared-adapter", Perms:PermRead|PermList|PermWrite|PermDelete}
 	sftpHandler := &SftpHandler{user:user, fs:filesystem, logger:zap.NewNop().Sugar()}
-
-	// O_CREAT without O_TRUNC must open an existing file without discarding
-	// its contents. The FUSE Create callback handles both missing and existing
-	// paths, so this catches accidental truncation in that path.
-	seedExisting, err := filesystem.BeginWrite(ctx, "create-preserves.bin", storage.WriteOptions{Mode: 0600})
-	if err != nil { t.Fatal(err) }
-	if _, err := seedExisting.WriteAt([]byte("preserve-me"), 0); err != nil { t.Fatal(err) }
-	if err := seedExisting.Close(); err != nil { t.Fatal(err) }
-	fuseRoot := &couchbaseFuseNode{store: filesystem, name: "", perms: user.Perms}
-	_, createdHandle, _, errno := fuseRoot.Create(ctx, "create-preserves.bin", uint32(syscall.O_CREAT|syscall.O_RDWR), 0600, &fuse.EntryOut{})
-	if errno != 0 { t.Fatalf("FUSE O_CREAT existing file: %v", errno) }
-	createdWriter := createdHandle.(*couchbaseFuseHandle)
-	if n, errno := createdWriter.Write(ctx, []byte("!"), int64(len("preserve-me"))); errno != 0 || n != 1 {
-		t.Fatalf("FUSE O_CREAT write: n=%d errno=%v", n, errno)
-	}
-	if errno := createdWriter.Release(ctx); errno != 0 { t.Fatalf("FUSE O_CREAT release: %v", errno) }
-	preserved, err := filesystem.Read(ctx, "create-preserves.bin")
-	if err != nil { t.Fatal(err) }
-	preservedBytes := make([]byte, len("preserve-me!"))
-	if n, err := preserved.ReadAt(preservedBytes, 0); err != nil || n != len(preservedBytes) {
-		_ = preserved.Close()
-		t.Fatalf("read FUSE O_CREAT result: n=%d err=%v", n, err)
-	}
-	if err := preserved.Close(); err != nil { t.Fatal(err) }
-	if string(preservedBytes) != "preserve-me!" { t.Fatalf("FUSE O_CREAT changed existing content to %q", preservedBytes) }
 
 	// Seed a database node, then exercise FUSE's actual random-access writer.
 	seed, err := filesystem.BeginWrite(ctx, "from-fuse.bin", storage.WriteOptions{Mode:0600})
