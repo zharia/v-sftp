@@ -213,9 +213,9 @@ The default listener is 0.0.0.0:2022. Choose an address appropriate to your netw
 
 ### 3. Filesystem persistence
 
-The SFTP service uses CompactFS by default. Each account receives an isolated CompactFS volume under `FILESYSTEM_STORAGE_DIR` (default `./data/filesystems`), containing a bbolt metadata database, immutable local chunk objects and a recoverable raw-writeback cache. The daemon keeps one engine open per active account and shares it across that account's concurrent SFTP sessions. `STORAGE_DB_DIR` and `STORAGE_DB_NAME` now identify the Couchbase Lite account database; they no longer select the SFTP filesystem backend.
+The SFTP service uses CompactFS by default. Each account receives an isolated CompactFS volume under `FILESYSTEM_STORAGE_DIR` (default `./data/filesystems`), containing a bbolt metadata database, immutable local chunk objects and a recoverable raw-writeback cache. The daemon opens a volume lazily on the account's first session and retains it for the daemon lifetime, sharing it across that account's concurrent SFTP sessions. Capacity planning must account for the number of distinct accounts accessed during one uptime; idle-volume eviction is not yet implemented. `STORAGE_DB_DIR` and `STORAGE_DB_NAME` identify the Couchbase Lite account database; they no longer select the SFTP filesystem backend.
 
-Couchbase Lite remains required for account/authentication records and as the source for one-time legacy filesystem migration. Linux FUSE and SFTP both use the same CompactFS account volumes. The historical `mount-couchbase-fuse` command is retained as a compatibility alias for `mount-fuse`; it no longer accesses Couchbase filesystem data. Backups must include both the account database and the complete CompactFS directory tree.
+Couchbase Lite remains required for account/authentication records and as the source for one-time legacy filesystem migration. Linux FUSE and SFTP use the same CompactFS account volumes sequentially; process locks prevent simultaneous ownership. The historical `mount-couchbase-fuse` command is retained as a compatibility alias for `mount-fuse`; it no longer accesses Couchbase filesystem data. Backups must include both the account database and the complete CompactFS directory tree.
 
 ## Container and Kubernetes deployment
 
