@@ -288,40 +288,61 @@ func (e *Engine) Ping() error {
 
 func (e *Engine) Close() error {
 	e.mu.Lock()
-	if e.closed { e.mu.Unlock(); return nil }
+	if e.closed {
+		e.mu.Unlock()
+		return nil
+	}
 	e.closed = true
 	e.closedFlag.Store(true)
-	active:=make([]*Writer,0,len(e.writers))
-	for _,writer:=range e.writers{active=append(active,writer)}
+	active := make([]*Writer, 0, len(e.writers))
+	for _, writer := range e.writers {
+		active = append(active, writer)
+	}
 	e.mu.Unlock()
+
 	var closeErr error
-	for _,writer:=range active{
-		if err:=writer.Abort();err!=nil{
-			if closeErr==nil{closeErr=fmt.Errorf("abort active writer during engine close: %w",err)}
-			if forceErr:=writer.forceClose();forceErr!=nil&&closeErr==nil{closeErr=forceErr}
+	for _, writer := range active {
+		if err := writer.Abort(); err != nil {
+			closeErr = errors.Join(closeErr, fmt.Errorf("abort active writer during engine close: %w", err))
+			if forceErr := writer.forceClose(); forceErr != nil {
+				closeErr = errors.Join(closeErr, fmt.Errorf("force-close active writer during engine close: %w", forceErr))
+			}
 		}
 	}
+
 	e.writerWG.Wait()
 	close(e.commitQueue)
 	<-e.commitDone
+
 	e.mu.Lock()
 	for {
 		select {
-		case writerDB:=<-e.writerPool:
-			if writerDB!=nil{if err:=writerDB.Close();err!=nil&&closeErr==nil{closeErr=fmt.Errorf("close Couchbase Lite writer connection: %w",err)}}
+		case writerDB := <-e.writerPool:
+			if writerDB != nil {
+				if err := writerDB.Close(); err != nil {
+					closeErr = errors.Join(closeErr, fmt.Errorf("close Couchbase Lite writer connection: %w", err))
+				}
+			}
 		default:
 			goto writerPoolDrained
 		}
 	}
+
 writerPoolDrained:
-	commitErr:=e.commitDB.Close()
-	dbErr:=e.db.Close()
-	if commitErr!=nil&&closeErr==nil{closeErr=fmt.Errorf("close Couchbase Lite commit connection: %w",commitErr)}
-	var lockErr error
-	if e.processLock!=nil{lockErr=e.processLock();e.processLock=nil}
+	if err := e.commitDB.Close(); err != nil {
+		closeErr = errors.Join(closeErr, fmt.Errorf("close Couchbase Lite commit connection: %w", err))
+	}
+	if err := e.db.Close(); err != nil {
+		closeErr = errors.Join(closeErr, fmt.Errorf("close Couchbase Lite read connection: %w", err))
+	}
+	if e.processLock != nil {
+		if err := e.processLock(); err != nil {
+			closeErr = errors.Join(closeErr, fmt.Errorf("release Couchbase Lite process lock: %w", err))
+		}
+		e.processLock = nil
+	}
 	e.mu.Unlock()
-	if dbErr!=nil&&lockErr!=nil{return fmt.Errorf("close Couchbase Lite: %v; release process lock: %w",dbErr,lockErr)}
-	if dbErr!=nil{return dbErr};if lockErr!=nil{return lockErr};return closeErr
+	return closeErr
 }
 
 func writerNodeKey(account, nodeID string) string { return "node:"+account+":"+nodeID }
