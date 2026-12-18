@@ -19,7 +19,9 @@ Environment=FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems
 Environment=LOG_PATH=/var/log/v-sftp/sftp.log
 Environment=LOG_LEVEL=info
 StateDirectory=v-sftp
+StateDirectoryMode=0750
 LogsDirectory=v-sftp
+LogsDirectoryMode=0750
 UMask=0077
 ExecStart=/usr/bin/v-sftp
 Restart=on-failure
