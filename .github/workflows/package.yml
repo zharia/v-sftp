@@ -109,7 +109,11 @@ jobs:
             # Exercise the Debian lifecycle against real persisted state.
             # Build a synthetic higher-version package with identical payload
             # to exercise dpkg's upgrade path, then remove/reinstall.
-            install -d -o v-sftp -g v-sftp -m 0700 /var/lib/v-sftp/storage/lifecycle-sentinel
+            service_uid="$(id -u v-sftp)"
+            service_gid="$(id -g v-sftp)"
+            mkdir -p /var/lib/v-sftp/storage/lifecycle-sentinel
+            chown "$service_uid:$service_gid" /var/lib/v-sftp/storage/lifecycle-sentinel
+            chmod 0700 /var/lib/v-sftp/storage/lifecycle-sentinel
             printf 'persistent-account-store-sentinel\\n' > /var/lib/v-sftp/storage/lifecycle-sentinel/account
             printf 'persistent-filesystem-store-sentinel\\n' > /var/lib/v-sftp/filesystems/lifecycle-sentinel
             printf 'persistent-host-key-sentinel\\n' > /var/lib/v-sftp/host_key
