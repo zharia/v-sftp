@@ -1,6 +1,6 @@
 # Production Go-Live Checklist
 
-**Current release posture: NOT APPROVED FOR PRODUCTION.** Runtime/test baseline `94aa75f904afc09603a5e636a08d4ca5059419ca` passed Core #50274222045, SFTP integration #50274221850, Container #50274221913, Kubernetes validation #50274221889, live PVC backup/restore #50274221799, Debian package #50274221862 and Security/dependency audit #50274222054. OpenSSH interoperability passed on dependency-updated commit `cadc14c99c8434ae724ea721a38b828f9710c32c` (#50273692509); kernel FUSE passed on `882e4529aa06df621d9db53ef73c1b1a07b6845f` (#50273332007). The later commits only document the bounded shutdown setting and update the example configuration/runbook. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
+**Current release posture: NOT APPROVED FOR PRODUCTION.** Runtime/test baseline `cfe0c76de70ab02c1372108707db8dc028f68be1` passed Core #50276583252, SFTP integration #50276583275, Kubernetes validation #50276583058 and live PVC backup/restore #50276583028. Docker hardening baseline `4b0fbf923c4b244e7a16c71f362dec2b06431aa6` passed Container #50279291068 and Go security/licence #50279291088. Debian package/archive SBOM validation passed #50277875899. OpenSSH interoperability passed #50273692509; kernel FUSE passed #50273332007. The image Grype report contains unresolved Critical/High Debian 12 findings; see `DEPENDENCY_SECURITY_REVIEW.md`. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
 
 ## Release decision
 
@@ -178,7 +178,7 @@ The current implementation and acceptance suite were consolidated on commit `819
 
 The Debian acceptance now verifies that the generated package contains an executable `postinst`, creates the service account, installs correct private data roots and runtime dependencies, and preserves account-store, CompactFS, host-key and configuration sentinels through upgrade, removal and reinstall. Lifecycle scripts in Git are mode `100755`; persistence sentinels are written as the service account so the test also works with restricted container capabilities.
 
-The repository-hosted acceptance gates are green. Production approval remains **not granted** pending operator-approved backup encryption/off-host retention/access controls/RPO/RTO, written Couchbase Lite Community binary distribution clearance for external image distribution, independent third-party security review, target CSI/storage-class restore, representative hardware capacity/soak and target monitoring/network/secret configuration. FUSE approval remains separate and is not implied. The product makes no unconditional hardware power-loss guarantee beyond fsync. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
+The repository-hosted acceptance gates are green. Production approval remains **not granted** pending operator-approved backup encryption/off-host retention/access controls/RPO/RTO; resolution or explicit risk acceptance of Critical/High Debian 12 findings; written Couchbase Lite Community binary distribution clearance for external image distribution; independent third-party security review; target CSI/storage-class restore; representative hardware capacity/soak; and target monitoring/network/secret configuration. FUSE approval remains separate and is not implied. The product makes no unconditional hardware power-loss guarantee beyond fsync. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
 
 
 ## Scope clarification — 18 December 2026
@@ -190,14 +190,16 @@ Preceding-release rollback testing and rollback tooling are **deferred future wo
 
 | Gate | Run | Result |
 |---|---|---|
-| Core CI, race checks, vet and compile | [#50274222045](https://github.com/zharia/v-sftp/actions/runs/50274222045) | Passed |
-| SFTP protocol and real-daemon lifecycle | [#50274221850](https://github.com/zharia/v-sftp/actions/runs/50274221850) | Passed |
+| Core CI, race checks, vet and compile | [#50276583252](https://github.com/zharia/v-sftp/actions/runs/50276583252) | Passed |
+| SFTP protocol and real-daemon lifecycle | [#50276583275](https://github.com/zharia/v-sftp/actions/runs/50276583275) | Passed |
 | OpenSSH interoperability | [#50273692509](https://github.com/zharia/v-sftp/actions/runs/50273692509) | Passed |
-| Container hardening and persistence | [#50274221913](https://github.com/zharia/v-sftp/actions/runs/50274221913) | Passed |
-| Kubernetes schema/image | [#50274221889](https://github.com/zharia/v-sftp/actions/runs/50274221889) | Passed |
-| Live kind PVC backup/restore | [#50274221799](https://github.com/zharia/v-sftp/actions/runs/50274221799) | Passed |
-| Debian package lifecycle | [#50274221862](https://github.com/zharia/v-sftp/actions/runs/50274221862) | Passed |
-| Go vulnerability scan and Go licence inventory | [#50274222054](https://github.com/zharia/v-sftp/actions/runs/50274222054) | Passed; no reachable Go vulnerabilities |
+| Container hardening, persistence, SBOM and provenance | [#50279291068](https://github.com/zharia/v-sftp/actions/runs/50279291068) | Workflow passed; Grype report has unresolved Critical/High Debian 12 findings |
+| Kubernetes schema/image | [#50276583058](https://github.com/zharia/v-sftp/actions/runs/50276583058) | Passed |
+| Live kind PVC backup/restore | [#50276583028](https://github.com/zharia/v-sftp/actions/runs/50276583028) | Passed |
+| Debian package/archive, checksums and SPDX SBOM | [#50277875899](https://github.com/zharia/v-sftp/actions/runs/50277875899) | Passed |
+| Go vulnerability scan and Go licence inventory/SBOM | [#50279291088](https://github.com/zharia/v-sftp/actions/runs/50279291088) | Passed; no reachable Go vulnerabilities |
 | Kernel-mounted FUSE | [#50273332007](https://github.com/zharia/v-sftp/actions/runs/50273332007) | Passed on repository runner; target-host approval separate |
 
-The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). The internal dependency/licence and threat-boundary findings are in [DEPENDENCY_SECURITY_REVIEW.md](DEPENDENCY_SECURITY_REVIEW.md). The Couchbase Lite C Community binary's external redistribution terms remain a release-owner/legal gate; the Go vulnerability scan does not cover that native binary.
+The container SBOM and vulnerability report are retained as workflow artifacts in [Container acceptance #50279291068](https://github.com/zharia/v-sftp/actions/runs/50279291068). The Debian 12 findings and Couchbase Lite Community binary distribution issue are documented in [DEPENDENCY_SECURITY_REVIEW.md](DEPENDENCY_SECURITY_REVIEW.md). Go dependency inventory and CycloneDX SBOM are retained in [Security audit #50279291088](https://github.com/zharia/v-sftp/actions/runs/50279291088).
+
+The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Production approval remains withheld until the outstanding operator, legal, target-environment and image-vulnerability risks are resolved or explicitly accepted by the release owner.
