@@ -18,7 +18,7 @@ RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp . \
 
 FROM mirror.gcr.io/library/debian:bookworm-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates \
     && curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb \
     && dpkg -i couchbase-release-1.0-noarch.deb \
     && apt-get update \
