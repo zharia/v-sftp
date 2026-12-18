@@ -47,9 +47,9 @@ func loadOrCreateHostKey(path string) (ssh.Signer, error) {
 				}
 				return nil, fmt.Errorf("host key path %q changed while opening", path)
 			}
-			if info.Mode().Perm()&0077 != 0 {
+			if info.Mode().Perm() != 0600 {
 				_ = file.Close()
-				return nil, fmt.Errorf("host key %q has insecure permissions %04o; require 0600", path, info.Mode().Perm())
+				return nil, fmt.Errorf("host key %q has permissions %04o; require exactly 0600", path, info.Mode().Perm())
 			}
 			data, readErr := io.ReadAll(file)
 			closeErr := file.Close()
