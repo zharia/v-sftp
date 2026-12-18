@@ -52,6 +52,13 @@ func TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations(t *testing.T)
 	if err != nil || directoryInfo.Mode().Perm() != 0755 {
 		t.Fatalf("default SFTP directory mode=%v err=%v, want 0755", directoryInfo, err)
 	}
+	if err := client.Chmod("protocol", 0700); err != nil {
+		t.Fatalf("chmod directory through SFTP: %v", err)
+	}
+	directoryInfo, err = client.Stat("protocol")
+	if err != nil || directoryInfo.Mode().Perm() != 0700 {
+		t.Fatalf("SFTP directory chmod mode=%v err=%v, want 0700", directoryInfo, err)
+	}
 	if _,err:=client.OpenFile("protocol/missing.bin",os.O_WRONLY);err==nil{t.Fatal("open without O_CREATE created a missing file")}
 	payload:=bytes.Repeat([]byte("sftp-protocol-acceptance-"),8192)
 	remote,err:=client.Create("protocol/upload.bin");if err!=nil{t.Fatal(err)}
