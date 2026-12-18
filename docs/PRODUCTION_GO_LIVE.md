@@ -23,7 +23,7 @@
 - [ ] Unsupported UID/GID ownership changes fail explicitly.
 - [ ] Tests cover adversarial paths, Unicode names, large logical sparse files, concurrent directory operations and account isolation.
 - [ ] POSIX filename handling is consistent across SFTP and FUSE, including backslash as a valid Linux filename character.
-- [ ] SFTP rename requires both delete and write permission; mkdir honours the requested mode.
+- [ ] SFTP rename requires both delete and write permission; mkdir honours the requested mode and applies the configured SFTP umask.
 - [ ] FUSE create/open flags preserve existing data unless O_TRUNC is set, failed release/setattr aborts staged writes, and ownership matches the mounting service identity.
 - [ ] No filesystem payload bytes or host root paths are stored in account documents or ordinary payload files.
 
