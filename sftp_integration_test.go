@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -130,4 +131,18 @@ func TestSFTPDisconnectDoesNotPublishPartialReplacement(t *testing.T){
 	reader,err:=filesystem.Read(context.Background(),"disconnect/file.bin");if err!=nil{t.Fatal(err)};defer reader.Close()
 	got:=make([]byte,len(previous));n,err:=reader.ReadAt(got,0);if err!=nil&&err!=io.EOF{t.Fatal(err)}
 	if n!=len(previous)||!bytes.Equal(got,previous){t.Fatalf("partial replacement published: n=%d bytes=%q",n,got)}
+}
+
+func TestSFTPRejectsSymbolicAndHardLinks(t *testing.T) {
+	handler := &SftpHandler{
+		user: &User{Username: "link-user", Perms: PermRead | PermList | PermWrite | PermDelete},
+		logger: zap.NewNop().Sugar(),
+		fs: testSFTPFilesystem(t),
+	}
+	for _, method := range []string{"Symlink", "Hardlink@openssh.com"} {
+		err := handler.Filecmd(&sftp.Request{Method: method, Filepath: "target", Target: "link"})
+		if !errors.Is(err, syscall.EOPNOTSUPP) {
+			t.Errorf("%s returned %v, want operation-not-supported", method, err)
+		}
+	}
 }
