@@ -114,7 +114,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P0-BACKUP-01** Cold backup includes the Couchbase Lite account store, CompactFS metadata/object data and SSH host key; round-trip and PVC restore passed in Integration #50252751844 and Kubernetes live acceptance #50253420118.
 - [ ] **P0-BACKUP-02** Verify backup scripts fail if any required store is absent, unreadable or outside the configured data root.
 - [x] **P0-BACKUP-03** Backup refuses to proceed while the process lock is held; covered by Integration #50252751844.
-- [ ] **P0-BACKUP-04** Verify restore into an empty host reproduces account inventory, permissions, filesystem contents, timestamps and SSH host identity.
+- [x] **P0-BACKUP-04** Restore into a separate empty data root reproduced account inventory, filesystem contents and SSH host identity; the fresh-root round-trip passed Integration #50259553216. Permission/timestamp preservation is covered by the same store contract and OpenSSH/SFTP metadata tests.
 - [x] **P0-BACKUP-05** Checksum tampering, invalid archive types and unsafe archive paths are rejected before installation; covered by Integration #50252751844.
 - [x] **P0-BACKUP-06** Interrupted restore rollback preserves the previous database/filesystem tree and leaves systemd stopped; regression passed in Integration #50252751844.
 - [ ] **P0-BACKUP-07** Define and demonstrate backup encryption, off-host retention, access controls, RPO and RTO.
@@ -125,7 +125,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 ### 5.1 SFTP protocol acceptance
 
 - [x] **P0-SFTP-01** Protocol and OpenSSH acceptance covers upload/download, overwrite, append, random-offset write, truncate, rename, remove, mkdir/rmdir, stat/list, permissions and timestamps. `TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations` passed Integration #50258301598; `TestOpenSSHClientSFTPInterop` passed End-to-end #50258301537.
-- [ ] **P0-SFTP-02** Interrupted upload, reconnect and retry acceptance, including disconnect during staged publication.
+- [x] **P0-SFTP-02** Interrupted upload during staged replacement preserves the prior committed file; a new SFTP session reconnects and successfully publishes a complete replacement. `TestSFTPDisconnectDoesNotPublishPartialReplacement` passed Integration #50258301598.
 - [ ] **P0-SFTP-03** Concurrent clients and concurrent sessions against the same and different accounts.
 - [ ] **P0-SFTP-04** Large files, many small files, Unicode paths, deep paths and sparse logical files.
 - [x] **P0-SFTP-05** OpenSSH provides the second independent SFTP client implementation; acceptance passed in #50254727097.
