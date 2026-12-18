@@ -55,16 +55,20 @@ func (m *runtimeMetrics) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if total, available, totalInodes, availableInodes, err := diskCapacity(m.accountStorePath); err != nil {
 			m.storageCapacityErrors.Add(1)
 		} else {
-			fmt.Fprintf(w, "# HELP v_sftp_storage_capacity_bytes Total and available bytes on each storage filesystem.\n# TYPE v_sftp_storage_capacity_bytes gauge\nv_sftp_storage_capacity_bytes{store=\"account\"} %d\nv_sftp_storage_capacity_bytes{store=\"account_available\"} %d\n", total, available)
-			fmt.Fprintf(w, "# HELP v_sftp_storage_inodes Total and available inodes on each storage filesystem.\n# TYPE v_sftp_storage_inodes gauge\nv_sftp_storage_inodes{store=\"account\"} %d\nv_sftp_storage_inodes{store=\"account_available\"} %d\n", totalInodes, availableInodes)
+			fmt.Fprintf(w, "# HELP v_sftp_storage_capacity_bytes Total bytes on each storage filesystem.\n# TYPE v_sftp_storage_capacity_bytes gauge\nv_sftp_storage_capacity_bytes{store=\"account\"} %d\n", total)
+			fmt.Fprintf(w, "# HELP v_sftp_storage_available_bytes Available bytes on each storage filesystem.\n# TYPE v_sftp_storage_available_bytes gauge\nv_sftp_storage_available_bytes{store=\"account\"} %d\n", available)
+			fmt.Fprintf(w, "# HELP v_sftp_storage_inodes Total inodes on each storage filesystem.\n# TYPE v_sftp_storage_inodes gauge\nv_sftp_storage_inodes{store=\"account\"} %d\n", totalInodes)
+			fmt.Fprintf(w, "# HELP v_sftp_storage_available_inodes Available inodes on each storage filesystem.\n# TYPE v_sftp_storage_available_inodes gauge\nv_sftp_storage_available_inodes{store=\"account\"} %d\n", availableInodes)
 		}
 	}
 	if m.filesystemStorePath != "" {
 		if total, available, totalInodes, availableInodes, err := diskCapacity(m.filesystemStorePath); err != nil {
 			m.storageCapacityErrors.Add(1)
 		} else {
-			fmt.Fprintf(w, "v_sftp_storage_capacity_bytes{store=\"filesystem\"} %d\nv_sftp_storage_capacity_bytes{store=\"filesystem_available\"} %d\n", total, available)
-			fmt.Fprintf(w, "v_sftp_storage_inodes{store=\"filesystem\"} %d\nv_sftp_storage_inodes{store=\"filesystem_available\"} %d\n", totalInodes, availableInodes)
+			fmt.Fprintf(w, "v_sftp_storage_capacity_bytes{store=\"filesystem\"} %d\n", total)
+			fmt.Fprintf(w, "v_sftp_storage_available_bytes{store=\"filesystem\"} %d\n", available)
+			fmt.Fprintf(w, "v_sftp_storage_inodes{store=\"filesystem\"} %d\n", totalInodes)
+			fmt.Fprintf(w, "v_sftp_storage_available_inodes{store=\"filesystem\"} %d\n", availableInodes)
 		}
 	}
 	fmt.Fprintf(w, "# HELP v_sftp_storage_capacity_errors_total Failed storage capacity probes.\n# TYPE v_sftp_storage_capacity_errors_total counter\nv_sftp_storage_capacity_errors_total %d\n", m.storageCapacityErrors.Load())
