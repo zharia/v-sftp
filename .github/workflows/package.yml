@@ -79,6 +79,8 @@ jobs:
             apt-get install -y "$package"
             getent group v-sftp
             getent passwd v-sftp
+            service_ids="$(getent passwd v-sftp | awk -F: '{print $3 ":" $4}')"
+            test -n "$service_ids"
             /usr/bin/v-sftp version
             LEGACY_DB_DSN="postgres://migration:topsecret@127.0.0.1/db" /usr/bin/v-sftp-migrate-accounts --help >/tmp/v-sftp-migrate-help.txt 2>&1
             ! grep -q "topsecret" /tmp/v-sftp-migrate-help.txt
@@ -109,15 +111,13 @@ jobs:
             # Exercise the Debian lifecycle against real persisted state.
             # Build a synthetic higher-version package with identical payload
             # to exercise dpkg's upgrade path, then remove/reinstall.
-            service_uid="$(id -u v-sftp)"
-            service_gid="$(id -g v-sftp)"
             mkdir -p /var/lib/v-sftp/storage/lifecycle-sentinel
-            chown "$service_uid:$service_gid" /var/lib/v-sftp/storage/lifecycle-sentinel
+            chown "$service_ids" /var/lib/v-sftp/storage/lifecycle-sentinel
             chmod 0700 /var/lib/v-sftp/storage/lifecycle-sentinel
             printf 'persistent-account-store-sentinel\\n' > /var/lib/v-sftp/storage/lifecycle-sentinel/account
             printf 'persistent-filesystem-store-sentinel\\n' > /var/lib/v-sftp/filesystems/lifecycle-sentinel
             printf 'persistent-host-key-sentinel\\n' > /var/lib/v-sftp/host_key
-            chown v-sftp:v-sftp /var/lib/v-sftp/host_key
+            chown "$service_ids" /var/lib/v-sftp/host_key
             chmod 0600 /var/lib/v-sftp/host_key
             printf 'persistent-config-sentinel\\n' >> /etc/v-sftp/v-sftp.env
             upgrade_root=/tmp/v-sftp-upgrade-root
