@@ -2,12 +2,13 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 )
 
-func TestInspectStorageReportsUnifiedCouchbaseDatabase(t *testing.T) {
+func TestInspectStorageReportsCompactFSAndAccountStoreSeparately(t *testing.T) {
 	engine, err := couchbasestorage.Open(t.TempDir(), "storage-diagnostics")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
@@ -16,13 +17,19 @@ func TestInspectStorageReportsUnifiedCouchbaseDatabase(t *testing.T) {
 	defer cancel()
 	report, err := store.InspectStorage(ctx)
 	if err != nil { t.Fatalf("InspectStorage: %v", err) }
-	if report.Backend != "couchbase" || report.DatabaseDriver != "couchbase-lite" || report.DatabaseStatus != "connected" {
-		t.Fatalf("unexpected unified database status: %#v", report)
+	if report.Backend != "compactfs" || report.DatabaseStatus != "connected" {
+		t.Fatalf("unexpected storage backend/account database status: %#v", report)
 	}
-	if report.DatabasePayloadMetricsAvailable || report.FilesystemRootStatus != "not_applicable" || report.IntegrityStatus != "not_applicable" {
-		t.Fatalf("account database diagnostics incorrectly claim filesystem metrics: %#v", report)
+	if !strings.Contains(report.DatabaseDriver, "compactfs") || !strings.Contains(report.DatabaseDriver, "couchbase-lite") {
+		t.Fatalf("diagnostics do not distinguish CompactFS and Couchbase account storage: %#v", report)
 	}
-	if report.UserCount != 0 || report.VirtualFileCount != 0 || report.PayloadBytes != 0 {
+	if report.FilesystemRootStatus != "account-volumes-opened-on-demand" || report.IntegrityStatus != "account-store-connected" {
+		t.Fatalf("unexpected split storage status: %#v", report)
+	}
+	if report.DatabasePayloadMetricsAvailable || report.VirtualFileCount != 0 || report.PayloadBytes != 0 {
+		t.Fatalf("account-store diagnostics claim CompactFS payload metrics: %#v", report)
+	}
+	if report.UserCount != 0 {
 		t.Fatalf("unexpected non-empty fresh account database: %#v", report)
 	}
 }
