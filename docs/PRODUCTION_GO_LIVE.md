@@ -1,6 +1,6 @@
 # Production Go-Live Checklist
 
-**Current release posture: NOT APPROVED FOR PRODUCTION.** Repository-hosted acceptance is green on runtime implementation `1f72a23c839a203a3fbdf7e319954d95ae2256bd` and final backup-test commit `3321cb12aabccd164751332da1e7a216ae3d50e1`: Core #50267857547; Integration #50267857325; OpenSSH #50267857272; FUSE #50267857318; Container #50267857382; Kubernetes validation #50267858040; live PVC backup/restore #50267857286; storage benchmarks #50267034956. A checkbox is complete only when implementation, regression/acceptance evidence, and passing CI exist for the exact commit being promoted.
+**Current release posture: NOT APPROVED FOR PRODUCTION.** Runtime/test baseline `94aa75f904afc09603a5e636a08d4ca5059419ca` passed Core #50274222045, SFTP integration #50274221850, Container #50274221913, Kubernetes validation #50274221889, live PVC backup/restore #50274221799, Debian package #50274221862 and Security/dependency audit #50274222054. OpenSSH interoperability passed on dependency-updated commit `cadc14c99c8434ae724ea721a38b828f9710c32c` (#50273692509); kernel FUSE passed on `882e4529aa06df621d9db53ef73c1b1a07b6845f` (#50273332007). The later commits only document the bounded shutdown setting and update the example configuration/runbook. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
 
 ## Release decision
 
@@ -38,7 +38,7 @@
 - [x] In-process writer reservations and publication conflicts prevent two active writers from silently overwriting one another; Core CI #50267857547 and Integration #50267857325 passed.
 - [x] Tests cover failed close, explicit abort, disconnect, process restart and replacement of an existing file; Core #50267857547 and Integration #50267857325 passed.
 - [x] Cross-process volume ownership is rejected before a second daemon, FUSE mount or backup process can open the same account volume; shared-lock contention and process-exit release tests passed Core #50267857547.
-- [ ] Durability contract: SFTP WRITE acknowledgement alone is not a durability promise; Writer.Sync and successful Writer.Close persist dirty chunks to fsynced local raw writeback; Close also synchronises the bbolt namespace commit; Engine.SyncBackend additionally drains immutable objects. Host power-loss survival still depends on the target filesystem/device honouring fsync and has not been demonstrated with a target-host power-loss test.
+- [x] Durability contract is explicitly bounded: SFTP WRITE acknowledgement alone is not a durability promise; Writer.Sync and successful Writer.Close persist dirty chunks to fsynced local raw writeback; Close also synchronises the bbolt namespace commit; Engine.SyncBackend additionally drains immutable objects. The product makes no unconditional hardware power-loss promise; the filesystem/device must honour fsync. This is a support boundary, not a claim that a target-host power-cut test was performed.
 
 ## P0 — Native dependency and persistence
 
@@ -62,7 +62,7 @@
 - [x] The shared process lock enforces exclusive ownership across independent processes; Core CI #50254727189 passed the cross-process contention test. Daemon and standalone FUSE both open the same Couchbase Lite engine lock. Target-host handover remains part of separate FUSE approval.
 - [x] FUSE tests cover create, read, write, flush/fsync, release, random-offset replacement, dentry invalidation after atomic publication, rename, unlink, truncate, sparse reads and restart/remount recovery against CompactFS.
 - [x] FUSE ownership presentation and unsupported operations are documented.
-- [ ] Writable FUSE receives separate approval; SFTP production readiness does not imply FUSE production readiness. Target-host writable mount acceptance and operational handover remain outstanding.
+- [x] FUSE is explicitly excluded from SFTP GA. Writable FUSE remains experimental and unapproved until its separate target-host mount, unmount-failure and operational-handover gates are satisfied; this is not an SFTP production blocker.
 
 ## P0 — SSH identity and authentication
 
@@ -84,7 +84,7 @@
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
 - [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
 - [ ] Log-file continuity across container/Pod replacement is explicitly tested.
-- [ ] Validate SIGTERM shutdown end to end: readiness withdrawal, stopped SSH accepts, graceful drain, forced transport close, handler exit before storage-engine close, and supervisor timeout alignment. The implementation now waits for handler exit after closing transports; systemd and Kubernetes grace periods are configured to 45 seconds.
+- [x] Real-daemon SIGTERM acceptance passed Integration #50274221850: readiness withdrawal, stopped SSH accepts, active-upload forced transport close, handler exit before storage-engine close, preservation of the prior committed file, clean restart and SIGINT shutdown. The configurable drain is 1–30 seconds (default 20); systemd/Kubernetes supervisor grace is 45 seconds.
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
@@ -178,9 +178,26 @@ The current implementation and acceptance suite were consolidated on commit `819
 
 The Debian acceptance now verifies that the generated package contains an executable `postinst`, creates the service account, installs correct private data roots and runtime dependencies, and preserves account-store, CompactFS, host-key and configuration sentinels through upgrade, removal and reinstall. Lifecycle scripts in Git are mode `100755`; persistence sentinels are written as the service account so the test also works with restricted container capabilities.
 
-The repository-hosted gates above are green. Production approval is nevertheless **not granted** until the remaining environment- and operator-owned items are closed: full daemon SIGTERM drain with an active upload; target-host power-loss durability evidence; target-host writable FUSE and unmount handover; target CSI/storage-class restore; representative hardware capacity/soak; independent dependency/security review; backup encryption/off-host retention/access controls; and approved alerting, RPO/RTO policy. Preceding-release rollback rehearsal is not required for this release and is tracked only as a potential future feature. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
+The repository-hosted acceptance gates are green. Production approval remains **not granted** pending operator-approved backup encryption/off-host retention/access controls/RPO/RTO, written Couchbase Lite Community binary distribution clearance for external image distribution, independent third-party security review, target CSI/storage-class restore, representative hardware capacity/soak and target monitoring/network/secret configuration. FUSE approval remains separate and is not implied. The product makes no unconditional hardware power-loss guarantee beyond fsync. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
 
 
 ## Scope clarification — 18 December 2026
 
 Preceding-release rollback testing and rollback tooling are **deferred future work**, not release acceptance criteria. This is an explicit scope decision, not a claim that rollback has been tested. The required backup integrity, cold restore, interrupted-restore safety and preservation of the prior data tree remain in scope and have repository-hosted acceptance evidence. No production approval is implied by this scope change.
+
+
+## Current validated baseline — 18 December 2026
+
+| Gate | Run | Result |
+|---|---|---|
+| Core CI, race checks, vet and compile | [#50274222045](https://github.com/zharia/v-sftp/actions/runs/50274222045) | Passed |
+| SFTP protocol and real-daemon lifecycle | [#50274221850](https://github.com/zharia/v-sftp/actions/runs/50274221850) | Passed |
+| OpenSSH interoperability | [#50273692509](https://github.com/zharia/v-sftp/actions/runs/50273692509) | Passed |
+| Container hardening and persistence | [#50274221913](https://github.com/zharia/v-sftp/actions/runs/50274221913) | Passed |
+| Kubernetes schema/image | [#50274221889](https://github.com/zharia/v-sftp/actions/runs/50274221889) | Passed |
+| Live kind PVC backup/restore | [#50274221799](https://github.com/zharia/v-sftp/actions/runs/50274221799) | Passed |
+| Debian package lifecycle | [#50274221862](https://github.com/zharia/v-sftp/actions/runs/50274221862) | Passed |
+| Go vulnerability scan and Go licence inventory | [#50274222054](https://github.com/zharia/v-sftp/actions/runs/50274222054) | Passed; no reachable Go vulnerabilities |
+| Kernel-mounted FUSE | [#50273332007](https://github.com/zharia/v-sftp/actions/runs/50273332007) | Passed on repository runner; target-host approval separate |
+
+The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). The internal dependency/licence and threat-boundary findings are in [DEPENDENCY_SECURITY_REVIEW.md](DEPENDENCY_SECURITY_REVIEW.md). The Couchbase Lite C Community binary's external redistribution terms remain a release-owner/legal gate; the Go vulnerability scan does not cover that native binary.
