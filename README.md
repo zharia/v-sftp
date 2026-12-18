@@ -268,7 +268,7 @@ Production deployments start with an empty Couchbase Lite account store and empt
 | LOG_LEVEL | info | info or debug |
 | ADMIN_SOCKET_PATH | ./data/admin.sock | Local administrative control socket (Unix domain socket) |
 
-The server creates required account-database, CompactFS, and log directories as needed. The default 64-volume limit and 4 MiB per-volume raw cache bound the configured raw-cache budget to 256 MiB; actual resident memory also includes metadata engines, object buffers and active sessions. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
+The server creates required account-database, CompactFS, and log directories as needed. The default 32-volume limit and 4 MiB per-volume raw cache bound the configured raw-cache budget to 128 MiB; actual resident memory also includes metadata engines, object buffers and active sessions. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
 
 ## Linux FUSE mount
 
