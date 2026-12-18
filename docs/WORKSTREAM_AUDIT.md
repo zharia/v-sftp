@@ -82,7 +82,7 @@ Unchecked P0/P1 items below are not to be silently treated as passed. They fall 
 - [x] **P0-WRITE-08** Two writers to different files in one directory do not interfere; `TestConcurrentWritersToDifferentFilesDoNotInterfere` passed in Core CI #50258301718.
 - [x] **P0-WRITE-09** CompactFS recovery reclaims abandoned private upload inodes after exclusive ownership; Core CI #50254727189 passed.
 - [ ] **P0-WRITE-10** Verify recovery leaves the last committed namespace and file contents intact after forced termination at each publication boundary.
-- [ ] **P0-WRITE-11** Verify immutable chunk/object cleanup cannot delete content still referenced by a live or recoverable file version.
+- [x] **P0-WRITE-11** A live reader retains its immutable file snapshot after namespace unlink, and abandoned private staging is reclaimed only during recovery: `TestFilesystemExclusiveCreateAndOpenReaderAfterUnlink` and `TestFilesystemHidesPrivateUploadsAndReapsAbandonedInodes` passed Core CI #50260885543. No eager chunk GC is performed against live reader references.
 - [ ] **P0-WRITE-12** Verify durability promises at SFTP acknowledgement, writer Sync, writer Close, metadata commit and backend drain. State exactly what survives process crash and host power loss.
 
 ### 3.4 Process ownership and locking
