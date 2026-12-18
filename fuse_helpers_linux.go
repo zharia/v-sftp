@@ -16,7 +16,7 @@ import (
 
 func validFuseName(name string) bool {
 	return name != "" && name != "." && name != ".." &&
-		path.Base(name) == name && !strings.ContainsAny(name, `/\\`) &&
+		path.Base(name) == name && !strings.Contains(name, "/") &&
 		!strings.ContainsRune(name, 0)
 }
 
