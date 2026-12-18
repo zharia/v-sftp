@@ -42,6 +42,8 @@ type sessionWriter struct {
 	handler *SftpHandler
 	metrics *runtimeMetrics
 	tracked bool
+	closed bool
+	aborted bool
 	mu sync.Mutex
 }
 
@@ -75,8 +77,10 @@ func (h *SftpHandler) trackWriter(writer storage.Writer, path string) *sessionWr
 func (w *sessionWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed || w.aborted { return nil }
 	started := time.Now()
 	err := w.Writer.Close()
+	if err == nil { w.closed = true }
 	if w.metrics != nil {
 		w.metrics.writerPublishCount.Add(1)
 		w.metrics.writerPublishDurationNS.Add(uint64(time.Since(started).Nanoseconds()))
@@ -89,6 +93,7 @@ func (w *sessionWriter) Close() error {
 			if w.metrics != nil { w.metrics.storageErrors.Add(1) }
 			return errors.Join(err, fmt.Errorf("abort failed SFTP publication: %w", abortErr))
 		}
+		w.aborted = true
 	}
 	w.handler.untrackWriter(w)
 	return err
@@ -134,18 +139,36 @@ var errSessionWriterClosed = errors.New("SFTP staged writer is already closed")
 // is intentionally still hidden in the private staging area.
 func (w *sessionWriter) SetMetadata(update storage.MetadataUpdate) error {
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	if w.closed {
+		handler, path, metrics := w.handler, w.path, w.metrics
+		w.mu.Unlock()
+		if handler == nil { return errSessionWriterClosed }
+		fs, err := handler.filesystem()
+		if err == nil { err = fs.SetMetadata(context.Background(), path, update) }
+		if err != nil && metrics != nil { metrics.storageErrors.Add(1) }
+		return err
+	}
+	if w.aborted {
+		w.mu.Unlock()
+		return os.ErrClosed
+	}
 	if !w.Writer.State().Active {
+		w.mu.Unlock()
 		return errSessionWriterClosed
 	}
-	return w.Writer.SetMetadata(update)
+	err := w.Writer.SetMetadata(update)
+	if err != nil && w.metrics != nil { w.metrics.storageErrors.Add(1) }
+	w.mu.Unlock()
+	return err
 }
 
 func (w *sessionWriter) Abort() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed || w.aborted { return nil }
 	err := w.Writer.Abort()
 	if err == nil {
+		w.aborted = true
 		w.handler.untrackWriter(w)
 	} else if w.metrics != nil {
 		w.metrics.storageErrors.Add(1)
