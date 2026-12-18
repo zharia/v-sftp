@@ -102,3 +102,4 @@ CompactFS staged-create fast-path benchmark: 163141f9ae9cfd6b0cd7a981217a067a3ac
 CompactFS sequential read coalescing benchmark: bc9c1a1e810129b91b50a94ac646d397bc8d3031
 CompactFS parallel direct-read benchmark: 3243c494f8ff6f06125a121db1eb908d03b31338
 Durability-matched OpenSSH SFTP benchmark: 4c4035920e0b08b8fe6f7b46366eb81bea00f80f
+OpenSSH fsync baseline (V-SFTP durable CLOSE): 5ee4e6580a1a6eaf9665cef9b8f0856f55a391aa
