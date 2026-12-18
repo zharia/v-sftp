@@ -320,6 +320,28 @@ func (f *Filesystem) SetMetadata(ctx context.Context, name string, update storag
 	if update.UID != nil || update.GID != nil {
 		return storage.ErrUnsupportedMetadata
 	}
+	target, err := f.resolve(ctx, name, true, false)
+	if err != nil {
+		return mapCompactError(err)
+	}
+	if target.Entry.Kind == meta.KindDirectory {
+		if update.Size != nil {
+			return syscall.EISDIR
+		}
+		attributes := core.AttrUpdate{
+			ModTime: update.ModTime,
+			AccessTime: update.AccessTime,
+		}
+		if update.Mode != nil {
+			mode := uint32(update.Mode.Perm())
+			attributes.Mode = &mode
+		}
+		_, err := f.access.SetAttr(ctx, target.Entry.Inode, attributes)
+		return mapCompactError(err)
+	}
+	if target.Entry.Kind != meta.KindFile {
+		return syscall.EINVAL
+	}
 	writer, err := f.BeginWrite(ctx, name, storage.WriteOptions{PreserveExisting: true, RequireExisting: true})
 	if err != nil {
 		return err
