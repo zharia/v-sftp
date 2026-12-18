@@ -352,3 +352,6 @@ The workstream is not ready for release until all of the following are true:
 - Extended namespace/path regression coverage to include backslash as an ordinary POSIX filename character in both the CompactFS adapter and SFTP virtual-path normalisation; the FUSE name validator already has an explicit backslash acceptance case.
 
 - Hardened shutdown idempotency across Couchbase Lite Engine, CompactFS Engine, per-account Filesystem and Manager: concurrent/repeated close calls now wait for the first close operation and return its retained error instead of racing engine teardown or hiding failures.
+
+- Couchbase Lite now canonicalises its database directory before both acquiring the shared lock and opening native connections, preventing the lock path and database path from diverging through a configured symlink.
+- Engine shutdown now joins every writer-abort, writer-pool, database-close and lock-release error; concurrent/repeated closes wait for the first shutdown and return the retained result. CompactFS Filesystem and Manager shutdown follow the same idempotent error-retention model.
