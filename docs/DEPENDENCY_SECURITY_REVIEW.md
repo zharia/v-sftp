@@ -18,7 +18,7 @@ The Go toolchain and affected modules were upgraded after the reachable-vulnerab
 
 The pinned `govulncheck v1.7.0 ./...` job passed Security audit #50346460474 with the patched module graph. The scan is source-reachability analysis, not a substitute for native-library or container-image scanning.
 
-A Go dependency licence inventory and CycloneDX module SBOM were generated successfully in Security audit #50346460474 (artifact `17249342212`). `modernc.org/mathutil` is explicitly excluded from automated detection and manually recorded as BSD-3-Clause based on published package metadata. and retained as the `go-dependency-licence-inventory` workflow artifact in the same run (artifact ID `17216868805`), including a CycloneDX Go module SBOM. The reported Go dependencies use MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and MPL-2.0 licences. The report did not classify `modernc.org/mathutil`; its published package metadata identifies BSD-3-Clause. The repository's own licence is MIT. This inventory is for Go modules only; it does not include the separately installed native Couchbase Lite C binary.
+A Go dependency licence inventory and CycloneDX module SBOM were generated successfully in Security audit #50346460474 (artifact `17249342212`). `modernc.org/mathutil` is excluded from automated detection and manually recorded as BSD-3-Clause based on published package metadata. The reported Go dependencies use MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and MPL-2.0 licences. The repository's own licence is MIT. This inventory covers Go modules only; it does not include the separately installed native Couchbase Lite C binary.
 
 ## Native Couchbase Lite C distribution condition
 
@@ -50,7 +50,7 @@ This is a technical licence-risk review, not a legal opinion or a vendor grant.
 - **Storage ownership and concurrency:** shared process lock, account-volume ownership, staged-writer reservation, atomic publication, metadata commit barriers, crash-boundary recovery and concurrent-session isolation.
 - **Archive handling:** backup/restore validates checksums and archive node types, rejects symlinks/hard links/special nodes, stages extraction and protects the live tree during replacement.
 - **File permissions:** private data roots, restrictive host-key and lock-file modes, non-root container execution and private temporary storage.
-- **Lifecycle:** the real daemon is launched as a child process, receives SIGTERM during an active replacement upload, closes the transport after the configured drain window, exits only after handlers stop, and preserves the previous committed file. The test then restarts the daemon against the same stores and verifies SIGINT shutdown and administrative-socket cleanup. Integration #50333031399 passed.
+- **Lifecycle:** the real daemon is launched as a child process, receives SIGTERM during an active replacement upload, closes the transport after the configured drain window, exits only after handlers stop, and preserves the previous committed file. The test then restarts the daemon against the same stores and verifies SIGINT shutdown and administrative-socket cleanup. Integration #50347158929 passed.
 
 ### Explicit residual risks
 
@@ -62,4 +62,4 @@ This is a technical licence-risk review, not a legal opinion or a vendor grant.
 
 ## Review disposition
 
-The internal threat-boundary review and automated Go dependency checks are implemented and maintained in CI. The latest successful CI artifact and scan results should be treated as the evidence of record. This document is **not an independent third-party security audit**. Independent native-library/legal review, target-host validation and operator policy approval remain release-owner gates; see `WORKSTREAM_AUDIT.md` and `PRODUCTION_GO_LIVE.md`.
+The internal threat-boundary review and automated Go dependency checks are implemented and maintained in CI. Latest successful Go dependency/licence evidence is Security audit #50346460474; latest SFTP lifecycle and interrupted-restore evidence is Integration #50347158929; latest container image/SBOM/Grype evidence is Container acceptance #50346524402. This document is **not an independent third-party security audit**. Independent native-library/legal review, target-host validation and operator policy approval remain release-owner gates; see `WORKSTREAM_AUDIT.md` and `PRODUCTION_GO_LIVE.md`.
