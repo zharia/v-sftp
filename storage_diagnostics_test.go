@@ -9,7 +9,7 @@ import (
 )
 
 func TestInspectStorageReportsCompactFSAndAccountStoreSeparately(t *testing.T) {
-	engine, err := couchbasestorage.Open(t.TempDir(), "storage-diagnostics")
+	engine, err := couchbasestorage.Open(privateTestStorageDir(t), "storage-diagnostics")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	store := NewUserStore(engine, nil)
