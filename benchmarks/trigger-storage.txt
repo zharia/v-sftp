@@ -1,0 +1,3 @@
+Manual storage benchmark trigger. See .github/workflows/storage-benchmarks.yml.
+
+Pagination boundary tests added; rerun storage qualification.

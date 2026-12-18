@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,10 +10,11 @@ import (
 )
 
 func TestHealthEndpointsSeparateLivenessFromReadiness(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { t.Fatal(err) }
-	defer db.Close()
-	state, handler := newHealthHandler(db)
+	unavailable := true
+	state, handler := newHealthHandler(func(context.Context) error {
+		if unavailable { return errors.New("Couchbase Lite unavailable") }
+		return nil
+	})
 	request := func(path string) int {
 		t.Helper()
 		r := httptest.NewRequest(http.MethodGet, path, nil)
@@ -24,8 +25,9 @@ func TestHealthEndpointsSeparateLivenessFromReadiness(t *testing.T) {
 	if got := request("/livez"); got != http.StatusOK { t.Fatalf("initial liveness = %d", got) }
 	if got := request("/readyz"); got != http.StatusServiceUnavailable { t.Fatalf("initial readiness = %d", got) }
 	state.ready.Store(true)
+	unavailable = false
 	if got := request("/readyz"); got != http.StatusOK { t.Fatalf("healthy readiness = %d", got) }
-	if err := db.Close(); err != nil { t.Fatal(err) }
+	unavailable = true
 	if got := request("/livez"); got != http.StatusOK { t.Fatalf("database outage changed liveness = %d", got) }
 	if got := request("/readyz"); got != http.StatusServiceUnavailable { t.Fatalf("database outage readiness = %d", got) }
 }
@@ -54,12 +56,8 @@ func TestHealthEndpointsRejectOtherMethods(t *testing.T) {
 	}
 }
 
-
 func TestHealthzAliasesReadiness(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { t.Fatal(err) }
-	defer db.Close()
-	state, handler := newHealthHandler(db)
+	state, handler := newHealthHandler(func(context.Context) error { return nil })
 	state.ready.Store(true)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))

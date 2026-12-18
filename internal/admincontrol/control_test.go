@@ -2,6 +2,7 @@ package admincontrol
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,4 +34,79 @@ func TestFetchLogsUsesLocalControlChannel(t *testing.T){
 	server,err:=Listen(socket,func()Snapshot{return Snapshot{}},logPath);if err!=nil{t.Fatal(err)};defer server.Close()
 	ctx,cancel:=context.WithTimeout(context.Background(),time.Second);defer cancel();lines,err:=FetchLogs(ctx,socket,2);if err!=nil{t.Fatal(err)}
 	if len(lines)!=2||lines[0]!="second"||lines[1]!="third"{t.Fatalf("unexpected logs: %#v",lines)}
+}
+
+func TestListenReclaimsStaleSocketAfterProcessExit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.sock")
+	stale, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unixListener := stale.(*net.UnixListener)
+	unixListener.SetUnlinkOnClose(false)
+	if err := stale.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("expected stale socket path, info=%v err=%v", info, err)
+	}
+
+	server, err := Listen(path, func() Snapshot { return Snapshot{} }, filepath.Join(t.TempDir(), "missing.log"))
+	if err != nil {
+		t.Fatalf("listen should replace a confirmed stale socket: %v", err)
+	}
+	defer server.Close()
+}
+
+func TestListenRefusesAnActiveSocket(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "admin.sock")
+	server, err := Listen(path, func() Snapshot { return Snapshot{} }, filepath.Join(t.TempDir(), "missing.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if _, err := Listen(path, func() Snapshot { return Snapshot{} }, filepath.Join(t.TempDir(), "missing.log")); err == nil {
+		t.Fatal("second listener replaced an active admin socket")
+	}
+}
+
+func TestListenRejectsWritableSocketParent(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0777); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "admin.sock")
+	if _, err := Listen(path, func() Snapshot { return Snapshot{} }, filepath.Join(t.TempDir(), "missing.log")); err == nil {
+		t.Fatal("expected group/world-writable socket parent to be rejected")
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("socket must not be created in an unsafe parent, err=%v", err)
+	}
+}
+
+func TestListenCanonicalisesSocketParent(t *testing.T) {
+	root := t.TempDir()
+	realDir := filepath.Join(root, "private")
+	if err := os.Mkdir(realDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(realDir, alias); err != nil {
+		t.Fatal(err)
+	}
+	server, err := Listen(filepath.Join(alias, "admin.sock"), func() Snapshot { return Snapshot{} }, filepath.Join(root, "missing.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if _, err := os.Lstat(filepath.Join(realDir, "admin.sock")); err != nil {
+		t.Fatalf("socket was not created under canonical parent: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(alias, "admin.sock")); err != nil {
+		t.Fatalf("canonical socket path should remain reachable through the alias: %v", err)
+	}
 }

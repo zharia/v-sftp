@@ -3,7 +3,6 @@ package admincontrol
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"codelabs.co.zm/v-sftp/internal/admin"
+	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 )
 
 const ProtocolVersion = "1"
@@ -173,7 +173,7 @@ func (s *Server) dispatch(req protocolRequest, actor Actor) protocolResponse {
 	return result
 }
 func mapServiceError(req protocolRequest,err error)protocolResponse{
-	if errors.Is(err,sql.ErrNoRows){return protocolResponse{SchemaVersion:ProtocolVersion,RequestID:req.RequestID,Error:&protocolError{Code:"USER_NOT_FOUND",Message:"no account exists with the requested id"}}}
+	if errors.Is(err,couchbasestorage.ErrAccountNotFound){return protocolResponse{SchemaVersion:ProtocolVersion,RequestID:req.RequestID,Error:&protocolError{Code:"USER_NOT_FOUND",Message:"no account exists with the requested id"}}}
 	return protocolResponse{SchemaVersion:ProtocolVersion,RequestID:req.RequestID,Error:&protocolError{Code:"INVALID_ARGUMENT",Message:safeServiceMessage(err)}}
 }
 func safeServiceMessage(err error)string{

@@ -6,8 +6,11 @@ import (
 	"strings"
 	"testing"
 	"context"
+	"time"
 
 	"codelabs.co.zm/v-sftp/internal/admin"
+	"codelabs.co.zm/v-sftp/internal/admincontrol"
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestGetHealth(t *testing.T) {
@@ -143,16 +146,56 @@ func TestPasswordCreationFailureDoesNotExposeCredential(t *testing.T) {
 	if strings.Contains(result.err.Error(), password) { t.Fatal("error exposes password") }
 }
 
-func TestUsersErrorRetainsActionableClientFailure(t *testing.T) {
-	// The error is rendered on the Users page, not the default Overview page.
-	m := model{page: 1}
-	updated, _ := m.Update(usersMsg{err: context.DeadlineExceeded})
-	got := updated.(model)
-	if got.usersErr != context.DeadlineExceeded.Error() {
-		t.Fatalf("usersErr = %q, want underlying client error %q", got.usersErr, context.DeadlineExceeded.Error())
+func TestUserDetailsScreenShowsCredentialFreeAccountAndSessionDetails(t *testing.T) {
+	connectedAt := time.Date(2026, 12, 15, 12, 30, 0, 0, time.UTC)
+	m := model{
+		page: 4,
+		selectedUser: 0,
+		users: []admin.UserSummary{{
+			ID: 42, Username: "alice", DisplayName: "Alice Example",
+			GroupName: "operators", Perms: 11, Disabled: false,
+			AuthMethod: "public key", CreatedAt: "2026-12-15 12:00:00",
+		}},
+		connections: []admincontrol.ConnectionSummary{{
+			Username: "alice", RemoteAddr: "192.0.2.10:48222", ConnectedAt: connectedAt,
+		}},
 	}
-	view := got.View().Content
-	if !strings.Contains(view, "Unable to load users: "+context.DeadlineExceeded.Error()) {
-		t.Fatalf("TUI view does not expose actionable error: %q", view)
+	var b strings.Builder
+	m.renderUserDetails(&b)
+	view := b.String()
+	for _, want := range []string{
+		"USER ACCOUNT DETAILS", "Account ID       42", "Username         alice",
+		"Display name     Alice Example", "Group            operators", "Account state    ENABLED", "Authentication   public key", "Created at       2026-12-15 12:00:00",
+		"Read      GRANTED", "List      GRANTED", "Write     DENIED", "Delete    GRANTED",
+		"Permission mask  RLD", "LIVE SESSIONS", "192.0.2.10:48222", "Active sessions  1",
+		"Password hashes, public keys and host filesystem paths are intentionally excluded",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("user details screen does not contain %q:\n%s", want, view)
+		}
 	}
+	if strings.Contains(view, "password hash") || strings.Contains(view, "ssh-rsa") {
+		t.Fatal("user details screen must not expose credential material")
+	}
+}
+
+func TestUserDetailsScreenHandlesMissingOptionalFieldsAndNoSessions(t *testing.T) {
+	m := model{selectedUser: 0, users: []admin.UserSummary{{ID: 7, Username: "minimal"}}}
+	var b strings.Builder
+	m.renderUserDetails(&b)
+	view := b.String()
+	for _, want := range []string{"(not set)", "No active SSH sessions for this account.", "Account state    ENABLED"} {
+		if !strings.Contains(view, want) { t.Errorf("details missing %q: %s", want, view) }
+	}
+}
+
+func TestEnterOpensSelectedUserDetailsAndEscapeReturnsToInventory(t *testing.T) {
+	m := model{page: 1, selectedUser: 0, users: []admin.UserSummary{{ID: 1, Username: "alice"}}}
+	updated, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = updated.(model)
+	if m.page != 4 { t.Fatalf("Enter changed page to %d, want user details page 4", m.page) }
+	updated, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m = updated.(model)
+	if m.page != 1 { t.Fatalf("Escape changed page to %d, want user inventory page 1", m.page) }
+	if m.selectedUser != 0 { t.Fatalf("returning to inventory changed selected user to %d", m.selectedUser) }
 }

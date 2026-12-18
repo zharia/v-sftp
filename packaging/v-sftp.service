@@ -9,21 +9,27 @@ Type=simple
 User=v-sftp
 Group=v-sftp
 EnvironmentFile=-/etc/v-sftp/v-sftp.env
-Environment=DB_TYPE=sqlite
-Environment=DB_DSN=/var/lib/v-sftp/sftp.db
 Environment=LISTEN_ADDR=0.0.0.0:2022
 Environment=HEALTH_ADDR=127.0.0.1:8081
 Environment=HOST_KEY_PATH=/var/lib/v-sftp/host_key
-Environment=STORAGE_BACKEND=filesystem
-Environment=BASE_FS_ROOT=/var/lib/v-sftp/files
+Environment=ADMIN_SOCKET_PATH=/var/lib/v-sftp/admin.sock
+Environment=STORAGE_DB_DIR=/var/lib/v-sftp/storage
+Environment=STORAGE_DB_NAME=v-sftp
+Environment=FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems
 Environment=LOG_PATH=/var/log/v-sftp/sftp.log
 Environment=LOG_LEVEL=info
 StateDirectory=v-sftp
+StateDirectoryMode=0750
 LogsDirectory=v-sftp
+LogsDirectoryMode=0750
 UMask=0077
 ExecStart=/usr/bin/v-sftp
 Restart=on-failure
 RestartSec=3s
+TimeoutStopSec=45s
+# CompactFS keeps raw writeback chunk handles open per active account volume.
+# Startup requires 9,024 descriptors for the default 32-volume configuration.
+LimitNOFILE=65536
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

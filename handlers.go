@@ -1,472 +1,410 @@
 package main
 
 import (
-	"database/sql"
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
-	"runtime"
-	"strings"
 	"sync"
+	"syscall"
 	"time"
 
+	"codelabs.co.zm/v-sftp/internal/storage"
 	"github.com/pkg/sftp"
 	"go.uber.org/zap"
 )
 
-// Constants for supported SFTP request methods
+const defaultSFTPUmask os.FileMode = 0o022
+
 const (
-	SSH_FXP_REMOVE   = "Remove"
-	SSH_FXP_RENAME   = "Rename"
-	SSH_FXP_MKDIR    = "Mkdir"
-	SSH_FXP_RMDIR    = "Rmdir"
+	SSH_FXP_REMOVE = "Remove"
+	SSH_FXP_RENAME = "Rename"
+	SSH_FXP_MKDIR = "Mkdir"
+	SSH_FXP_RMDIR = "Rmdir"
 	SSH_FXP_SET_STAT = "Setstat"
 )
 
-// SftpHandler is used by sftp.NewRequestServer to handle requests.
-// It uses the OS filesystem but enforces virtual root + permission checks.
 type SftpHandler struct {
-	user   *User
+	user *User
 	logger *zap.SugaredLogger
-	storageBackend string
-	dbFS *databaseFileSystem
-	root *os.Root
-	activeWritesMu sync.Mutex
-	activeWrites map[string]*atomicWriterHandle
+	fs storage.Filesystem
+	umask os.FileMode
+	umaskSet bool
+	writerMu sync.Mutex
+	writers map[*sessionWriter]struct{}
+	metrics *runtimeMetrics
 }
 
-
-// atomicWriterHandle associates SFTP handle-based FSETSTAT requests (which
-// pkg/sftp routes through Filecmd by pathname) with the corresponding staged
-// upload writer.
-type atomicWriterHandle struct {
-	writer *atomicFSWriter
-	handler *SftpHandler
+type sessionWriter struct {
+	storage.Writer
 	path string
+	handler *SftpHandler
+	metrics *runtimeMetrics
+	tracked bool
+	closed bool
+	aborted bool
+	mu sync.Mutex
 }
 
-func (w *atomicWriterHandle) WriteAt(p []byte, off int64) (int, error) { return w.writer.WriteAt(p, off) }
-func (w *atomicWriterHandle) ReadAt(p []byte, off int64) (int, error) { return w.writer.ReadAt(p, off) }
-func (w *atomicWriterHandle) TransferError(err error) { w.writer.TransferError(err) }
-func (w *atomicWriterHandle) Sync() error { return w.writer.Sync() }
-func (w *atomicWriterHandle) Close() error {
-	err := w.writer.Close()
-	w.handler.activeWritesMu.Lock()
-	if w.handler.activeWrites[w.path] == w { delete(w.handler.activeWrites, w.path) }
-	w.handler.activeWritesMu.Unlock()
+type sessionReader struct {
+	storage.Reader
+	metrics *runtimeMetrics
+}
+
+func (r *sessionReader) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.Reader.ReadAt(p, off)
+	if r.metrics != nil { if n > 0 { r.metrics.sftpReadBytes.Add(uint64(n)) }; if err != nil && err != io.EOF { r.metrics.storageErrors.Add(1) } }
+	return n, err
+}
+
+func (r *sessionReader) Close() error {
+	err := r.Reader.Close()
+	if err != nil && r.metrics != nil { r.metrics.storageErrors.Add(1) }
 	return err
 }
 
-func (h *SftpHandler) newFilesystemWriter(path string, flags sftp.FileOpenFlags) (*atomicWriterHandle, error) {
-	h.activeWritesMu.Lock()
-	defer h.activeWritesMu.Unlock()
-	if h.activeWrites == nil { h.activeWrites = make(map[string]*atomicWriterHandle) }
-	if _, exists := h.activeWrites[path]; exists { return nil, os.ErrExist }
-	writer, err := newAtomicFSWriter(h.root, path, flags)
-	if err != nil { return nil, err }
-	handle := &atomicWriterHandle{writer: writer, handler: h, path: path}
-	h.activeWrites[path] = handle
-	return handle, nil
+func (h *SftpHandler) trackWriter(writer storage.Writer, path string) *sessionWriter {
+	tracked := &sessionWriter{Writer: writer, path: path, handler: h, metrics: h.metrics, tracked: true}
+	if h.metrics != nil { h.metrics.activeWriters.Add(1) }
+	h.writerMu.Lock()
+	if h.writers == nil { h.writers = make(map[*sessionWriter]struct{}) }
+	h.writers[tracked] = struct{}{}
+	h.writerMu.Unlock()
+	return tracked
 }
 
-func (h *SftpHandler) applyActiveSetstat(path string, r *sftp.Request) (bool, error) {
-	h.activeWritesMu.Lock()
-	handle := h.activeWrites[path]
-	h.activeWritesMu.Unlock()
-	if handle == nil { return false, nil }
-	return true, handle.writer.applySetstat(r.Attributes(), r.AttrFlags())
+func (w *sessionWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed || w.aborted { return nil }
+	started := time.Now()
+	err := w.Writer.Close()
+	if err == nil { w.closed = true }
+	if w.metrics != nil {
+		w.metrics.writerPublishCount.Add(1)
+		w.metrics.writerPublishDurationNS.Add(uint64(time.Since(started).Nanoseconds()))
+		if err != nil { w.metrics.writerPublishFailures.Add(1); w.metrics.storageErrors.Add(1) }
+	}
+	if err != nil {
+		// A failed publication must not leave a staged inode and name
+		// reservation alive after the SFTP handle has been closed.
+		if abortErr := w.Writer.Abort(); abortErr != nil {
+			if w.metrics != nil { w.metrics.storageErrors.Add(1) }
+			return errors.Join(err, fmt.Errorf("abort failed SFTP publication: %w", abortErr))
+		}
+		w.aborted = true
+	}
+	w.handler.untrackWriter(w)
+	return err
 }
 
-// hasPermission checks if the user has the specified permission.
+func (w *sessionWriter) WriteAt(p []byte, off int64) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n, err := w.Writer.WriteAt(p, off)
+	if w.metrics != nil { if n > 0 { w.metrics.sftpWriteBytes.Add(uint64(n)) }; if err != nil { w.metrics.storageErrors.Add(1) } }
+	return n, err
+}
+
+func (w *sessionWriter) ReadAt(p []byte, off int64) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n, err := w.Writer.ReadAt(p, off)
+	if w.metrics != nil { if n > 0 { w.metrics.sftpReadBytes.Add(uint64(n)) }; if err != nil && err != io.EOF { w.metrics.storageErrors.Add(1) } }
+	return n, err
+}
+
+func (w *sessionWriter) Append(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n, err := w.Writer.Append(p)
+	if w.metrics != nil { if n > 0 { w.metrics.sftpWriteBytes.Add(uint64(n)) }; if err != nil { w.metrics.storageErrors.Add(1) } }
+	return n, err
+}
+
+func (w *sessionWriter) Sync() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	err := w.Writer.Sync()
+	if err != nil && w.metrics != nil { w.metrics.storageErrors.Add(1) }
+	return err
+}
+
+var errSessionWriterClosed = errors.New("SFTP staged writer is already closed")
+
+// SetMetadata serializes FSETSTAT with writes, close and abort. OpenSSH sends
+// FSETSTAT against the file handle before CLOSE when using "put -p"; applying
+// metadata to the published namespace at that point would target a file that
+// is intentionally still hidden in the private staging area.
+func (w *sessionWriter) SetMetadata(update storage.MetadataUpdate) error {
+	w.mu.Lock()
+	if w.closed {
+		handler, path, metrics := w.handler, w.path, w.metrics
+		w.mu.Unlock()
+		if handler == nil { return errSessionWriterClosed }
+		fs, err := handler.filesystem()
+		if err == nil { err = fs.SetMetadata(context.Background(), path, update) }
+		if err != nil && metrics != nil { metrics.storageErrors.Add(1) }
+		return err
+	}
+	if w.aborted {
+		w.mu.Unlock()
+		return os.ErrClosed
+	}
+	if !w.Writer.State().Active {
+		w.mu.Unlock()
+		return errSessionWriterClosed
+	}
+	err := w.Writer.SetMetadata(update)
+	if err != nil && w.metrics != nil { w.metrics.storageErrors.Add(1) }
+	w.mu.Unlock()
+	return err
+}
+
+func (w *sessionWriter) Abort() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed || w.aborted { return nil }
+	err := w.Writer.Abort()
+	if err == nil {
+		w.aborted = true
+		w.handler.untrackWriter(w)
+	} else if w.metrics != nil {
+		w.metrics.storageErrors.Add(1)
+	}
+	return err
+}
+
+func (h *SftpHandler) untrackWriter(writer *sessionWriter) {
+	h.writerMu.Lock()
+	if writer.tracked {
+		delete(h.writers, writer)
+		writer.tracked = false
+		if writer.metrics != nil { writer.metrics.activeWriters.Add(-1) }
+	}
+	h.writerMu.Unlock()
+}
+
+func (h *SftpHandler) abortOpenWriters() {
+	h.writerMu.Lock()
+	writers := make([]*sessionWriter, 0, len(h.writers))
+	for writer := range h.writers { writers = append(writers, writer) }
+	h.writerMu.Unlock()
+	for _, writer := range writers {
+		if err := writer.Abort(); err != nil && h.logger != nil {
+			h.logger.Errorf("Failed to abort disconnected SFTP writer (error type %T)", err)
+		}
+	}
+}
+
+// abortOnDisconnectConn aborts staged writes before RequestServer's cleanup
+// closes its handles. A protocol CLOSE still commits through sessionWriter.Close.
+type abortOnDisconnectConn struct {
+	io.ReadWriteCloser
+	handler *SftpHandler
+	once sync.Once
+}
+
+func (c *abortOnDisconnectConn) Read(p []byte) (int, error) {
+	n, err := c.ReadWriteCloser.Read(p)
+	if err != nil && n == 0 { c.once.Do(c.handler.abortOpenWriters) }
+	return n, err
+}
+
 func (h *SftpHandler) hasPermission(perm Permission) bool {
-	hasPerm := h.user.Perms&perm != 0
-	h.logger.Debugf("Checking permission [%s] for user %s: %v", perm, h.user.Username, hasPerm)
-	return hasPerm
+	has := h.user.Perms&perm != 0
+	h.logger.Debugf("SFTP permission check [%s]: %t", perm, has)
+	return has
 }
+
 func (p Permission) String() string {
 	switch p {
-	case PermRead:
-		return "read"
-	case PermWrite:
-		return "write"
-	case PermDelete:
-		return "delete"
-	case PermList:
-		return "list"
-	default:
-		return "unknown"
+	case PermRead: return "read"
+	case PermWrite: return "write"
+	case PermDelete: return "delete"
+	case PermList: return "list"
+	default: return "unknown"
 	}
 }
 
-// Fileread reads a file from the user's root directory.
-// Handles download/open-for-read requests
+func (h *SftpHandler) permissionMask() os.FileMode {
+	if h.umaskSet {
+		return h.umask.Perm()
+	}
+	return defaultSFTPUmask
+}
+
+func (h *SftpHandler) filesystem() (storage.Filesystem, error) {
+	if h.fs == nil { return nil, errors.New("storage filesystem is not initialised") }
+	return h.fs, nil
+}
+
 func (h *SftpHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
-	h.logger.Debugf("[FileRead] User: %s, Path: %s", h.user.Username, r.Filepath)
-	if !h.hasPermission(PermRead) {
-		h.logger.Warnf("Read permission denied for user: %s", h.user.Username)
-		return nil, os.ErrPermission
-	}
-
-	if h.storageBackend == "database" { return h.dbFS.read(r.Filepath) }
-	path, err := virtualPath(r.Filepath)
-	if err != nil { return nil, err }
-	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
-	file, err := h.root.Open(path)
-	if err != nil {
-		h.logger.Errorf("Error opening file: %v", err)
-		return nil, err
-	}
-	return file, nil
+	if !h.hasPermission(PermRead) { return nil, os.ErrPermission }
+	fs, err := h.filesystem(); if err != nil { return nil, err }
+	reader, err := fs.Read(context.Background(), r.Filepath)
+	if err != nil { if h.metrics != nil { h.metrics.storageErrors.Add(1) }; return nil, err }
+	return &sessionReader{Reader: reader, metrics: h.metrics}, nil
 }
 
-// Filewrite writes a file to the user's root directory.
-// Handles upload/open-for-write requests
-type dbAppendWriterAt struct { *dbWriter }
-
-func (w *dbAppendWriterAt) WriteAt(p []byte, _ int64) (int, error) { return w.Append(p) }
-
-func (h *SftpHandler) openDatabaseWriter(r *sftp.Request, flags sftp.FileOpenFlags) (*dbWriter, error) {
-	name, err := h.dbFS.clean(r.Filepath)
-	if err != nil { return nil, err }
-	if name == "" { return nil, os.ErrInvalid }
-
-	// Read target metadata exactly once. The former flow statted the target,
-	// then write()/writeExistingMode() queried it again before creating the
-	// writer. That duplicate round trip was particularly expensive for the
-	// small-file SFTP workload.
-	var fileID, size, mode, revision int64
-	var isDirectory bool
-	err = h.dbFS.db.QueryRow(h.dbFS.q(`SELECT id,is_directory,size,mode,revision
-		FROM sftp_files WHERE user_id=? AND path=?`), h.dbFS.userID, name).
-		Scan(&fileID, &isDirectory, &size, &mode, &revision)
-	exists := err == nil
-	if err != nil && !errors.Is(err, sql.ErrNoRows) { return nil, err }
-	if exists && isDirectory { return nil, errors.New("is a directory") }
-	if flags.Creat && flags.Excl && exists { return nil, os.ErrExist }
-
-	var writer *dbWriter
-	if flags.Trunc {
-		if !exists && !flags.Creat { return nil, os.ErrNotExist }
-		parentInfo, parentErr := h.dbFS.stat(h.dbFS.parent(name))
-		if parentErr != nil || !parentInfo.IsDir() { return nil, os.ErrNotExist }
-		writer, err = h.dbFS.newWriter(name, 0644, 0, 0, 0, false)
-	} else if exists {
-		writer, err = h.dbFS.newWriter(name, os.FileMode(mode), fileID, revision, size, true)
-	} else {
-		if !flags.Creat { return nil, os.ErrNotExist }
-		parentInfo, parentErr := h.dbFS.stat(h.dbFS.parent(name))
-		if parentErr != nil || !parentInfo.IsDir() { return nil, os.ErrNotExist }
-		writer, err = h.dbFS.newWriter(name, 0644, 0, 0, 0, false)
+func (h *SftpHandler) openWriter(r *sftp.Request, flags sftp.FileOpenFlags) (storage.Writer, error) {
+	fs, err := h.filesystem(); if err != nil { return nil, err }
+	name, err := virtualPath(r.Filepath); if err != nil { return nil, err }
+	if name == "." { return nil, os.ErrInvalid }
+	requestedMode := os.FileMode(0666)
+	if attrs := r.Attributes(); attrs != nil && r.AttrFlags().Permissions {
+		requestedMode = os.FileMode(attrs.Mode)
 	}
-	if err != nil { return nil, err }
-	if flags.Excl {
-		if err := writer.reserveExclusive(); err != nil { _ = writer.abort(); return nil, err }
-	}
-	return writer, nil
+	mode := requestedMode.Perm() &^ h.permissionMask()
+	writer, err := fs.BeginWrite(context.Background(), name, storage.WriteOptions{
+		Mode: mode,
+		PreserveExisting: !flags.Trunc,
+		Exclusive: flags.Creat && flags.Excl,
+		RequireExisting: !flags.Creat,
+		Append: flags.Append,
+	})
+	if err != nil { if h.metrics != nil { h.metrics.storageErrors.Add(1) }; return nil, err }
+	return h.trackWriter(writer, name), nil
 }
 
 func (h *SftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
-	h.logger.Debugf("[Filewrite] User: %s, Path: %s", h.user.Username, r.Filepath)
 	if !h.hasPermission(PermWrite) { return nil, os.ErrPermission }
 	flags := r.Pflags()
 	if !flags.Write && !flags.Append { return nil, os.ErrPermission }
-	if h.storageBackend == "database" {
-		writer, err := h.openDatabaseWriter(r, flags)
-		if err != nil { return nil, err }
-		if flags.Append { return &dbAppendWriterAt{dbWriter: writer}, nil }
-		return writer, nil
-	}
-	path, err := virtualPath(r.Filepath)
-	if err != nil { return nil, err }
-	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
-	if path == "." { return nil, os.ErrInvalid }
-	return h.newFilesystemWriter(path, flags)
+	return h.openWriter(r, flags)
 }
 
-// OpenFile provides read/write handles for SFTP clients that open a file with
-// both read and write permissions. The pkg/sftp server otherwise exposes only
-// one direction per handle.
 func (h *SftpHandler) OpenFile(r *sftp.Request) (sftp.WriterAtReaderAt, error) {
 	if !h.hasPermission(PermWrite) || !h.hasPermission(PermRead) { return nil, os.ErrPermission }
 	flags := r.Pflags()
 	if !flags.Read || (!flags.Write && !flags.Append) { return nil, os.ErrInvalid }
-	if h.storageBackend == "database" {
-		writer, err := h.openDatabaseWriter(r, flags)
-		if err != nil { return nil, err }
-		if flags.Append { return &dbAppendWriterAt{dbWriter: writer}, nil }
-		return writer, nil
-	}
-	path, err := virtualPath(r.Filepath)
-	if err != nil { return nil, err }
-	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
-	if path == "." { return nil, os.ErrInvalid }
-	return h.newFilesystemWriter(path, flags)
+	return h.openWriter(r, flags)
 }
 
-// Filecmd handles other file commands like Delete, Rename, Mkdir, Rmdir
-func (h *SftpHandler) Filecmd(r *sftp.Request) error {
-	h.logger.Debugf("[Filecmd] User: %s, Method: %s, Path: %s", h.user.Username, r.Method, r.Filepath)
-	if h.storageBackend == "database" {		if _, err := h.dbFS.clean(r.Filepath); err != nil { return err }
-		switch r.Method {
-		case SSH_FXP_REMOVE:
-			if !h.hasPermission(PermDelete) { return os.ErrPermission }
-			return h.dbFS.remove(r.Filepath, false)
-		case SSH_FXP_RENAME:
-			if !h.hasPermission(PermWrite) { return os.ErrPermission }
-			return h.dbFS.rename(r.Filepath, r.Target)
-		case SSH_FXP_MKDIR:
-			if !h.hasPermission(PermWrite) { return os.ErrPermission }
-			return h.dbFS.mkdir(r.Filepath, 0755)
-		case SSH_FXP_RMDIR:
-			if !h.hasPermission(PermDelete) { return os.ErrPermission }
-			return h.dbFS.remove(r.Filepath, true)
-		case SSH_FXP_SET_STAT:
-			if !h.hasPermission(PermWrite) { return os.ErrPermission }
-			return h.dbFS.setstat(r.Filepath, r.Attributes(), r.AttrFlags())
-		default:
-			return os.ErrInvalid
+func (h *SftpHandler) setMetadata(r *sftp.Request) error {
+	fs, err := h.filesystem(); if err != nil { return err }
+	attrs, flags := r.Attributes(), r.AttrFlags()
+	if attrs == nil { return nil }
+	var update storage.MetadataUpdate
+	if flags.Permissions { mode := os.FileMode(attrs.Mode); update.Mode = &mode }
+	if flags.UidGid { uid, gid := attrs.UID, attrs.GID; update.UID, update.GID = &uid, &gid }
+	if flags.Size {
+		if attrs.Size > uint64(1<<63-1) { return os.ErrInvalid }
+		size := int64(attrs.Size); update.Size = &size
+	}
+	if flags.Acmodtime {
+		atime, mtime := time.Unix(int64(attrs.Atime), 0), time.Unix(int64(attrs.Mtime), 0)
+		update.AccessTime, update.ModTime = &atime, &mtime
+	}
+	name, err := virtualPath(r.Filepath)
+	if err != nil { return err }
+	if name == "." { return os.ErrInvalid }
+
+	// FSETSTAT addresses an open handle. During an upload the new file is
+	// deliberately absent from the public namespace until CLOSE publishes it.
+	// Apply attributes to the matching staged writer first; ordinary SETSTAT
+	// and metadata changes after publication fall through to the filesystem.
+	h.writerMu.Lock()
+	var pending *sessionWriter
+	for writer := range h.writers {
+		if writer.path == name {
+			pending = writer
+			break
 		}
 	}
-	if h.root == nil { return errors.New("filesystem root is not initialised") }
-	path, err := virtualPath(r.Filepath)
-	if err != nil { return err }
+	h.writerMu.Unlock()
+	if pending != nil {
+		err = pending.SetMetadata(update)
+		if err == nil { return nil }
+		if !errors.Is(err, errSessionWriterClosed) { return err }
+	}
+
+	err = fs.SetMetadata(context.Background(), name, update)
+	if err != nil && h.metrics != nil { h.metrics.storageErrors.Add(1) }
+	return err
+}
+
+func (h *SftpHandler) Filecmd(r *sftp.Request) error {
+	fs, err := h.filesystem(); if err != nil { return err }
 	switch r.Method {
 	case SSH_FXP_REMOVE:
-		if !h.hasPermission(PermDelete) {
-			h.logger.Warnf("Delete permission denied for user: %s", h.user.Username)
-			return os.ErrPermission
-		}
-		// Handle file deletion
-		if path == "." { return os.ErrPermission }
-		if err := h.root.Remove(path); err != nil {
-			h.logger.Errorf("Error deleting file: %v", err)
-			return err
-		}
+		if !h.hasPermission(PermDelete) { return os.ErrPermission }
+		name, err := virtualPath(r.Filepath); if err != nil { return err }; if name == "." { return os.ErrPermission }
+		return fs.Remove(context.Background(), name, false)
 	case SSH_FXP_RENAME:
-		if !h.hasPermission(PermWrite) {
-			h.logger.Warnf("Write permission denied for user: %s", h.user.Username)
-			return os.ErrPermission
-		}
-		newPath, err := virtualPath(r.Target)
-		if err != nil { return err }
-		if path == "." || newPath == "." { return os.ErrPermission }
-		if err := h.root.Rename(path, newPath); err != nil {
-			h.logger.Errorf("Error renaming file: %v", err)
-			return err
-		}
+		// Rename removes the source name and creates/replaces the destination;
+		// require both capabilities, matching the FUSE adapter's policy.
+		if !h.hasPermission(PermDelete) || !h.hasPermission(PermWrite) { return os.ErrPermission }
+		oldName, err := virtualPath(r.Filepath); if err != nil { return err }
+		newName, err := virtualPath(r.Target); if err != nil { return err }
+		if oldName == "." || newName == "." { return os.ErrPermission }
+		return fs.Rename(context.Background(), oldName, newName)
 	case SSH_FXP_MKDIR:
-		if !h.hasPermission(PermWrite) {
-			h.logger.Warnf("Write permission denied for user: %s", h.user.Username)
-			return os.ErrPermission
+		if !h.hasPermission(PermWrite) { return os.ErrPermission }
+		name, err := virtualPath(r.Filepath); if err != nil { return err }; if name == "." { return os.ErrExist }
+		mode := os.FileMode(0777)
+		if attrs := r.Attributes(); attrs != nil && r.AttrFlags().Permissions {
+			mode = os.FileMode(attrs.Mode)
 		}
-		// Handle directory creation
-		if err := h.root.MkdirAll(path, 0755); err != nil {
-			h.logger.Errorf("Error creating directory: %v", err)
-			return err
-		}
+		mode = mode.Perm() &^ h.permissionMask()
+		return fs.Mkdir(context.Background(), name, mode)
 	case SSH_FXP_RMDIR:
-		if !h.hasPermission(PermDelete) {
-			h.logger.Warnf("Delete permission denied for user: %s", h.user.Username)
-			return os.ErrPermission
-		}
-		// Handle directory removal
-		if path == "." { return os.ErrPermission }
-		// SFTP RMDIR removes an empty directory only. Recursive deletion is
-		// never implied by this protocol operation.
-		if err := h.root.Remove(path); err != nil {
-			h.logger.Errorf("Error removing directory: %v", err)
-			return err
-		}
+		if !h.hasPermission(PermDelete) { return os.ErrPermission }
+		name, err := virtualPath(r.Filepath); if err != nil { return err }; if name == "." { return os.ErrPermission }
+		return fs.Remove(context.Background(), name, true)
 	case SSH_FXP_SET_STAT:
-		if !h.hasPermission(PermWrite) {
-			h.logger.Warnf("Setstat denied (write permission required) for user: %s", h.user.Username)
-			return os.ErrPermission
-		}
-		// pkg/sftp routes handle-based FSETSTAT through Filecmd by pathname.
-		// Apply attributes to the staged writer while the upload is in flight.
-		if applied, setstatErr := h.applyActiveSetstat(path, r); applied { return setstatErr }
-		// Apply path-based Setstat attributes after a file has been published.
-		attrs := r.Attributes()
-		attrFlags := r.AttrFlags()
-		if attrs == nil {
-			h.logger.Debugf("[Setstat] No attributes provided for %s", r.Filepath)
-			return nil
-		}
-		// 1) Permissions (Mode)
-		if attrFlags.Permissions {
-			perm := os.FileMode(attrs.Mode & 0o777)
-			if err := h.root.Chmod(path, perm); err != nil {
-				h.logger.Errorf("[Setstat] Chmod failed on %s: %v", r.Filepath, err)
-				return err
-			}
-			h.logger.Debugf("[Setstat] Applied chmod %04o to %s", uint32(perm), r.Filepath)
-		}
-		// 2) Times (Atime/Mtime)
-		if attrFlags.Acmodtime {
-			atime := time.Unix(int64(attrs.Atime), 0)
-			mtime := time.Unix(int64(attrs.Mtime), 0)
-			if err := h.root.Chtimes(path, atime, mtime); err != nil {
-				h.logger.Errorf("[Setstat] Chtimes failed on %s: %v", r.Filepath, err)
-				return err
-			}
-			h.logger.Debugf("[Setstat] Applied chtimes atime=%v mtime=%v to %s", atime, mtime, r.Filepath)
-		}
-		// 3) Ownership (UID/GID) — unsupported on Windows.
-		if runtime.GOOS != "windows" && (attrs.UID != 0 || attrs.GID != 0) {
-			if err := h.root.Chown(path, int(attrs.UID), int(attrs.GID)); err != nil {
-				h.logger.Errorf("[Setstat] Chown failed on %s: %v", r.Filepath, err)
-				return err
-			}
-			h.logger.Debugf("[Setstat] Applied chown uid=%d gid=%d to %s", attrs.UID, attrs.GID, r.Filepath)
-		} else if runtime.GOOS == "windows" && (attrs.UID != 0 || attrs.GID != 0) {
-			h.logger.Debugf("[Setstat] Skipping chown on Windows for %s (uid=%d gid=%d)", r.Filepath, attrs.UID, attrs.GID)
-		}
-		// 4) Size (truncate). Ambiguity: FileStat lacks flags; to avoid destructive truncation to 0
-		// when size is not explicitly set, we only act when Size > 0.
-		if attrFlags.Size {
-			if attrs.Size > uint64(1<<63-1) { return os.ErrInvalid }
-			// Ensure it is a regular file before truncating
-			fi, statErr := h.root.Stat(path)
-			if statErr != nil {
-				h.logger.Errorf("[Setstat] Stat before truncate failed on %s: %v", r.Filepath, statErr)
-				return statErr
-			}
-			if fi.Mode().IsRegular() {
-				file, openErr := h.root.OpenFile(path, os.O_WRONLY, 0)
-				if openErr != nil { return openErr }
-				defer file.Close()
-				if err := file.Truncate(int64(attrs.Size)); err != nil {
-					h.logger.Errorf("[Setstat] Truncate failed on %s: %v", r.Filepath, err)
-					return err
-				}
-				h.logger.Debugf("[Setstat] Applied truncate size=%d to %s", attrs.Size, r.Filepath)
-			} else {
-				h.logger.Warnf("[Setstat] Skip truncate: %s is not a regular file", r.Filepath)
-			}
-}
-		return nil
+		if !h.hasPermission(PermWrite) { return os.ErrPermission }
+		return h.setMetadata(r)
+	case "Symlink", "Readlink", "Link", "Hardlink@openssh.com":
+		return syscall.EOPNOTSUPP
 	default:
-		h.logger.Warnf("Unsupported file command: %s", r.Method)
 		return os.ErrInvalid
 	}
-	return nil
 }
 
-// Filelist lists files in a directory within the user's root directory.
-// Handles directory listing requests
 func (h *SftpHandler) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
-	h.logger.Debugf("[Filelist] User: %s, Method: %s, Path: %s", h.user.Username, r.Method, r.Filepath)
+	fs, err := h.filesystem(); if err != nil { return nil, err }
 	if r.Method == "Stat" {
 		if !h.hasPermission(PermList) && !h.hasPermission(PermRead) { return nil, os.ErrPermission }
-		if h.storageBackend == "database" {
-			info, err := h.dbFS.stat(r.Filepath)
-			if err != nil { return nil, err }
-			return listerFromFileInfo([]os.FileInfo{info}), nil
-		}
-		path, err := virtualPath(r.Filepath)
-		if err != nil { return nil, err }
-		if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
-		info, err := h.root.Stat(path)
-		if err != nil { return nil, err }
-		return listerFromFileInfo([]os.FileInfo{info}), nil
+		meta, err := fs.Stat(context.Background(), r.Filepath); if err != nil { return nil, err }
+		return listerFromFileInfo([]os.FileInfo{storageInfo{meta}}), nil
 	}
-	if !h.hasPermission(PermList) {
-		h.logger.Warnf("List permission denied for user: %s", h.user.Username)
-		return nil, os.ErrPermission
-	}
-	if h.storageBackend == "database" {
-		fis, err := h.dbFS.list(r.Filepath)
-		if err != nil { return nil, err }
-		return listerFromFileInfo(fis), nil
-	}
-	path, err := virtualPath(r.Filepath)
-	if err != nil { return nil, err }
-	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
-	fis, err := h.root.Open(path)
-	if err != nil {
-		h.logger.Errorf("Error reading directory: %v", err)
-		return nil, err
-	}
-	defer fis.Close()
-	fisList, err := fis.Readdir(-1)
-	if err != nil {
-		h.logger.Errorf("Error listing directory contents: %v", err)
-		return nil, err
-	}
-	visible := fisList[:0]
-	for _, info := range fisList { if !strings.HasPrefix(info.Name(), atomicUploadTempPrefix) { visible = append(visible, info) } }
-	return listerFromFileInfo(visible), nil
+	if !h.hasPermission(PermList) { return nil, os.ErrPermission }
+	entries, err := fs.List(context.Background(), r.Filepath); if err != nil { return nil, err }
+	infos := make([]os.FileInfo, 0, len(entries))
+	for _, entry := range entries { infos = append(infos, storageInfo{entry.Metadata}) }
+	return listerFromFileInfo(infos), nil
 }
 
-// helper: convert []os.FileInfo to sftp.ListerAt
-type fileInfoLister struct{ fis []os.FileInfo }
+type storageInfo struct { meta storage.Metadata }
+func (i storageInfo) Name() string { return i.meta.Name }
+func (i storageInfo) Size() int64 { return i.meta.Size }
+func (i storageInfo) Mode() os.FileMode { mode := i.meta.Mode; if i.meta.Directory { mode |= os.ModeDir }; return mode }
+func (i storageInfo) ModTime() time.Time { return i.meta.ModTime }
+func (i storageInfo) IsDir() bool { return i.meta.Directory }
+func (i storageInfo) Sys() any { return i.meta }
 
-func (l *fileInfoLister) ListAt(ls []os.FileInfo, offset int64) (int, error) {
-	// For empty directories, return (0, nil) on the first call so some clients
-	// (e.g., WinSCP) don't interpret immediate EOF as an error.
-	if len(l.fis) == 0 && offset == 0 {
-		return 0, nil
-	}
-	if offset >= int64(len(l.fis)) {
-		return 0, io.EOF
-	}
-	n := copy(ls, l.fis[offset:])
-	if n < len(ls) {
-		return n, io.EOF
-	}
+type fileInfoLister struct { fis []os.FileInfo }
+func (l *fileInfoLister) ListAt(dst []os.FileInfo, offset int64) (int, error) {
+	if len(l.fis) == 0 && offset == 0 { return 0, nil }
+	if offset >= int64(len(l.fis)) { return 0, io.EOF }
+	n := copy(dst, l.fis[offset:])
+	if n < len(dst) { return n, io.EOF }
 	return n, nil
 }
 func listerFromFileInfo(fis []os.FileInfo) sftp.ListerAt { return &fileInfoLister{fis: fis} }
 
-// Lstat implements sftp.LstatFileLister to handle SSH_FXP_LSTAT using our
-// virtual root resolution. It returns a ListerAt that yields exactly one
-// os.FileInfo corresponding to the requested path.
 func (h *SftpHandler) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
-	// WinSCP issues LSTAT when entering directories; ensure we resolve the
-	// virtual path and do not leak the raw request path.
-	h.logger.Debugf("[Lstat] User: %s, Path: %s", h.user.Username, r.Filepath)
-	if !h.hasPermission(PermList) && !h.hasPermission(PermRead) {
-		h.logger.Warnf("Lstat permission denied for user: %s", h.user.Username)
-		return nil, os.ErrPermission
-	}
-	if h.storageBackend == "database" { fi, err := h.dbFS.stat(r.Filepath); if err != nil { return nil, err }; return listerFromFileInfo([]os.FileInfo{fi}), nil }
-	path, err := virtualPath(r.Filepath)
-	if err != nil { return nil, err }
-	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
-	fi, err := h.root.Lstat(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			h.logger.Warnf("Path does not exist for lstat: %s", r.Filepath)
-			return nil, os.ErrNotExist
-		}
-		h.logger.Errorf("Error lstat path: %v", err)
-		return nil, err
-	}
-	return listerFromFileInfo([]os.FileInfo{fi}), nil
+	if !h.hasPermission(PermList) && !h.hasPermission(PermRead) { return nil, os.ErrPermission }
+	fs, err := h.filesystem(); if err != nil { return nil, err }
+	meta, err := fs.Stat(context.Background(), r.Filepath); if err != nil { return nil, err }
+	return listerFromFileInfo([]os.FileInfo{storageInfo{meta}}), nil
 }
 
-// Stat implements sftp.StatFileLister to handle SSH_FXP_STAT using our
-// virtual root resolution. It returns a ListerAt that yields exactly one
-// os.FileInfo corresponding to the requested path.
 func (h *SftpHandler) Stat(r *sftp.Request) (sftp.ListerAt, error) {
-	// Ensure we resolve the virtual path and do not leak the raw request path.
-	h.logger.Debugf("[Stat] User: %s, Path: %s", h.user.Username, r.Filepath)
-	if !h.hasPermission(PermList) && !h.hasPermission(PermRead) {
-		h.logger.Warnf("Stat permission denied for user: %s", h.user.Username)
-		return nil, os.ErrPermission
-	}
-	if h.storageBackend == "database" { fi, err := h.dbFS.stat(r.Filepath); if err != nil { return nil, err }; return listerFromFileInfo([]os.FileInfo{fi}), nil }
-	path, err := virtualPath(r.Filepath)
-	if err != nil { return nil, err }
-	if h.root == nil { return nil, errors.New("filesystem root is not initialised") }
-	fi, err := h.root.Stat(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			h.logger.Warnf("Path does not exist for stat: %s", r.Filepath)
-			return nil, os.ErrNotExist
-		}
-		h.logger.Errorf("Error stat path: %v", err)
-		return nil, err
-	}
-	return listerFromFileInfo([]os.FileInfo{fi}), nil
+	if !h.hasPermission(PermList) && !h.hasPermission(PermRead) { return nil, os.ErrPermission }
+	fs, err := h.filesystem(); if err != nil { return nil, err }
+	meta, err := fs.Stat(context.Background(), r.Filepath); if err != nil { return nil, err }
+	return listerFromFileInfo([]os.FileInfo{storageInfo{meta}}), nil
 }

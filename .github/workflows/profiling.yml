@@ -1,0 +1,81 @@
+name: SFTP profiling diagnostics
+
+on:
+  push:
+    branches: [workstream/storage-adapter]
+    paths: ["benchmarks/trigger-profiling.txt"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sftp-profiling-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  profiles:
+    name: Isolated CPU and allocation profiles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
+      - name: Build benchmark binary
+        run: go test -tags=sftpbench -run '^$' -c -o sftp-bench.test .
+      - name: Profile isolated V-SFTP hot paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          profile_case() {
+            local label="$1"
+            local benchmark="$2"
+            local iterations="$3"
+            V_SFTP_BENCH_SERVER_USAGE="${label}-server-resource-usage.txt" \
+            V_SFTP_BENCH_SERVER_STATS="${label}-server-commit-stats.txt" \
+            V_SFTP_BENCH_SERVER_MEMPROFILE="${label}-server-allocs.pprof" \
+            V_SFTP_BENCH_SERVER_CPUPROFILE="${label}-server-cpu.pprof" \
+              ./sftp-bench.test -test.run '^$' -test.bench "$benchmark" -test.benchtime="${iterations}x" -test.count=1 -test.memprofile="${label}-client-allocs.pprof" -test.memprofilerate=1 -test.cpuprofile="${label}-client-cpu.pprof" | tee "${label}-profile-benchmark.txt"
+            go tool pprof -top -alloc_space -nodecount=30 ./sftp-bench.test "${label}-client-allocs.pprof" > "${label}-client-allocations.txt"
+            go tool pprof -top -alloc_space -nodecount=30 ./sftp-bench.test "${label}-server-allocs.pprof" > "${label}-server-allocations.txt"
+            go tool pprof -top -nodecount=30 ./sftp-bench.test "${label}-client-cpu.pprof" > "${label}-client-cpu.txt"
+            go tool pprof -top -nodecount=30 ./sftp-bench.test "${label}-server-cpu.pprof" > "${label}-server-cpu.txt"
+          }
+          profile_case upload 'BenchmarkSFTPTransfer/upload/16MiB' 3
+          profile_case download 'BenchmarkSFTPTransfer/download/16MiB' 3
+          profile_case metadata 'BenchmarkSFTPMetadata' 10
+          V_SFTP_BENCH_FULL_SYNC=false profile_case metadata-no-fullsync 'BenchmarkSFTPMetadata' 10
+      - name: Profile concurrent SFTP contention
+        shell: bash
+        run: |
+          set -euo pipefail
+          V_SFTP_BENCH_SERVER_USAGE=concurrent-cpu-server-resource-usage.txt \
+          V_SFTP_BENCH_SERVER_STATS=concurrent-cpu-server-commit-stats.txt \
+          V_SFTP_BENCH_SERVER_CPUPROFILE=concurrent-server-cpu.pprof \
+            ./sftp-bench.test -test.cpu=2 -test.run '^$' -test.bench '^BenchmarkSFTPConcurrentUpload$' -test.benchtime=1000x -test.count=1 -test.cpuprofile=concurrent-client-cpu.pprof | tee concurrent-cpu-profile-benchmark.txt
+          V_SFTP_BENCH_SERVER_USAGE=concurrent-alloc-server-resource-usage.txt \
+          V_SFTP_BENCH_SERVER_STATS=concurrent-alloc-server-commit-stats.txt \
+          V_SFTP_BENCH_SERVER_MEMPROFILE=concurrent-server-allocs.pprof \
+            ./sftp-bench.test -test.cpu=2 -test.run '^$' -test.bench '^BenchmarkSFTPConcurrentUpload$' -test.benchtime=1000x -test.count=1 -test.memprofile=concurrent-client-allocs.pprof -test.memprofilerate=65536 | tee concurrent-allocation-profile-benchmark.txt
+          go tool pprof -top -alloc_space -nodecount=30 ./sftp-bench.test concurrent-client-allocs.pprof > concurrent-client-allocations.txt
+          go tool pprof -top -alloc_space -nodecount=30 ./sftp-bench.test concurrent-server-allocs.pprof > concurrent-server-allocations.txt
+          go tool pprof -top -nodecount=30 ./sftp-bench.test concurrent-client-cpu.pprof > concurrent-client-cpu.txt
+          go tool pprof -top -nodecount=30 ./sftp-bench.test concurrent-server-cpu.pprof > concurrent-server-cpu.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sftp-profiles-${{ github.sha }}
+          path: |
+            *.pprof
+            *-allocations.txt
+            *-cpu.txt
+            *-profile-benchmark.txt
+            *-server-resource-usage.txt
+            *-server-commit-stats.txt
+          if-no-files-found: warn
+          retention-days: 90

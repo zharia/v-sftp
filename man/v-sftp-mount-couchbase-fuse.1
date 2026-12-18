@@ -1,0 +1,35 @@
+.TH V-SFTP-MOUNT-FUSE 1 "December 2026" "v-sftp" "User Commands"
+.SH NAME
+v-sftp-mount-fuse \- mount a v-sftp CompactFS-backed user filesystem
+.SH SYNOPSIS
+.B v-sftp mount-fuse
+.I USERNAME MOUNTPOINT
+.SH DESCRIPTION
+Mounts the selected account's CompactFS virtual root at
+.I MOUNTPOINT
+using Linux FUSE. The command runs in the foreground until unmounted or terminated by SIGINT, SIGTERM, or SIGHUP. The mountpoint must be an empty directory. The mount uses kernel default permission checking and does not enable allow_other. Couchbase Lite is used only for account lookup; file data and filesystem metadata are stored in the same CompactFS account volume used by SFTP.
+.PP
+The historical
+.B mount-couchbase-fuse
+command remains as a compatibility alias and now mounts CompactFS.
+A .env file is loaded when present; process environment variables take precedence.
+.SH ARGUMENTS
+.TP
+.I USERNAME
+Existing enabled v-sftp account to mount.
+.TP
+.I MOUNTPOINT
+Directory at which to mount the virtual filesystem; it is created if absent and must be empty.
+.SH REQUIREMENTS
+Linux kernel FUSE support, accessible /dev/fuse, and access to the configured Couchbase Lite account store and CompactFS volume directory. The account must have read/list permissions; mutation additionally requires corresponding write/delete permissions.
+.SH EXAMPLES
+.nf
+mkdir -p /mnt/v-sftp/alice
+v-sftp mount-fuse alice /mnt/v-sftp/alice
+fusermount3 -u /mnt/v-sftp/alice
+.fi
+.SH NOTES
+Writes are staged and completed files are published on successful handle release. Fsync and flush persist staging; release performs publication. Failed or stale concurrent updates return an I/O or retryable conflict error rather than silently merging data. File ownership is presented as the mounting daemon UID/GID; chown is unsupported. Rename replacement is atomic for files and empty directories; non-empty directory replacement and rename-exchange are unsupported. FUSE and SFTP share the same CompactFS account volumes and conflict rules. Unmount the filesystem before stopping the service.
+.SH SEE ALSO
+.BR v-sftp (1),
+.BR fusermount3 (1)

@@ -1,60 +1,52 @@
 # Test strategy
 
-The repository uses deliberately separate verification tiers. The default developer loop is the fast unit gate; service-backed integration, real client interoperability, kernel mounts, packaging and benchmarks are independent jobs.
+Verification is split into fast code-quality checks and dedicated acceptance layers. The production data path uses Couchbase Lite C 4.1.3 for account/authentication records and CompactFS for per-account filesystem metadata and content.
 
 ## Test tiers
 
-| Tier | Invocation | Coverage | When it runs |
-| --- | --- | --- | --- |
-| Unit / core | `go test -short ./...`, `go vet ./...`, `go build ./...` | Isolated tests, SQLite in-memory storage contracts, authentication, host-key handling, filesystem confinement, health endpoints and compilation | Every push to `main`, `development` and the SQLite workstream |
-| Integration | `go test -tags=integration -count=1 ./...` with PostgreSQL | SFTP protocol over an in-process transport, FUSE node/operation contracts, PostgreSQL multi-connection and lease/reaper behaviour | Push to `main`, weekly schedule, manual dispatch |
-| End-to-end | OpenSSH client and an actual kernel FUSE mount | Real OpenSSH SFTP command-line interoperability and mounted filesystem behaviour through Linux VFS | Release tags, weekly schedule, manual dispatch |
-| Race / concurrency | Go race detector across unit, SFTP, FUSE and PostgreSQL groups | Data races and concurrent access defects | Weekly schedule or manual dispatch |
-| Benchmarks | Dedicated Go storage and RAM-backed ext4 jobs | Performance measurements; never a correctness gate for ordinary changes | Weekly schedule or manual dispatch |
-| Packaging / Nix | Existing package and Nix workflows | Distribution artifacts, manual pages, flake evaluation and package builds | Mainline packaging changes or manual dispatch |
+| Tier | Invocation / workflow | Coverage |
+|---|---|---|
+| Core | `go test -short ./...`, `go vet ./...`, `go build ./...` | Unit tests, account/authentication, adapters, CLI and compilation |
+| CompactFS contract | `go test -count=1 ./internal/storage/compactfs` | Namespace, staged writes, immutable publication, sparse files, reader snapshots, directory metadata, manager lifecycle and recovery |
+| SFTP integration | Integration workflow | Protocol operations, concurrent sessions, reconnect, disconnect, daemon shutdown and backup/restore |
+| OpenSSH E2E | OpenSSH workflow | Real-client interoperability against CompactFS-backed SFTP |
+| Kernel FUSE | Dedicated `fuseacceptance` workflow | Actual Linux VFS create/write, fsync-before-release visibility, release publication, random writes, inode lifetime, rename/unlink and remount persistence |
+| Security/dependencies | Security workflow | Reachable Go vulnerability scan and Go dependency licence inventory |
+| Container | Container acceptance | Non-root runtime, persistent restart, SBOM, provenance, deterministic application payload and image scan |
+| Kubernetes | Schema and live-acceptance workflows | Manifest validation, disposable-kind deployment, persistent PVC cold backup/restore |
+| Packaging | Package workflow | Debian lifecycle, native linking, manual pages, systemd configuration and persistence |
+| Benchmarks | Storage and SFTP throughput workflows | Storage microbenchmarks, resource envelope and paired SFTP/OpenSSH workloads |
 
-## Build tags
+The canonical final-batch run IDs and outcomes are maintained in [the current status register](workstreams/storage-adapter-status.md). A passing benchmark workflow means the harness completed; it does not establish a performance win.
 
-- Tests in `sftp_integration_test.go` and `fuse_linux_test.go` carry the `integration` build tag.
-- `openssh_interop_test.go` carries the `e2e` build tag.
-- The integration workflow splits work into independent PostgreSQL storage/lease, SFTP protocol/disconnect, and FUSE operation jobs. PostgreSQL tests are enabled through `POSTGRES_TEST_DSN`; the protocol and FUSE tests use the `integration` tag.
-- The mounted FUSE test may skip when the kernel device is unavailable in a general integration environment. The dedicated E2E job sets `REQUIRE_FUSE_MOUNT=1`; missing `/dev/fuse` or a failed mount is therefore a hard failure, never a green skip.
+## Native dependency
+
+Couchbase Lite C 4.1.3 is installed by `.github/actions/setup-couchbase-lite`. Source builds require Linux CGo, a C compiler, headers and the native runtime. The native Community binary is outside the Go vulnerability/licence scan; its distribution restrictions are a separate legal gate documented in [DEPENDENCY_SECURITY_REVIEW.md](DEPENDENCY_SECURITY_REVIEW.md).
+
+## Storage and ownership boundaries
+
+- Couchbase Lite stores account/authentication records only.
+- CompactFS is the filesystem engine for SFTP and Linux FUSE.
+- Each account has an isolated volume under `FILESYSTEM_STORAGE_DIR`.
+- One process owns the account database and CompactFS volumes at a time. SFTP daemon, standalone FUSE, backup and restore must hand off ownership.
+- Fresh production provisioning uses empty account and filesystem stores. Optional legacy import utilities are not a production prerequisite.
+- SQLite and PostgreSQL are not runtime backends.
+- The general integration runner may not have `/dev/fuse`; the dedicated kernel-mounted workflow provisions it and treats a missing device or failed mount as a hard failure.
 
 ## Developer commands
-
-Fast local feedback:
 
 ```sh
 go test -short ./...
 go vet ./...
 go build ./...
+go test -count=1 ./internal/storage/compactfs
+go test -tags=integration -count=1 ./...
 ```
 
-Extended database and protocol verification:
-
-```sh
-POSTGRES_TEST_DSN='postgres://postgres:postgres@localhost:5432/v_sftp_test?sslmode=disable' \
-  go test -tags=integration -count=1 ./...
-```
-
-OpenSSH acceptance:
-
-```sh
-go test -tags=e2e -run '^TestOpenSSHClientSFTPInterop$' -count=1 -v .
-```
-
-Mounted FUSE acceptance (Linux with a usable `/dev/fuse`):
-
-```sh
-REQUIRE_FUSE_MOUNT=1 go test -tags=integration -run '^TestDatabaseFuseMountEndToEnd$' -count=1 -v .
-```
-
-Race detection is deliberately separate from the fast gate. It has independent unit, protocol, FUSE and PostgreSQL jobs so a concurrency regression is attributed to the relevant subsystem.
+The mounted FUSE workflow requires Linux, `/dev/fuse`, `fusermount3` and the dedicated `fuseacceptance` build tag.
 
 ## Gate interpretation
 
-A green core workflow means the code is quick-testable, statically checked and buildable. It does not imply PostgreSQL, OpenSSH, mounted FUSE, package or performance acceptance.
+A green core workflow means code is unit-testable, statically checked and buildable. It does not imply OpenSSH, mounted FUSE, package, backup/restore, Kubernetes or performance acceptance. Each dedicated workflow proves only its stated scope.
 
-A green integration workflow provides service-backed database and in-process protocol/adapter evidence. A green E2E workflow provides real-client and kernel-mount evidence. The database FUSE adapter is implemented; the mounted FUSE E2E tier verifies its interaction with the actual Linux kernel and host environment, rather than serving as the implementation milestone. Production approval still requires the remaining operational, recovery, backup/restore and deployment checks in [the production go-live checklist](PRODUCTION_GO_LIVE.md).
-
-Do not place benchmarks, release packaging, or host-dependent mounted FUSE tests in the default unit gate. Keep each tier independently runnable so failures identify the relevant class of defect.
+Repository-hosted acceptance does not replace target-environment approval. Production CSI, network policy, secrets, backup custody/retention/RPO/RTO, target hardware soak and independent security review remain external release gates. See [PRODUCTION_GO_LIVE.md](PRODUCTION_GO_LIVE.md).

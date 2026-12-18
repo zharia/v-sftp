@@ -2,7 +2,17 @@ name: Integration tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, workstream/storage-adapter]
+    paths:
+      - "*.go"
+      - "internal/storage/**"
+      - "internal/sftp/**"
+      - "scripts/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/integration.yml"
+      - ".github/actions/setup-couchbase-lite/**"
+
   schedule:
     - cron: "17 3 * * 2"
   workflow_dispatch: {}
@@ -10,71 +20,61 @@ on:
 permissions:
   contents: read
 
-env:
-  CGO_ENABLED: "0"
-
 concurrency:
   group: integration-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  postgres-storage:
-    name: PostgreSQL storage, leases and recovery
-    runs-on: ubuntu-latest
+  storage-contract:
+    name: Couchbase Lite storage contract and recovery
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      POSTGRES_TEST_DSN: postgres://postgres:postgres@localhost:5432/v_sftp_test?sslmode=disable
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: v_sftp_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d v_sftp_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
-      - name: Exercise PostgreSQL storage and independent-pool lease behaviour
-        run: go test -run '^TestPostgresDatabaseFilesystemChunkedPayload$' -count=1 -timeout=12m .
+      - name: Exercise document/blob storage contract
+        run: go test -count=1 -timeout=12m ./internal/storage/couchbase
 
   sftp-protocol:
     name: SFTP protocol and disconnect integration
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
-      - name: Exercise database/filesystem SFTP protocol and interrupted transfers
+      - name: Exercise SFTP protocol and interrupted transfers
         run: go test -tags=integration -run '^TestSFTP' -count=1 -timeout=10m .
 
-  fuse-contracts:
-    name: FUSE node, operations and optional mounted smoke test
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+  encrypted-backup:
+    name: Encrypted cold-backup script acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
-      - run: go mod download
-      - name: Exercise FUSE operation contracts
-        run: go test -tags=integration -run '^(TestDatabaseFuse|TestPrepareDatabaseFuse)' -count=1 -timeout=10m .
+      - uses: actions/checkout@v7
+      - name: Install age
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age
+      - name: Exercise encrypted backup and fail-closed policy
+        run: bash scripts/test-backup-encryption.sh
+
+  restore-interruption:
+    name: Interrupted restore preserves prior live data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Exercise SIGTERM in restore directory-swap window
+        run: bash scripts/test-restore-interruption.sh

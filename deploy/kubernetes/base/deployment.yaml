@@ -15,15 +15,42 @@ spec:
         app.kubernetes.io/name: v-sftp
     spec:
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 30
+      terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
-        fsGroup: 10001
-        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: prepare-storage-permissions
+          image: ghcr.io/zharia/v-sftp:latest
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              for path in /var/lib/v-sftp/logs /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems; do
+                if [ -L "$path" ]; then
+                  echo "refusing symlinked persistent data directory: $path" >&2
+                  exit 1
+                fi
+              done
+              mkdir -p /var/lib/v-sftp/logs /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems
+              chown 10001:10001 /var/lib/v-sftp /var/lib/v-sftp/logs /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems
+              chmod 0750 /var/lib/v-sftp /var/lib/v-sftp/logs
+              chmod 0700 /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "FOWNER", "DAC_OVERRIDE"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/v-sftp
       containers:
         - name: v-sftp
           image: ghcr.io/zharia/v-sftp:latest
@@ -34,9 +61,6 @@ spec:
               protocol: TCP
             - name: health
               containerPort: 8081
-              protocol: TCP
-            - name: portal
-              containerPort: 8082
               protocol: TCP
           envFrom:
             - configMapRef:

@@ -1,0 +1,46 @@
+.TH V-SFTP-MIGRATE-ACCOUNTS 1 "December 2026" "v-sftp" "User Commands"
+.SH NAME
+v-sftp-migrate-accounts \- import legacy SQL account records into Couchbase Lite
+.SH SYNOPSIS
+.B v-sftp-migrate-accounts
+.B --source-type
+.BR sqlite | postgres
+.RI [ --source-dsn DSN ]
+.RI [ options ]
+.SH DESCRIPTION
+.B v-sftp-migrate-accounts
+imports account records from a legacy SQLite or PostgreSQL v-sftp account database into the unified Couchbase Lite database. It preserves account IDs, usernames, display and group names, bcrypt password hashes, public keys, permission bits, disabled state and creation timestamps.
+.PP
+Stop the v-sftp daemon before running the importer. The Couchbase Lite database directory must not be open by another v-sftp process or FUSE mount. The importer does not modify the source SQL database. Identical repeated imports are safe; conflicting account IDs or usernames fail closed.
+.SH OPTIONS
+.TP
+.B --source-type
+Legacy SQL driver: sqlite or postgres.
+.TP
+.B --source-dsn
+Path/DSN for the legacy account database. May be supplied through LEGACY_DB_DSN to avoid exposing credentials in process arguments.
+.TP
+.B --storage-dir
+Couchbase Lite database directory. Default: ./data/storage.
+.TP
+.B --storage-name
+Couchbase Lite database name. Default: v-sftp.
+.SH EXAMPLES
+Import a legacy SQLite database:
+.PP
+.nf
+v-sftp-migrate-accounts --source-type sqlite --source-dsn ./data/sftp.db --storage-dir ./data/storage --storage-name v-sftp
+.fi
+.PP
+Import a legacy PostgreSQL database:
+.PP
+.nf
+export LEGACY_DB_DSN="$LEGACY_POSTGRES_DSN"
+v-sftp-migrate-accounts --source-type postgres --storage-dir ./data/storage --storage-name v-sftp
+.fi
+.PP
+After import, start v-sftp and verify the account inventory and authentication. Retain a cold backup of the legacy source until verification is complete.
+.SH SECURITY
+Treat the source DSN as sensitive. Do not put passwords in shell history or process listings; use a protected environment or secret manager. Protect the Couchbase Lite database directory and SSH host key.
+.SH SEE ALSO
+.BR v-sftp (1)

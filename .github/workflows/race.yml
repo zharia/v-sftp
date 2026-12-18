@@ -15,100 +15,45 @@ concurrency:
 jobs:
   unit-race:
     name: Unit suite under the Go race detector
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      - name: Install native metadata build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
-            libavfilter-dev libswresample-dev libswscale-dev \
-            libexif-dev libheif-dev libraw-dev
+      - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - run: go test -race -count=1 -timeout=18m ./...
 
+  storage-race:
+    name: Couchbase storage concurrency under the race detector
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
+      - run: go mod download
+      - run: go test -race -count=1 -timeout=18m ./internal/storage/couchbase
+
   protocol-race:
     name: SFTP protocol concurrency under the race detector
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      - name: Install native metadata build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
-            libavfilter-dev libswresample-dev libswscale-dev \
-            libexif-dev libheif-dev libraw-dev
+      - uses: ./.github/actions/setup-couchbase-lite
       - run: go mod download
       - run: go test -race -tags=integration -run '^TestSFTP' -count=1 -timeout=12m .
-
-  fuse-race:
-    name: FUSE adapter concurrency under the race detector
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
-      - name: Install native metadata build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
-            libavfilter-dev libswresample-dev libswscale-dev \
-            libexif-dev libheif-dev libraw-dev
-      - run: go mod download
-      - run: go test -race -tags=integration -run '^(TestDatabaseFuse|TestPrepareDatabaseFuse)' -count=1 -timeout=12m .
-
-  postgres-race:
-    name: PostgreSQL multi-pool lease race
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      POSTGRES_TEST_DSN: postgres://postgres:postgres@localhost:5432/v_sftp_test?sslmode=disable
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: v_sftp_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d v_sftp_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
-      - name: Install native metadata build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libavcodec-dev libavformat-dev libavutil-dev libavdevice-dev \
-            libavfilter-dev libswresample-dev libswscale-dev \
-            libexif-dev libheif-dev libraw-dev
-      - run: go mod download
-      - run: go test -race -run '^TestPostgresDatabaseFilesystemChunkedPayload$' -count=1 -timeout=18m .

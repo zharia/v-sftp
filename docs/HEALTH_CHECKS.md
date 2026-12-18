@@ -1,74 +1,46 @@
 # Health and liveness probes
 
-v-sftp exposes a small HTTP probe listener alongside the SSH/SFTP listener. It is intended for local service supervision, container health checks, and load-balancer readiness decisions; it does not expose metrics or administrative data.
+v-sftp exposes an HTTP probe listener alongside the SSH/SFTP listener. It supports local supervision, container health checks, readiness decisions and a low-cardinality Prometheus metrics endpoint. It does not expose administrative data.
 
 ## Endpoints
 
 | Endpoint | Meaning | Healthy response |
 |---|---|---|
-| `GET /livez` | Process liveness. Answers whether the probe server is responsive. | HTTP 200, `{"status":"live"}` |
-| `GET /readyz` or `GET /healthz` | Service readiness. Checks startup completion and the configured database, plus the filesystem storage root when filesystem storage is selected. | HTTP 200, `{"status":"ready"}` |
+| `GET /livez` | Process liveness; does not depend on databases | HTTP 200, `{"status":"live"}` |
+| `GET /readyz` or `GET /healthz` | Service readiness; checks startup completion, Couchbase Lite account-store connectivity and the CompactFS manager/root | HTTP 200, `{"status":"ready"}` |
+| `GET /metrics` | Aggregate Prometheus text exposition for connections, authentication outcomes, SFTP bytes, active writers, publication latency/failures, storage capacity/inodes and storage/database errors | HTTP 200, Prometheus text format |
 
-Both endpoints also accept `HEAD`. Other methods return HTTP 405. Responses are JSON and carry `Cache-Control: no-store`. Failure responses use HTTP 503 and do not disclose database errors, DSNs, paths, or credentials.
+The probe endpoints also accept `HEAD`. `/metrics` accepts `GET` and `HEAD`; other methods return HTTP 405. Probe responses are JSON; metrics use Prometheus text format. All responses carry `Cache-Control: no-store`. Probe failure responses use HTTP 503 and do not disclose database errors, DSNs, paths or credentials.
 
-**Liveness deliberately does not depend on the database.** Restarting a healthy process because its database is briefly unavailable can amplify an outage. Use readiness to remove the instance from service while its dependency is unavailable.
+**Liveness deliberately does not depend on storage.** Restarting a healthy process because the account database is briefly unavailable can amplify an outage. Use readiness to remove the instance from service while persistence is unavailable.
 
 ## Configuration
 
-`HEALTH_ADDR` controls the probe listener. The default is `127.0.0.1:8081`, which keeps it local to the host. Set it explicitly when a container orchestrator needs to reach the listener across its network namespace, and restrict access with the deployment network policy. Do not expose the probe listener publicly.
-
-Example:
+`HEALTH_ADDR` controls the probe listener. The default is `127.0.0.1:8081`, keeping it local to the host. Set it explicitly when a container orchestrator must reach the listener across its network namespace, and restrict access with deployment network policy. Do not expose the probe listener publicly.
 
 ```dotenv
 LISTEN_ADDR=0.0.0.0:2022
 HEALTH_ADDR=127.0.0.1:8081
+STORAGE_DB_DIR=./data/storage
+STORAGE_DB_NAME=v-sftp
 ```
-
-The supplied systemd unit binds the health listener to loopback.
 
 ## Probe examples
 
 ```sh
 curl --fail http://127.0.0.1:8081/livez
 curl --fail http://127.0.0.1:8081/readyz
-# Equivalent compatibility endpoint:
 curl --fail http://127.0.0.1:8081/healthz
+curl --fail http://127.0.0.1:8081/metrics
 ```
 
-For Kubernetes, set `HEALTH_ADDR=0.0.0.0:8081` so kubelet can reach the Pod listener (the default remains loopback for host deployments), then use separate probes:
-
-```yaml
-livenessProbe:
-  httpGet:
-    path: /livez
-    port: 8081
-  periodSeconds: 10
-  timeoutSeconds: 2
-  failureThreshold: 3
-
-readinessProbe:
-  httpGet:
-    path: /readyz
-    port: 8081
-  periodSeconds: 5
-  timeoutSeconds: 2
-  failureThreshold: 2
-```
-
-For Docker or Podman, a health check can target readiness:
-
-```dockerfile
-HEALTHCHECK --interval=15s --timeout=3s --retries=3 \
-  CMD curl --fail http://127.0.0.1:8081/readyz || exit 1
-```
-
-The image must contain `curl` for that example, or use an equivalent small HTTP probe utility.
+For Kubernetes, set `HEALTH_ADDR=0.0.0.0:8081` and use separate liveness and readiness probes on port 8081.
 
 ## Semantics and limitations
 
-- The listener is started only after the SSH listener has bound successfully and startup configuration, host-key loading, and database initialisation have completed.
-- Readiness has a bounded two-second database check timeout.
-- Filesystem mode additionally verifies that the configured base root remains present and is a directory.
-- Database mode verifies database connectivity. It does not run a write transaction or prove that every table is writable on each probe; schema and storage correctness belong in startup migrations and acceptance tests.
-- A successful liveness response does not prove that an SSH client can authenticate or complete an SFTP transfer. Use protocol-level synthetic checks for that.
-- The probe server is not a metrics endpoint and does not reveal connection counts or user information.
+- The listener starts after SSH bind, configuration validation, host-key loading and both persistence engines initialise.
+- Readiness performs a bounded Couchbase Lite ping and checks the CompactFS storage root plus metadata roots for volumes already opened. Account volumes are opened lazily on first session and recovered before that account is served; readiness does not eagerly open every account volume or perform per-request integrity checks.
+- A successful readiness response does not prove every account or filesystem operation is writable; CompactFS volume integrity, file durability and recovery correctness belong in acceptance tests.
+- Liveness does not prove that an SSH client can authenticate or complete an SFTP transfer. Use protocol-level synthetic checks for that.
+- `/metrics` uses fixed metric names and only fixed `store=account|filesystem` labels for capacity gauges; it has no user-controlled labels. It does not expose usernames, remote addresses, filenames, account IDs, paths, credentials or file contents. It reports process counters and aggregate storage capacity, not per-account telemetry.
+- Keep the health/metrics listener private. The Kubernetes Service exposes only SFTP TCP 2022; do not publish port 8081 to untrusted networks. If Prometheus scrapes it, restrict the scrape path with network policy or host firewall.

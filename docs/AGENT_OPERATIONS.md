@@ -1,6 +1,6 @@
 # CLI and agent operations
 
-This guide documents the administration surface present on `main`: the interactive TUI, operator/automation CLI, daemon-owned local management protocol, and stdio MCP adapter. Their inclusion on `main` does not by itself constitute a production release or override the production go-live gates.
+This guide documents the administration surface present on `workstream/storage-adapter`: the daemon-owned CLI, TUI and stdio MCP adapter. They communicate with the running daemon over its local Unix socket; they do not open the account database independently. Release availability remains governed by the packaging and production go-live checklists.
 
 ## Architecture
 
@@ -56,9 +56,7 @@ v-sftp storage inspect
 v-sftp --json storage inspect
 ```
 
-The report includes the selected backend, database driver and connectivity, database latency, account count, filesystem-root availability, and integrity status. Where the database-backed virtual filesystem is selected, it also reports virtual-file count, logical payload bytes, staged chunk count, writer-lease count, expired-lease count and filesystem schema version.
-
-Metrics that cannot be measured for the selected backend are marked unavailable rather than inferred. PostgreSQL connectivity is not misrepresented as a physical integrity check. Inspection is read-only: it does not reclaim expired leases, remove staging data, delete files or repair storage.
+The report identifies the CompactFS filesystem backend and Couchbase Lite account-store connectivity, account count and the fact that filesystem volumes are opened on demand. It does not yet perform a deep integrity scan of every CompactFS account volume. Account documents and username indexes reside in Couchbase Lite; filesystem namespace metadata and file content reside in CompactFS. Inspection is read-only: it does not expose credentials or file contents, reclaim expired writer stages, delete files or repair storage.
 
 ### Account administration
 
@@ -177,13 +175,18 @@ Every MCP mutation requires `confirm: true`. Mutation tools accept an optional `
 
 ## Security model and operational boundaries
 
-- The management socket is local-only, mode `0600`; a newly created parent directory is mode `0700`.
+- The management socket is local-only and mode `0600`. Its canonical parent directory is created with mode `0700` when absent and must not be group/world-writable when it already exists. Active sockets and non-socket paths are never replaced; confirmed stale sockets are reclaimed only after inode identity is rechecked.
 - Linux mutation attribution uses `SO_PEERCRED`; callers cannot nominate their own audit actor.
 - Platforms without supported peer credentials fail closed for mutations.
 - Request and response sizes and processing deadlines are bounded.
 - Credentials are excluded from management responses and audit records.
 - The MCP adapter inherits the operating-system identity and socket permissions of its parent. It does not add remote authentication or privilege elevation.
-- Account disablement does not terminate already-established SSH transports.
+- Account disablement does not terminate already-established SSH transports. Permission changes likewise affect new sessions only; existing sessions retain the permission snapshot established at authentication and must be disconnected or the daemon restarted for immediate revocation.
 - Storage inspection is non-destructive and does not perform remediation.
 
 See [the management protocol specification](ADMIN_CONTROL_PROTOCOL.md) for the wire contract and [the production go-live checklist](PRODUCTION_GO_LIVE.md) for release acceptance gates.
+
+
+## Account revocation semantics
+
+Account disablement and permission updates are persisted immediately in Couchbase Lite and apply to subsequent authentication/session setup. Existing SFTP sessions retain the account and permission snapshot established for that session; they are not asynchronously revoked. If access must be revoked immediately, terminate the affected transport through the host's operational controls or restart the daemon to close all active transports. Do not treat account disablement alone as a mechanism for interrupting an already-running transfer.

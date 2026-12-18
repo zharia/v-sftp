@@ -1,0 +1,47 @@
+name: Kernel-mounted FUSE acceptance
+
+on:
+  push:
+    branches: [main, workstream/storage-adapter]
+    paths:
+      - "fuse_*.go"
+      - "internal/storage/**"
+      - "cmd/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/fuse-acceptance.yml"
+      - ".github/actions/setup-couchbase-lite/**"
+
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuse-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kernel-fuse:
+    name: Linux kernel FUSE lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
+      - name: Enable and verify kernel FUSE
+        run: |
+          sudo modprobe fuse || true
+          test -c /dev/fuse
+          sudo chmod 0666 /dev/fuse
+          test -r /dev/fuse
+          test -w /dev/fuse
+      - name: Download Go modules
+        run: go mod download
+      - name: Exercise actual kernel-mounted filesystem operations
+        run: go test -tags=fuseacceptance -run '^TestKernelMountedCompactFSFuse$' -count=1 -v -timeout=10m .

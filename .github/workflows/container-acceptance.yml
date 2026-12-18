@@ -1,0 +1,182 @@
+name: Container deployment acceptance
+
+on:
+  push:
+    branches: [main, workstream/storage-adapter]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "cmd/**"
+      - "internal/**"
+      - "*.go"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/container-acceptance.yml"
+      - ".github/actions/**"
+
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: container-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  persistent-single-replica:
+    name: Non-root container and persistent-state restart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit@sha256:8733a13224e377fe2559853a728b8fe73f07aa810a159bfd8120b0e83750c483
+
+      - name: Build the production container image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: v-sftp:acceptance
+          build-args: SOURCE_DATE_EPOCH=0
+          no-cache: true
+      - name: Rebuild without cache and verify reproducible image digest
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          no-cache: true
+          tags: v-sftp:repro-check
+          build-args: SOURCE_DATE_EPOCH=0
+      - name: Verify deterministic application payload across clean image builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          first_container="$(docker create v-sftp:acceptance)"
+          second_container="$(docker create v-sftp:repro-check)"
+          trap 'docker rm -f "$first_container" "$second_container" >/dev/null 2>&1 || true' EXIT
+          for binary in v-sftp v-sftp-migrate-accounts v-sftp-migrate-filesystem; do
+            docker cp "$first_container:/usr/local/bin/$binary" "/tmp/first-$binary"
+            docker cp "$second_container:/usr/local/bin/$binary" "/tmp/second-$binary"
+            first_binary="$(sha256sum "/tmp/first-$binary" | cut -d ' ' -f 1)"
+            second_binary="$(sha256sum "/tmp/second-$binary" | cut -d ' ' -f 1)"
+            printf '%s first=%s second=%s\n' "$binary" "$first_binary" "$second_binary"
+            test "$first_binary" = "$second_binary"
+          done
+          for path in /var/lib/v-sftp /var/lib/v-sftp/logs /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems; do
+            first_meta="$(docker run --rm --entrypoint stat v-sftp:acceptance -c '%a:%u:%g:%F' "$path")"
+            second_meta="$(docker run --rm --entrypoint stat v-sftp:repro-check -c '%a:%u:%g:%F' "$path")"
+            printf '%s first=%s second=%s\n' "$path" "$first_meta" "$second_meta"
+            test "$first_meta" = "$second_meta"
+          done
+          echo 'Application executables and service-owned storage directory permissions are reproducible. OS package layers and complete OCI image digests are intentionally not claimed byte-reproducible.'
+      - name: Generate container image SBOM
+        uses: anchore/sbom-action/download-syft@v0
+      - name: Scan built image inventory
+        run: |
+          set -euo pipefail
+          syft v-sftp:acceptance -o spdx-json=v-sftp-image.spdx.json
+          test -s v-sftp-image.spdx.json
+          docker save v-sftp:acceptance -o v-sftp-image.tar
+      - name: Scan native and operating-system dependencies
+        uses: anchore/scan-action@v6
+        with:
+          image: v-sftp:acceptance
+          fail-build: true
+          severity-cutoff: high
+          output-format: json
+          output-file: grype-image-scan.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: v-sftp-image-vulnerability-report
+          path: grype-image-scan.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Attest container image build provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: v-sftp-image.tar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: v-sftp-container-sbom-and-image
+          path: |
+            v-sftp-image.spdx.json
+            v-sftp-image.tar
+          if-no-files-found: error
+          retention-days: 90
+      - name: Start with hardened runtime settings and persistent state
+        run: |
+          set -euo pipefail
+          docker volume create v-sftp-acceptance-data
+          docker run --detach --name v-sftp-acceptance \
+            --publish 127.0.0.1:18081:8081 \
+            --volume v-sftp-acceptance-data:/var/lib/v-sftp \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            --env ADMIN_SOCKET_PATH=/var/lib/v-sftp/admin.sock \
+            --env LOG_PATH=/var/lib/v-sftp/logs/sftp.log \
+            v-sftp:acceptance
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:18081/readyz | grep -q '"status":"ready"'; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            docker logs v-sftp-acceptance
+            exit 1
+          fi
+          docker exec v-sftp-acceptance sh -c 'test "$(id -u)" = 10001'
+          docker exec v-sftp-acceptance test -s /var/lib/v-sftp/host_key
+          docker exec v-sftp-acceptance test -d /var/lib/v-sftp/storage/v-sftp.cblite2
+          docker exec v-sftp-acceptance sh -ec 'test "$(stat -c %a /var/lib/v-sftp)" = 750; test "$(stat -c %a /var/lib/v-sftp/storage)" = 700; test "$(stat -c %a /var/lib/v-sftp/filesystems)" = 700'
+          docker exec v-sftp-acceptance test -x /usr/local/bin/v-sftp-migrate-accounts
+          docker exec --user 10001:10001 -i v-sftp-acceptance sh -c 'printf "%s" "correct horse battery staple" | v-sftp users create --username container-test --display-name "Container Test" --group ops --password-stdin --permissions r,l,w --yes'
+          docker exec v-sftp-acceptance test -s /var/lib/v-sftp/logs/sftp.log
+          docker exec v-sftp-acceptance sha256sum /var/lib/v-sftp/host_key | awk '{print $1}' > /tmp/v-sftp-host-key.before
+      - name: Restart against the same persistent volume
+        run: |
+          set -euo pipefail
+          docker stop --time 45 v-sftp-acceptance
+          docker rm v-sftp-acceptance
+          docker run --detach --name v-sftp-acceptance \
+            --publish 127.0.0.1:18081:8081 \
+            --volume v-sftp-acceptance-data:/var/lib/v-sftp \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            --env ADMIN_SOCKET_PATH=/var/lib/v-sftp/admin.sock \
+            --env LOG_PATH=/var/lib/v-sftp/logs/sftp.log \
+            v-sftp:acceptance
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:18081/readyz | grep -q '"status":"ready"'; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            docker logs v-sftp-acceptance
+            exit 1
+          fi
+          docker exec v-sftp-acceptance sha256sum /var/lib/v-sftp/host_key | awk '{print $1}' > /tmp/v-sftp-host-key.after
+          cmp /tmp/v-sftp-host-key.before /tmp/v-sftp-host-key.after
+          docker exec v-sftp-acceptance sh -c 'test "$(id -u)" = 10001'
+          docker exec --user 10001:10001 v-sftp-acceptance v-sftp users list | grep -q container-test
+          docker exec v-sftp-acceptance grep -q container-test /var/lib/v-sftp/logs/sftp.log
+      - name: Clean up acceptance resources
+        if: always()
+        run: |
+          docker rm --force v-sftp-acceptance 2>/dev/null || true
+          docker volume rm v-sftp-acceptance-data 2>/dev/null || true

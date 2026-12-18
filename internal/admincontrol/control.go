@@ -6,12 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"sync"
 	"time"
 )
@@ -48,6 +50,7 @@ type Server struct {
 	listener net.Listener
 	path string
 	closeOnce sync.Once
+	closeErr error
 	wg sync.WaitGroup
 	management ManagementService
 	audit AuditFunc
@@ -66,6 +69,44 @@ func sortConnections(connections []ConnectionSummary) {
 	})
 }
 
+
+func removeStaleSocket(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSocket == 0 {
+		return errors.New("admin control path exists and is not a Unix socket; refusing to replace it")
+	}
+
+	conn, dialErr := net.DialTimeout("unix", path, 150*time.Millisecond)
+	if dialErr == nil {
+		_ = conn.Close()
+		return errors.New("admin control socket is already active")
+	}
+	if !errors.Is(dialErr, syscall.ECONNREFUSED) && !errors.Is(dialErr, os.ErrNotExist) {
+		return fmt.Errorf("cannot establish whether admin control socket is stale: %w", dialErr)
+	}
+
+	current, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, current) {
+		return errors.New("admin control socket changed during stale-socket check; refusing to remove it")
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove stale admin control socket: %w", err)
+	}
+	return nil
+}
+
 func Listen(path string, snapshot func() Snapshot, logPath string) (*Server, error) {
 	return listen(path, snapshot, logPath, nil, nil)
 }
@@ -75,16 +116,41 @@ func ListenWithManagement(path string, snapshot func() Snapshot, logPath string,
 	return listen(path, snapshot, logPath, service, audit)
 }
 
+func secureSocketPath(path string) (string, error) {
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve admin control socket path: %w", err)
+	}
+	parent := filepath.Dir(absolutePath)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return "", fmt.Errorf("create admin control socket directory: %w", err)
+	}
+	parent, err = filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", fmt.Errorf("canonicalise admin control socket directory: %w", err)
+	}
+	info, err := os.Lstat(parent)
+	if err != nil {
+		return "", fmt.Errorf("inspect admin control socket directory: %w", err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("admin control socket parent is not a real directory")
+	}
+	if info.Mode().Perm()&0022 != 0 {
+		return "", fmt.Errorf("admin control socket directory %q is group- or world-writable (%04o)", parent, info.Mode().Perm())
+	}
+	return filepath.Join(parent, filepath.Base(absolutePath)), nil
+}
+
 func listen(path string, snapshot func() Snapshot, logPath string, service ManagementService, audit AuditFunc) (*Server, error) {
 	if path == "" || snapshot == nil {
 		return nil, errors.New("admin control socket path and snapshot provider are required")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	path, err := secureSocketPath(path)
+	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Lstat(path); err == nil {
-		return nil, errors.New("admin control socket path already exists; refusing to replace it")
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := removeStaleSocket(path); err != nil {
 		return nil, err
 	}
 	listener, err := net.Listen("unix", path)
@@ -120,16 +186,15 @@ func listen(path string, snapshot func() Snapshot, logPath string, service Manag
 }
 
 func (s *Server) Close() error {
-	var err error
 	s.closeOnce.Do(func() {
-		err = s.listener.Close()
+		s.closeErr = s.listener.Close()
 		s.wg.Wait()
 		removeErr := os.Remove(s.path)
-		if err == nil && removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			err = removeErr
+		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			s.closeErr = errors.Join(s.closeErr, removeErr)
 		}
 	})
-	return err
+	return s.closeErr
 }
 
 func Fetch(ctx context.Context, path string) (Snapshot, error) {

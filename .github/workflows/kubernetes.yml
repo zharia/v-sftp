@@ -2,15 +2,18 @@ name: Kubernetes deployment validation
 
 on:
   push:
-    branches: [main, development]
+    branches: [main, development, workstream/storage-adapter]
     paths:
-      - "Dockerfile"
-      - "main.go"
+      - "deploy/kubernetes/**"
+      - "cmd/**"
+      - "internal/**"
+      - "*.go"
       - "go.mod"
       - "go.sum"
-      - ".dockerignore"
-      - "deploy/kubernetes/**"
+      - "Dockerfile"
       - ".github/workflows/kubernetes.yml"
+      - ".github/actions/**"
+
   workflow_dispatch: {}
 
 permissions:
@@ -25,17 +28,16 @@ jobs:
     name: Kustomize and Kubernetes schema validation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up kubectl
-        uses: azure/setup-kubectl@v4
+        uses: azure/setup-kubectl@v5
         with:
-          version: "v1.32.0"
+          version: "v1.37.0"
 
-      - name: Render base and PostgreSQL overlay
+      - name: Render unified Couchbase Lite deployment
         run: |
           kubectl kustomize deploy/kubernetes/base > /tmp/v-sftp-base.yaml
-          kubectl kustomize deploy/kubernetes/overlays/postgresql > /tmp/v-sftp-postgresql.yaml
 
       - name: Install kubeconform
         run: |
@@ -46,18 +48,21 @@ jobs:
       - name: Validate rendered Kubernetes resources
         run: |
           kubeconform -strict -summary /tmp/v-sftp-base.yaml
-          kubeconform -strict -summary /tmp/v-sftp-postgresql.yaml
 
   image:
     name: Build container image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit@sha256:8733a13224e377fe2559853a728b8fe73f07aa810a159bfd8120b0e83750c483
       - name: Build OCI image without publishing
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64
           push: false
           tags: v-sftp:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

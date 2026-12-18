@@ -1,0 +1,72 @@
+name: SFTP durability diagnostics
+
+on:
+  push:
+    branches: [workstream/storage-adapter]
+    paths: ["benchmarks/trigger-durability.txt"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sftp-durability-diagnostics-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full-sync-isolation:
+    name: Isolate Couchbase Lite Full Sync transaction cost
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
+      - name: Benchmark metadata and mutation workloads without Full Sync
+        shell: bash
+        env:
+          V_SFTP_BENCH_FULL_SYNC: "false"
+          V_SFTP_BENCH_SERVER_USAGE: no-fullsync-server-resource-usage.txt
+          V_SFTP_BENCH_SERVER_STATS: no-fullsync-server-commit-stats.txt
+        run: |
+          set -o pipefail
+          go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTP(Metadata|RandomOffsetWrite|Append|ConcurrentUpload)$' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee no-fullsync-benchmarks.txt
+      - name: Benchmark small sequential uploads without Full Sync
+        shell: bash
+        env:
+          V_SFTP_BENCH_FULL_SYNC: "false"
+          V_SFTP_BENCH_SERVER_USAGE: no-fullsync-small-server-resource-usage.txt
+          V_SFTP_BENCH_SERVER_STATS: no-fullsync-small-server-commit-stats.txt
+        run: |
+          set -o pipefail
+          /usr/bin/time -v -o no-fullsync-small-upload-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTPTransfer$/^upload$/(4KiB|64KiB)' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee no-fullsync-small-upload.txt
+      - name: Benchmark identical small sequential uploads with Full Sync enabled
+        shell: bash
+        env:
+          V_SFTP_BENCH_SERVER_USAGE: fullsync-small-server-resource-usage.txt
+          V_SFTP_BENCH_SERVER_STATS: fullsync-small-server-commit-stats.txt
+        run: |
+          set -o pipefail
+          /usr/bin/time -v -o fullsync-small-upload-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTPTransfer$/^upload$/(4KiB|64KiB)' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee fullsync-small-upload.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sftp-durability-diagnostics-${{ github.sha }}
+          path: |
+            no-fullsync-benchmarks.txt
+            no-fullsync-server-resource-usage.txt
+            no-fullsync-server-commit-stats.txt
+            no-fullsync-small-upload.txt
+            no-fullsync-small-upload-resource-usage.txt
+            no-fullsync-small-server-resource-usage.txt
+            no-fullsync-small-server-commit-stats.txt
+            fullsync-small-upload.txt
+            fullsync-small-upload-resource-usage.txt
+            fullsync-small-server-resource-usage.txt
+            fullsync-small-server-commit-stats.txt
+          if-no-files-found: warn
+          retention-days: 90

@@ -1,0 +1,42 @@
+.TH V-SFTP-MIGRATE-FILESYSTEM 1 "December 2026" "v-sftp" "User Commands"
+.SH NAME
+v-sftp-migrate-filesystem \- migrate Couchbase Lite user files into CompactFS
+.SH SYNOPSIS
+.B v-sftp-migrate-filesystem
+.RI [ --source-db-dir DIR ]
+.RI [ --source-db-name NAME ]
+.RI [ --destination-dir DIR ]
+.RI [ --timeout DURATION ]
+.SH DESCRIPTION
+.B v-sftp-migrate-filesystem
+copies each account's existing Couchbase Lite virtual filesystem into its account-isolated CompactFS volume. It preserves directory structure and directory modes, plus file bytes, file modes and file modification/access timestamps. Every newly copied file is read back and SHA-256 verified before the tool reports success.
+.PP
+The importer is restartable. A destination file is skipped only when its content, mode and modification/access timestamps match. A metadata mismatch is treated as an incomplete migration, not as an identical file. A destination file with different content is never overwritten; the migration stops with an error. The source database is not modified.
+.PP
+Stop the v-sftp daemon and all Couchbase FUSE mounts before migration. Take and retain a cold backup of the complete data directory. After migration, verify account inventory and representative SFTP reads and writes before removing or archiving the source filesystem data.
+.SH OPTIONS
+.TP
+.B --source-db-dir
+Couchbase Lite source database directory. Default: ./data/storage.
+.TP
+.B --source-db-name
+Couchbase Lite source database name. Default: v-sftp.
+.TP
+.B --destination-dir
+CompactFS destination root. Default: ./data/filesystems.
+.TP
+.B --timeout
+Overall migration timeout. Default: 24h.
+.SH EXAMPLES
+.PP
+.nf
+sudo systemctl stop v-sftp.service
+v-sftp-migrate-filesystem --source-db-dir /var/lib/v-sftp/storage --source-db-name v-sftp --destination-dir /var/lib/v-sftp/filesystems
+.fi
+.PP
+After migration, start v-sftp and verify representative paths using an SFTP client. Keep the original cold backup until the migrated data has been accepted.
+.SH SECURITY
+The tool requires exclusive access to the Couchbase Lite source and CompactFS destination. Restrict access to both directories: they contain account data and user file contents.
+.SH SEE ALSO
+.BR v-sftp (1),
+.BR v-sftp-migrate-accounts (1)

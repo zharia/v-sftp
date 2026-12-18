@@ -3,15 +3,15 @@ kind: ConfigMap
 metadata:
   name: v-sftp-config
 data:
-  STORAGE_BACKEND: "database"
-  DB_TYPE: "sqlite"
-  DB_DSN: "/var/lib/v-sftp/sftp.db"
+  STORAGE_DB_DIR: "/var/lib/v-sftp/storage"
+  STORAGE_DB_NAME: "v-sftp"
+  FILESYSTEM_STORAGE_DIR: "/var/lib/v-sftp/filesystems"
+  FILESYSTEM_MAX_OPEN_VOLUMES: "32"
+  FILESYSTEM_RAW_CACHE_BYTES: "4194304"
+  SFTP_UMASK: "022"
   LISTEN_ADDR: "0.0.0.0:2022"
   HEALTH_ADDR: "0.0.0.0:8081"
-  WEB_ADDR: "0.0.0.0:8082"
-  WEB_COOKIE_SECURE: "true"
-  WEB_SIGNUP_ENABLED: "false"
   HOST_KEY_PATH: "/var/lib/v-sftp/host_key"
-  BASE_FS_ROOT: "/var/lib/v-sftp/files"
+  ADMIN_SOCKET_PATH: "/var/lib/v-sftp/admin.sock"
   LOG_PATH: "/var/lib/v-sftp/logs/sftp.log"
   LOG_LEVEL: "info"

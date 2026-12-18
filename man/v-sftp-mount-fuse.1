@@ -1,0 +1,25 @@
+.TH V-SFTP-MOUNT-FUSE 1 "December 2026" "v-sftp" "User Commands"
+.SH NAME
+v-sftp-mount-fuse \- mount a v-sftp CompactFS-backed user filesystem
+.SH SYNOPSIS
+.B v-sftp mount-fuse
+.I USERNAME MOUNTPOINT
+.SH DESCRIPTION
+Mounts the selected account's CompactFS virtual root at
+.I MOUNTPOINT
+using Linux FUSE. Couchbase Lite is used only for account lookup; file data and filesystem metadata are stored in the same CompactFS account volume used by SFTP. The command runs in the foreground until unmounted or terminated by SIGINT, SIGTERM, or SIGHUP.
+.PP
+The historical
+.B mount-couchbase-fuse
+command remains as a compatibility alias and now mounts CompactFS.
+.SH EXAMPLES
+.nf
+mkdir -p /mnt/v-sftp/alice
+v-sftp mount-fuse alice /mnt/v-sftp/alice
+fusermount3 -u /mnt/v-sftp/alice
+.fi
+.SH NOTES
+The mountpoint is created if absent and must be empty. The mount does not enable allow_other. Account-level read/list permissions are required; write and delete operations require corresponding permissions. Writes are staged and published on successful release. SFTP and FUSE share CompactFS account volumes and conflict rules. Unmount before stopping the service.
+.SH SEE ALSO
+.BR v-sftp (1),
+.BR fusermount3 (1)

@@ -5,49 +5,65 @@ on:
     branches:
       - main
       - development
-      - workstream/sqlite-vfs
       - workstream/admin-tui
+      - workstream/storage-adapter
+    paths:
+      - "**/*.go"
+      - "*.go"
+      - "internal/**"
+      - "cmd/**"
+      - "adminui/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/ci.yml"
+      - ".github/actions/setup-couchbase-lite/**"
+
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
-env:
-  CGO_ENABLED: "0"
-
 concurrency:
-  group: core-ci-${{ github.ref }}
+  group: core-ci-v2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   unit:
     name: Unit tests, vet and compile
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Download modules
-        run: go mod download
+      - uses: ./.github/actions/setup-couchbase-lite
 
-      - name: Normalize and verify module graph
+      - name: Download and verify modules
         run: |
-          go mod tidy
-          git diff -- go.mod go.sum
+          go mod download
+          go mod tidy -diff
 
-      - name: Unit tests (SQLite and isolated fixtures only)
+      - name: Unit tests (account store, CompactFS filesystem and migration)
         run: go test -short ./...
+
+      - name: Race-check Couchbase Lite account store
+        run: go test -race ./internal/storage/couchbase
+
+      - name: Race-check CompactFS adapter
+        run: go test -race ./internal/storage/compactfs
 
       - name: Vet
         run: go vet ./...
 
       - name: Compile all packages
         run: go build ./...
+
+      - name: Compile full SFTP benchmark harness
+        run: go test -tags=sftpbench -run '^$' ./...

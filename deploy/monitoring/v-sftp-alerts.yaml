@@ -1,0 +1,65 @@
+groups:
+  - name: v-sftp
+    rules:
+      - alert: VSFTPUnavailable
+        expr: up{job="v-sftp"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "v-sftp metrics target is unavailable"
+          description: "The v-sftp scrape target has been unavailable for at least two minutes."
+
+      - alert: VSFTPStorageLowBytes
+        expr: (v_sftp_storage_available_bytes / v_sftp_storage_capacity_bytes) < 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "v-sftp storage has less than 10% free space"
+          description: "A v-sftp storage filesystem has remained below 10% free bytes for five minutes."
+
+      - alert: VSFTPStorageLowInodes
+        expr: (v_sftp_storage_available_inodes / v_sftp_storage_inodes) < 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "v-sftp storage has less than 10% free inodes"
+          description: "A v-sftp storage filesystem has remained below 10% free inodes for five minutes."
+
+      - alert: VSFTPDatabaseErrors
+        expr: increase(v_sftp_database_errors_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "v-sftp account database errors observed"
+          description: "The account database error counter increased in the last five minutes."
+
+      - alert: VSFTPStorageErrors
+        expr: increase(v_sftp_storage_errors_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "v-sftp storage errors observed"
+          description: "The storage error counter increased in the last five minutes."
+
+      - alert: VSFTPPublishFailures
+        expr: increase(v_sftp_writer_publish_failures_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "v-sftp staged publication failed"
+          description: "One or more staged file publications failed in the last five minutes."
+
+      - alert: VSFTPStagedWriterPressure
+        expr: v_sftp_active_writers > 200
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "v-sftp has sustained staged-writer pressure"
+          description: "More than 200 staged SFTP writers have remained active for ten minutes; review client concurrency and storage capacity."

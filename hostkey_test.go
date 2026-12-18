@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -36,6 +37,48 @@ func TestLoadOrCreateHostKeyPersistsParseablePEM(t *testing.T) {
 	}
 	if _, err := ssh.ParsePrivateKey(mustReadFile(t, path)); err != nil {
 		t.Fatalf("persisted key is not parseable PEM: %v", err)
+	}
+}
+
+
+func TestLoadOrCreateHostKeyConcurrentCreationPublishesOneCompleteIdentity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host_key")
+	const workers = 16
+	var wait sync.WaitGroup
+	identities := make([]string, workers)
+	errorsByWorker := make([]error, workers)
+	wait.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func(index int) {
+			defer wait.Done()
+			signer, err := loadOrCreateHostKey(path)
+			if err != nil {
+				errorsByWorker[index] = err
+				return
+			}
+			identities[index] = string(signer.PublicKey().Marshal())
+		}(i)
+	}
+	wait.Wait()
+	for i, err := range errorsByWorker {
+		if err != nil {
+			t.Fatalf("concurrent host-key load %d failed: %v", i, err)
+		}
+	}
+	for i := 1; i < workers; i++ {
+		if identities[i] != identities[0] {
+			t.Fatalf("concurrent load %d observed a different host identity", i)
+		}
+	}
+	if _, err := ssh.ParsePrivateKey(mustReadFile(t, path)); err != nil {
+		t.Fatalf("published host key is incomplete: %v", err)
+	}
+	temporary, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".host_key.tmp-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(temporary) != 0 {
+		t.Fatalf("temporary host-key files were left behind: %v", temporary)
 	}
 }
 
@@ -89,6 +132,12 @@ func TestLoadOrCreateHostKeyRejectsBroadPermissions(t *testing.T) {
 	}
 	if _, err := loadOrCreateHostKey(path); err == nil {
 		t.Fatal("world-readable host key was accepted")
+	}
+	if err := os.Chmod(path, 0400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadOrCreateHostKey(path); err == nil {
+		t.Fatal("host key without the required exact 0600 mode was accepted")
 	}
 }
 

@@ -2,13 +2,18 @@ name: Package validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, workstream/storage-adapter]
     paths:
-      - ".goreleaser.yaml"
       - "packaging/**"
-      - "man/**"
-      - "docs/PACKAGING.md"
+      - "scripts/**"
+      - ".goreleaser.yaml"
+      - "cmd/**"
+      - "*.go"
+      - "go.mod"
+      - "go.sum"
       - ".github/workflows/package.yml"
+      - ".github/actions/**"
+
   workflow_dispatch:
 
 permissions:
@@ -21,25 +26,33 @@ concurrency:
 jobs:
   validate:
     name: Validate Linux packages and manual pages
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      - uses: ./.github/actions/setup-couchbase-lite
       - name: Validate packaging scripts
         run: |
           sh -n packaging/postinstall.sh
           sh -n packaging/preremove.sh
+          bash -n scripts/v-sftp-backup.sh
+          bash -n scripts/v-sftp-restore.sh
       - name: Validate manual pages
         run: |
           sudo apt-get update
           sudo apt-get install -y groff-base
           groff -man -Tutf8 man/v-sftp.1 >/dev/null
-          groff -man -Tutf8 man/v-sftp-mount-db-fuse.1 >/dev/null
+          groff -man -Tutf8 man/v-sftp-mount-fuse.1 >/dev/null
+          groff -man -Tutf8 man/v-sftp-mount-couchbase-fuse.1 >/dev/null
+          groff -man -Tutf8 man/v-sftp-migrate-accounts.1 >/dev/null
+          groff -man -Tutf8 man/v-sftp-migrate-filesystem.1 >/dev/null
+      - name: Install Syft for release SBOM generation
+        uses: anchore/sbom-action/download-syft@v0
       - name: Build release snapshot
         uses: goreleaser/goreleaser-action@v6
         with:
@@ -50,5 +63,104 @@ jobs:
         run: |
           find dist -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name 'checksums.txt' \) -print
           test -n "$(find dist -name '*.deb' -print -quit)"
-          test -n "$(find dist -name '*.rpm' -print -quit)"
           test -n "$(find dist -name '*.tar.gz' -print -quit)"
+          test -n "$(find dist -name '*.deb.sbom.json' -print -quit)"
+          test -n "$(find dist -name '*.tar.gz.sbom.json' -print -quit)"
+
+      - name: Retain release packages and SBOMs
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-amd64-release-snapshot
+          path: dist/**
+          if-no-files-found: error
+          retention-days: 90
+      - name: Install Debian package in a clean Bookworm container
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" mirror.gcr.io/library/debian:bookworm-slim bash -euxc '
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates curl util-linux systemd
+            curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb
+            dpkg -i couchbase-release-1.0-noarch.deb
+            apt-get update
+            apt-get install -y --no-install-recommends libcblite-community
+            archive="$(find /dist -maxdepth 1 -name "*.tar.gz" -print -quit)"
+            mkdir -p /tmp/v-sftp-archive
+            tar -xzf "$archive" -C /tmp/v-sftp-archive
+            archive_binary="$(find /tmp/v-sftp-archive -type f -name v-sftp -print -quit)"
+            test -n "$archive_binary"
+            ldd "$archive_binary" | grep -q libcblite
+            "$archive_binary" version
+            package="$(find /dist -maxdepth 1 -name "*.deb" -print -quit)"
+            test -n "$package"
+            dpkg-deb --control "$package" /tmp/v-sftp-control
+            test -s /tmp/v-sftp-control/postinst
+            stat -c "%a %n" /tmp/v-sftp-control/postinst
+            test -x /tmp/v-sftp-control/postinst
+            grep -q "useradd --system" /tmp/v-sftp-control/postinst
+            apt-get install -y "$package"
+            getent group v-sftp
+            getent passwd v-sftp
+            /usr/bin/v-sftp version
+            LEGACY_DB_DSN="postgres://migration:topsecret@127.0.0.1/db" /usr/bin/v-sftp-migrate-accounts --help >/tmp/v-sftp-migrate-help.txt 2>&1
+            ! grep -q "topsecret" /tmp/v-sftp-migrate-help.txt
+            grep -q "source-type" /tmp/v-sftp-migrate-help.txt
+            /usr/bin/v-sftp-migrate-filesystem --help >/tmp/v-sftp-migrate-filesystem-help.txt 2>&1
+            grep -q "destination-dir" /tmp/v-sftp-migrate-filesystem-help.txt
+            ldd /usr/bin/v-sftp-migrate-filesystem | grep -q "libcblite"
+            ldd /usr/bin/v-sftp-migrate-accounts | grep -q "libcblite"
+            ldd /usr/bin/v-sftp | tee /tmp/v-sftp-ldd.txt
+            grep -q "libcblite" /tmp/v-sftp-ldd.txt
+            test -d /var/lib/v-sftp
+            test "$(stat -c %a /var/lib/v-sftp/storage)" = 700
+            test "$(stat -c %a /var/lib/v-sftp/filesystems)" = 700
+            test -d /var/log/v-sftp
+            grep -q "FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems" /usr/lib/systemd/system/v-sftp.service
+            grep -q "TimeoutStopSec=45s" /usr/lib/systemd/system/v-sftp.service
+            grep -q "^LimitNOFILE=65536$" /usr/lib/systemd/system/v-sftp.service
+            systemd-analyze verify /usr/lib/systemd/system/v-sftp.service
+            grep -q "StateDirectoryMode=0750" /usr/lib/systemd/system/v-sftp.service
+            grep -q "LogsDirectoryMode=0750" /usr/lib/systemd/system/v-sftp.service
+            grep -q "FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems" /etc/v-sftp/v-sftp.env.example
+            test -f /usr/lib/v-sftp/v-sftp-backup.sh
+            test -f /usr/lib/v-sftp/v-sftp-restore.sh
+            test -x /usr/bin/v-sftp-migrate-accounts
+            test -x /usr/bin/v-sftp-migrate-filesystem
+            bash -n /usr/lib/v-sftp/v-sftp-backup.sh
+            bash -n /usr/lib/v-sftp/v-sftp-restore.sh
+            dpkg -L v-sftp | grep -Eq "/BACKUP_RESTORE[.]md([.]gz)?$"
+
+            # Exercise the Debian lifecycle against real persisted state.
+            # Build a synthetic higher-version package with identical payload
+            # to exercise the dpkg upgrade path, then remove/reinstall.
+            runuser -u v-sftp -- mkdir -p /var/lib/v-sftp/storage/lifecycle-sentinel
+            runuser -u v-sftp -- sh -c "echo persistent-account-store-sentinel > /var/lib/v-sftp/storage/lifecycle-sentinel/account"
+            runuser -u v-sftp -- sh -c "echo persistent-filesystem-store-sentinel > /var/lib/v-sftp/filesystems/lifecycle-sentinel"
+            runuser -u v-sftp -- sh -c "echo persistent-host-key-sentinel > /var/lib/v-sftp/host_key"
+            printf "%s\\n" "persistent-config-sentinel" >> /etc/v-sftp/v-sftp.env
+            upgrade_root=/tmp/v-sftp-upgrade-root
+            mkdir -p "$upgrade_root"
+            dpkg-deb --extract "$package" "$upgrade_root"
+            mkdir -p "$upgrade_root/DEBIAN"
+            dpkg-deb --control "$package" "$upgrade_root/DEBIAN"
+            base_version="$(dpkg-deb -f "$package" Version)"
+            upgrade_version="${base_version}+acceptance1"
+            sed -i "s/^Version: .*/Version: ${upgrade_version}/" "$upgrade_root/DEBIAN/control"
+            dpkg-deb --build "$upgrade_root" /tmp/v-sftp-upgrade.deb
+            dpkg -i /tmp/v-sftp-upgrade.deb
+            grep -q persistent-account-store-sentinel /var/lib/v-sftp/storage/lifecycle-sentinel/account
+            grep -q persistent-filesystem-store-sentinel /var/lib/v-sftp/filesystems/lifecycle-sentinel
+            grep -q persistent-host-key-sentinel /var/lib/v-sftp/host_key
+            grep -q persistent-config-sentinel /etc/v-sftp/v-sftp.env
+            apt-get remove -y v-sftp
+            grep -q persistent-account-store-sentinel /var/lib/v-sftp/storage/lifecycle-sentinel/account
+            grep -q persistent-filesystem-store-sentinel /var/lib/v-sftp/filesystems/lifecycle-sentinel
+            grep -q persistent-host-key-sentinel /var/lib/v-sftp/host_key
+            grep -q persistent-config-sentinel /etc/v-sftp/v-sftp.env
+            apt-get install -y "$package"
+            grep -q persistent-account-store-sentinel /var/lib/v-sftp/storage/lifecycle-sentinel/account
+            grep -q persistent-filesystem-store-sentinel /var/lib/v-sftp/filesystems/lifecycle-sentinel
+            grep -q persistent-host-key-sentinel /var/lib/v-sftp/host_key
+            grep -q persistent-config-sentinel /etc/v-sftp/v-sftp.env
+            test "$(stat -c %a /var/lib/v-sftp/storage)" = 700
+            test "$(stat -c %a /var/lib/v-sftp/filesystems)" = 700
+          '

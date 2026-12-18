@@ -1,20 +1,21 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"context"
-	"database/sql"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 
-	_ "modernc.org/sqlite"
+	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 )
 
 type testConnMetadata struct { username string; remote net.Addr }
@@ -27,12 +28,9 @@ func (testConnMetadata) LocalAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(
 
 func newAuthTestStore(t *testing.T) (*UserStore, []byte, ssh.Signer) {
 	t.Helper()
-	db, err := sql.Open("sqlite", ":memory:")
+	engine, err := couchbasestorage.Open(privateTestStorageDir(t), "auth-test")
 	if err != nil { t.Fatal(err) }
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = db.Close() })
-	_, err = db.Exec(`CREATE TABLE sftp_users (id INTEGER PRIMARY KEY, display_name TEXT, group_name TEXT, username TEXT UNIQUE, password_hash TEXT, public_key TEXT, root_path TEXT, perms INTEGER, disabled BOOLEAN)`)
-	if err != nil { t.Fatal(err) }
+	t.Cleanup(func() { if err := engine.Close(); err != nil { t.Errorf("close engine: %v", err) } })
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("correct horse"), bcrypt.DefaultCost)
 	if err != nil { t.Fatal(err) }
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
@@ -42,14 +40,15 @@ func newAuthTestStore(t *testing.T) (*UserStore, []byte, ssh.Signer) {
 	signer, err := ssh.NewSignerFromKey(privateKey)
 	if err != nil { t.Fatal(err) }
 	authorized := string(ssh.MarshalAuthorizedKey(publicKey))
-	_, err = db.Exec(`INSERT INTO sftp_users(id,display_name,group_name,username,password_hash,public_key,root_path,perms,disabled) VALUES
-		(1,'Alice','users','alice',?,?, '/srv/alice',15,FALSE),
-		(2,'Disabled','users','disabled',?,?, '/srv/disabled',15,TRUE),
-		(3,'Key Only','users','key-only',NULL,?, '/srv/key-only',15,FALSE),
-		(4,'Malformed','users','malformed',NULL,'not-an-authorized-key','/srv/malformed',15,FALSE)`,
-		string(passwordHash), authorized, string(passwordHash), authorized, authorized)
-	if err != nil { t.Fatal(err) }
-	store := &UserStore{dbType: "sqlite", db: db, logger: zap.NewNop().Sugar()}
+	store := NewUserStore(engine, zap.NewNop().Sugar())
+	for _, user := range []User{
+		{ID: 1, DisplayName: "Alice", GroupName: "users", Username: "alice", PasswordHash: string(passwordHash), PublicKey: authorized, Perms: 15},
+		{ID: 2, DisplayName: "Disabled", GroupName: "users", Username: "disabled", PasswordHash: string(passwordHash), PublicKey: authorized, Perms: 15, Disabled: true},
+		{ID: 3, DisplayName: "Key Only", GroupName: "users", Username: "key-only", PublicKey: authorized, Perms: 15},
+		{ID: 4, DisplayName: "Malformed", GroupName: "users", Username: "malformed", PublicKey: "not-an-authorized-key", Perms: 15},
+	} {
+		if err := store.ImportAccount(context.Background(), user); err != nil { t.Fatal(err) }
+	}
 	dummy, err := bcrypt.GenerateFromPassword([]byte("invalid-auth-placeholder"), bcrypt.DefaultCost)
 	if err != nil { t.Fatal(err) }
 	return store, dummy, signer
@@ -96,7 +95,6 @@ var _ ssh.ConnMetadata = testConnMetadata{}
 
 func TestPasswordProvisioningAuthenticatesThroughSSHCallback(t *testing.T) {
 	store, dummy, _ := newAuthTestStore(t)
-	store.storageBackend = "database"
 	const password = "correct horse battery staple"
 	id, err := store.CreatePasswordUser(context.Background(), "provisioned", "Provisioned User", "users", password, 3)
 	if err != nil { t.Fatalf("provision password account: %v", err) }
@@ -112,5 +110,69 @@ func TestPasswordProvisioningAuthenticatesThroughSSHCallback(t *testing.T) {
 	_, err = callback(authMeta("provisioned", "192.0.2.78"), []byte("incorrect password"))
 	if err == nil || err.Error() != "authentication failed" {
 		t.Fatalf("incorrect password result = %v, want generic authentication failure", err)
+	}
+}
+
+
+func TestAuthenticationLogsDoNotExposeCredentialMaterial(t *testing.T) {
+	store, dummy, _ := newAuthTestStore(t)
+	core, observed := observer.New(zap.WarnLevel)
+	logger := zap.New(core).Sugar()
+
+	passwordCallback := passwordAuthCallback(store, logger, newAuthAttemptLimiter(10, time.Minute, 64), dummy)
+	_, err := passwordCallback(authMeta("username-secret-marker", "192.0.2.90"), []byte("password-secret-marker"))
+	if err == nil || err.Error() != "authentication failed" {
+		t.Fatalf("unknown-user authentication result = %v, want generic failure", err)
+	}
+	publicKeyCallback := publicKeyAuthCallback(store, logger, newAuthAttemptLimiter(10, time.Minute, 64))
+	_, err = publicKeyCallback(authMeta("malformed", "192.0.2.91"), nil)
+	if err == nil || err.Error() != "authentication failed" {
+		t.Fatalf("malformed-key authentication result = %v, want generic failure", err)
+	}
+
+	for _, entry := range observed.All() {
+		for _, secret := range []string{"username-secret-marker", "password-secret-marker", "not-an-authorized-key"} {
+			if strings.Contains(entry.Message, secret) {
+				t.Fatalf("authentication log exposed credential material %q in %q", secret, entry.Message)
+			}
+		}
+		if strings.Contains(entry.Message, "malformed") {
+			t.Fatalf("authentication log exposed username: %q", entry.Message)
+		}
+	}
+}
+
+
+func TestPermissionChangesAndDisablementApplyToNewSessionSnapshots(t *testing.T) {
+	store, dummy, _ := newAuthTestStore(t)
+	ctx := context.Background()
+	existingUser, err := store.FetchUserByUsername(ctx, "alice")
+	if err != nil { t.Fatal(err) }
+	existingSession := &SftpHandler{user: existingUser, logger: zap.NewNop().Sugar()}
+	if !existingSession.hasPermission(PermWrite) {
+		t.Fatal("existing session did not start with the account's write permission")
+	}
+
+	if err := store.SetUserPermissions(ctx, existingUser.ID, uint8(PermRead|PermList)); err != nil { t.Fatal(err) }
+	if err := store.SetUserDisabled(ctx, existingUser.ID, true); err != nil { t.Fatal(err) }
+
+	// Existing handlers deliberately retain their authentication-time policy
+	// snapshot. Immediate revocation requires terminating that SSH session.
+	if !existingSession.hasPermission(PermWrite) {
+		t.Fatal("existing session permission snapshot changed unexpectedly")
+	}
+
+	newUser, err := store.FetchUserByUsername(ctx, "alice")
+	if err != nil { t.Fatal(err) }
+	if !newUser.Disabled || Permission(newUser.Perms)&PermWrite != 0 {
+		t.Fatalf("new session account snapshot = disabled:%t perms:%b", newUser.Disabled, newUser.Perms)
+	}
+	newSession := &SftpHandler{user: newUser, logger: zap.NewNop().Sugar()}
+	if newSession.hasPermission(PermWrite) {
+		t.Fatal("new session retained a revoked write permission")
+	}
+	callback := passwordAuthCallback(store, zap.NewNop().Sugar(), newAuthAttemptLimiter(10, time.Minute, 64), dummy)
+	if _, err := callback(authMeta("alice", "192.0.2.92"), []byte("correct horse")); err == nil || err.Error() != "authentication failed" {
+		t.Fatalf("new authentication after disablement = %v, want generic rejection", err)
 	}
 }

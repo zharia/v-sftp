@@ -1,0 +1,102 @@
+name: SFTP throughput benchmark
+
+on:
+  push:
+    branches: [workstream/storage-adapter]
+    paths: ["benchmarks/trigger.txt"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sftp-throughput-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  comparison:
+    name: V-SFTP versus OpenSSH on the same runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      # The test binary still links legacy Couchbase package tests in this module;
+      # this installs the native linker dependency only. The benchmark server is CompactFS.
+      - uses: ./.github/actions/setup-couchbase-lite
+      - name: Capture benchmark environment
+        run: |
+          { echo "commit=$(git rev-parse HEAD)"; go version; uname -a; lscpu; free -h; } | tee benchmark-environment.txt
+      - name: Prepare isolated OpenSSH file-backed SFTP baseline
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openssh-server
+          sudo useradd --create-home --home-dir /srv/v-sftp-openssh --shell /usr/sbin/nologin vbench
+          sudo usermod --password "$(openssl passwd -6 "$(openssl rand -hex 32)")" vbench
+          sudo chown vbench:vbench /srv/v-sftp-openssh
+          sudo install -d -m 0755 /etc/ssh/authorized_keys
+          ssh-keygen -q -t ed25519 -N '' -f /tmp/v-sftp-benchmark-key
+          sudo install -o root -g root -m 0644 /tmp/v-sftp-benchmark-key.pub /etc/ssh/authorized_keys/vbench
+          sudo ssh-keygen -A
+          sudo install -d -m 0755 /run/sshd
+          sudo tee /tmp/sshd-v-sftp-benchmark.conf >/dev/null <<'EOF'
+          Port 2222
+          ListenAddress 127.0.0.1
+          HostKey /etc/ssh/ssh_host_ed25519_key
+          PidFile /run/sshd-v-sftp-benchmark.pid
+          AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+          PubkeyAuthentication yes
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+          AllowUsers vbench
+          UsePAM no
+          MaxStartups 64:30:100
+          MaxSessions 64
+          Subsystem sftp internal-sftp -d /srv/v-sftp-openssh
+          ForceCommand internal-sftp -d /srv/v-sftp-openssh
+          X11Forwarding no
+          AllowTcpForwarding no
+          PermitTunnel no
+          EOF
+          sudo /usr/sbin/sshd -t -f /tmp/sshd-v-sftp-benchmark.conf
+          sudo /usr/sbin/sshd -D -e -f /tmp/sshd-v-sftp-benchmark.conf >/tmp/sshd-v-sftp-benchmark.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if ssh-keyscan -p 2222 127.0.0.1 >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/sshd-v-sftp-benchmark.log
+          exit 1
+      - name: Benchmark V-SFTP (CompactFS)
+        shell: bash
+        env:
+          V_SFTP_BENCH_SERVER_USAGE: compactfs-server-resource-usage.txt
+        run: |
+          set -o pipefail
+          /usr/bin/time -v -o v-sftp-compactfs-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTPTransfer' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee v-sftp-compactfs-benchmark.txt
+      - name: Benchmark identical workloads against OpenSSH
+        shell: bash
+        env:
+          SFTP_BENCH_TARGET: 127.0.0.1:2222
+          SFTP_BENCH_USER: vbench
+          SFTP_BENCH_KEY: /tmp/v-sftp-benchmark-key
+        run: |
+          set -o pipefail
+          /usr/bin/time -v -o openssh-resource-usage.txt go test -tags=sftpbench -run '^$' -bench '^BenchmarkSFTPTransfer' -benchmem -benchtime=300ms -count=3 -cpu=1,2 -timeout=15m . | tee openssh-benchmark.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sftp-throughput-comparison-${{ github.sha }}
+          path: |
+            benchmark-environment.txt
+            v-sftp-compactfs-benchmark.txt
+            v-sftp-compactfs-resource-usage.txt
+            compactfs-server-resource-usage.txt
+            openssh-benchmark.txt
+            openssh-resource-usage.txt
+          if-no-files-found: warn
+          retention-days: 90

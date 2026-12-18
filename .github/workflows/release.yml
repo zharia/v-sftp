@@ -5,87 +5,41 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      ref:
-        description: Branch, tag, or commit to compile (defaults to main)
-        required: false
-        default: main
-        type: string
-      version:
-        description: Release version without the leading v (leave blank for an automatic main build)
-        required: false
+      tag:
+        description: Existing version tag to build
+        required: true
         type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ inputs.version || inputs.ref || github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   release:
-    name: Build and publish standalone binaries
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    name: Build and publish distributions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.tag || github.ref }}
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
 
-      - name: Resolve release tag
-        id: release
-        shell: bash
-        env:
-          VERSION_INPUT: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
-            RELEASE_TAG="${GITHUB_REF_NAME}"
-          else
-            VERSION="${VERSION_INPUT#v}"
-            if [[ -z "${VERSION}" ]]; then
-              VERSION="0.0.0-main.${GITHUB_RUN_NUMBER}"
-            fi
-            if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-              echo "::error::Version must be semantic version syntax, for example 1.2.3 or 1.2.3-rc.1"
-              exit 1
-            fi
-            RELEASE_TAG="v${VERSION}"
-            if git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
-              echo "::error::Tag ${RELEASE_TAG} already exists. Choose another version or use the tag push workflow."
-              exit 1
-            fi
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "${RELEASE_TAG}" -m "Release ${RELEASE_TAG}"
-          fi
-          echo "tag=${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
-          echo "Building release ${RELEASE_TAG} from $(git rev-parse --short HEAD)"
-
-      - name: Validate GoReleaser configuration
-        uses: goreleaser/goreleaser-action@v6
-        with:
-          distribution: goreleaser
-          version: "~> v2"
-          args: check
-
+      - uses: ./.github/actions/setup-couchbase-lite
       - name: Verify source
-        env:
-          CGO_ENABLED: "0"
         run: |
           go test -short ./...
           go vet ./...
-
-      - name: Build standalone executables
+      - name: Build archives and Linux packages
         uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser

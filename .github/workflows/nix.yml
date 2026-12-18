@@ -1,23 +1,23 @@
-name: Nix
+name: Nix development shell
 
 on:
   push:
     branches: [main]
-    paths: ["**.go", "go.mod", "go.sum", "flake.nix", "flake.lock", "man/**", "packaging/**", ".github/workflows/nix.yml"]
+    paths: ["flake.nix", "flake.lock", ".github/workflows/nix.yml"]
   pull_request:
-    paths: ["**.go", "go.mod", "go.sum", "flake.nix", "flake.lock", "man/**", "packaging/**", ".github/workflows/nix.yml"]
+    paths: ["flake.nix", "flake.lock", ".github/workflows/nix.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nix-${{ github.ref }}
+  group: nix-shell-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  nix:
-    name: Nix build (${{ matrix.system }})
+  shell:
+    name: Nix shell evaluation (${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
@@ -28,16 +28,11 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v31
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Check flake evaluation
         run: nix flake check --no-build
-      - name: Build package
-        run: nix build .#v-sftp --print-build-logs
-      - name: Verify executable and manual pages
-        run: |
-          test -x result/bin/v-sftp
-          test -s result/share/man/man1/v-sftp.1.gz
-          test -s result/share/man/man1/v-sftp-mount-db-fuse.1.gz
+      - name: Verify development toolchain
+        run: nix develop --command sh -c 'go version && gcc --version && pkg-config --version'

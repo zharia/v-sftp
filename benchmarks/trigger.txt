@@ -51,3 +51,55 @@ Paired benchmark after combined CGo entry+node lookup; include direct two-call v
 
 Paired SFTP/OpenSSH benchmark after replacing directory-list N+1 document fetches with a Couchbase Lite indexed self-join returning node snapshots; verify list/metadata latency, native crossings, correctness and full acceptance: 2026-12-17.
 
+Run paired SFTP/OpenSSH batch including the new 256-entry BenchmarkSFTPDirectoryList case; measure large-directory enumeration on the joined-node query path and preserve raw profiles: 2026-12-17.
+
+Direct 256-entry Couchbase Lite directory-list A/B: compare joined node-snapshot query with former per-child GetJSON fetch loop, 5 samples at CPU 1/2; preserve allocations and latency: 2026-12-17.
+
+Benchmark native C-side per-child CBLCollection_GetDocument loop against the Go per-child GetJSON baseline and the previous SQL++ self-join; 256 entries, 5 samples, CPU 1/2: 2026-12-17.
+
+Paired 256-entry directory-list benchmark after metadata-only native C projection; compare native-c-document-fetch with per-child-document-fetch at five samples, CPU 1/2; retain allocation and latency data: 2026-12-17.
+Benchmark 16 MiB staging-buffer tier for large coalesced blob commits; compare SFTP upload throughput, BlobWriter.Write CGo profile, allocations and concurrent scaling against the 4 MiB tier: 2026-12-17.
+Sparse-read index and active-writer registry audit benchmark batch: 2026-12-17.
+Sparse lookup benchmark workflow syntax corrected; rerun full paired batch: 2026-12-17.
+Rename transaction mutex deadlock fix; rerun complete CI and paired benchmark batch: 2026-12-17.
+Correct sparse lookup not-found test sentinel; rerun complete CI and performance batch: 2026-12-17.
+Directory query reuse paired benchmark after parameter binding.
+joined-directory-query-experiment
+
+
+Benchmark bounded process-local directory listing LRU with 256-entry warm LIST workload; compare warm cache against uncached native projection and paired OpenSSH SFTP; verify mutation coherence and preserve raw evidence: 2026-12-17. Target revision before trigger: 7fcb2151d26e3f285d749cab85130cd94756944d.
+
+Bounded directory-listing cache memory ceilings added; rerun paired warm LIST and SFTP/OpenSSH benchmark on current branch head 3b395bdce2a49a6ffc2c63e85aface042a96cd68: 2026-12-17.
+
+Compile fixes for bounded directory cache and native C NUL termination; rerun paired cache/SFTP benchmark on 78f9a9c62a44941b731e8c0c0248c182a5cd251b: 2026-12-17.
+
+Rerun full paired SFTP benchmark and cache correctness suite after removing unused test variable; current code revision d68e803277fb5c4a06ae9232d236eb3352743167: 2026-12-17.
+
+CompactFS storage-adapter comparison: run paired SFTP/OpenSSH suite plus Couchbase Lite and CompactFS adapter microbenchmarks; preserve environment, allocations and resource artifacts. Target revision: 896b78b0c7f6b967ba82e7f6e183543fa17eb22c.
+Durability-boundary benchmark batch: 38922cf07c8f8af397e5e1fe4f026eed8154319d
+Corrected durability benchmark batch: 543db7986f2af9689ee24b4876c386cd277d201a
+
+CompactFS benchmark correction: include Writer.Sync in generic write timings and add 256/5000-entry adapter directory-list measurements. Run full paired benchmark and acceptance CI: 2026-12-17.
+
+Rerun corrected CompactFS synced-write and 256/5000-entry directory-list benchmarks on validated current head 32dbd3819f2f9475d06a1cae2f7014bd13eadf5b; preserve complete paired benchmark artifacts: 2026-12-17.
+
+Bounded CompactFS benchmark rerun after separating directory fixture population from storage microbenchmarks; 300ms x3 storage samples, isolated 1x 256/5000 directory-list cases, 60-minute job budget: 2026-12-17.
+
+Rerun after replacing step timeout metadata with explicit shell timeout; verify workflow parsing and isolated CompactFS benchmark execution: 2026-12-17.
+
+2026-12-17 bounded directory benchmark workflow repaired; rerun
+2026-12-17 benchmark workflow restored from known-good baseline and bounded directory run
+artifact-fix-2026-12-17
+directory-list-timing-2026-12-17
+Focused same-runner SFTP throughput workflow validation after workflow separation: execute V-SFTP and OpenSSH identical client workload on the same Ubuntu runner; capture raw output and process resource usage: 2026-12-17.
+Focused transfer-only benchmark selector validation: run upload/download size matrix against V-SFTP and OpenSSH on one runner; exclude metadata, random-write, append, concurrency and directory-list cases: 2026-12-17.
+Retry transfer-only paired benchmark after repairing malformed workflow selector: 2026-12-17.
+
+CompactFS versus OpenSSH end-to-end SFTP benchmark trigger: 2026-12-18.
+
+Retry CompactFS SFTP benchmark after native linker dependency correction: ce4a0dc.
+CompactFS staged-create fast-path benchmark: 163141f9ae9cfd6b0cd7a981217a067a3acbc64d
+CompactFS sequential read coalescing benchmark: bc9c1a1e810129b91b50a94ac646d397bc8d3031
+CompactFS parallel direct-read benchmark: 3243c494f8ff6f06125a121db1eb908d03b31338
+Durability-matched OpenSSH SFTP benchmark: 4c4035920e0b08b8fe6f7b46366eb81bea00f80f
+OpenSSH fsync baseline (V-SFTP durable CLOSE): 5ee4e6580a1a6eaf9665cef9b8f0856f55a391aa

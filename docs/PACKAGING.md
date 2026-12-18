@@ -1,72 +1,56 @@
-# Standalone binaries and releases
+# Packaging and releases
 
-## What a release contains
+## Supported release artifacts
 
-Every platform release asset is the **v-sftp executable itself**. There are no tarballs, zip files, Debian packages, RPMs, or installer wrappers.
+A version tag (`vX.Y.Z`) starts the Release packages workflow. The current native release target is **Linux amd64**. GoReleaser builds a Linux archive and Debian package with CGo enabled and the pinned Couchbase Lite C 4.1.3 development/runtime packages installed. SHA-256 checksums are generated.
 
-The executable contains the Go application and its compiled dependencies. The read-only web portal's HTML, CSS, and JavaScript are embedded into the executable at build time. The SQLite implementation is pure Go and is statically included. The build sets `CGO_ENABLED=0`, so the executable does not depend on a separately installed Go runtime or C runtime.
+RPM, macOS, Windows and non-amd64 release artifacts are not currently supported. Do not infer support from the fact that Go itself can cross-compile to those targets; the Couchbase Lite C native runtime must also be packaged and validated.
 
-One executable is produced for each supported operating-system/CPU combination:
-
-| Asset suffix | Target |
-|---|---|
-| `linux_amd64` | Linux x86-64 |
-| `linux_arm64` | Linux ARM64 |
-| `darwin_amd64` | macOS Intel |
-| `darwin_arm64` | macOS Apple Silicon |
-| `windows_amd64.exe` | Windows x86-64 |
-
-The release also contains `checksums.txt`; it is a verification file, not an application dependency.
-
-## Download and run on Linux
-
-For a typical x86-64 Linux system:
-
-1. Open the [latest v-sftp release](https://github.com/zharia/v-sftp/releases/latest).
-2. Download the asset ending in `linux_amd64` (the asset is a single executable).
-3. Run:
+Create a release only from a verified commit:
 
 ```sh
-chmod +x v-sftp_*_linux_amd64
-./v-sftp_*_linux_amd64 serve
+git tag -s vX.Y.Z -m "v-sftp vX.Y.Z"
+git push origin vX.Y.Z
 ```
 
-No extraction, package manager, Go installation, or companion application files are required.
+## Debian package installation
 
-The `serve` command starts the SFTP daemon, health endpoints, local administration socket, and read-only web portal in the foreground. Stop it with Ctrl+C. The server creates its configured data directories and SSH host key on first run. Configure it with process environment variables or place an optional `.env` file in the working directory. See the configuration reference in the README before exposing the service to a network.
-
-## Runtime requirements and boundaries
-
-The application code and web portal are in the binary, but a standalone executable cannot eliminate infrastructure that is inherently external:
-
-- **SQLite mode:** the database engine is embedded; the database file is created on the host.
-- **PostgreSQL mode:** requires a reachable PostgreSQL server.
-- **Database FUSE mount:** Linux only; requires kernel FUSE support and access to `/dev/fuse`.
-- **Filesystem storage:** requires writable host directories for the configured files, logs, and SSH host key.
-
-These are runtime resources, not additional v-sftp executables or libraries.
-
-## Verify the download
-
-Download `checksums.txt` from the same release and verify the executable from the directory containing both files:
+The v-sftp Debian package dynamically links to Couchbase Lite C. Configure Couchbase's official APT repository and install the matching runtime before installing v-sftp:
 
 ```sh
-sha256sum -c checksums.txt
+curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb
+sudo dpkg -i couchbase-release-1.0-noarch.deb
+sudo apt-get update
+sudo apt-get install libcblite-community=4.1.3-2
+sudo apt-get install ./v-sftp_VERSION_amd64.deb
 ```
 
-## Create a release
+The package declares `libcblite-community` as a runtime dependency. The development package is required only when building from source.
 
-To build from the current `main` branch:
-
-1. Open [Actions → Release packages](https://github.com/zharia/v-sftp/actions/workflows/release.yml).
-2. Select **Run workflow**.
-3. Leave the source ref as `main`.
-4. Leave the version blank for an automatically numbered prerelease, or enter a semantic version such as `1.0.0`.
-5. Run the workflow. The published standalone executables appear on the [GitHub Releases page](https://github.com/zharia/v-sftp/releases).
-
-A pushed version tag also triggers a release:
+The package installs `/usr/bin/v-sftp`, the systemd unit, an example environment file, manual pages (including the legacy account importer (non-production tooling)), cold backup/restore utilities under `/usr/lib/v-sftp/`, and the recovery runbook under `/usr/share/doc/v-sftp/`. Invoke the utilities with `sudo bash /usr/lib/v-sftp/v-sftp-backup.sh ...` and `sudo bash /usr/lib/v-sftp/v-sftp-restore.sh ...`; they require a stopped server and a cold Couchbase Lite database. Review `/etc/v-sftp/v-sftp.env`, then:
 
 ```sh
-git tag -s v1.0.0 -m "v-sftp v1.0.0"
-git push origin v1.0.0
+sudo systemctl enable --now v-sftp
+sudo systemctl status v-sftp
 ```
+
+The service stores account documents, username indexes and account identity data in Couchbase Lite under `/var/lib/v-sftp/storage`; CompactFS stores per-account filesystem metadata and file chunks under `/var/lib/v-sftp/filesystems`. Both storage roots are provisioned with mode `0700`; the package post-install hook enforces these modes on fresh installation and upgrade. systemd keeps the parent state and log directories at mode `0750`. The SSH host key is under `/var/lib/v-sftp`, and logs are under `/var/log/v-sftp`. The package includes legacy account/filesystem import utilities for development and recovery tooling only; they are not part of the production installation path. Production uses clean account and CompactFS stores. The daemon has no SQL account backend. Package removal stops the service but preserves configuration and data. The Debian package acceptance workflow exercises a higher-version upgrade, removal, and reinstall against sentinel account-store, filesystem-store, host-key, and configuration files; every sentinel must survive each transition.
+
+The systemd unit uses a 45-second stop timeout. Container supervisors must grant at least 45 seconds for shutdown as well; with Docker, use `docker stop --time 45 <container>`. v-sftp withdraws readiness, stops accepting new SSH sessions, allows a 20-second graceful drain, then closes remaining transports and waits for handler exit before closing storage.
+
+## Linux archive
+
+The tar archive contains the v-sftp server, optional legacy-data utilities, and documentation, but not Couchbase Lite's shared library. Install the Couchbase Lite C 4.1.3 runtime as shown above and ensure the dynamic linker can resolve `libcblite` before running the binary. The archive is built for Linux amd64 only.
+
+## Nix
+
+The flake currently provides a development shell only. It does not provide a distributable package or NixOS module: those require a reproducible derivation for the Couchbase Lite C native runtime and its shared-library closure. Do not use the previous package/module outputs as a supported installation route.
+
+## Manual pages
+
+- `man v-sftp` documents the server and configuration.
+- `man v-sftp-mount-fuse` documents the Linux CompactFS-backed FUSE mount. `mount-couchbase-fuse` remains a compatibility alias.
+- `man v-sftp-migrate-accounts` documents the one-time legacy account importer.
+- `man v-sftp-migrate-filesystem` documents optional non-production legacy-data tooling.
+
+A local `.env` file is optional. Process environment variables override values loaded from `.env`; this permits systemd and containers to configure v-sftp without relying on a working-directory file.

@@ -7,29 +7,96 @@ builds:
   - id: v-sftp
     main: .
     binary: v-sftp
-    env: [CGO_ENABLED=0]
-    goos: [linux, darwin, windows]
-    goarch: [amd64, arm64]
-    ignore:
-      - goos: windows
-        goarch: arm64
+    env: [CGO_ENABLED=1]
+    goos: [linux]
+    goarch: [amd64]
     flags: [-trimpath]
-    ldflags:
-      - -s
-      - -w
+    ldflags: [-s, -w]
+  - id: migrate-accounts
+    main: ./cmd/migrate-accounts
+    binary: v-sftp-migrate-accounts
+    env: [CGO_ENABLED=1]
+    goos: [linux]
+    goarch: [amd64]
+    flags: [-trimpath]
+    ldflags: [-s, -w]
+  - id: migrate-filesystem
+    main: ./cmd/migrate-filesystem
+    binary: v-sftp-migrate-filesystem
+    env: [CGO_ENABLED=1]
+    goos: [linux]
+    goarch: [amd64]
+    flags: [-trimpath]
+    ldflags: [-s, -w]
 archives:
-  - id: standalone
-    ids: [v-sftp]
-    formats: [binary]
-    name_template: '{{ .Binary }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+  - id: default
+    builds: [v-sftp, migrate-accounts, migrate-filesystem]
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    files:
+      - README.md
+      - LICENSE
+      - BENCHMARKS.md
+      - ROADMAP.md
+      - docs/PACKAGING.md
+      - docs/BACKUP_RESTORE.md
+      - scripts/v-sftp-backup.sh
+      - scripts/v-sftp-restore.sh
+      - man/*.1
+      - packaging/v-sftp.env.example
+sboms:
+  - id: debian-package
+    artifacts: package
+  - id: linux-archive
+    artifacts: archive
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+nfpms:
+  - id: linux
+    package_name: v-sftp
+    vendor: Zharia
+    homepage: https://zharia.github.io/v-sftp/
+    maintainer: v-sftp contributors
+    description: Self-hosted SFTP server with CompactFS filesystem storage and Couchbase Lite account storage.
+    license: MIT
+    formats: [deb]
+    builds: [v-sftp, migrate-accounts, migrate-filesystem]
+    dependencies: [libcblite-community]
+    bindir: /usr/bin
+    contents:
+      - src: packaging/v-sftp.service
+        dst: /usr/lib/systemd/system/v-sftp.service
+      - src: packaging/v-sftp.env.example
+        dst: /etc/v-sftp/v-sftp.env.example
+        type: config|noreplace
+      - src: man/v-sftp.1
+        dst: /usr/share/man/man1/v-sftp.1
+      - src: man/v-sftp-mount-fuse.1
+        dst: /usr/share/man/man1/v-sftp-mount-fuse.1
+      - src: man/v-sftp-mount-couchbase-fuse.1
+        dst: /usr/share/man/man1/v-sftp-mount-couchbase-fuse.1
+      - src: man/v-sftp-migrate-accounts.1
+        dst: /usr/share/man/man1/v-sftp-migrate-accounts.1
+      - src: man/v-sftp-migrate-filesystem.1
+        dst: /usr/share/man/man1/v-sftp-migrate-filesystem.1
+      - src: scripts/v-sftp-backup.sh
+        dst: /usr/lib/v-sftp/v-sftp-backup.sh
+      - src: scripts/v-sftp-restore.sh
+        dst: /usr/lib/v-sftp/v-sftp-restore.sh
+      - src: docs/BACKUP_RESTORE.md
+        dst: /usr/share/doc/v-sftp/BACKUP_RESTORE.md
+    scripts:
+      postinstall: packaging/postinstall.sh
+      preremove: packaging/preremove.sh
+    recommends: [fuse3]
 release:
   github:
     owner: zharia
     name: v-sftp
   draft: false
   prerelease: auto
-  target_commitish: '{{ .Commit }}'
   name_template: 'v-sftp {{ .Version }}'
