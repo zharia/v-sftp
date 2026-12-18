@@ -29,6 +29,7 @@ import (
 	"codelabs.co.zm/v-sftp/adminui"
 	"codelabs.co.zm/v-sftp/internal/admincontrol"
 	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 
 )
 
@@ -140,13 +141,26 @@ func main() {
 	// Ensure base users root exists (where user root dirs will be created)
 
 	logger.Infof("Starting SFTP server on %s", listenAddr)
-	var storageEngine *couchbasestorage.Engine
-	storageDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
-	storageEngine, err = couchbasestorage.Open(storageDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
-	if err != nil { logger.Fatalf("Failed to open Couchbase Lite storage engine: %v", err) }
-	defer storageEngine.Close()
-	store := NewUserStore(storageEngine, logger)
-	if store == nil { logger.Fatal("Failed to initialise Couchbase Lite account store.") }
+	// Couchbase Lite remains the account/authentication store during the
+	// filesystem migration. All SFTP file data and namespace operations use
+	// CompactFS, with one shared engine per account.
+	accountDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
+	accountEngine, err := couchbasestorage.Open(accountDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
+	if err != nil { logger.Fatalf("Failed to open account database: %v", err) }
+	defer accountEngine.Close()
+	store := NewUserStore(accountEngine, logger)
+	if store == nil { logger.Fatal("Failed to initialise account store.") }
+
+	filesystemManager, err := compactstorage.NewManager(compactstorage.ManagerConfig{
+		BaseDir: getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"),
+		RawCacheBytes: 64 << 20,
+	})
+	if err != nil { logger.Fatalf("Failed to initialise CompactFS: %v", err) }
+	defer func() {
+		if err := filesystemManager.Close(); err != nil {
+			logger.Errorf("CompactFS shutdown failed: %v", err)
+		}
+	}()
 
 	hostSigner, err := loadOrCreateHostKey(hostKeyPath)
 	if err != nil {
@@ -314,14 +328,13 @@ func main() {
 								return
 							}
 							handler := &SftpHandler{user: user, logger: logger}
-							handler.fs = storageEngine.ForUser(user.ID)
-							if err := handler.fs.EnsureRoot(context.Background()); err != nil { logger.Errorf("Failed to initialise Couchbase virtual root for %s: %v", username, err); channel.Close(); return }; var recoveryErr error
-							if once, ok := handler.fs.(interface{ RecoverOnce(context.Context) error }); ok {
-								recoveryErr = once.RecoverOnce(context.Background())
-							} else {
-								recoveryErr = handler.fs.Recover(context.Background())
+							filesystem, err := filesystemManager.ForUser(context.Background(), user.ID)
+							if err != nil {
+								logger.Errorf("Failed to open CompactFS filesystem for %s: %v", username, err)
+								channel.Close()
+								return
 							}
-							if recoveryErr != nil { logger.Errorf("Failed to recover Couchbase filesystem for %s: %v", username, recoveryErr); channel.Close(); return }
+							handler.fs = filesystem
 							handlers := sftp.Handlers{FileGet: handler, FilePut: handler, FileCmd: handler, FileList: handler}
 							server := sftp.NewRequestServer(&abortOnDisconnectConn{ReadWriteCloser: channel, handler: handler}, handlers, sftp.WithRSAllocator())
 							if err := server.Serve(); err == io.EOF {
