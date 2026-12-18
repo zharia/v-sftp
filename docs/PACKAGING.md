@@ -34,11 +34,11 @@ sudo systemctl enable --now v-sftp
 sudo systemctl status v-sftp
 ```
 
-The service stores account documents, username indexes, filesystem metadata and blobs in one Couchbase Lite database under `/var/lib/v-sftp/storage`, the SSH host key under `/var/lib/v-sftp`, and logs under `/var/log/v-sftp`. The package also installs `v-sftp-migrate-accounts` for one-time import from legacy SQLite or PostgreSQL deployments; the daemon has no SQL account backend. Package removal stops the service but preserves configuration and data.
+The service stores account documents, username indexes and account identity data in Couchbase Lite under `/var/lib/v-sftp/storage`; CompactFS stores per-account filesystem metadata and file chunks under `/var/lib/v-sftp/filesystems`. The SSH host key is under `/var/lib/v-sftp`, and logs are under `/var/log/v-sftp`. The package installs `v-sftp-migrate-accounts` for one-time import from legacy SQLite or PostgreSQL account stores and `v-sftp-migrate-filesystem` for one-time migration of legacy Couchbase filesystem content into CompactFS. The daemon has no SQL account backend. Package removal stops the service but preserves configuration and data.
 
 ## Linux archive
 
-The tar archive contains the v-sftp server, the `v-sftp-migrate-accounts` utility and documentation, but not Couchbase Lite's shared library. Install the Couchbase Lite C 4.1.3 runtime as shown above and ensure the dynamic linker can resolve `libcblite` before running the binary. The archive is built for Linux amd64 only.
+The tar archive contains the v-sftp server, the `v-sftp-migrate-accounts` and `v-sftp-migrate-filesystem` utilities, and documentation, but not Couchbase Lite's shared library. Install the Couchbase Lite C 4.1.3 runtime as shown above and ensure the dynamic linker can resolve `libcblite` before running the binary. The archive is built for Linux amd64 only.
 
 ## Nix
 
@@ -49,5 +49,6 @@ The flake currently provides a development shell only. It does not provide a dis
 - `man v-sftp` documents the server and configuration.
 - `man v-sftp-mount-fuse` documents the Linux CompactFS-backed FUSE mount. `mount-couchbase-fuse` remains a compatibility alias.
 - `man v-sftp-migrate-accounts` documents the one-time legacy account importer.
+- `man v-sftp-migrate-filesystem` documents the one-time Couchbase filesystem to CompactFS migration.
 
 A local `.env` file is optional. Process environment variables override values loaded from `.env`; this permits systemd and containers to configure v-sftp without relying on a working-directory file.
