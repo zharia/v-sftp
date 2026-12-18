@@ -176,7 +176,9 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 		name, err := virtualPath(r.Filepath); if err != nil { return err }; if name == "." { return os.ErrPermission }
 		return fs.Remove(context.Background(), name, false)
 	case SSH_FXP_RENAME:
-		if !h.hasPermission(PermWrite) { return os.ErrPermission }
+		// Rename removes the source name and creates/replaces the destination;
+		// require both capabilities, matching the FUSE adapter's policy.
+		if !h.hasPermission(PermDelete) || !h.hasPermission(PermWrite) { return os.ErrPermission }
 		oldName, err := virtualPath(r.Filepath); if err != nil { return err }
 		newName, err := virtualPath(r.Target); if err != nil { return err }
 		if oldName == "." || newName == "." { return os.ErrPermission }
@@ -184,7 +186,11 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 	case SSH_FXP_MKDIR:
 		if !h.hasPermission(PermWrite) { return os.ErrPermission }
 		name, err := virtualPath(r.Filepath); if err != nil { return err }; if name == "." { return os.ErrExist }
-		return fs.Mkdir(context.Background(), name, 0755)
+		mode := os.FileMode(0755)
+		if attrs := r.Attributes(); attrs != nil && r.AttrFlags().Permissions {
+			mode = os.FileMode(attrs.Mode)
+		}
+		return fs.Mkdir(context.Background(), name, mode)
 	case SSH_FXP_RMDIR:
 		if !h.hasPermission(PermDelete) { return os.ErrPermission }
 		name, err := virtualPath(r.Filepath); if err != nil { return err }; if name == "." { return os.ErrPermission }
