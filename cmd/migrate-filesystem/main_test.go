@@ -124,6 +124,23 @@ func TestMigrationCopiesVerifiesAndSkipsIdenticalFiles(t *testing.T) {
 	}
 }
 
+func TestMigrationRefusesDirectoryModeConflict(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	source := openTestFilesystem(t, filepath.Join(root, "source"), "source")
+	destination := openTestFilesystem(t, filepath.Join(root, "destination"), "destination")
+	if err := source.Mkdir(ctx, "restricted", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := destination.Mkdir(ctx, "restricted", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stats migrationStats
+	if err := migrateDirectory(ctx, source, destination, ".", &stats); err == nil {
+		t.Fatal("migration accepted a destination directory with mismatched permissions")
+	}
+}
+
 func TestMigrationRefusesDifferentExistingDestination(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
