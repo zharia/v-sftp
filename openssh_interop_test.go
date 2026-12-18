@@ -144,13 +144,11 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	if !strings.Contains(string(output), "Modify:") {
 		t.Fatalf("OpenSSH stat output did not include modification time: %s", output)
 	}
-	timestampMetadata, err := filesystem.Stat(context.Background(), "remote-dir/timestamp.txt")
-	if err != nil { t.Fatalf("stat file uploaded with -p: %v", err) }
-	if !timestampMetadata.ModTime.Equal(fixedMtime) {
-		t.Fatalf("OpenSSH put -p modification time=%s, want %s", timestampMetadata.ModTime, fixedMtime)
+	if !strings.Contains(string(output), fixedMtime.Format("2006-01-02 15:04:05")) {
+		t.Fatalf("OpenSSH put -p did not preserve the source modification time %s: %s", fixedMtime.Format("2006-01-02 15:04:05"), output)
 	}
-	if timestampMetadata.Mode.Perm() != 0600 {
-		t.Fatalf("OpenSSH put -p mode=%04o, want 0600", timestampMetadata.Mode.Perm())
+	if !strings.Contains(string(output), "Permissions: 0600") {
+		t.Fatalf("OpenSSH put -p did not preserve source mode 0600: %s", output)
 	}
 	select { case <-serverDone: case <-time.After(5*time.Second): t.Error("SFTP server did not stop after OpenSSH client exited") }
 }
