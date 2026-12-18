@@ -180,7 +180,7 @@ The current implementation and acceptance suite were consolidated on commit `819
 
 The Debian acceptance now verifies that the generated package contains an executable `postinst`, creates the service account, installs correct private data roots and runtime dependencies, and preserves account-store, CompactFS, host-key and configuration sentinels through upgrade, removal and reinstall. Lifecycle scripts in Git are mode `100755`; persistence sentinels are written as the service account so the test also works with restricted container capabilities.
 
-Repository-hosted acceptance is green. Production approval remains **not granted** pending operator-approved off-host backup/retention/access controls/RPO/RTO; written Couchbase Lite Community binary distribution clearance for external image distribution; independent third-party security review; target CSI/storage-class restore; representative hardware capacity/soak; and target monitoring/network/secret configuration. The Ubuntu 24.04 image passed Grype's High-severity threshold in Container acceptance #50331515590; no High/Critical image findings blocked that run. FUSE approval remains separate and is not implied. The product makes no unconditional hardware power-loss guarantee beyond fsync. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
+Repository-hosted acceptance is green. Production approval remains **not granted** pending operator-approved off-host backup/retention/access controls/RPO/RTO; written Couchbase Lite Community binary distribution clearance for external image distribution; independent third-party security review; target CSI/storage-class restore; representative hardware capacity/soak; and target monitoring/network/secret configuration. The Ubuntu 24.04 image passed Grype's High-severity threshold in Container acceptance #50332669237; no High/Critical image findings blocked that run. FUSE approval remains separate and is not implied. The product makes no unconditional hardware power-loss guarantee beyond fsync. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
 
 
 ## Scope clarification — 18 December 2026
@@ -192,16 +192,16 @@ Preceding-release rollback testing and rollback tooling are **deferred future wo
 
 | Gate | Run | Result |
 |---|---|---|
-| Core CI, race checks, vet and compile | [#50276583252](https://github.com/zharia/v-sftp/actions/runs/50276583252) | Passed |
-| SFTP protocol and real-daemon lifecycle | [#50276583275](https://github.com/zharia/v-sftp/actions/runs/50276583275) | Passed |
-| OpenSSH interoperability | [#50273692509](https://github.com/zharia/v-sftp/actions/runs/50273692509) | Passed |
-| Container hardening, persistence, SBOM and provenance | [#50279291068](https://github.com/zharia/v-sftp/actions/runs/50279291068) | Workflow passed; Grype report has unresolved Critical/High Debian 12 findings |
-| Kubernetes schema/image | [#50276583058](https://github.com/zharia/v-sftp/actions/runs/50276583058) | Passed |
-| Live kind PVC backup/restore | [#50276583028](https://github.com/zharia/v-sftp/actions/runs/50276583028) | Passed |
-| Debian package/archive, checksums and SPDX SBOM | [#50277875899](https://github.com/zharia/v-sftp/actions/runs/50277875899) | Passed |
-| Go vulnerability scan and Go licence inventory/SBOM | [#50279291088](https://github.com/zharia/v-sftp/actions/runs/50279291088) | Passed; no reachable Go vulnerabilities |
-| Kernel-mounted FUSE | [#50273332007](https://github.com/zharia/v-sftp/actions/runs/50273332007) | Passed on repository runner; target-host approval separate |
+| Core CI, race checks, vet and compile | [#50331211527](https://github.com/zharia/v-sftp/actions/runs/50331211527) | Passed |
+| SFTP protocol, real-daemon SIGTERM and encrypted backup/restore | [#50333031399](https://github.com/zharia/v-sftp/actions/runs/50333031399) | Passed |
+| OpenSSH interoperability | [#50331211496](https://github.com/zharia/v-sftp/actions/runs/50331211496) | Passed |
+| Ubuntu 24.04 container build, SBOM, Grype scan, provenance and non-root persistence | [#50332669237](https://github.com/zharia/v-sftp/actions/runs/50332669237) | Passed; no High/Critical findings blocked the image |
+| Kubernetes schema/image validation | [#50332753568](https://github.com/zharia/v-sftp/actions/runs/50332753568) | Passed |
+| Live kind PVC backup/restore | [#50332766094](https://github.com/zharia/v-sftp/actions/runs/50332766094) | Passed |
+| Debian package/archive, checksums and SPDX SBOM | [#50333031496](https://github.com/zharia/v-sftp/actions/runs/50333031496) | Passed |
+| Go vulnerability scan and Go licence inventory/SBOM | [#50331831538](https://github.com/zharia/v-sftp/actions/runs/50331831538) | Passed; no reachable Go vulnerabilities |
+| Kernel-mounted FUSE | [#50331211458](https://github.com/zharia/v-sftp/actions/runs/50331211458) | Passed on repository runner; target-host approval separate |
 
-The container SBOM, vulnerability report and provenance attestation are retained as workflow artifacts in [Container acceptance #50331515590](https://github.com/zharia/v-sftp/actions/runs/50331515590). The Couchbase Lite Community binary distribution condition is documented in [DEPENDENCY_SECURITY_REVIEW.md](DEPENDENCY_SECURITY_REVIEW.md). Go dependency inventory and CycloneDX SBOM are retained in [Security audit #50331831538](https://github.com/zharia/v-sftp/actions/runs/50331831538).
+Container SBOM, vulnerability report and provenance artifacts are retained in [Container acceptance #50332669237](https://github.com/zharia/v-sftp/actions/runs/50332669237). Go dependency inventory and CycloneDX SBOM are retained in [Security audit #50331831538](https://github.com/zharia/v-sftp/actions/runs/50331831538). The age-encrypted backup test exercises checksum validation, decryption, full restore and mandatory-encryption fail-closed behaviour.
 
-The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Production approval remains withheld until the outstanding operator, legal, target-environment and image-vulnerability risks are resolved or explicitly accepted by the release owner.
+The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Production approval remains withheld until the outstanding operator, legal and target-environment obligations are resolved or explicitly accepted by the release owner.
