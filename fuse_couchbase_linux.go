@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
-	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
@@ -181,15 +181,16 @@ func (h *couchbaseFuseHandle) Release(context.Context)syscall.Errno{
 	if h.reader!=nil{return fuseErr(h.reader.Close())};return 0
 }
 
-func runCouchbaseFuse(store *UserStore,engine *cblstorage.Engine,username,mountpoint string)error{
-	if username==""||mountpoint==""{return errors.New("usage: v-sftp mount-couchbase-fuse <username> <mountpoint>")}
+func runCompactFSFuse(store *UserStore,manager *compactstorage.Manager,username,mountpoint string)error{
+	if username==""||mountpoint==""{return errors.New("usage: v-sftp mount-fuse <username> <mountpoint>")}
+	if manager==nil{return errors.New("CompactFS volume manager is not initialised")}
 	absolute,err:=prepareDatabaseFuseMountpoint(mountpoint);if err!=nil{return err}
 	user,err:=store.FetchUserByUsername(context.Background(),username);if err!=nil{return err};if user.Disabled{return errors.New("user is disabled")}
 	if user.Perms&PermRead==0||user.Perms&PermList==0{return errors.New("FUSE browsing requires read and list permissions")}
-	filesystem:=engine.ForUser(user.ID);if err:=filesystem.EnsureRoot(context.Background());err!=nil{return err};if err:=filesystem.Recover(context.Background());err!=nil{return err}
+	filesystem,err:=manager.ForUser(context.Background(),user.ID);if err!=nil{return err}
 	root:=&couchbaseFuseNode{store:filesystem,name:"",perms:user.Perms}
 	noCache:=time.Duration(0)
-	server,err:=fs.Mount(absolute,root,&fs.Options{EntryTimeout:&noCache,AttrTimeout:&noCache,MountOptions:fuse.MountOptions{FsName:"v-sftp",Name:"v-sftp Couchbase Lite view",Options:[]string{"default_permissions"}}})
+	server,err:=fs.Mount(absolute,root,&fs.Options{EntryTimeout:&noCache,AttrTimeout:&noCache,MountOptions:fuse.MountOptions{FsName:"v-sftp",Name:"v-sftp CompactFS view",Options:[]string{"default_permissions"}}})
 	if err!=nil{return err}
 	stop:=make(chan os.Signal,1);signal.Notify(stop,syscall.SIGINT,syscall.SIGTERM,syscall.SIGHUP);defer signal.Stop(stop)
 	done:=make(chan struct{});go func(){server.Wait();close(done)}()
