@@ -23,6 +23,11 @@ done
 
 [[ -d "$DATA_DIR" && ! -L "$DATA_DIR" ]] || { echo "data directory must be an existing real directory: $DATA_DIR" >&2; exit 1; }
 DATA_DIR=$(realpath -e "$DATA_DIR")
+DATA_MODE=$(stat -c '%a' "$DATA_DIR")
+if (( (8#$DATA_MODE & 0022) != 0 )); then
+  echo "data directory must not be group- or world-writable: $DATA_DIR (mode $DATA_MODE)" >&2
+  exit 1
+fi
 DATA_PARENT=$(dirname "$DATA_DIR")
 DATA_PARENT=$(realpath -e "$DATA_PARENT")
 STORAGE_DB_DIR=$(realpath -m "$STORAGE_DB_DIR")
