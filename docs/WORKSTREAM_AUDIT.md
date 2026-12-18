@@ -357,3 +357,5 @@ The workstream is not ready for release until all of the following are true:
 - Engine shutdown now joins every writer-abort, writer-pool, database-close and lock-release error; concurrent/repeated closes wait for the first shutdown and return the retained result. CompactFS Filesystem and Manager shutdown follow the same idempotent error-retention model.
 
 - Backup and restore now reject group/world-writable data roots; restore also refuses a symlinked live data-root target before attempting the directory swap. Both scripts enforce mode `0600` on the shared process lock and validate the private store/host-key modes.
+
+- Admin control startup now distinguishes active sockets from stale Unix socket filesystem nodes: it refuses active listeners and non-socket paths, but removes a confirmed stale socket only after an inode identity recheck. Added stale-socket recovery and active-socket refusal regression cases.
