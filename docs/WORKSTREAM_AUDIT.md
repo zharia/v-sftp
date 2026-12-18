@@ -146,7 +146,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P0-FUSE-05** Verify uid/gid presentation, mode bits, unsupported chown behaviour and default_permissions interaction.
 - [x] **P0-FUSE-06** POSIX errno translation, including ENOTEMPTY/EISDIR/ENOTDIR precedence, passed Core CI #50252751649 and FUSE acceptance #50252143253.
 - [x] **P0-FUSE-07** Flush/fsync, staged writes, truncate, rename, unlink, sparse reads and remount persistence passed FUSE acceptance #50252143253.
-- [x] **P0-FUSE-08** Kernel mount teardown, remount and storage lifecycle passed FUSE acceptance #50252143253; target-host operational handover remains EXT-02.
+- [ ] **P0-FUSE-08** Kernel mount teardown/remount passed FUSE acceptance #50252143253. Unmount-failure handling and operational handover on the target host remain part of EXT-02.
 - [ ] **P0-FUSE-09** Obtain target-host writable FUSE acceptance on the actual supported kernel/distribution.
 - [ ] **P0-FUSE-10** Keep FUSE production approval separate from SFTP production approval.
 
