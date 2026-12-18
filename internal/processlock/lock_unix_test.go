@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -123,6 +124,33 @@ func TestReleaseIsSafeForConcurrentCallers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("concurrent release failed: %v", err)
 		}
+	}
+}
+
+func TestSecondProcessCannotAcquireHeldLock(t *testing.T) {
+	const childFlag = "V_SFTP_PROCESS_LOCK_CONTENTION_CHILD"
+	const directoryFlag = "V_SFTP_PROCESS_LOCK_DIRECTORY"
+	if os.Getenv(childFlag) == "1" {
+		_, err := Acquire(os.Getenv(directoryFlag))
+		if err == nil {
+			t.Fatal("independent process acquired a lock held by the parent")
+		}
+		if !strings.Contains(err.Error(), "already owned by another v-sftp process") {
+			t.Fatalf("unexpected child lock error: %v", err)
+		}
+		return
+	}
+
+	directory := privateLockTestDir(t)
+	release, err := Acquire(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	command := exec.Command(os.Args[0], "-test.run=^TestSecondProcessCannotAcquireHeldLock$")
+	command.Env = append(os.Environ(), childFlag+"=1", directoryFlag+"="+directory)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("independent lock contender did not fail closed: %v\n%s", err, output)
 	}
 }
 
