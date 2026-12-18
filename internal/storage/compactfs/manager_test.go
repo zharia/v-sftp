@@ -193,9 +193,9 @@ func compactFSDiskFootprint(t *testing.T, root string) map[string]int64 {
 		switch {
 		case strings.HasSuffix(rel, "metadata.db"):
 			footprint["metadata"] += info.Size()
-		case strings.HasPrefix(rel, "objects"+string(os.PathSeparator)):
+		case strings.Contains(rel, string(os.PathSeparator)+"objects"+string(os.PathSeparator)):
 			footprint["immutable_objects"] += info.Size()
-		case strings.HasPrefix(rel, "raw-writeback"+string(os.PathSeparator)):
+		case strings.Contains(rel, string(os.PathSeparator)+"raw-writeback"+string(os.PathSeparator)):
 			footprint["raw_writeback"] += info.Size()
 		default:
 			footprint["other"] += info.Size()
