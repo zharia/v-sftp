@@ -21,7 +21,7 @@
 
 ## Remaining release work
 
-The consolidated repository-hosted acceptance suite has passed. Core CI, CompactFS-backed SFTP integration, OpenSSH interoperability, kernel-mounted FUSE, container persistence, Kubernetes deployment and cold backup/restore, and Debian package validation are recorded in [the production go-live evidence ledger](docs/PRODUCTION_GO_LIVE.md). The final product-code commit is `9a18fe4cce1f469d338e795424069e766b91572a`.
+A prior repository-hosted acceptance snapshot passed and is recorded in [the production go-live evidence ledger](docs/PRODUCTION_GO_LIVE.md). Subsequent implementation hardening is now complete on commit `4e5b1bffaeafa85484973eba0c2f661d40726c6d`; it has not yet been tested. One consolidated validation pass is deferred until the implementation is closed.
 
 Repository-hosted CI is not production approval. The remaining release gates are:
 
