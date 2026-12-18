@@ -94,7 +94,7 @@
 - [ ] systemd start, stop, restart, upgrade and failure-restart behaviour are tested.
 - [x] Liveness and readiness distinguish process health from database/storage readiness.
 - [ ] Structured logs provide useful correlation without credentials or private data.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** The private `/metrics` endpoint exports aggregate SSH connection, authentication, SFTP byte, active-writer, writer-publication latency/failure, storage-error and account-database-error metrics without high-cardinality or identifying labels. Validate scrape access controls and alert rules in the target monitoring system.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** The private `/metrics` endpoint exports aggregate SSH connection, authentication, SFTP byte, active-writer, writer-publication latency/failure, storage-error, account-database-error and storage bytes/inode capacity metrics without high-cardinality or identifying labels. Validate scrape access controls and alert rules in the target monitoring system.
 - [ ] Alerts cover service unavailability, database errors, staging growth and disk exhaustion.
 - [ ] Operators can inspect effective configuration without exposing secrets.
 - [ ] Backup retention, encryption, off-host storage, access control, RPO and RTO are defined and demonstrated.
