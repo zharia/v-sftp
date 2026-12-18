@@ -148,6 +148,10 @@ func main() {
 	accountEngine, err := couchbasestorage.Open(accountDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 	if err != nil { logger.Fatalf("Failed to open account database: %v", err) }
 	defer accountEngine.Close()
+	legacyCheckCtx, legacyCheckCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	legacyCheckErr := rejectUnmigratedLegacyFilesystem(legacyCheckCtx, accountEngine)
+	legacyCheckCancel()
+	if legacyCheckErr != nil { logger.Fatalf("Refusing unsafe CompactFS startup: %v", legacyCheckErr) }
 	store := NewUserStore(accountEngine, logger)
 	if store == nil { logger.Fatal("Failed to initialise account store.") }
 
