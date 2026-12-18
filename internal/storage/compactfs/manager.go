@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
@@ -29,6 +30,9 @@ type ManagerConfig struct {
 func NewManager(config ManagerConfig) (*Manager, error) {
 	if config.BaseDir == "" {
 		return nil, errors.New("CompactFS base directory is required")
+	}
+	if err := os.MkdirAll(config.BaseDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create CompactFS storage root: %w", err)
 	}
 	if config.RawCacheBytes <= 0 {
 		config.RawCacheBytes = 64 << 20
