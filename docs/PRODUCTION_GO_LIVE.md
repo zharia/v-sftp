@@ -64,7 +64,7 @@
 
 ## P0 — SSH identity and authentication
 
-- [ ] Host keys are created atomically, reject symlinks, are regular files and have restrictive permissions.
+- [ ] Host keys are created atomically, opened without following symlinks, are regular files and have restrictive permissions; account and filesystem roots reject broad directory permissions.
 - [ ] Existing host identity survives restart, upgrade, package reinstall and Pod replacement.
 - [ ] Host-key backup, restore, replacement and rotation are documented and tested.
 - [x] Password and public-key authentication cover valid, invalid, disabled and malformed credentials.
