@@ -27,6 +27,7 @@ ExecStart=/usr/bin/v-sftp
 Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=45s
+LimitNOFILE=65536
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
