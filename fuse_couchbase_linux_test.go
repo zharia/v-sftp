@@ -84,7 +84,7 @@ func TestValidFuseNameUsesPOSIXPathSeparators(t *testing.T) {
 }
 
 func TestCompactFSFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
-	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:t.TempDir()})
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:privateTestStorageDir(t)})
 	if err != nil { t.Fatal(err) }
 	defer manager.Close()
 	ctx := context.Background()
