@@ -1,6 +1,6 @@
 # Storage benchmarks
 
-The current SFTP filesystem data plane is CompactFS. Couchbase Lite is retained for account/authentication records and the legacy FUSE path. The Couchbase Lite benchmark sections below are historical evidence from before the SFTP data-plane migration; they are not measurements of the current CompactFS runtime.
+The current SFTP and Linux FUSE filesystem data plane is CompactFS. Couchbase Lite is retained for account/authentication records only. The Couchbase Lite filesystem benchmark sections below are historical evidence from before the CompactFS migration; they are not measurements of the current runtime.
 
 ## Current CompactFS end-to-end SFTP comparison
 
