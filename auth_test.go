@@ -26,7 +26,7 @@ func (testConnMetadata) LocalAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(
 
 func newAuthTestStore(t *testing.T) (*UserStore, []byte, ssh.Signer) {
 	t.Helper()
-	engine, err := couchbasestorage.Open(t.TempDir(), "auth-test")
+	engine, err := couchbasestorage.Open(privateTestStorageDir(t), "auth-test")
 	if err != nil { t.Fatal(err) }
 	t.Cleanup(func() { if err := engine.Close(); err != nil { t.Errorf("close engine: %v", err) } })
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte("correct horse"), bcrypt.DefaultCost)
