@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `87b3626f6a7a4b1febe3fa0fbc4ee5faf76428a4`  
+**Latest implementation commit:** `01c3a323ea686832a9a9ba3cac86f5f72f1721dc`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -47,7 +47,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - **KNOWN ISSUE:** No consolidated validation has been deliberately run against the final branch head.
 - **KNOWN ISSUE:** The existing go-live checklist contains checked items whose evidence predates subsequent changes, as well as unchecked items that appear to describe implementation already added. It needs a final evidence-based reconciliation.
 - **IMPLEMENTED; VALIDATION PENDING:** A shared advisory lock at `STORAGE_DB_DIR/.v-sftp-process.lock` is acquired once by the Couchbase Lite engine used by daemon and standalone FUSE. Backup and restore use the same lock path through `flock`. The daemon does not acquire a second lock around `couchbasestorage.Open`, because separate `flock` descriptors would self-contend.
-- **KNOWN ISSUE:** The CompactFS manager retains opened account volumes until shutdown; there is no idle-volume eviction. Memory, file-descriptor and open-database growth must be measured against account cardinality.
+- **CAPACITY BOUNDARY (intentional):** The CompactFS manager retains opened account volumes until shutdown and deliberately does not evict them: a volume may be referenced by an active SFTP/FUSE operation, writer or open handle, and the current storage contract has no lease/refcount API with which to prove safe eviction. `FILESYSTEM_MAX_OPEN_VOLUMES` therefore imposes a fail-closed cap (default 32); exceeding it returns an explicit error rather than closing a potentially active volume. This is safe but constrains a single daemon's account concurrency. Capacity beyond the configured cap requires a future lease-aware lifecycle design; do not implement opportunistic eviction.
 - **KNOWN ISSUE:** Production Couchbase Lite connections use Full Sync; account creation and credential/permission updates are performed within a single database transaction. Clean-restart persistence and abrupt-process-exit recovery regression cases have been added; execution remains part of consolidated validation. Host power-loss guarantees remain dependent on the native library and storage device honouring sync requests.
 - **KNOWN ISSUE:** Production FUSE approval, production storage-class restore, target-host acceptance and hardware soak remain external release gates.
 
@@ -158,7 +158,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P0-SEC-06** Verify authentication failures do not disclose whether an account exists or which credential check failed.
 - [ ] **P0-SEC-07** Verify connection, authentication-attempt, per-account and concurrent-session limits under abuse.
 - [ ] **P0-SEC-08** Verify passwords, private keys, credential material, connection strings and file contents never enter logs, diagnostics or error responses.
-- [ ] **P0-SEC-09** Verify local admin socket permissions, peer-credential checks, request bounds and mutation audit attribution.
+- [ ] **P0-SEC-09** Verify local admin socket permissions, a non-group/world-writable canonical parent directory, peer-credential checks, request bounds and mutation audit attribution.
 - [ ] **P0-SEC-10** Complete dependency vulnerability, licence and native-library security review for the release dependency set.
 - [ ] **P0-SEC-11** Review threat boundaries for symlinks, path traversal, archive extraction, file permissions, race conditions and denial-of-service through account/volume cardinality.
 
@@ -361,3 +361,7 @@ The workstream is not ready for release until all of the following are true:
 - Admin control startup now distinguishes active sockets from stale Unix socket filesystem nodes: it refuses active listeners and non-socket paths, but removes a confirmed stale socket only after an inode identity recheck. Added stale-socket recovery and active-socket refusal regression cases.
 
 - Admin control server shutdown now retains its close/unlink errors across repeated or concurrent `Close` calls, matching the storage-engine shutdown semantics.
+
+
+- Admin control socket startup now canonicalises its parent directory, rejects non-directory or group/world-writable parents, and still creates the socket with mode 0600. Regression coverage covers unsafe parents and a symlinked parent resolving to a private directory. These cases are added but remain unexecuted pending the consolidated validation pass.
+- Removed the unused legacy filesystem startup-guard implementation and its tests. Clean-install startup had already stopped invoking it; deleting the dead guard removes misleading migration-era code. Migration utilities remain optional, non-production tooling and are not part of the release path.
