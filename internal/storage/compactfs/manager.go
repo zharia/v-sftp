@@ -1,0 +1,103 @@
+package compactfs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"codelabs.co.zm/v-sftp/internal/storage"
+)
+
+// Manager owns one CompactFS volume per account for the lifetime of the
+// daemon. Sharing the volume is essential: CompactFS enforces a process lock
+// on each account's raw writeback store, so opening a new engine per session
+// would conflict with other sessions for the same account.
+type Manager struct {
+	mu            sync.Mutex
+	baseDir       string
+	rawCacheBytes int64
+	volumes       map[int]*Filesystem
+	closed        bool
+}
+
+type ManagerConfig struct {
+	BaseDir       string
+	RawCacheBytes int64
+}
+
+func NewManager(config ManagerConfig) (*Manager, error) {
+	if config.BaseDir == "" {
+		return nil, errors.New("CompactFS base directory is required")
+	}
+	if config.RawCacheBytes <= 0 {
+		config.RawCacheBytes = 64 << 20
+	}
+	return &Manager{
+		baseDir: config.BaseDir,
+		rawCacheBytes: config.RawCacheBytes,
+		volumes: make(map[int]*Filesystem),
+	}, nil
+}
+
+// ForUser returns the shared account-scoped filesystem, opening and recovering
+// its CompactFS volume on first access.
+func (m *Manager) ForUser(ctx context.Context, accountID int) (storage.Filesystem, error) {
+	if accountID <= 0 {
+		return nil, errors.New("account ID must be positive")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return nil, errors.New("CompactFS manager is closed")
+	}
+	if filesystem := m.volumes[accountID]; filesystem != nil {
+		return filesystem, nil
+	}
+
+	engine, err := Open(Config{
+		BaseDir: m.baseDir,
+		AccountID: fmt.Sprintf("%d", accountID),
+		RawCacheBytes: m.rawCacheBytes,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open CompactFS volume for account %d: %w", accountID, err)
+	}
+	filesystem, err := NewFilesystem(engine)
+	if err != nil {
+		_ = engine.Close()
+		return nil, fmt.Errorf("create CompactFS filesystem for account %d: %w", accountID, err)
+	}
+	if err := filesystem.EnsureRoot(ctx); err != nil {
+		_ = filesystem.Close()
+		return nil, fmt.Errorf("ensure CompactFS root for account %d: %w", accountID, err)
+	}
+	if err := filesystem.Recover(ctx); err != nil {
+		_ = filesystem.Close()
+		return nil, fmt.Errorf("recover CompactFS filesystem for account %d: %w", accountID, err)
+	}
+	m.volumes[accountID] = filesystem
+	return filesystem, nil
+}
+
+// Close shuts down all account volumes after the daemon has drained its SFTP
+// sessions. It is idempotent and returns every volume shutdown error.
+func (m *Manager) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return nil
+	}
+	m.closed = true
+	var errs []error
+	for accountID, filesystem := range m.volumes {
+		if err := filesystem.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("close CompactFS account %d: %w", accountID, err))
+		}
+	}
+	m.volumes = nil
+	return errors.Join(errs...)
+}
