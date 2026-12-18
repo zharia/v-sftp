@@ -9,7 +9,8 @@ Verification is divided into unit and storage-contract checks, SFTP protocol int
 | Core | `go test -short ./...`, `go vet ./...`, `go build ./...` | Unit tests, account/authentication, storage adapters, CLI and compilation | Core CI |
 | CompactFS contract | `go test -count=1 ./internal/storage/compactfs` | Namespace, staged writes, immutable publication, sparse files, reader snapshots, directory cache, manager lifecycle and recovery | Core CI and dedicated storage jobs |
 | Optional import utilities | `go test -count=1 ./cmd/migrate-filesystem` | Legacy-data import utility regression coverage; not a production deployment or release gate | Core CI |
-| SFTP integration | Integration workflow | Protocol operations, concurrent sessions, reconnect and CompactFS-backed filesystem behaviour | Push / scheduled / manual, as configured |
+| SFTP integration | Integration workflow | Protocol operations, concurrent sessions, reconnect, CompactFS behaviour and real-daemon SIGTERM/SIGINT shutdown during an active upload | Push / scheduled / manual, as configured |
+| Dependency security | Security and dependency audit workflow | Reachable Go vulnerability scan and Go dependency licence inventory | Go module/workflow changes and scheduled |
 | OpenSSH end-to-end | OpenSSH E2E workflow | Real-client interoperability against the production CompactFS data path | Dedicated acceptance workflow |
 | Kernel FUSE | Kernel-mounted FUSE acceptance workflow | Actual Linux VFS create/write/read, random-offset updates, fsync, truncate, rename, unlink, open-handle lifetime and remount persistence | Dedicated acceptance workflow |
 | Container / Kubernetes | Container and Kubernetes acceptance workflows | Persistent state across restart, manifests, live PVC backup and restore | Dedicated acceptance workflows |
@@ -21,7 +22,7 @@ Storage-root tests use dedicated private `0700` directories. `testing.T.TempDir(
 
 ## Native dependency
 
-Couchbase Lite C 4.1.3 is installed by `.github/actions/setup-couchbase-lite`. Builds require Linux CGo, a C compiler, Couchbase Lite headers and the native `libcblite` runtime. CI provisions these; developers should not need to compile Couchbase Lite themselves.
+Couchbase Lite C 4.1.3 is installed by `.github/actions/setup-couchbase-lite`. Builds require Linux CGo, a C compiler, Couchbase Lite headers and the native `libcblite` runtime. CI provisions these; developers should not need to compile Couchbase Lite themselves. The native Community binary is outside the Go vulnerability/licence scan; its distribution restrictions and required external clearance are recorded in `DEPENDENCY_SECURITY_REVIEW.md`.
 
 ## Storage boundaries
 
@@ -61,6 +62,6 @@ The kernel-mounted acceptance workflow uses the dedicated `fuseacceptance` build
 
 A green core workflow means the code is unit-testable, statically checked and buildable. It does not imply OpenSSH, kernel-mounted FUSE, package, backup/restore or performance acceptance.
 
-A green OpenSSH workflow provides real-client evidence for the CompactFS-backed SFTP path. The separate kernel-mounted FUSE workflow provides actual VFS lifecycle evidence. Container and Kubernetes workflows provide deployment and persistence evidence. Production approval still requires the operational, recovery, backup/restore and deployment checks in [the production go-live checklist](PRODUCTION_GO_LIVE.md).
+A green OpenSSH workflow provides real-client evidence for the CompactFS-backed SFTP path. The SFTP integration workflow also launches the real daemon, signals it during an active replacement upload, verifies the committed file survives forced transport closure, then restarts the daemon and verifies SIGINT shutdown. The separate kernel-mounted FUSE workflow provides actual VFS lifecycle evidence. Container and Kubernetes workflows provide deployment and persistence evidence. Production approval still requires the operational, recovery, backup/restore and deployment checks in [the production go-live checklist](PRODUCTION_GO_LIVE.md).
 
 Do not place benchmarks, release packaging or host-dependent mounted FUSE tests in the default unit gate.
