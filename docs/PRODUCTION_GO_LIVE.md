@@ -66,7 +66,7 @@
 
 - [x] Host keys are created atomically, opened without following symlinks, are regular files and have restrictive permissions; account and filesystem roots reject broad directory permissions. Core CI #50252751649 passed the corresponding regression suite.
 - [x] The local admin control socket is created beneath a canonical, non-group/world-writable directory and has mode 0600; active sockets cannot be replaced and stale sockets are reclaimed only after inode revalidation. Core CI #50252751649 passed parent, socket lifecycle, protocol-bound and peer-credential regression tests.
-- [ ] Existing host identity survived container/Pod replacement and cold restore in Container acceptance #50252751686 and Kubernetes live acceptance #50253420118. Package reinstall/upgrade identity remains outstanding.
+- [ ] Existing host identity survived container/Pod replacement and cold restore in Container acceptance #50252751686 and Kubernetes live acceptance #50253420118. Debian upgrade/removal/reinstall sentinel acceptance has been added to `package.yml` but awaits its post-change workflow result.
 - [ ] Host-key backup, restore, replacement and rotation are documented and tested.
 - [x] Password and public-key authentication cover valid, invalid, disabled and malformed credentials.
 - [ ] Authentication failures do not reveal whether a username exists or which credential check failed.
