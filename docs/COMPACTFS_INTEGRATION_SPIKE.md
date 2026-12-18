@@ -976,3 +976,24 @@ The paired workflow's first CompactFS benchmark selector also matched the `Write
 - **Overall:** the measured result now favours CompactFS for write-heavy workloads and Couchbase Lite for read/list-heavy workloads. A single winner depends on the actual workload mix; the write advantage is no longer explainable solely by omitting CompactFS backend drain.
 
 No migration is made on this benchmark alone. The next useful comparison is a workload-weighted mixed-operation benchmark using the same fixture and a defined persistence boundary, rather than further isolated microbenchmarks.
+
+
+## 32. CompactFS directory-list cache parity (18 December 2026)
+
+The adapter previously measured CompactFS directory listing without the process-local listing cache used by Couchbase Lite. That comparison therefore mixed a warm Couchbase cache hit with a CompactFS directory traversal.
+
+Commit `8e11633cd0226be65932080282557018f79ab011` adds a bounded process-local LRU directory-list cache to the CompactFS adapter, using the same limits as Couchbase Lite:
+
+- 512 directory listings maximum.
+- 4,096 entries per listing.
+- 16,384 cached entries total.
+- One-second TTL.
+- Defensive slice copies on cache insertion and retrieval.
+- Epoch-based stale-fill rejection.
+- Conservative global invalidation before and after namespace mutations.
+
+The cache is deliberately disposable and is not persisted. CompactFS directory listings larger than 4,096 entries bypass the cache, matching the Couchbase policy. The existing 256-entry paired directory benchmark performs a preflight listing before timing, so subsequent timed iterations exercise the warm-cache path.
+
+Focused unit tests cover copy isolation, invalidation epochs and the per-listing size bound. CI and refreshed paired benchmark results are pending for this change.
+
+This closes the principal cache-state mismatch in the 256-entry directory comparison. It does **not** make all caching behaviour identical: Couchbase Lite retains its separate child-entry lookup cache, while CompactFS path resolution continues through `core.ResolvePath`; CompactFS decoded read caching also remains disabled. Read and directory results must therefore be interpreted according to the specific cache path measured. Do not infer that the storage engines have equivalent internal cache architectures.
