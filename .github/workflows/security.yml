@@ -51,8 +51,8 @@ jobs:
           cache-dependency-path: go.sum
       - name: Generate dependency licence report
         run: |
-          go run github.com/google/go-licenses@v1.6.0 report -ignore=modernc.org/mathutil ./... > go-licenses.csv
-          printf 'modernc.org/mathutil,BSD-3-Clause,manual-upstream-package-metadata-review\\n' >> go-licenses.csv
+          go run github.com/google/go-licenses@v1.6.0 report ./... --ignore modernc.org/mathutil --include_tests > go-licenses.csv
+          printf 'modernc.org/mathutil,BSD-3-Clause,manual-upstream-package-metadata-review\n' >> go-licenses.csv
           test -s go-licenses.csv
           go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0 mod -licenses -std -json -output go-module-sbom.cdx.json .
           test -s go-module-sbom.cdx.json
