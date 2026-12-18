@@ -292,7 +292,7 @@ The server creates required account-database, CompactFS, and log directories as 
 
 ## Linux FUSE mount
 
-On Linux, `v-sftp mount-fuse` exposes the selected account's CompactFS virtual root. FUSE and SFTP share the same per-account volume, so changes made through either interface are visible through the other. Couchbase Lite is used only for account lookup. The historical `mount-couchbase-fuse` command remains as a compatibility alias and now mounts CompactFS.
+On Linux, `v-sftp mount-fuse` exposes the selected account's CompactFS virtual root. The standalone FUSE mount and SFTP daemon use the same per-account on-disk volume, so changes made in either mode are visible after handing ownership over. They cannot run simultaneously: the embedded Couchbase Lite and CompactFS writeback process locks enforce one owning process. Stop the SFTP daemon before mounting FUSE, and unmount FUSE before starting the daemon. Couchbase Lite is used only for account lookup. The historical `mount-couchbase-fuse` command remains as a compatibility alias and now mounts CompactFS.
 
 Requirements, supported operations, permission semantics, consistency behaviour and kernel acceptance details are documented in [the CompactFS FUSE guide](docs/COUCHBASE_FUSE.md).
 
