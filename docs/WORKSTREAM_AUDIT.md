@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `cc2c5282263cf62996e47db1e03d3ffb80cce6d2`  
+**Latest implementation commit:** `9e64dd2bcfe5a32c7fb0def2aeaf3832486dbf73`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -50,6 +50,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - **CAPACITY BOUNDARY (intentional):** The CompactFS manager retains opened account volumes until shutdown and deliberately does not evict them: a volume may be referenced by an active SFTP/FUSE operation, writer or open handle, and the current storage contract has no lease/refcount API with which to prove safe eviction. `FILESYSTEM_MAX_OPEN_VOLUMES` therefore imposes a fail-closed cap (default 32); exceeding it returns an explicit error rather than closing a potentially active volume. This is safe but constrains a single daemon's account concurrency. Capacity beyond the configured cap requires a future lease-aware lifecycle design; do not implement opportunistic eviction.
 - **KNOWN ISSUE:** Production Couchbase Lite connections use Full Sync; account creation and credential/permission updates are performed within a single database transaction. Clean-restart persistence and abrupt-process-exit recovery regression cases have been added; execution remains part of consolidated validation. Host power-loss guarantees remain dependent on the native library and storage device honouring sync requests.
 - **KNOWN ISSUE:** Production FUSE approval, production storage-class restore, target-host acceptance and hardware soak remain external release gates.
+- **RESOLVED IMPLEMENTATION DEFECT:** Container image and Debian post-install previously created Couchbase Lite/CompactFS roots with group/world-accessible modes, contradicting the runtime's strict 0700 checks. The image now sets private modes, Debian install/upgrade enforces them, and Kubernetes uses a narrowly scoped PVC-permission init container before starting the non-root application. Container and package acceptance workflows now assert the resulting modes; execution remains pending.
 
 ## 3. P0 — Data integrity, confinement and storage lifecycle
 
@@ -369,3 +370,6 @@ The workstream is not ready for release until all of the following are true:
 
 - Backup/restore consistency review found that backup previously accepted filesystem node types (notably symlinks) that restore deliberately rejects. Backup now validates the completed tar listing and refuses to publish such an archive; a regression case covers a symlink in the data tree. This closes an internal producer/consumer contract mismatch. Execution remains pending the consolidated validation pass.
 - Backup archive preflight now treats a failed verbose listing as a hard error (rather than conflating it with an empty awk match), and uses a temporary listing file to keep memory bounded for large backups. No tests or workflows were run; the regression test is part of the consolidated validation set.
+
+
+- **Deployment permission reconciliation:** the application storage engines require private `0700` roots. Docker image defaults and Debian post-install previously created those roots with permissive modes; Kubernetes also relied on `fsGroup`, which can produce group-accessible volume permissions. The image and package hooks now enforce `0700`; the Kubernetes init container sets PVC ownership and private modes before the application container starts. The application container remains UID/GID 10001, read-only-root, and capability-free. CI acceptance assertions were added for container and Debian package directory modes.
