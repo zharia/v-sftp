@@ -142,6 +142,26 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatal("restore unexpectedly accepted an archive with an invalid checksum")
 	}
 
+	// An archive containing a symlink must be rejected before the live tree
+	// can be replaced, even when its checksum is internally consistent.
+	unsafeDir := t.TempDir()
+	if err := os.Symlink("/etc/passwd", filepath.Join(unsafeDir, "redirect")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	unsafeArchive := filepath.Join(corruptDir, "unsafe-links.tar.gz")
+	createUnsafe := exec.Command("tar", "--create", "--gzip", "--file="+unsafeArchive, "--directory="+unsafeDir, ".")
+	if output, err := createUnsafe.CombinedOutput(); err != nil {
+		t.Fatalf("create unsafe archive: %v\\n%s", err, output)
+	}
+	if output, err := exec.Command("sha256sum", unsafeArchive).Output(); err != nil {
+		t.Fatalf("checksum unsafe archive: %v\\n%s", err, output)
+	} else if err := os.WriteFile(unsafeArchive+".sha256", output, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(restoreScript, unsafeArchive); err == nil {
+		t.Fatal("restore unexpectedly accepted an archive containing a symlink")
+	}
+
 	if err := run(restoreScript, archive); err != nil {
 		t.Fatal(err)
 	}
