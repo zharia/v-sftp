@@ -194,7 +194,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -v -run '^TestManagerResourceEnvelopeAtConfiguredVolumeLimit$' ./internal/storage/compactfs -count=1 -timeout=10m > capacity-envelope.txt 2>&1
+          {
+            echo "CI environment"
+            uname -a
+            cat /etc/os-release
+            findmnt -T "$RUNNER_TEMP" -o TARGET,SOURCE,FSTYPE,OPTIONS
+            stat -f -c 'filesystem=%T block_size=%S' "$RUNNER_TEMP"
+            go version
+            ldd --version | head -n 1
+            dpkg-query -W -f='${binary:Package} ${Version}\n' libcblite-community || true
+            echo
+            echo "CompactFS resource envelope"
+          } > capacity-envelope.txt
+          go test -v -run '^TestManagerResourceEnvelopeAtConfiguredVolumeLimit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compactfs-capacity-envelope-${{ github.sha }}
+          path: capacity-envelope.txt
+          if-no-files-found: error
+          retention-days: 90
+ ./internal/storage/compactfs -count=1 -timeout=10m >> capacity-envelope.txt 2>&1
           cat capacity-envelope.txt
       - uses: actions/upload-artifact@v4
         if: always()
