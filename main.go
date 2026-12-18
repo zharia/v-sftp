@@ -170,9 +170,12 @@ func main() {
 		listenAddr  = getEnvOrDefault("LISTEN_ADDR", "0.0.0.0:2022")
 		hostKeyPath = getEnvOrDefault("HOST_KEY_PATH", "./data/host_key")
 	)
-	//create data directory if not exists
-	if err := os.MkdirAll(strings.TrimSuffix(hostKeyPath, "/"+filepath.Base(hostKeyPath)), 0755); err != nil {
-		logger.Fatalf("Failed to create data directory: %v", err)
+	// Create the host-key parent directory without treating a bare filename
+	// as a directory of its own.
+	if hostKeyDir := filepath.Dir(hostKeyPath); hostKeyDir != "." {
+		if err := os.MkdirAll(hostKeyDir, 0755); err != nil {
+			logger.Fatalf("Failed to create host-key directory: %v", err)
+		}
 	}
 	// Ensure base users root exists (where user root dirs will be created)
 
