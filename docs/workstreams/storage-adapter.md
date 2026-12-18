@@ -52,9 +52,11 @@ The operator troubleshooting, lock-conflict, disk-exhaustion, corruption, shutdo
 
 ## Engineering audit
 
-The controlling, itemised engineering findings and acceptance checklist are maintained in [docs/WORKSTREAM_AUDIT.md](../WORKSTREAM_AUDIT.md). Close each item with evidence against the exact commit; historical CI runs do not close later changes.
+The controlling, itemised engineering findings and acceptance checklist are maintained in [docs/WORKSTREAM_AUDIT.md](../WORKSTREAM_AUDIT.md). The concise, reconciled [current status and remaining release gates](storage-adapter-status.md) distinguishes completed repository implementation from operator/legal/target-environment work. Close each item with evidence against the exact commit; historical CI runs do not close later changes.
 
 ## Current validated baseline — 18 December 2026
+
+See [the current status reconciliation](storage-adapter-status.md) for the latest branch/code SHAs, benchmark disposition and remaining work.
 
 Runtime/test baseline: `94aa75f904afc09603a5e636a08d4ca5059419ca`.
 
