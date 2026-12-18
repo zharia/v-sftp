@@ -334,3 +334,18 @@ func BenchmarkCompactFSDirectoryListStages(b *testing.B) {
 	})
 }
 
+
+func BenchmarkCompactFSAdapterPathStat(b *testing.B) {
+ fs:=newAdapterBenchmark(b);ctx:=context.Background()
+ cases:=[]struct{name string;dirs []string}{
+  {"depth-1",[]string{"d1"}},
+  {"depth-3",[]string{"d3a","d3a/d3b","d3a/d3b/d3c"}},
+  {"depth-6",[]string{"d6a","d6a/d6b","d6a/d6b/d6c","d6a/d6b/d6c/d6d","d6a/d6b/d6c/d6d/d6e","d6a/d6b/d6c/d6d/d6e/d6f"}},
+ }
+ for _,tc:=range cases {
+  for _,dir:=range tc.dirs {if err:=fs.Mkdir(ctx,dir,0755);err!=nil{b.Fatal(err)}}
+  leaf:=tc.dirs[len(tc.dirs)-1]+"/target"
+  benchmarkWrite(b,fs,leaf,[]byte("lookup"))
+  b.Run(tc.name,func(b *testing.B){b.ReportAllocs();b.ResetTimer();for i:=0;i<b.N;i++{if _,err:=fs.Stat(ctx,leaf);err!=nil{b.Fatal(err)}}})
+ }
+}
