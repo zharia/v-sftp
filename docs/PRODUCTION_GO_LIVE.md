@@ -204,4 +204,4 @@ Preceding-release rollback testing and rollback tooling are **deferred future wo
 
 Container SBOM, vulnerability report and provenance artifacts are retained in [Container acceptance #50332669237](https://github.com/zharia/v-sftp/actions/runs/50332669237). Go dependency inventory and CycloneDX SBOM are retained in [Security audit #50331831538](https://github.com/zharia/v-sftp/actions/runs/50331831538). The age-encrypted backup test exercises checksum validation, decryption, full restore and mandatory-encryption fail-closed behaviour.
 
-The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Production approval remains withheld until the outstanding operator, legal and target-environment obligations are resolved or explicitly accepted by the release owner.
+The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Disk-full behaviour is specified and regression-tested; metadata-sync failure after rename is explicitly treated as an ambiguous commit. Production approval remains withheld until the outstanding operator, legal and target-environment obligations are resolved or explicitly accepted by the release owner.
