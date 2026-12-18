@@ -155,12 +155,12 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P0-SEC-01** Host-key creation is atomic, no-replace, symlink-safe, regular-file-only and restrictive in permissions; regression suite passed in Core #50252751649.
 - [ ] **P0-SEC-02** Verify existing host identity survives restart, upgrade, package reinstall, container replacement and restore.
 - [ ] **P0-SEC-03** Verify host-key rotation, replacement, backup and recovery procedures.
-- [ ] **P0-SEC-04** Verify invalid usernames and malformed authentication inputs are bounded before limiter/cache allocation.
-- [ ] **P0-SEC-05** Verify valid, invalid, disabled, password and public-key authentication paths.
+- [x] **P0-SEC-04** Invalid usernames and malformed authentication inputs are bounded before limiter/cache allocation; auth-limiter bounds tests passed in Core CI #50252751649.
+- [x] **P0-SEC-05** Valid, invalid, disabled, password and public-key authentication regression tests passed in Core CI #50252751649.
 - [ ] **P0-SEC-06** Verify authentication failures do not disclose whether an account exists or which credential check failed.
 - [ ] **P0-SEC-07** Verify connection, authentication-attempt, per-account and concurrent-session limits under abuse.
 - [ ] **P0-SEC-08** Verify passwords, private keys, credential material, connection strings and file contents never enter logs, diagnostics or error responses.
-- [ ] **P0-SEC-09** Verify local admin socket permissions, a non-group/world-writable canonical parent directory, peer-credential checks, request bounds and mutation audit attribution.
+- [x] **P0-SEC-09** Local admin socket permissions, canonical non-group/world-writable parent, peer-credential checks, request bounds and mutation audit attribution passed Core CI #50252751649.
 - [ ] **P0-SEC-10** Complete dependency vulnerability, licence and native-library security review for the release dependency set.
 - [ ] **P0-SEC-11** Review threat boundaries for symlinks, path traversal, archive extraction, file permissions, race conditions and denial-of-service through account/volume cardinality.
 
