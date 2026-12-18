@@ -47,6 +47,7 @@ mkdir -p "$STORAGE_DB_DIR"
 
 LOCK_FILE="$STORAGE_DB_DIR/.v-sftp-process.lock"
 exec 9>>"$LOCK_FILE"
+chmod 0600 "$LOCK_FILE"
 if ! flock -n 9; then
   echo "v-sftp or a FUSE mount still owns the Couchbase Lite directory; restore aborted" >&2
   exit 1
