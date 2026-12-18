@@ -243,7 +243,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P1-K8S-02** Repository cold PVC backup/restore passed on disposable kind #50348706088. Verify the same workflow and restore on the actual production CSI/storage class; this is target-environment acceptance.
 - [x] **P1-K8S-03 — CLOSED BY SUPPORT SCOPE.** Multi-replica/shared-writable deployment is disabled and unsupported; single-replica/Recreate is the only advertised Kubernetes profile.
 - [x] **P1-UPG-02 — CLOSED BY SCOPE DECISION.** Preceding-release rollback is not part of the current release scope; do not gate release on rollback rehearsal. Backup/restore remains the recovery mechanism.
-- [ ] **P1-UPG-03** GoReleaser generates checksums and SPDX SBOMs for the Debian package/archive; Go dependency inventory/SBOM is retained in Security audit #50348706244 and operator upgrade instructions are documented. Release notes and published release assets await an approved version/tag.
+- [ ] **P1-UPG-03** GoReleaser generates checksums and SPDX SBOMs for the Debian package/archive; Go dependency inventory/SBOM is retained in Security audit #50348706244 and operator upgrade instructions are documented. Unreleased release notes are prepared in `docs/RELEASE_NOTES.md`; immutable published release assets await an approved version/tag.
 
 ## 9. P1/P2 — Capacity, performance and support boundaries
 
@@ -315,12 +315,12 @@ These require the actual target environment, operator decisions or independent r
 The workstream is not ready for release until all of the following are true:
 
 - [ ] All P0 checklist items are closed with evidence, or a written, explicitly approved exception exists.
-- [ ] All known P0 issues K-01, K-02, K-03, K-05 and K-08 are closed.
+- [x] All known P0 issues K-01, K-02, K-03, K-05 and K-08 are closed with repository acceptance evidence (see the issue table above).
 - [ ] The consolidated validation plan has passed against one identified final commit, with any subsequent fixes revalidated.
-- [ ] The production go-live checklist has been reconciled to this audit and exact run SHAs.
+- [x] The production go-live checklist has been reconciled to this audit and exact repository-hosted run SHAs; external release-owner gates remain open.
 - [ ] P1 items are closed or have named owners, due dates and approved release exceptions.
 - [ ] External production gates are completed before production approval.
-- [ ] Documentation accurately describes supported deployment modes, limitations, fresh provisioning and recovery.
+- [x] Documentation accurately describes supported deployment modes, limitations, fresh provisioning and recovery; `docs/RELEASE_NOTES.md`, `docs/PRODUCTION_GO_LIVE.md` and `docs/OPERATIONS_TROUBLESHOOTING.md` are aligned.
 - [ ] No unreviewed changes remain in the workstream branch.
 
 ## 14. Change log
