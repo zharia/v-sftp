@@ -25,11 +25,21 @@ func Acquire(storageDir string) (func() error, error) {
 	canonicalDir, err := filepath.EvalSymlinks(absoluteDir)
 	if err != nil { return nil, fmt.Errorf("canonicalise storage directory for process lock: %w", err) }
 	path := filepath.Join(canonicalDir, ".v-sftp-process.lock")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	fd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
 	if err != nil {
-		return nil, fmt.Errorf("open storage process lock %q: %w", path, err)
+		return nil, fmt.Errorf("open storage process lock %q without following symlinks: %w", path, err)
 	}
-	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		_ = unix.Close(fd)
+		return nil, fmt.Errorf("inspect storage process lock %q: %w", path, err)
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFREG {
+		_ = unix.Close(fd)
+		return nil, fmt.Errorf("storage process lock %q is not a regular file", path)
+	}
+	f := os.NewFile(uintptr(fd), path)
+	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		_ = f.Close()
 		return nil, fmt.Errorf("storage is already owned by another v-sftp process (lock %s): %w", path, err)
 	}
