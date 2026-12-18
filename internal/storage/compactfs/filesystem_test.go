@@ -670,7 +670,7 @@ func TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions(t *testing.T)
 	_, filesystem := newTestFilesystem(t)
 	ctx := context.Background()
 	names := []string{"é", "e\u0301", "Case", "case", "back\\slash"}
-	entries := make(map[string]uint64, len(names))
+	entries := make(map[string]string, len(names))
 	for _, name := range names {
 		if err := filesystem.Mkdir(ctx, name, 0o755); err != nil {
 			t.Fatalf("create %q: %v", name, err)
@@ -679,12 +679,12 @@ func TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions(t *testing.T)
 		if err != nil {
 			t.Fatalf("stat %q: %v", name, err)
 		}
-		entries[name] = entry.Inode
+		entries[name] = entry.ID
 	}
 	for i, left := range names {
 		for _, right := range names[i+1:] {
 			if entries[left] == entries[right] {
-				t.Fatalf("distinct names %q and %q collapsed to inode %d", left, right, entries[left])
+				t.Fatalf("distinct names %q and %q collapsed to node ID %q", left, right, entries[left])
 			}
 		}
 	}
