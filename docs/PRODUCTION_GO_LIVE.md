@@ -155,3 +155,21 @@ Production CSI/storage-class restore, target-host writable FUSE acceptance, and 
 ## Change-control rule
 
 Do not mark a gate complete because code exists or a unit test passes. Require a stated invariant and failure model, a regression test that would fail if the invariant broke, passing CI on the exact commit, and documentation of remaining limitations. A release tag is not a substitute for acceptance evidence.
+
+
+## Latest repository validation — 18 December 2026
+
+The current CompactFS implementation was consolidated and validated on commit `5e05406c696fbd17ef86cc813bcfd836abb0baf7`:
+
+| Gate | Workflow | Result |
+|---|---|---|
+| Core unit tests, race checks, vet and compile | [#50258301718](https://github.com/zharia/v-sftp/actions/runs/50258301718) | Passed |
+| SFTP protocol and storage/recovery integration | [#50258301598](https://github.com/zharia/v-sftp/actions/runs/50258301598) | Passed |
+| OpenSSH client interoperability | [#50258301537](https://github.com/zharia/v-sftp/actions/runs/50258301537) | Passed |
+| Container persistence acceptance | [#50258301899](https://github.com/zharia/v-sftp/actions/runs/50258301899) | Passed |
+| Kubernetes manifest and image validation | [#50258301655](https://github.com/zharia/v-sftp/actions/runs/50258301655) | Passed |
+| Disposable-kind PVC cold backup/restore | [#50258301622](https://github.com/zharia/v-sftp/actions/runs/50258301622) | Passed |
+
+The Debian package lifecycle test then exposed two acceptance-harness defects: the maintainer scripts were not executable in the Git tree, and the sentinel setup used `install -o` despite the service account having already been created. Both have been corrected: lifecycle scripts are now mode `100755`, the workflow asserts the generated Debian `postinst` contains the account-creation command, and sentinel ownership is assigned using the resolved numeric UID/GID. The rerun is [Package validation #50259652858](https://github.com/zharia/v-sftp/actions/runs/50259652858); its final result must be checked before marking Debian packaging closed.
+
+These repository results do not close target-host FUSE, target CSI/storage-class restore, representative hardware capacity/soak, independent security review, or operator-owned backup/alerting/RPO/RTO decisions. Production remains **not approved** until those gates are completed and signed off. Clean fresh provisioning is the supported path; seeded development data requires no migration.
