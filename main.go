@@ -107,7 +107,7 @@ func main() {
 	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
 		log.Fatalf("Error loading .env file: %v", err)
 	}
-	if len(os.Args) > 1 && os.Args[1] != "tui" && os.Args[1] != "mount-couchbase-fuse" {
+	if len(os.Args) > 1 && os.Args[1] != "tui" && os.Args[1] != "mount-couchbase-fuse" && os.Args[1] != "mount-fuse" {
 		os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if len(os.Args) == 2 && os.Args[1] == "tui" {
@@ -117,13 +117,16 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) == 4 && os.Args[1] == "mount-couchbase-fuse" {
+	if len(os.Args) == 4 && (os.Args[1] == "mount-fuse" || os.Args[1] == "mount-couchbase-fuse") {
 		engine, err := couchbasestorage.Open(getEnvOrDefault("STORAGE_DB_DIR", "./data/storage"), getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
-		if err != nil { log.Fatalf("Couchbase Lite open failed: %v", err) }
+		if err != nil { log.Fatalf("Couchbase Lite account store open failed: %v", err) }
 		defer engine.Close()
 		store := NewUserStore(engine, nil)
 		if store == nil { log.Fatal("Couchbase Lite account store is unavailable") }
-		if err := runCouchbaseFuse(store, engine, os.Args[2], os.Args[3]); err != nil { log.Fatalf("FUSE mount failed: %v", err) }
+		manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"), RawCacheBytes:64 << 20})
+		if err != nil { log.Fatalf("CompactFS open failed: %v", err) }
+		defer manager.Close()
+		if err := runCompactFSFuse(store, manager, os.Args[2], os.Args[3]); err != nil { log.Fatalf("FUSE mount failed: %v", err) }
 		return
 	}
 	logger, err := initLogger()
