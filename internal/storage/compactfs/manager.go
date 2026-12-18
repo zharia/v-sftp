@@ -35,6 +35,9 @@ func NewManager(config ManagerConfig) (*Manager, error) {
 	if config.BaseDir == "" {
 		return nil, errors.New("CompactFS base directory is required")
 	}
+	if config.RawCacheBytes < 0 || config.MaxOpenVolumes < 0 {
+		return nil, errors.New("CompactFS cache capacity and open-volume limit cannot be negative")
+	}
 	if err := os.MkdirAll(config.BaseDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create CompactFS storage root: %w", err)
 	}
@@ -129,6 +132,13 @@ func (m *Manager) Check(ctx context.Context) error {
 	defer m.mu.Unlock()
 	if m.closed {
 		return os.ErrClosed
+	}
+	info, err := os.Stat(m.baseDir)
+	if err != nil {
+		return fmt.Errorf("stat CompactFS storage root: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("CompactFS storage root is not a directory: %s", m.baseDir)
 	}
 	for accountID, filesystem := range m.volumes {
 		if err := filesystem.EnsureRoot(ctx); err != nil {
