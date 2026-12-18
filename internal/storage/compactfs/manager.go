@@ -57,7 +57,7 @@ func NewManager(config ManagerConfig) (*Manager, error) {
 		config.RawCacheBytes = 4 << 20
 	}
 	if config.MaxOpenVolumes <= 0 {
-		config.MaxOpenVolumes = 64
+		config.MaxOpenVolumes = 32
 	}
 	return &Manager{
 		baseDir: baseDir,
