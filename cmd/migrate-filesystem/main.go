@@ -11,9 +11,9 @@ import (
 	"path"
 	"time"
 
+	"codelabs.co.zm/v-sftp/internal/storage"
 	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
-	"codelabs.co.zm/v-sftp/internal/storage"
 )
 
 const transferBufferSize = 1 << 20
