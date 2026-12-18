@@ -11,6 +11,9 @@ import (
 
 func TestAcquireEnforcesPrivateSingleLinkLockAndExclusion(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Chmod(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
 	lockPath := filepath.Join(dir, ".v-sftp-process.lock")
 	if err := os.WriteFile(lockPath, nil, 0666); err != nil {
 		t.Fatal(err)
@@ -26,6 +29,13 @@ func TestAcquireEnforcesPrivateSingleLinkLockAndExclusion(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0600 {
 		t.Fatalf("lock permissions = %04o, want 0600", info.Mode().Perm())
+	}
+	directoryInfo, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if directoryInfo.Mode().Perm() != 0700 {
+		t.Fatalf("storage directory permissions = %04o, want 0700", directoryInfo.Mode().Perm())
 	}
 	if _, err := Acquire(dir); err == nil {
 		t.Fatal("second owner acquired an already-held lock")
