@@ -30,8 +30,15 @@ func Acquire(storageDir string) (func() error, error) {
 	if err != nil {
 		return nil, fmt.Errorf("canonicalise storage directory for process lock: %w", err)
 	}
-	if err := os.Chmod(canonicalDir, 0700); err != nil {
-		return nil, fmt.Errorf("secure storage directory for process lock: %w", err)
+	info, err := os.Stat(canonicalDir)
+	if err != nil {
+		return nil, fmt.Errorf("inspect storage directory for process lock: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("storage path for process lock is not a directory: %s", canonicalDir)
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return nil, fmt.Errorf("storage directory %q has insecure permissions %04o; require 0700", canonicalDir, info.Mode().Perm())
 	}
 	path := filepath.Join(canonicalDir, ".v-sftp-process.lock")
 	fd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
