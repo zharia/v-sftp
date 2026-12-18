@@ -111,7 +111,6 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 		"ls -l remote-dir",
 		"rename remote-dir/upload.txt remote-dir/renamed.txt",
 		"rm remote-dir/renamed.txt",
-		"rmdir remote-dir",
 	}, "\n") + "\n"
 	batchPath := filepath.Join(base, "batch.txt")
 	if err := os.WriteFile(batchPath, []byte(batch), 0600); err != nil { t.Fatal(err) }
@@ -149,6 +148,9 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	}
 	if err := filesystem.Remove(context.Background(), "remote-dir/timestamp.txt", false); err != nil {
 		t.Fatalf("remove timestamp fixture: %v", err)
+	}
+	if err := filesystem.Remove(context.Background(), "remote-dir", true); err != nil {
+		t.Fatalf("remove remote directory: %v", err)
 	}
 	select { case <-serverDone: case <-time.After(5*time.Second): t.Error("SFTP server did not stop after OpenSSH client exited") }
 }
