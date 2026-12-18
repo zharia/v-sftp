@@ -21,9 +21,10 @@
 
 ## Remaining release work
 
-The implementation is being consolidated on `workstream/storage-adapter`. A single full validation pass is to be performed after the implementation and documentation are complete; results will be recorded against that exact commit. No production-readiness claim is made until the release gates below are closed.
+The consolidated repository-hosted acceptance suite has passed. Core CI, CompactFS-backed SFTP integration, OpenSSH interoperability, kernel-mounted FUSE, container persistence, Kubernetes deployment and cold backup/restore, and Debian package validation are recorded in [the production go-live evidence ledger](docs/PRODUCTION_GO_LIVE.md). The final product-code commit is `9a18fe4cce1f469d338e795424069e766b91572a`.
 
-- Complete final repository-hosted CI and acceptance on the consolidated commit.
+Repository-hosted CI is not production approval. The remaining release gates are:
+
 - Perform target-host FUSE acceptance before enabling writable FUSE operationally.
 - Complete production-hardware soak, capacity and durability verification.
 - Rehearse clean install, upgrade, backup, restore and rollback on the target deployment platform.
