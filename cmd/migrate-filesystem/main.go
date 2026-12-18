@@ -1,0 +1,280 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"time"
+
+	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
+	"codelabs.co.zm/v-sftp/internal/storage"
+)
+
+const transferBufferSize = 1 << 20
+
+type migrationStats struct {
+	Directories int
+	Files       int
+	Bytes       int64
+	Skipped     int
+}
+
+func main() {
+	var (
+		sourceDir  = flag.String("source-db-dir", "./data/storage", "Couchbase Lite source database directory")
+		sourceName = flag.String("source-db-name", "v-sftp", "Couchbase Lite source database name")
+		targetDir  = flag.String("destination-dir", "./data/filesystems", "CompactFS destination root")
+		timeout    = flag.Duration("timeout", 24*time.Hour, "overall migration timeout")
+	)
+	flag.Parse()
+
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	source, err := couchbasestorage.Open(*sourceDir, *sourceName)
+	if err != nil {
+		fail("open Couchbase Lite source: %v", err)
+	}
+	defer func() {
+		if err := source.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "close Couchbase Lite source: %v\n", err)
+		}
+	}()
+
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir: *targetDir})
+	if err != nil {
+		fail("open CompactFS destination: %v", err)
+	}
+	defer func() {
+		if err := manager.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "close CompactFS destination: %v\n", err)
+		}
+	}()
+
+	accounts, err := source.Accounts().List(ctx)
+	if err != nil {
+		fail("list source accounts: %v", err)
+	}
+	var total migrationStats
+	for _, account := range accounts {
+		if err := ctx.Err(); err != nil {
+			fail("migration interrupted: %v", err)
+		}
+		src := source.ForUser(account.ID)
+		dst, err := manager.ForUser(ctx, account.ID)
+		if err != nil {
+			fail("open destination volume for account %d (%s): %v", account.ID, account.Username, err)
+		}
+		var stats migrationStats
+		if err := migrateDirectory(ctx, src, dst, ".", &stats); err != nil {
+			fail("migrate account %d (%s): %v", account.ID, account.Username, err)
+		}
+		total.Directories += stats.Directories
+		total.Files += stats.Files
+		total.Bytes += stats.Bytes
+		total.Skipped += stats.Skipped
+		fmt.Printf("account=%d username=%s directories=%d files=%d bytes=%d identical_existing=%d\n",
+			account.ID, account.Username, stats.Directories, stats.Files, stats.Bytes, stats.Skipped)
+	}
+	fmt.Printf("Migration complete: accounts=%d directories=%d files=%d bytes=%d identical_existing=%d\n",
+		len(accounts), total.Directories, total.Files, total.Bytes, total.Skipped)
+}
+
+func migrateDirectory(ctx context.Context, source, destination storage.Filesystem, directory string, stats *migrationStats) error {
+	entries, err := source.List(ctx, directory)
+	if err != nil {
+		return fmt.Errorf("list %q: %w", directory, err)
+	}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name := entry.Name
+		if directory != "." {
+			name = path.Join(directory, entry.Name)
+		}
+		if entry.Metadata.Directory {
+			existing, statErr := destination.Stat(ctx, name)
+			switch {
+			case statErr == nil:
+				if !existing.Directory {
+					return fmt.Errorf("destination path %q exists and is not a directory", name)
+				}
+			case os.IsNotExist(statErr):
+				if err := destination.Mkdir(ctx, name, entry.Metadata.Mode.Perm()); err != nil {
+					return fmt.Errorf("create directory %q: %w", name, err)
+				}
+				stats.Directories++
+			default:
+				return fmt.Errorf("inspect destination directory %q: %w", name, statErr)
+			}
+			if err := migrateDirectory(ctx, source, destination, name, stats); err != nil {
+				return err
+			}
+			continue
+		}
+		copied, skipped, size, err := migrateFile(ctx, source, destination, name, entry.Metadata)
+		if err != nil {
+			return err
+		}
+		if skipped {
+			stats.Skipped++
+		} else if copied {
+			stats.Files++
+			stats.Bytes += size
+		}
+	}
+	return nil
+}
+
+func migrateFile(ctx context.Context, source, destination storage.Filesystem, name string, metadata storage.Metadata) (bool, bool, int64, error) {
+	reader, err := source.Read(ctx, name)
+	if err != nil {
+		return false, false, 0, fmt.Errorf("open source file %q: %w", name, err)
+	}
+	defer reader.Close()
+	metadata = reader.Metadata()
+
+	existing, statErr := destination.Stat(ctx, name)
+	if statErr == nil {
+		if existing.Directory {
+			return false, false, 0, fmt.Errorf("destination path %q is a directory", name)
+		}
+		sourceHash, err := hashReader(reader, metadata.Size)
+		if err != nil {
+			return false, false, 0, fmt.Errorf("hash source %q: %w", name, err)
+		}
+		targetReader, err := destination.Read(ctx, name)
+		if err != nil {
+			return false, false, 0, fmt.Errorf("open existing destination %q: %w", name, err)
+		}
+		targetHash, hashErr := hashReader(targetReader, targetReader.Metadata().Size)
+		closeErr := targetReader.Close()
+		if hashErr != nil {
+			return false, false, 0, fmt.Errorf("hash existing destination %q: %w", name, hashErr)
+		}
+		if closeErr != nil {
+			return false, false, 0, fmt.Errorf("close existing destination %q: %w", name, closeErr)
+		}
+		if metadata.Size != existing.Size || sourceHash != targetHash {
+			return false, false, 0, fmt.Errorf("destination file %q exists with different content; refusing overwrite", name)
+		}
+		return false, true, 0, nil
+	}
+	if !os.IsNotExist(statErr) {
+		return false, false, 0, fmt.Errorf("inspect destination file %q: %w", name, statErr)
+	}
+
+	writer, err := destination.BeginWrite(ctx, name, storage.WriteOptions{
+		Mode: metadata.Mode.Perm(),
+		Exclusive: true,
+	})
+	if err != nil {
+		return false, false, 0, fmt.Errorf("begin destination write %q: %w", name, err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = writer.Abort()
+		}
+	}()
+
+	buffer := make([]byte, transferBufferSize)
+	var offset int64
+	hash := sha256.New()
+	for offset < metadata.Size {
+		if err := ctx.Err(); err != nil {
+			return false, false, 0, err
+		}
+		want := int64(len(buffer))
+		if remaining := metadata.Size - offset; remaining < want {
+			want = remaining
+		}
+		n, readErr := reader.ReadAt(buffer[:want], offset)
+		if n > 0 {
+			chunk := buffer[:n]
+			_, _ = hash.Write(chunk)
+			written, writeErr := writer.WriteAt(chunk, offset)
+			if writeErr != nil {
+				return false, false, 0, fmt.Errorf("write destination %q at %d: %w", name, offset, writeErr)
+			}
+			if written != n {
+				return false, false, 0, fmt.Errorf("short destination write for %q at %d: %d of %d", name, offset, written, n)
+			}
+			offset += int64(n)
+		}
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return false, false, 0, fmt.Errorf("read source %q at %d: %w", name, offset, readErr)
+		}
+		if n == 0 && errors.Is(readErr, io.EOF) {
+			return false, false, 0, fmt.Errorf("source file %q ended at %d of %d bytes", name, offset, metadata.Size)
+		}
+		if n == 0 && readErr == nil {
+			return false, false, 0, fmt.Errorf("source file %q returned an empty read at %d", name, offset)
+		}
+	}
+	modTime, accessTime := metadata.ModTime, metadata.AccessTime
+	mode := metadata.Mode.Perm()
+	if err := writer.SetMetadata(storage.MetadataUpdate{Mode: &mode, ModTime: &modTime, AccessTime: &accessTime}); err != nil {
+		return false, false, 0, fmt.Errorf("set metadata for %q: %w", name, err)
+	}
+	if err := writer.Sync(); err != nil {
+		return false, false, 0, fmt.Errorf("sync destination %q: %w", name, err)
+	}
+	if err := writer.Close(); err != nil {
+		return false, false, 0, fmt.Errorf("publish destination %q: %w", name, err)
+	}
+	committed = true
+
+	targetReader, err := destination.Read(ctx, name)
+	if err != nil {
+		return false, false, 0, fmt.Errorf("verify destination %q: %w", name, err)
+	}
+	targetHash, hashErr := hashReader(targetReader, targetReader.Metadata().Size)
+	targetSize := targetReader.Metadata().Size
+	closeErr := targetReader.Close()
+	if hashErr != nil {
+		return false, false, 0, fmt.Errorf("verify destination content %q: %w", name, hashErr)
+	}
+	if closeErr != nil {
+		return false, false, 0, fmt.Errorf("close destination verification reader %q: %w", name, closeErr)
+	}
+	if targetSize != metadata.Size || fmt.Sprintf("%x", hash.Sum(nil)) != targetHash {
+		return false, false, 0, fmt.Errorf("destination verification failed for %q", name)
+	}
+	return true, false, metadata.Size, nil
+}
+
+func hashReader(reader storage.Reader, size int64) (string, error) {
+	hash := sha256.New()
+	buffer := make([]byte, transferBufferSize)
+	var offset int64
+	for offset < size {
+		want := int64(len(buffer))
+		if remaining := size - offset; remaining < want {
+			want = remaining
+		}
+		n, err := reader.ReadAt(buffer[:want], offset)
+		if n > 0 {
+			_, _ = hash.Write(buffer[:n])
+			offset += int64(n)
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", err
+		}
+		if n == 0 {
+			return "", io.ErrUnexpectedEOF
+		}
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+func fail(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "migrate-filesystem: "+format+"\n", args...)
+	os.Exit(1)
+}
