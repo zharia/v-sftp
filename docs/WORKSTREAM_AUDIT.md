@@ -147,7 +147,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 ## 6. P0 — Authentication, host identity and security
 
 - [x] **P0-SEC-01** Host-key creation is atomic, no-replace, symlink-safe, regular-file-only and restrictive in permissions; regression suite passed in Core #50254727189.
-- [ ] **P0-SEC-02** Verify existing host identity survives restart, upgrade, package reinstall, container replacement and restore.
+- [x] **P0-SEC-02** Host-key identity persisted across container restart (#50260885518), package upgrade/remove/reinstall sentinel checks (#50261428091), and fresh-root cold restore (#50260885626); live PVC backup/restore also passed #50260885538.
 - [x] **P0-SEC-03** Host-key rotation, atomic replacement, backup, rollback and recovery procedures are documented in `docs/SSH_HOST_KEY_OPERATIONS.md`; key creation/rotation, symlink, malformed-key and permission regressions passed Core CI #50258301718.
 - [x] **P0-SEC-04** Invalid usernames and malformed authentication inputs are bounded before limiter/cache allocation; auth-limiter bounds tests passed in Core CI #50254727189.
 - [x] **P0-SEC-05** Valid, invalid, disabled, password and public-key authentication regression tests passed in Core CI #50254727189.
@@ -176,9 +176,9 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 
 ## 8. P1 — Packaging, deployment and upgrades
 
-- [ ] **P1-PKG-01** Debian clean install, upgrade, restart, uninstall and reinstall acceptance on a clean supported host.
-- [ ] **P1-PKG-02** Verify package ownership, permissions, service hardening, directory creation, runtime library resolution and all installed manuals/scripts.
-- [ ] **P1-PKG-03** Verify package removal preserves user data, configuration, databases and host keys unless explicit purge is requested.
+- [x] **P1-PKG-01** Debian Bookworm clean install, synthetic higher-version upgrade, remove and reinstall passed Package validation #50261428091; persistent data/config/host-key sentinels survived. Container restart acceptance passed #50260885518.
+- [x] **P1-PKG-02** Package acceptance verified executable maintainer scripts, service user/group, 0700 persistent roots, systemd hardening/timeouts, Couchbase Lite runtime linkage, installed backup/restore scripts and manuals in Package validation #50261428091.
+- [x] **P1-PKG-03** Package remove/reinstall preserved account-store, CompactFS, host-key and configuration sentinels in Package validation #50261428091.
 - [ ] **P1-PKG-04** Validate RPM native Couchbase Lite runtime provisioning before advertising RPM support.
 - [ ] **P1-PKG-05** Validate Nix package and NixOS module with native Couchbase Lite dependency on every claimed architecture before advertising support.
 - [ ] **P1-PKG-06** Validate release archives on every claimed OS and architecture.
