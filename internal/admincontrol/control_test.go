@@ -70,3 +70,43 @@ func TestListenRefusesAnActiveSocket(t *testing.T) {
 		t.Fatal("second listener replaced an active admin socket")
 	}
 }
+
+func TestListenRejectsWritableSocketParent(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0777); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "admin.sock")
+	if _, err := Listen(path, func() Snapshot { return Snapshot{} }, filepath.Join(t.TempDir(), "missing.log")); err == nil {
+		t.Fatal("expected group/world-writable socket parent to be rejected")
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("socket must not be created in an unsafe parent, err=%v", err)
+	}
+}
+
+func TestListenCanonicalisesSocketParent(t *testing.T) {
+	root := t.TempDir()
+	realDir := filepath.Join(root, "private")
+	if err := os.Mkdir(realDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(realDir, alias); err != nil {
+		t.Fatal(err)
+	}
+	server, err := Listen(filepath.Join(alias, "admin.sock"), func() Snapshot { return Snapshot{} }, filepath.Join(root, "missing.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if _, err := os.Lstat(filepath.Join(realDir, "admin.sock")); err != nil {
+		t.Fatalf("socket was not created under canonical parent: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(alias, "admin.sock")); err != nil {
+		t.Fatalf("canonical socket path should remain reachable through the alias: %v", err)
+	}
+}
