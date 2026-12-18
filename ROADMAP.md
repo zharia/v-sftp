@@ -42,7 +42,7 @@ The paired CompactFS/OpenSSH end-to-end run #7 (18 December 2026) showed 16 MiB 
 
 ## Explicitly deferred
 
-- Multi-process or multi-replica access to one CompactFS account volume.
+- Concurrent SFTP-daemon and standalone-FUSE access, and multi-process or multi-replica access to one CompactFS account volume; current process locks intentionally enforce one owner at a time.
 - Writable FUSE production enablement until target-host acceptance and separate approval.
 - Removal of Couchbase Lite before account persistence has been moved to a replacement store.
 - Production performance SLOs before target-hardware capacity and soak testing.
