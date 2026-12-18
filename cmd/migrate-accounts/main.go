@@ -14,6 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	"codelabs.co.zm/v-sftp/internal/processlock"
 )
 
 func main() {
@@ -47,6 +48,11 @@ func main() {
 		fail("connect to legacy account database: %v", err)
 	}
 
+	releaseProcessLock, err := processlock.Acquire(*storageDir)
+	if err != nil { fail("refuse account migration while storage is owned: %v", err) }
+	defer func() {
+		if err := releaseProcessLock(); err != nil { fmt.Fprintf(os.Stderr, "release storage process lock: %v\\n", err) }
+	}()
 	engine, err := couchbasestorage.Open(*storageDir, *storageName)
 	if err != nil {
 		fail("open Couchbase Lite database: %v", err)
