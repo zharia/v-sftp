@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -108,6 +109,15 @@ func TestSFTPDaemonSIGTERMAbortsActiveUploadBeforeStorageClose(t *testing.T) {
 	create.Stdin = strings.NewReader(password + "\n")
 	if output, err := create.CombinedOutput(); err != nil {
 		t.Fatalf("create integration account: %v: %s", err, output)
+	}
+	for _, args := range [][]string{{"--json", "status"}, {"--json", "storage", "inspect"}} {
+		command := exec.Command(binary, args...)
+		command.Dir, command.Env = workDir, env
+		output, err := command.CombinedOutput()
+		if err != nil { t.Fatalf("read-only diagnostic %v: %v: %s", args, err, output) }
+		var envelope map[string]any
+		if err := json.Unmarshal(output, &envelope); err != nil { t.Fatalf("diagnostic %v returned invalid JSON: %v: %s", args, err, output) }
+		if envelope["ok"] != true { t.Fatalf("diagnostic %v failed: %#v", args, envelope) }
 	}
 
 	sshClient, err := ssh.Dial("tcp", listenAddr, &ssh.ClientConfig{
