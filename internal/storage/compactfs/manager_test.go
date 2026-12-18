@@ -128,3 +128,13 @@ func TestManagerRejectsNegativeCapacityConfiguration(t *testing.T) {
 		t.Fatal("negative open-volume limit was accepted")
 	}
 }
+
+func TestManagerRejectsBroadlyAccessibleStorageRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewManager(ManagerConfig{BaseDir: root}); err == nil {
+		t.Fatal("broadly accessible CompactFS root was accepted")
+	}
+}
