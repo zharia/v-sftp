@@ -10,7 +10,7 @@ A v-sftp installation has three durable local components:
 
 The supported backup is a **cold backup of the complete data directory**. Couchbase Lite C explicitly requires the database to be closed before copying its complete `.cblite2` directory; copying a live database directory or selected files is not supported. The backup scripts therefore acquire the same advisory process lock as the server and FUSE mount, and refuse to proceed while an owner holds it. <https://production.docs.couchbase.com/couchbase-lite/current/c/database.html>
 
-For the scripts to produce a complete local backup, `STORAGE_DB_DIR`, `FILESYSTEM_STORAGE_DIR` and `HOST_KEY_PATH` must resolve to paths inside `V_SFTP_DATA_DIR`. The scripts refuse to create or restore an incomplete backup when either path is outside the data directory. Legacy SQL databases are migration sources only and are not used by the running service; retain a separate cold copy until the account import has been verified.
+For the scripts to produce a complete local backup, `STORAGE_DB_DIR`, `FILESYSTEM_STORAGE_DIR` and `HOST_KEY_PATH` must resolve to paths inside `V_SFTP_DATA_DIR`. The scripts refuse to create or restore an incomplete backup when either path is outside the data directory. Production provisioning uses a fresh Couchbase Lite account store and CompactFS filesystem root. Seeded development data is disposable; this runbook does not prescribe legacy-data migration.
 
 ## Linux host backup
 
@@ -23,11 +23,11 @@ sudo systemctl start v-sftp.service
 systemctl is-active --quiet v-sftp.service
 ```
 
-The packaged utilities are installed at `/usr/lib/v-sftp/v-sftp-backup.sh` and `/usr/lib/v-sftp/v-sftp-restore.sh`; the runbook is installed under `/usr/share/doc/v-sftp/` (Debian may compress documentation files). From a source checkout, invoke the corresponding `scripts/` file with `bash`. Both utilities require root. The backup utility takes the Couchbase Lite process lock for the complete archive operation. It validates both storage roots and includes the whole data directory, preserving numeric ownership, ACLs and extended attributes; it verifies the tar stream and writes a SHA-256 sidecar. Keep backups encrypted at rest and restrict access: they contain user data, account records and the SSH host private key.
+The packaged utilities are installed at `/usr/lib/v-sftp/v-sftp-backup.sh` and `/usr/lib/v-sftp/v-sftp-restore.sh`; the runbook is installed under `/usr/share/doc/v-sftp/` (Debian may compress documentation files). From a source checkout, invoke the corresponding `scripts/` file with `bash`. Both utilities require root. The backup utility takes the shared storage process lock for the complete archive operation without truncating the lock file. It validates both storage roots and includes the whole data directory, preserving numeric ownership, ACLs and extended attributes; it verifies the tar stream and writes a SHA-256 sidecar. Keep backups encrypted at rest and restrict access: they contain user data, account records and the SSH host private key.
 
 ## Linux host restore
 
-Restore is destructive to the current data directory. The script stops an active systemd service, validates the checksum and archive paths, extracts to a staging directory, verifies the Couchbase Lite account database, CompactFS filesystem directory and host key, and swaps the restored tree into place. It retains the pre-restore tree beside the restored directory for rollback. If systemd was running the service, restore stops it and deliberately leaves it stopped so the operator can verify the restored state before starting it.
+Restore is destructive to the current data directory. The script stops an active systemd service, validates the checksum and archive paths, rejects symlinks/hard links and special filesystem nodes, extracts to a staging directory, verifies the Couchbase Lite account database, CompactFS filesystem directory and host key, locks the staged storage owner file, and swaps the restored tree into place. It retains the pre-restore tree beside the restored directory for rollback. If systemd was running the service, restore stops it and deliberately leaves it stopped so the operator can verify the restored state before starting it.
 
 ```sh
 sudo bash /usr/lib/v-sftp/v-sftp-restore.sh /secure-backups/v-sftp-YYYYMMDDTHHMMSSZ.tar.gz
@@ -36,7 +36,7 @@ v-sftp service readiness
 v-sftp doctor
 ```
 
-For containers or non-systemd hosts, stop **every** v-sftp server and FUSE process before restore. The advisory lock prevents restore while an existing owner is alive, but the operator must prevent a new process from starting during the directory swap. Do not mount the database directory into multiple pods or processes.
+For containers or non-systemd hosts, stop **every** v-sftp server and FUSE process before restore. The advisory lock prevents restore while an existing owner is alive. Keep the service stopped and prevent any new daemon or FUSE process from starting until the restore script exits; the script also locks the restored storage-owner file before installing the staged tree. Do not mount the database directory into multiple pods or processes.
 
 After restore, verify account lookup and administration, account-database readiness, CompactFS volume recovery, host-key fingerprint, representative file content, SFTP read/write, and logs. Restore rewinds the account database and CompactFS filesystem tree together to the backup point; it does not restore secrets, Kubernetes objects, or external identity systems.
 
