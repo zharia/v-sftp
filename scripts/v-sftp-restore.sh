@@ -58,8 +58,19 @@ fi
 mkdir -p "$STORAGE_DB_DIR"
 
 LOCK_FILE="$STORAGE_DB_DIR/.v-sftp-process.lock"
+if [[ -L "$LOCK_FILE" ]]; then
+  echo "storage process lock must not be a symlink: $LOCK_FILE" >&2
+  exit 1
+fi
 exec 9>>"$LOCK_FILE"
-chmod 0600 "$LOCK_FILE"
+# Validate the opened inode, not merely the pathname. This detects a symlink
+# or hard-link substitution between the pre-open check and shell redirection.
+LOCK_FD_INFO=$(stat -Lc '%F|%h|%a|%d:%i' "/proc/$/fd/9")
+LOCK_PATH_INFO=$(stat -c '%F|%h|%a|%d:%i' "$LOCK_FILE")
+if [[ "$LOCK_FD_INFO" != "$LOCK_PATH_INFO" || "$LOCK_FD_INFO" != "regular file|1|600|"* ]]; then
+  echo "storage process lock is not a private, single-link regular file: $LOCK_FILE" >&2
+  exit 1
+fi
 if ! flock -n 9; then
   echo "v-sftp or a FUSE mount still owns the Couchbase Lite directory; restore aborted" >&2
   exit 1
