@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon and FUSE; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `5945ac131aabbd2a46f0590e5a556094b36df880`  
+**Latest implementation commit:** `458dd532b01d4166a4dfeb78093b78e357edc311`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -224,7 +224,7 @@ These are explicit issues/risks to resolve or formally accept. Add new entries r
 | K-09 | P1 | Production FUSE acceptance is not implied by SFTP acceptance or repository-hosted kernel tests. | Obtain target-host acceptance and separate FUSE approval. |
 | K-10 | P1 | Production storage-class restore, target hardware capacity and sustained soak remain external gates. | Complete target-environment rehearsals and attach evidence. |
 | K-11 | P1 | RPM, Nix and all release archive/platform combinations are not established merely by Debian package validation. | Validate each claimed distribution/architecture or narrow published support claims. |
-| K-12 | P1 | Host-key atomicity and permissions are described as implemented, while the go-live checklist still has an unchecked host-key atomicity item. | Inspect implementation, test symlink/permissions/no-replace/race cases, then reconcile documentation. |
+| K-12 | P1 | Host-key publication was atomic and restrictive, but the existing-key Lstat/Open sequence could race a symlink replacement. | Existing keys now use a kernel `O_NOFOLLOW` open on Unix, followed by inode identity and permission checks; retain symlink/no-replace/concurrency regression coverage. |
 | K-13 | P1 | Graceful shutdown, log persistence and packaged storage paths changed after historical acceptance. | Include all in final consolidated package/container/lifecycle validation. |
 
 | K-15 | P0 | Existing process-lock files could retain permissive mode bits, and a regular hard-linked lock file could alias an unexpected path. | Lock acquisition now enforces mode `0600` and rejects link counts other than one; close P0-LOCK-09 in the consolidated pass. |
@@ -322,3 +322,6 @@ The workstream is not ready for release until all of the following are true:
 | 18 Dec 2026 | Hardened cold backup/restore lock handling, archive node validation, staged-owner fencing and rollback naming. | `2af196b72324db30df9a3a22668dc1938a161d7a`; `647dc420d1a7ac004f2e053af26f6368f217903d`; `fcebcedf0b4b417aa9cd4d78fa45c44b2d242b98`; `2965be89e14a6440e34939b3e8fcf7909190e58f`; `50e54e27e5cd46fb6fa7e9ccaf085dd7ac60a117` |
 | 18 Dec 2026 | Added Couchbase Lite Full Sync account update and abrupt-process-exit recovery regression coverage. | `557b3a6082fb5b6e84b0967293b1053cad671150`; `1403d5617d5f44a093e2cdf5a34a7f528bd6ce36` |
 | 18 Dec 2026 | Reduced default retained account volumes to 32 and aligned runtime, Kubernetes and documentation defaults. | `5945ac131aabbd2a46f0590e5a556094b36df880`; `943dbbb2912681991446f2ac530a5901e249c0f8` |
+
+- Existing host-key reads now use `O_NOFOLLOW` on Unix, closing the Lstat/Open symlink-swap race. The daemon also handles a bare host-key filename without mistakenly creating a directory at that path.
+- Account database and CompactFS storage roots now fail closed unless they are real directories with private `0700` permissions. This avoids silently chmodding an arbitrary operator-supplied path while preventing broad access to persisted state.
