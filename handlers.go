@@ -33,16 +33,38 @@ type SftpHandler struct {
 	umaskSet bool
 	writerMu sync.Mutex
 	writers map[*sessionWriter]struct{}
+	metrics *runtimeMetrics
 }
 
 type sessionWriter struct {
 	storage.Writer
 	handler *SftpHandler
+	metrics *runtimeMetrics
+	startedAt time.Time
+	tracked bool
 	mu sync.Mutex
 }
 
+type sessionReader struct {
+	storage.Reader
+	metrics *runtimeMetrics
+}
+
+func (r *sessionReader) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.Reader.ReadAt(p, off)
+	if r.metrics != nil { if n > 0 { r.metrics.sftpReadBytes.Add(uint64(n)) }; if err != nil && err != io.EOF { r.metrics.storageErrors.Add(1) } }
+	return n, err
+}
+
+func (r *sessionReader) Close() error {
+	err := r.Reader.Close()
+	if err != nil && r.metrics != nil { r.metrics.storageErrors.Add(1) }
+	return err
+}
+
 func (h *SftpHandler) trackWriter(writer storage.Writer) *sessionWriter {
-	tracked := &sessionWriter{Writer: writer, handler: h}
+	tracked := &sessionWriter{Writer: writer, handler: h, metrics: h.metrics, startedAt: time.Now(), tracked: true}
+	if h.metrics != nil { h.metrics.activeWriters.Add(1) }
 	h.writerMu.Lock()
 	if h.writers == nil { h.writers = make(map[*sessionWriter]struct{}) }
 	h.writers[tracked] = struct{}{}
@@ -53,7 +75,13 @@ func (h *SftpHandler) trackWriter(writer storage.Writer) *sessionWriter {
 func (w *sessionWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	started := time.Now()
 	err := w.Writer.Close()
+	if w.metrics != nil {
+		w.metrics.writerPublishCount.Add(1)
+		w.metrics.writerPublishDurationNS.Add(uint64(time.Since(started).Nanoseconds()))
+		if err != nil { w.metrics.writerPublishFailures.Add(1); w.metrics.storageErrors.Add(1) }
+	}
 	if err != nil {
 		// A failed publication must not leave a staged inode and name
 		// reservation alive after the SFTP handle has been closed.
@@ -62,6 +90,30 @@ func (w *sessionWriter) Close() error {
 		}
 	}
 	w.handler.untrackWriter(w)
+	return err
+}
+
+func (w *sessionWriter) WriteAt(p []byte, off int64) (int, error) {
+	n, err := w.Writer.WriteAt(p, off)
+	if w.metrics != nil { if n > 0 { w.metrics.sftpWriteBytes.Add(uint64(n)) }; if err != nil { w.metrics.storageErrors.Add(1) } }
+	return n, err
+}
+
+func (w *sessionWriter) ReadAt(p []byte, off int64) (int, error) {
+	n, err := w.Writer.ReadAt(p, off)
+	if w.metrics != nil { if n > 0 { w.metrics.sftpReadBytes.Add(uint64(n)) }; if err != nil && err != io.EOF { w.metrics.storageErrors.Add(1) } }
+	return n, err
+}
+
+func (w *sessionWriter) Append(p []byte) (int, error) {
+	n, err := w.Writer.Append(p)
+	if w.metrics != nil { if n > 0 { w.metrics.sftpWriteBytes.Add(uint64(n)) }; if err != nil { w.metrics.storageErrors.Add(1) } }
+	return n, err
+}
+
+func (w *sessionWriter) Sync() error {
+	err := w.Writer.Sync()
+	if err != nil && w.metrics != nil { w.metrics.storageErrors.Add(1) }
 	return err
 }
 
@@ -75,7 +127,11 @@ func (w *sessionWriter) Abort() error {
 
 func (h *SftpHandler) untrackWriter(writer *sessionWriter) {
 	h.writerMu.Lock()
-	delete(h.writers, writer)
+	if writer.tracked {
+		delete(h.writers, writer)
+		writer.tracked = false
+		if writer.metrics != nil { writer.metrics.activeWriters.Add(-1) }
+	}
 	h.writerMu.Unlock()
 }
 
@@ -137,8 +193,8 @@ func (h *SftpHandler) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 	if !h.hasPermission(PermRead) { return nil, os.ErrPermission }
 	fs, err := h.filesystem(); if err != nil { return nil, err }
 	reader, err := fs.Read(context.Background(), r.Filepath)
-	if err != nil { return nil, err }
-	return reader, nil
+	if err != nil { if h.metrics != nil { h.metrics.storageErrors.Add(1) }; return nil, err }
+	return &sessionReader{Reader: reader, metrics: h.metrics}, nil
 }
 
 func (h *SftpHandler) openWriter(r *sftp.Request, flags sftp.FileOpenFlags) (storage.Writer, error) {
@@ -157,7 +213,7 @@ func (h *SftpHandler) openWriter(r *sftp.Request, flags sftp.FileOpenFlags) (sto
 		RequireExisting: !flags.Creat,
 		Append: flags.Append,
 	})
-	if err != nil { return nil, err }
+	if err != nil { if h.metrics != nil { h.metrics.storageErrors.Add(1) }; return nil, err }
 	return h.trackWriter(writer), nil
 }
 
@@ -190,7 +246,9 @@ func (h *SftpHandler) setMetadata(r *sftp.Request) error {
 		atime, mtime := time.Unix(int64(attrs.Atime), 0), time.Unix(int64(attrs.Mtime), 0)
 		update.AccessTime, update.ModTime = &atime, &mtime
 	}
-	return fs.SetMetadata(context.Background(), r.Filepath, update)
+	err = fs.SetMetadata(context.Background(), r.Filepath, update)
+	if err != nil && h.metrics != nil { h.metrics.storageErrors.Add(1) }
+	return err
 }
 
 func (h *SftpHandler) Filecmd(r *sftp.Request) error {
