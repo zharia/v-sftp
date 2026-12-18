@@ -21,7 +21,7 @@
 
 ## Remaining release work
 
-A prior repository-hosted acceptance snapshot passed and is recorded in [the production go-live evidence ledger](docs/PRODUCTION_GO_LIVE.md). Subsequent implementation hardening is now complete on commit `e70c80615376b87a5be69448bca3e0a5d92c6d68`; it has not yet been tested. One consolidated validation pass is deferred until the implementation is closed.
+A prior repository-hosted acceptance snapshot passed and is recorded in [the production go-live evidence ledger](docs/PRODUCTION_GO_LIVE.md). Subsequent implementation hardening is now complete on commit `e70c80615376b87a5be69448bca3e0a5d92c6d68`; it has not yet been deliberately validated. One consolidated validation pass is deferred until the implementation is closed.
 
 Repository-hosted CI is not production approval. The remaining release gates are:
 
