@@ -15,9 +15,10 @@ import (
 )
 
 // loadOrCreateHostKey loads the configured SSH host key or creates a new one.
-// Existing keys are never followed through a symlink, and newly created keys
-// are published with O_EXCL and mode 0600 so concurrent starts cannot replace
-// one another's identity.
+// Existing keys are never followed through a symlink. New keys are written
+// and synced under a private temporary name, then linked into place with an
+// atomic no-replace operation so concurrent starts never observe partial data
+// or replace one another's identity.
 func loadOrCreateHostKey(path string) (ssh.Signer, error) {
 	if path == "" {
 		return nil, errors.New("host key path is empty")
