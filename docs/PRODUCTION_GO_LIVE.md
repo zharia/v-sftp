@@ -1,6 +1,6 @@
 # Production Go-Live Checklist
 
-**Current release posture: NOT APPROVED FOR PRODUCTION.** Repository implementation and acceptance are complete for the supported Linux amd64 SFTP scope. Core #50339307841, SFTP/backup/restore integration #50347158929, OpenSSH #50339307933, kernel FUSE #50339307865, storage capacity #50339307837, Kubernetes schema #50346460471, live kind PVC restore #50346460467, security/licence scan #50346460474, package lifecycle #50347150214 and container acceptance #50346524402 passed. The container run verified non-root persistent-state/log restart, SBOM/provenance, Grype High-severity threshold and identical hashes for all three application executables across clean builds. Full OCI layer/config digest equality is not claimed. Target-host, operator and legal release gates remain open. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
+**Current release posture: NOT APPROVED FOR PRODUCTION.** Repository implementation and acceptance are complete for the supported Linux amd64 SFTP scope. Core #50339307841, SFTP/backup/restore integration #50347158929, OpenSSH #50339307933, kernel FUSE #50339307865, storage capacity #50341766531, Kubernetes schema #50346460471, live kind PVC restore #50346460467, security/licence scan #50346460474, package lifecycle #50347150214 and container acceptance #50346524402 passed. The container run verified non-root persistent-state/log restart, SBOM/provenance, Grype High-severity threshold and identical hashes for all three application executables across clean builds. Full OCI layer/config digest equality is not claimed. Target-host, operator and legal release gates remain open. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
 
 ## Release decision
 
@@ -134,7 +134,7 @@ These obligations are deliberately not marked complete by repository CI:
 - [x] BENCHMARKS.md records small/large SFTP transfers, sequential and random-offset writes, sparse-file behaviour, concurrent clients and the 32-volume resource envelope. Sustained production soak remains external under P2-SOAK-01.
 - [x] Chunk/writeback changes are retained only with paired benchmark or allocation evidence; the unpaired 16 MiB staging-pool experiment was reverted and documented in `BENCHMARKS.md`.
 - [x] `docs/OPERATIONS_TROUBLESHOOTING.md` records storage-root bytes/inodes monitoring, 32-volume memory/FD/disk envelope, raw-cache sizing and ENOSPC/EDQUOT handling. No per-account byte/file quota is claimed.
-- [x] Repository-runner 32-volume capacity envelope passed in Storage backend benchmarks #50339307837 (artifact `17244840992`). The daemon validates RLIMIT_NOFILE against the configured volume budget; packaged systemd sets `LimitNOFILE=65536`. Target-hardware sustained soak remains an external capacity gate.
+- [x] Repository-runner 32-volume capacity envelope passed in Storage backend benchmarks #50341766531 (artifact `17244840992`). The daemon validates RLIMIT_NOFILE against the configured volume budget; packaged systemd sets `LimitNOFILE=65536`. Target-hardware sustained soak remains an external capacity gate.
 - [ ] Sustained soak on representative production hardware/storage remains external acceptance (EXT-03); repository CI capacity envelope is not a soak test.
 
 ## Proposed supported deployment matrix
@@ -188,7 +188,7 @@ Preceding-release rollback testing and rollback tooling are **deferred future wo
 | SFTP protocol, encrypted cold backup/restore and interrupted-restore SIGTERM preservation | [#50347158929](https://github.com/zharia/v-sftp/actions/runs/50347158929) | Passed |
 | OpenSSH interoperability | [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) | Passed |
 | Kernel-mounted FUSE lifecycle | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | Passed on repository runner; writable FUSE approval separate |
-| Storage benchmarks and 32-volume resource envelope | [#50339307837](https://github.com/zharia/v-sftp/actions/runs/50339307837) | Passed |
+| Storage benchmarks and 32-volume resource envelope | [#50341766531](https://github.com/zharia/v-sftp/actions/runs/50339307837) | Passed |
 | Kubernetes schema/image validation | [#50346460471](https://github.com/zharia/v-sftp/actions/runs/50346460471) | Passed |
 | Live kind PVC cold backup/restore | [#50346460467](https://github.com/zharia/v-sftp/actions/runs/50346460467) | Passed |
 | Go vulnerability and dependency licence audit | [#50346460474](https://github.com/zharia/v-sftp/actions/runs/50346460474) | Passed |
