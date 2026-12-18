@@ -109,6 +109,8 @@ LOG_LEVEL=info
 FILESYSTEM_MAX_OPEN_VOLUMES=32
 # Raw writeback cache per account volume (default: 4 MiB)
 FILESYSTEM_RAW_CACHE_BYTES=4194304
+# POSIX creation umask for SFTP uploads and directories (default: 022)
+SFTP_UMASK=022
 ```
 
 The application loads .env when present; process environment variables can be used directly and take precedence over values loaded from the file.
@@ -264,6 +266,7 @@ Production deployments start with an empty Couchbase Lite account store and empt
 | FILESYSTEM_STORAGE_DIR | ./data/filesystems | CompactFS account-volume root |
 | FILESYSTEM_MAX_OPEN_VOLUMES | 32 | Maximum account volumes retained by one daemon |
 | FILESYSTEM_RAW_CACHE_BYTES | 4194304 | Raw writeback cache capacity per account volume (4 MiB) |
+| SFTP_UMASK | 022 | POSIX permission mask applied to newly created SFTP files and directories |
 | LOG_PATH | ./logs/sftp.log | Rotating log file |
 | LOG_LEVEL | info | info or debug |
 | ADMIN_SOCKET_PATH | ./data/admin.sock | Local administrative control socket (Unix domain socket) |
