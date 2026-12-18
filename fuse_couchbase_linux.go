@@ -156,7 +156,11 @@ func (n *couchbaseFuseNode) Rmdir(ctx context.Context,name string)syscall.Errno{
 func (n *couchbaseFuseNode) Create(ctx context.Context,name string,flags,mode uint32,out *fuse.EntryOut)(*fs.Inode,fs.FileHandle,uint32,syscall.Errno){
 	if n.perms&PermWrite==0{return nil,nil,0,syscall.EACCES};if e:=n.checkMode(0300);e!=0{return nil,nil,0,e};if !validFuseName(name){return nil,nil,0,syscall.EINVAL}
 	childName:=n.child(name)
-	writer,err:=n.store.BeginWrite(ctx,childName,storage.WriteOptions{Mode:os.FileMode(mode),Exclusive:flags&uint32(syscall.O_EXCL)!=0})
+	writer,err:=n.store.BeginWrite(ctx,childName,storage.WriteOptions{
+		Mode: os.FileMode(mode),
+		PreserveExisting: flags&uint32(syscall.O_TRUNC)==0,
+		Exclusive: flags&uint32(syscall.O_EXCL)!=0,
+	})
 	if err!=nil{return nil,nil,0,fuseErr(err)}
 	child:=&couchbaseFuseNode{store:n.store,name:childName,perms:n.perms,pending:writer}
 	inode:=n.NewInode(ctx,child,fs.StableAttr{Mode:syscall.S_IFREG|(mode&0777)})
