@@ -64,6 +64,9 @@ jobs:
           first="$(docker image inspect --format '{{.Id}}' v-sftp:acceptance)"
           second="$(docker image inspect --format '{{.Id}}' v-sftp:repro-check)"
           printf 'image-config first=%s second=%s\n' "$first" "$second"
+          first_layers="$(docker image inspect --format '{{json .RootFS.Layers}}' v-sftp:acceptance)"
+          second_layers="$(docker image inspect --format '{{json .RootFS.Layers}}' v-sftp:repro-check)"
+          printf 'rootfs-layers first=%s\nrootfs-layers second=%s\n' "$first_layers" "$second_layers"
           first_container="$(docker create v-sftp:acceptance)"
           second_container="$(docker create v-sftp:repro-check)"
           for binary in v-sftp v-sftp-migrate-accounts v-sftp-migrate-filesystem; do
