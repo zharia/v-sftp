@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon and FUSE; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
-**Latest implementation commit:** `d806fab7709309eca30172b8f1f16fe95586d1dc`  
+**Latest implementation commit:** `5d0f67c0d918acdbe2e82f7cc452999ff1956304`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -310,3 +310,6 @@ The workstream is not ready for release until all of the following are true:
 - Added CompactFS readiness checks to `/readyz`: Couchbase Lite must respond, the CompactFS manager must remain open, the configured storage root must exist as a directory, and each already-open account volume must successfully read its root metadata. The check does not open accounts or mutate storage.
 - Reduced the default per-account raw-writeback cache from 64 MiB to 4 MiB and set the default retained-volume cap to 64. Both are configurable with `FILESYSTEM_RAW_CACHE_BYTES` and `FILESYSTEM_MAX_OPEN_VOLUMES`; Kubernetes defaults to 4 MiB × 64 volumes (256 MiB configured raw-cache budget).
 - Added regression coverage for manager readiness, missing storage root, invalid capacity configuration and retained-volume limit. Tests have been added but deliberately not executed during implementation.
+
+- Made process-lock release safe for concurrent callers with `sync.Once`, with a concurrent-release regression test.
+- Canonicalised and secured the CompactFS storage root at manager creation; readiness now rejects a missing or symlink-replaced root.
