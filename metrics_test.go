@@ -9,6 +9,8 @@ import (
 
 func TestRuntimeMetricsExposeLowCardinalityPrometheusCounters(t *testing.T) {
 	metrics := newRuntimeMetrics()
+	metrics.accountStorePath = t.TempDir()
+	metrics.filesystemStorePath = t.TempDir()
 	metrics.connectionsAccepted.Store(7)
 	metrics.connectionsRejected.Store(2)
 	metrics.connectionsActive.Store(3)
@@ -47,6 +49,10 @@ func TestRuntimeMetricsExposeLowCardinalityPrometheusCounters(t *testing.T) {
 		"v_sftp_writer_publish_duration_seconds_count 2",
 		"v_sftp_storage_errors_total 6",
 		"v_sftp_database_errors_total 3",
+		"v_sftp_storage_capacity_bytes{store=\"account\"}",
+		"v_sftp_storage_available_bytes{store=\"account\"}",
+		"v_sftp_storage_inodes{store=\"filesystem\"}",
+		"v_sftp_storage_available_inodes{store=\"filesystem\"}",
 	} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("metrics exposition missing %q", expected)
