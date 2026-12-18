@@ -1,6 +1,6 @@
 # Production Go-Live Checklist
 
-**Current release posture: NOT APPROVED FOR PRODUCTION.** Runtime/test baseline `cfe0c76de70ab02c1372108707db8dc028f68be1` passed Core #50276583252, SFTP integration #50276583275, Kubernetes validation #50276583058 and live PVC backup/restore #50276583028. Docker hardening baseline `4b0fbf923c4b244e7a16c71f362dec2b06431aa6` passed Container #50279291068 and Go security/licence #50279291088. Debian package/archive SBOM validation passed #50277875899. OpenSSH interoperability passed #50273692509; kernel FUSE passed #50273332007. The image Grype report contains unresolved Critical/High Debian 12 findings; see `DEPENDENCY_SECURITY_REVIEW.md`. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
+**Current release posture: NOT APPROVED FOR PRODUCTION.** Current source acceptance includes Core #50331211527, SFTP integration #50331211509, OpenSSH #50331211496, kernel FUSE #50331211458, Debian package #50331211593, Go security/licence audit #50331831538 and container acceptance #50331515590. Container acceptance built the Ubuntu 24.04 runtime, generated an SBOM/provenance attestation, passed the Grype High-severity threshold and passed non-root persistent-state restart. Encrypted cold-backup/restore script acceptance is included in Integration #50333031399. Current Kubernetes schema and live kind PVC acceptance are running against the updated Dockerfile. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
 
 ## Release decision
 
@@ -10,7 +10,8 @@
 - [ ] Every P0 gate below closed with reproducible evidence.
 - [ ] Applicable P1 gates closed or an explicit exception approved.
 - [ ] Clean installation, account provisioning, backup and restore rehearsals completed.
-- [ ] Security/dependency review completed; release notes, checksums, SBOM and operator upgrade instructions published.
+- [x] Go dependency vulnerability scan, Go licence inventory and CycloneDX module SBOM generated; container SBOM, Grype scan and provenance attestation generated in CI. Couchbase Community binary distribution clearance remains a separate legal gate.
+- [ ] Release notes, checksums, approved version/tag and operator upgrade instructions published.
 - [ ] Go-live approval recorded.
 
 ## P0 — Filesystem integrity and confinement
@@ -44,7 +45,7 @@
 
 - [x] Couchbase Lite C version is pinned and installed by CI/package build for the account store; CompactFS is pinned in go.mod for SFTP and Linux FUSE filesystem storage.
 - [x] Release binaries are built with CGo enabled and linked against the supported native library.
-- [x] Runtime library availability is verified in a clean Debian Bookworm package-install environment; package metadata provisions it.
+- [x] Runtime library availability is verified in the Ubuntu 24.04 Noble container runtime and Linux package acceptance; package metadata provisions the native library.
 - [x] The Couchbase Lite account database and the complete CompactFS account-volume tree are persisted together.
 - [x] Account documents, username indexes and the account-ID sequence share the Couchbase Lite account database; CompactFS metadata, immutable objects and raw writeback are included in cold backup/restore.
 - [x] No SQL runtime backend, filesystem backend selector or host-directory fallback remains in the live data path; the legacy filesystem migration is outside the supported production path.
@@ -84,7 +85,7 @@
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
 - [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
 - [ ] Log-file continuity across container/Pod replacement is explicitly tested.
-- [x] Real-daemon SIGTERM acceptance passed Integration #50274221850: readiness withdrawal, stopped SSH accepts, active-upload forced transport close, handler exit before storage-engine close, preservation of the prior committed file, clean restart and SIGINT shutdown. The configurable drain is 1–30 seconds (default 20); systemd/Kubernetes supervisor grace is 45 seconds.
+- [x] Real-daemon SIGTERM acceptance passed Integration #50331211509: readiness withdrawal, stopped SSH accepts, active-upload forced transport close, handler exit before storage-engine close, preservation of the prior committed file, clean restart and SIGINT shutdown. The configurable drain is 1–30 seconds (default 20); systemd/Kubernetes supervisor grace is 45 seconds.
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
@@ -101,7 +102,8 @@
 - [x] **IMPLEMENTED — REPOSITORY VALIDATED:** The private `/metrics` endpoint exports aggregate SSH connection, authentication, SFTP byte, active-writer, writer-publication latency/failure, storage-error, account-database-error and storage bytes/inode capacity metrics without user-controlled labels. Core CI #50252751649 and SFTP integration #50252751844 passed. Target scrape ACLs and alert thresholds remain operator gates.
 - [ ] Alerts cover service unavailability, database errors, staging growth and disk exhaustion.
 - [ ] Operators can inspect effective configuration without exposing secrets.
-- [ ] Backup retention, encryption, off-host storage, access control, RPO and RTO are defined and demonstrated.
+- [x] Recipient-based age encryption is implemented in the cold-backup utility; mandatory mode fails closed without a recipient. Integration #50333031399 exercises encryption, encrypted checksum verification, decryption, full restore and missing-recipient rejection.
+- [ ] Release owner provisions/escrows the age identity, off-host backup target, retention/access controls, and approves RPO/RTO. A local encrypted archive alone is not an off-host backup.
 - [x] Restore is tested into a clean environment, including users, permissions, filesystem metadata, blobs and host identity.
 
 ## P1 — Packaging and upgrades
@@ -140,7 +142,7 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 ## Evidence ledger
 
-The final repository-hosted validation has completed successfully. Core CI, OpenSSH interoperability, container persistence, Kubernetes manifest/image validation and the live kind PVC cold-backup/restore rehearsal passed on final test commit `46bbea31908e808b0f051b4fe5f31f05d2dc6267`. SFTP integration and Debian package validation passed on implementation SHA `e3732f4130ddd83b8183c4207a5e0de231effb9a`; kernel-mounted FUSE passed on `3c70b67e5a0aecd3e51f78befdd7e2710e7b0964`. Documentation-only audit updates followed these runs. This is repository-hosted acceptance, not production approval. Target-host FUSE, the production CSI/storage class, representative hardware capacity/soak, dependency/security sign-off and operator policy decisions remain external release gates.
+Repository-hosted acceptance is green for Core, SFTP integration, OpenSSH, FUSE, package lifecycle, Go vulnerability/licence review and container build/security/persistence on the recorded commits. The current Kubernetes schema and live kind PVC backup/restore runs are being repeated against the Ubuntu 24.04 runtime image. This is repository-hosted acceptance, not production approval. Target production CSI/storage class, representative hardware capacity/soak, independent third-party review, Couchbase Community binary distribution clearance and operator backup policy remain external release gates.
 
 | Gate | Tested commit | Workflow run | Environment | Result |
 |---|---|---|---|---|
@@ -178,7 +180,7 @@ The current implementation and acceptance suite were consolidated on commit `819
 
 The Debian acceptance now verifies that the generated package contains an executable `postinst`, creates the service account, installs correct private data roots and runtime dependencies, and preserves account-store, CompactFS, host-key and configuration sentinels through upgrade, removal and reinstall. Lifecycle scripts in Git are mode `100755`; persistence sentinels are written as the service account so the test also works with restricted container capabilities.
 
-The repository-hosted acceptance gates are green. Production approval remains **not granted** pending operator-approved backup encryption/off-host retention/access controls/RPO/RTO; resolution or explicit risk acceptance of Critical/High Debian 12 findings; written Couchbase Lite Community binary distribution clearance for external image distribution; independent third-party security review; target CSI/storage-class restore; representative hardware capacity/soak; and target monitoring/network/secret configuration. FUSE approval remains separate and is not implied. The product makes no unconditional hardware power-loss guarantee beyond fsync. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
+Repository-hosted acceptance is green. Production approval remains **not granted** pending operator-approved off-host backup/retention/access controls/RPO/RTO; written Couchbase Lite Community binary distribution clearance for external image distribution; independent third-party security review; target CSI/storage-class restore; representative hardware capacity/soak; and target monitoring/network/secret configuration. The Ubuntu 24.04 image passed Grype's High-severity threshold in Container acceptance #50331515590; no High/Critical image findings blocked that run. FUSE approval remains separate and is not implied. The product makes no unconditional hardware power-loss guarantee beyond fsync. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
 
 
 ## Scope clarification — 18 December 2026
@@ -200,6 +202,6 @@ Preceding-release rollback testing and rollback tooling are **deferred future wo
 | Go vulnerability scan and Go licence inventory/SBOM | [#50279291088](https://github.com/zharia/v-sftp/actions/runs/50279291088) | Passed; no reachable Go vulnerabilities |
 | Kernel-mounted FUSE | [#50273332007](https://github.com/zharia/v-sftp/actions/runs/50273332007) | Passed on repository runner; target-host approval separate |
 
-The container SBOM and vulnerability report are retained as workflow artifacts in [Container acceptance #50279291068](https://github.com/zharia/v-sftp/actions/runs/50279291068). The Debian 12 findings and Couchbase Lite Community binary distribution issue are documented in [DEPENDENCY_SECURITY_REVIEW.md](DEPENDENCY_SECURITY_REVIEW.md). Go dependency inventory and CycloneDX SBOM are retained in [Security audit #50279291088](https://github.com/zharia/v-sftp/actions/runs/50279291088).
+The container SBOM, vulnerability report and provenance attestation are retained as workflow artifacts in [Container acceptance #50331515590](https://github.com/zharia/v-sftp/actions/runs/50331515590). The Couchbase Lite Community binary distribution condition is documented in [DEPENDENCY_SECURITY_REVIEW.md](DEPENDENCY_SECURITY_REVIEW.md). Go dependency inventory and CycloneDX SBOM are retained in [Security audit #50331831538](https://github.com/zharia/v-sftp/actions/runs/50331831538).
 
 The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Production approval remains withheld until the outstanding operator, legal, target-environment and image-vulnerability risks are resolved or explicitly accepted by the release owner.
