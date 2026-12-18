@@ -8,6 +8,7 @@ import (
 
 	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 	"codelabs.co.zm/v-sftp/internal/storage"
+	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 )
 
 func openTestFilesystem(t *testing.T, root, account string) *compactstorage.Filesystem {
@@ -127,5 +128,23 @@ func TestMigrationRefusesDifferentExistingDestination(t *testing.T) {
 	}
 	if string(got) != "different-content" {
 		t.Fatalf("destination was changed: %q", got)
+	}
+}
+
+func TestMigrationAcceptsAccountWithoutLegacyRoot(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	sourceEngine, err := couchbasestorage.Open(filepath.Join(root, "source"), "empty-account")
+	if err != nil { t.Fatal(err) }
+	defer sourceEngine.Close()
+	accountID, err := sourceEngine.Accounts().CreatePassword(ctx, "empty-user", "Empty User", "ops", "correct horse battery staple", 3)
+	if err != nil { t.Fatal(err) }
+	destination := openTestFilesystem(t, filepath.Join(root, "destination"), "destination")
+	var stats migrationStats
+	if err := migrateDirectory(ctx, sourceEngine.ForUser(accountID), destination, ".", &stats); err != nil {
+		t.Fatalf("empty legacy home should migrate as empty: %v", err)
+	}
+	if stats.Files != 0 || stats.Directories != 0 || stats.Bytes != 0 {
+		t.Fatalf("unexpected migration stats for empty home: %#v", stats)
 	}
 }
