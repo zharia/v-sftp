@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `e573898752ba4a8dd4fff7198ca1d83c54d5a6b7`  
+**Latest implementation commit:** `1b17975421765d629456eeb964ebdc1e87c49efa`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -336,3 +336,6 @@ The workstream is not ready for release until all of the following are true:
 - Added a restore regression case proving a checksum-valid archive containing a symlink is rejected before the live data tree is replaced.
 
 - The storage namespace is intentionally regular-files-and-directories only. SFTP symbolic and hard-link requests now return `EOPNOTSUPP`; FUSE does not implement link creation/readlink. Added integration regression coverage for both SFTP link request types.
+
+- Directory `SETSTAT`/FUSE `Setattr` previously failed because the adapter routed every metadata change through a regular-file writer. Directory metadata now uses CompactFS `Access.SetAttr` directly; mode, modification time and access time are supported, while directory size changes return `EISDIR`. Added adapter and SFTP integration regression cases.
+- Metadata contract documented: reads do not automatically advance access time; UID/GID changes and special mode bits are unsupported; FUSE reports the mounting service UID/GID.
