@@ -114,6 +114,7 @@ jobs:
             upgrade_root=/tmp/v-sftp-upgrade-root
             mkdir -p "$upgrade_root"
             dpkg-deb --extract "$package" "$upgrade_root"
+            mkdir -p "$upgrade_root/DEBIAN"
             dpkg-deb --control "$package" "$upgrade_root/DEBIAN"
             base_version="$(dpkg-deb -f "$package" Version)"
             upgrade_version="${base_version}+acceptance1"
