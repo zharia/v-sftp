@@ -9,7 +9,7 @@
 1. SSH/SFTP authentication and account administration use the Couchbase Lite account store.
 2. SFTP filesystem operations use `internal/storage/compactfs`.
 3. Linux FUSE resolves the account through Couchbase Lite, then mounts the same on-disk CompactFS account volume used by SFTP.
-4. The SFTP daemon owns one `compactfs.Manager` and shares each account engine across concurrent sessions. The standalone FUSE command creates its own manager, but it is an exclusive alternate process mode: Couchbase Lite and CompactFS raw-writeback locks prevent the daemon and FUSE mount from opening the same data concurrently. Stop one before starting the other.
+4. The SFTP daemon owns one `compactfs.Manager` and shares each account engine across concurrent sessions. The standalone FUSE command creates its own manager, but it is an exclusive alternate process mode. The daemon, FUSE command, account migration and filesystem migration now acquire the same non-blocking advisory lock at `STORAGE_DB_DIR/.v-sftp-process.lock`; backup and restore scripts acquire that same lock with `flock`. The lock is opened without following symlinks and is released by the operating system on process exit. CompactFS raw-writeback locks remain an additional engine-level safeguard. Stop one owner before starting another.
 5. Each account's CompactFS metadata, immutable objects and raw writeback live below `FILESYSTEM_STORAGE_DIR`, isolated by a hash of the account ID.
 6. The CompactFS adapter preserves V-SFTP's staged writer contract: writes target private temporary inodes and successful close publishes by namespace rename.
 
@@ -33,6 +33,7 @@
 - [x] Made SSH host-key creation a synced, atomic no-replace publication; bounded invalid authentication usernames before they enter the limiter.
 - [x] Corrected packaged CompactFS storage paths, supervisor shutdown grace periods, JSON file logging, and container log persistence coverage.
 - [x] Closed each migration account volume after that account's migration rather than retaining every account volume until the full migration ends.
+- [x] Added shared cross-process ownership locking to daemon, FUSE, account migration and filesystem migration; backup/restore already use the same lock file. Validation of contention, crash release and process handover remains pending.
 
 ## Data safety and operation
 
