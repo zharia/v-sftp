@@ -20,6 +20,11 @@ for command in flock tar sha256sum realpath stat; do
 done
 
 DATA_DIR=$(realpath -e "$DATA_DIR")
+DATA_MODE=$(stat -c '%a' "$DATA_DIR")
+if (( (8#$DATA_MODE & 0022) != 0 )); then
+  echo "data directory must not be group- or world-writable: $DATA_DIR (mode $DATA_MODE)" >&2
+  exit 1
+fi
 STORAGE_DB_DIR=$(realpath -m "$STORAGE_DB_DIR")
 FILESYSTEM_STORAGE_DIR=$(realpath -m "$FILESYSTEM_STORAGE_DIR")
 case "$STORAGE_DB_DIR/" in "$DATA_DIR/"*) ;; *) echo "Couchbase Lite directory must be inside V_SFTP_DATA_DIR for a complete backup" >&2; exit 1;; esac
