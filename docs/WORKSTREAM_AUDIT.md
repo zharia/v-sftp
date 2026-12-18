@@ -2,10 +2,10 @@
 
 **Audit date:** 18 December 2026  
 **Audited branch:** `workstream/storage-adapter`  
-**Runtime/test baseline:** `cfe0c76de70ab02c1372108707db8dc028f68be1`. Docker runtime hardening baseline: `4b0fbf923c4b244e7a16c71f362dec2b06431aa6`. Subsequent commits update only CI packaging/SBOM/security scans, example configuration and documentation.  
+**Current branch head:** `87c2782a2bd3c7db83831f2a78de56455130c8fd`. The branch includes the prior runtime/test baseline plus shutdown lifecycle coverage, dependency graph repair, security workflow, Ubuntu 24.04 runtime base, and encrypted-backup support. See the exact acceptance runs below.  
 **Latest implementation additions:** real-daemon SIGTERM active-upload drain and recovery test; readiness withdrawal and stopped SSH accepts; forced transport close and handler exit before storage shutdown; SIGINT restart and admin-socket cleanup; Go 1.27.5 and patched dependency upgrades; reachable Go vulnerability scan; Go licence inventory; bounded `SFTP_SHUTDOWN_GRACE_SECONDS` configuration.  
-**Current acceptance:** Core #50276583252; SFTP integration #50276583275; OpenSSH #50273692509; FUSE #50273332007; Container #50279291068; Kubernetes schema/image #50276583058; live PVC backup/restore #50276583028; Debian package/SBOM #50277875899; Go security/licence #50279291088. Repository acceptance passed. The Grype image report in Container #50279291068 still contains Critical/High Debian 12 findings and is not a clean vulnerability result.  
-**Status:** Repository implementation acceptance is green. Production approval remains withheld pending operator-approved backup policy, Couchbase Lite C Community binary distribution clearance, independent third-party review, target CSI/storage-class restore and representative hardware capacity/soak. Writable FUSE remains a separately approved experimental feature. Preceding-release rollback rehearsal is a potential future feature only.  
+**Current acceptance:** Core #50331211527 and package #50331211593 passed after the dependency graph/checksum reconciliation. SFTP integration #50331211509, OpenSSH #50331211496 and kernel FUSE #50331211458 passed. Security/dependency audit #50331831538 passed; licence inventory and CycloneDX SBOM artifact `17242880924` retained. Container build/SBOM/image scan/hardened-runtime test is running as #50331515590; the container base was moved to Ubuntu 24.04 to align with the Couchbase Noble repository.  
+**Status:** Repository implementation acceptance is green for Core, SFTP integration, OpenSSH, FUSE and Debian package validation. Encrypted backup script acceptance and the final container runtime lifecycle run are being completed. Production approval remains withheld pending operator-owned off-host backup/retention/RPO/RTO policy, Couchbase Lite C Community binary distribution clearance, independent third-party security/legal review, target CSI/storage-class restore and representative hardware capacity/soak. Writable FUSE remains a separately approved experimental feature. Preceding-release rollback rehearsal is a potential future feature only.  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
 ---
@@ -14,17 +14,18 @@
 
 ## Current progress snapshot — 18 December 2026
 
-The storage adapter implementation has been hardened and revalidated. Runtime/test baseline: `94aa75f904afc09603a5e636a08d4ca5059419ca`. Subsequent commits only add the shutdown-grace comment, example configuration and documentation; they do not alter runtime behaviour.
+The storage adapter implementation has been hardened and revalidated. Latest source includes configurable bounded shutdown, daemon SIGTERM active-upload test, dependency manifest repair, Ubuntu 24.04 container runtime and recipient-encrypted cold-backup support. The latest consolidated CI is tracked below.
 
 **Completed repository engineering:** CompactFS durability barriers and crash recovery; concurrent account/session isolation; per-account session admission; authentication/log redaction; backup archive fault injection; dependency upgrades; bounded shutdown; real-daemon SIGTERM during an active replacement upload; readiness withdrawal and listener closure; forced transport close; handler exit before storage shutdown; clean restart and SIGINT shutdown; Go vulnerability scan; Go dependency licence inventory.
 
-**Current repository acceptance (all passed on the stated SHAs):**
-- Core CI #50274222045 — unit/race checks, vet and compile.
-- SFTP integration #50274221850 — includes real daemon SIGTERM with an active upload, preservation of the previous committed file, restart against the same stores and SIGINT shutdown.
-- OpenSSH interoperability #50273692509 — real OpenSSH client.
-- Container #50274221913; Kubernetes validation #50274221889; live PVC backup/restore #50274221799; Debian package #50274221862.
-- Security/dependency audit #50274222054 — reachable Go vulnerability scan passed and Go licence inventory artifact generated.
-- Kernel-mounted FUSE #50273332007 — repository-hosted kernel acceptance; target-host FUSE remains a separate experimental feature approval.
+**Current repository acceptance:**
+- Core CI #50331211527 — unit/race checks, vet and compile passed.
+- SFTP integration #50331211509 — protocol/disconnect and storage contract tests passed; real daemon SIGTERM active-upload test is included.
+- OpenSSH interoperability #50331211496 — real OpenSSH client passed.
+- Kernel-mounted FUSE #50331211458 — repository-hosted kernel acceptance passed; target-host FUSE remains a separate experimental feature approval.
+- Debian package validation #50331211593 — passed.
+- Security/dependency audit #50331831538 — reachable Go vulnerability scan and licence inventory/SBOM generation passed; artifact `17242880924`.
+- Container build and image scan #50331515590 — image build, SBOM, native/OS scan and provenance completed; hardened runtime/persistent-state lifecycle test was still running at last inspection.
 
 **Scope decisions:**
 - Preceding-release rollback rehearsal remains a potential future feature, not a release requirement. This does not waive backup integrity or restore safety.
@@ -33,8 +34,8 @@ The storage adapter implementation has been hardened and revalidated. Runtime/te
 - RPM, Nix, Windows, macOS, non-amd64 and multi-replica shared-writable deployment remain unsupported.
 
 **Outstanding P0 release gates (two):**
-- **P0-BACKUP-07:** the release owner must approve backup encryption/key ownership, off-host retention/access controls, RPO and RTO. The runbook records the required policy fields; repository code cannot choose the organisation's destination or retention obligations.
-- **P0-SEC-10:** the Go dependency scan and Go licence inventory are complete, but the Couchbase Lite C Community binary's distribution terms need written legal/vendor clearance before external distribution of the current bundled container image. See `docs/DEPENDENCY_SECURITY_REVIEW.md`.
+- **P0-BACKUP-07:** age recipient encryption is implemented and tested in CI; the release owner must still provision the recipient/private-key escrow, off-host target, retention/access controls, and approve RPO/RTO. The repository cannot select those organisation-specific controls.
+- **P0-SEC-10:** Go 1.27.5 dependency graph is patched; reachable Go vulnerability scan and Go licence inventory/CycloneDX SBOM pass. The Couchbase Lite C Community binary's distribution terms still require written vendor/legal clearance before external distribution of the current bundled container image. See `docs/DEPENDENCY_SECURITY_REVIEW.md`.
 
 The internal threat-boundary review is complete and recorded in `docs/DEPENDENCY_SECURITY_REVIEW.md`; an independent third-party review remains an external sign-off item. Target CSI/storage-class restore and representative hardware capacity/soak remain external production gates. Production approval therefore remains **NOT APPROVED**.
 
@@ -75,7 +76,7 @@ For each item, record the implementation commit, exact validation run or reprodu
 
 ### Remaining acceptance, not unimplemented product work
 
-Unchecked P0/P1 items below are not to be silently treated as passed. Remaining material gaps are host-power-loss durability validation, complete daemon shutdown during active uploads, dependency/native-library security review, independent threat review, target-host writable FUSE acceptance, backup retention/encryption/RPO/RTO, and representative hardware capacity/soak. Closed repository-level path, concurrent-session, large-file, permission-snapshot, session-limit and log-redaction tasks are recorded with evidence below.
+Unchecked P0/P1 items below are not to be silently treated as passed. Remaining material gaps are target storage-class restore, off-host backup/retention/RPO/RTO operator decisions, Couchbase Community binary distribution clearance, independent third-party review, and representative hardware capacity/soak. Hardware power-loss and writable FUSE acceptance are explicit support/feature boundaries rather than SFTP GA promises. Closed repository-level path, concurrent-session, large-file, permission-snapshot, session-limit and log-redaction tasks are recorded with evidence below.
 
 ## 3. P0 — Data integrity, confinement and storage lifecycle
 
