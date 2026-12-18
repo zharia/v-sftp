@@ -34,12 +34,12 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 ### Implementation and repository validation disposition
 
 - [x] **CLOSED — REPOSITORY VALIDATED:** CompactFS manager and per-account filesystem adapter; Core CI #50254727189 and Integration #50252751844 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** SFTP and Linux FUSE use the shared CompactFS layout; SFTP integration #50252751844, OpenSSH #50251764351 and kernel FUSE #50252143253 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Backup/restore, container, Kubernetes and Debian package changes; Core #50254727189, Integration #50252751844, Container #50252751686, Kubernetes #50252751750/#50253420118 and Package #50252751665 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** SFTP and Linux FUSE use the shared CompactFS layout; SFTP integration #50252751844, OpenSSH #50254727097 and kernel FUSE #50252143253 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Backup/restore, container, Kubernetes and Debian package changes; Core #50254727189, Integration #50252751844, Container #50254727063, Kubernetes #50254727071/#50253420118 and Package #50252751665 passed.
 - [x] **CLOSED — REPOSITORY VALIDATED:** Staged publication, FUSE dentry invalidation and failed-writer cleanup; Core #50254727189, Integration #50252751844 and FUSE #50252143253 passed.
 - [x] **CLOSED — REPOSITORY VALIDATED:** Path confinement, SFTP permission handling and FUSE metadata/errno semantics; Core #50254727189, Integration #50252751844 and FUSE #50252143253 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Host-key publication, authentication bounds and shutdown/resource changes; Core #50254727189, Container #50252751686 and live Kubernetes #50253420118 passed. Target supervisor timing remains external.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Regression coverage added and passed in Core #50254727189, Integration #50252751844, OpenSSH #50251764351 and FUSE #50252143253.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Host-key publication, authentication bounds and shutdown/resource changes; Core #50254727189, Container #50254727063 and live Kubernetes #50253420118 passed. Target supervisor timing remains external.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Regression coverage added and passed in Core #50254727189, Integration #50252751844, OpenSSH #50254727097 and FUSE #50252143253.
 - [x] **CLOSED:** Architecture, operations, health, packaging, backup/restore and production go-live documentation reconciled.
 - [x] **CLOSED — REPOSITORY VALIDATED:** Private Prometheus metrics endpoint, storage capacity/inode gauges, health-check documentation and operator troubleshooting/recovery runbook; Core #50254727189 and Integration #50252751844 passed. Target scrape ACLs/alerts remain external.
 
@@ -100,7 +100,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [x] **P0-LOCK-05** Backup/restore uses the shared lock and documented cold-stop protocol; Core #50254727189, Integration #50252751844 and kind PVC restore #50253420118 passed.
 - [ ] **P0-LOCK-06** Verify lock release on clean shutdown, crash, SIGKILL and host restart; stale locks must not permanently strand a volume.
 - [x] **P0-LOCK-07** Lock contention fails closed with actionable errors and no second writable owner; process-lock regression tests passed in Core CI #50254727189.
-- [x] **P0-LOCK-08** The documented single-process/single-replica boundary matches the shared lock design and deployment manifests; Core #50254727189 and Kubernetes validation #50252751750 passed.
+- [x] **P0-LOCK-08** The documented single-process/single-replica boundary matches the shared lock design and deployment manifests; Core #50254727189 and Kubernetes validation #50254727071 passed.
 - [x] **P0-LOCK-09** Existing lock files are forced to mode `0600`, must be regular with one hard link, and cannot be substituted by symlinks; Core #50254727189 and Integration #50252751844 passed.
 
 **K-01 closed for repository validation:** The backup/restore scripts and Couchbase Lite engine use `.v-sftp-process.lock`. The engine acquires it once; daemon and FUSE do not wrap `Open` in a second lock. The independent-process contention regression passed in Core CI #50254727189. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
@@ -113,7 +113,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 
 Legacy account/filesystem migration is not a release requirement. Existing records are seeded development data and may be discarded. Production provisioning creates new accounts in Couchbase Lite and new per-account CompactFS volumes. Do not gate release on migration commands, legacy source compatibility, migration recovery or preservation of seeded data.
 
-- [x] **P0-FRESH-01** Clean-install account/filesystem provisioning and persistence across container restart and disposable kind Pod replacement passed in Container #50252751686 and Kubernetes live acceptance #50253420118.
+- [x] **P0-FRESH-01** Clean-install account/filesystem provisioning and persistence across container restart and disposable kind Pod replacement passed in Container #50254727063 and Kubernetes live acceptance #50253420118.
 
 ### 4.2 Backup, restore and rollback
 
@@ -134,7 +134,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P0-SFTP-02** Interrupted upload, reconnect and retry acceptance, including disconnect during staged publication.
 - [ ] **P0-SFTP-03** Concurrent clients and concurrent sessions against the same and different accounts.
 - [ ] **P0-SFTP-04** Large files, many small files, Unicode paths, deep paths and sparse logical files.
-- [x] **P0-SFTP-05** OpenSSH provides the second independent SFTP client implementation; acceptance passed in #50251764351.
+- [x] **P0-SFTP-05** OpenSSH provides the second independent SFTP client implementation; acceptance passed in #50254727097.
 - [ ] **P0-SFTP-06** Verify account permission changes and disablement semantics for existing versus newly authenticated sessions.
 
 ### 5.2 FUSE acceptance
@@ -238,14 +238,14 @@ The repository-hosted validation is complete. All current-code gates below passe
 
 | Gate | Commit SHA | Workflow/evidence | Result | Scope and limitation |
 |---|---|---|---|---|
-| Core CI | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50254727189](https://github.com/zharia/v-sftp/actions/runs/50254727189) | **PASS** | Unit suite, Couchbase Lite and CompactFS race checks, vet, full package compile and benchmark harness compile. |
+| Core CI | `46bbea31908e808b0f051b4fe5f31f05d2dc6267` | [#50254727189](https://github.com/zharia/v-sftp/actions/runs/50254727189) | **PASS** | Unit suite, Couchbase Lite and CompactFS race checks, vet, full package compile and benchmark harness compile. |
 | Storage contract and recovery | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50254727189](https://github.com/zharia/v-sftp/actions/runs/50254727189), [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) | **PASS** | CompactFS semantics, account persistence, crash recovery, writer lifecycle, process locks and backup/restore regression coverage. |
 | SFTP integration | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) | **PASS** | SFTP protocol, storage lifecycle, transfer metrics and backup/restore. |
-| OpenSSH interoperability | `c7c23dcd32bf235b351b7c004d13f65ec5929bb2` | [#50254727097](https://github.com/zharia/v-sftp/actions/runs/50254727097) | **PASS** | Real OpenSSH client acceptance. No subsequent SFTP data-path changes were made. |
+| OpenSSH interoperability | `46bbea31908e808b0f051b4fe5f31f05d2dc6267` | [#50254727097](https://github.com/zharia/v-sftp/actions/runs/50254727097) | **PASS** | Real OpenSSH client acceptance. No subsequent SFTP data-path changes were made. |
 | Kernel FUSE | `3c70b67e5a0aecd3e51f78befdd7e2710e7b0964` | [#50252143253](https://github.com/zharia/v-sftp/actions/runs/50252143253) | **PASS** | Kernel mount lifecycle, dentry invalidation, writer publication, errno, remount recovery. Target-host approval remains open. |
 | Backup/restore | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50254727189](https://github.com/zharia/v-sftp/actions/runs/50254727189), [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844), [#50253420118](https://github.com/zharia/v-sftp/actions/runs/50253420118) | **PASS** | Cold backup, checksum and archive rejection, interrupted restore rollback, account/file/host-key recovery, PVC restore on kind. |
-| Container | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50254727063](https://github.com/zharia/v-sftp/actions/runs/50254727063) | **PASS** | Non-root image, private storage modes and persistent state across container restart. |
-| Kubernetes schema/image | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50254727071](https://github.com/zharia/v-sftp/actions/runs/50254727071) | **PASS** | Kustomize/schema validation and production image build. |
+| Container | `46bbea31908e808b0f051b4fe5f31f05d2dc6267` | [#50254727063](https://github.com/zharia/v-sftp/actions/runs/50254727063) | **PASS** | Non-root image, private storage modes and persistent state across container restart. |
+| Kubernetes schema/image | `46bbea31908e808b0f051b4fe5f31f05d2dc6267` | [#50254727071](https://github.com/zharia/v-sftp/actions/runs/50254727071) | **PASS** | Kustomize/schema validation and production image build. |
 | Kubernetes live PVC restore | `31b5d926882c767c7d9106cdc9a99214c068610f` | [#50253420118](https://github.com/zharia/v-sftp/actions/runs/50253420118) | **PASS** | Disposable kind deployment, readiness, SFTP write, cold PVC backup, mutation, restore, original file and host-key verification. Not the production CSI/storage class. |
 | Debian package | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751665](https://github.com/zharia/v-sftp/actions/runs/50252751665) | **PASS** | Package build/install, native library linkage, manuals and storage permission assertions. Upgrade, uninstall and reinstall acceptance remain open. |
 | Security review | — | — | **OPEN** | Repository tests cover host-key/authentication/archive/lock edge cases; independent dependency, licence, native-library and operational security review remains required. |
