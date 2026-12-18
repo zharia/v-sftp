@@ -181,7 +181,7 @@ Every MCP mutation requires `confirm: true`. Mutation tools accept an optional `
 - Request and response sizes and processing deadlines are bounded.
 - Credentials are excluded from management responses and audit records.
 - The MCP adapter inherits the operating-system identity and socket permissions of its parent. It does not add remote authentication or privilege elevation.
-- Account disablement does not terminate already-established SSH transports.
+- Account disablement does not terminate already-established SSH transports. Permission changes likewise affect new sessions only; existing sessions retain the permission snapshot established at authentication and must be disconnected or the daemon restarted for immediate revocation.
 - Storage inspection is non-destructive and does not perform remediation.
 
 See [the management protocol specification](ADMIN_CONTROL_PROTOCOL.md) for the wire contract and [the production go-live checklist](PRODUCTION_GO_LIVE.md) for release acceptance gates.
