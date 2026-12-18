@@ -100,4 +100,32 @@ jobs:
             bash -n /usr/lib/v-sftp/v-sftp-backup.sh
             bash -n /usr/lib/v-sftp/v-sftp-restore.sh
             dpkg -L v-sftp | grep -Eq "/BACKUP_RESTORE[.]md([.]gz)?$"
+
+            # Exercise the Debian lifecycle against real persisted state.
+            # Upgrade must retain the store; remove/reinstall must retain both
+            # the store and generated configuration/host identity.
+            install -d -o v-sftp -g v-sftp -m 0700 /var/lib/v-sftp/storage/lifecycle-sentinel
+            printf 'persistent-account-store-sentinel\\n' > /var/lib/v-sftp/storage/lifecycle-sentinel/account
+            printf 'persistent-filesystem-store-sentinel\\n' > /var/lib/v-sftp/filesystems/lifecycle-sentinel
+            printf 'persistent-host-key-sentinel\\n' > /var/lib/v-sftp/host_key
+            chown v-sftp:v-sftp /var/lib/v-sftp/host_key
+            chmod 0600 /var/lib/v-sftp/host_key
+            printf 'persistent-config-sentinel\\n' >> /etc/v-sftp/v-sftp.env
+            dpkg -i "$package"
+            grep -q persistent-account-store-sentinel /var/lib/v-sftp/storage/lifecycle-sentinel/account
+            grep -q persistent-filesystem-store-sentinel /var/lib/v-sftp/filesystems/lifecycle-sentinel
+            grep -q persistent-host-key-sentinel /var/lib/v-sftp/host_key
+            grep -q persistent-config-sentinel /etc/v-sftp/v-sftp.env
+            apt-get remove -y v-sftp
+            grep -q persistent-account-store-sentinel /var/lib/v-sftp/storage/lifecycle-sentinel/account
+            grep -q persistent-filesystem-store-sentinel /var/lib/v-sftp/filesystems/lifecycle-sentinel
+            grep -q persistent-host-key-sentinel /var/lib/v-sftp/host_key
+            grep -q persistent-config-sentinel /etc/v-sftp/v-sftp.env
+            apt-get install -y "$package"
+            grep -q persistent-account-store-sentinel /var/lib/v-sftp/storage/lifecycle-sentinel/account
+            grep -q persistent-filesystem-store-sentinel /var/lib/v-sftp/filesystems/lifecycle-sentinel
+            grep -q persistent-host-key-sentinel /var/lib/v-sftp/host_key
+            grep -q persistent-config-sentinel /etc/v-sftp/v-sftp.env
+            test "$(stat -c %a /var/lib/v-sftp/storage)" = 700
+            test "$(stat -c %a /var/lib/v-sftp/filesystems)" = 700
           '
