@@ -55,8 +55,8 @@ The dedicated GitHub Actions workflow runs shorter repeated samples as regressio
 
 ## CompactFS multi-account resource envelope
 
-- Workflow: [Storage backend benchmarks #50339307837](https://github.com/zharia/v-sftp/actions/runs/50339307837)
-- Commit: `3f45388a90ace284b955fd72544196d406a61315`
+- Workflow: [Storage backend benchmarks #50341766531](https://github.com/zharia/v-sftp/actions/runs/50341766531)
+- Commit: `0e8396674faec6cfd834fab4713bda03e8ca9cc9`
 - Runner: GitHub-hosted Ubuntu 24.04.5, Linux amd64
 - Workload: open 32 account-scoped volumes (the configured default cap), write and publish one 60 KiB file per account, and drain each volume's immutable backend.
 - Raw-cache configuration: 4 MiB per account × 32 = 128 MiB configured.
@@ -72,7 +72,7 @@ The dedicated GitHub Actions workflow runs shorter repeated samples as regressio
 | Immutable-object footprint | 1,966,080 bytes |
 | Raw-writeback footprint | 1,969,344 bytes |
 
-Raw results are retained in [capacity-envelope artifact 17246840097](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17246840097). The recorded runner environment was Ubuntu 24.04.5 LTS, Linux kernel `7.0.0-1020-azure`, x86_64/Linux amd64, `/dev/nvme0n1p1` formatted ext4, Go 1.27.5 and glibc 2.39-0ubuntu8.12. The CompactFS-only capacity job does not load Couchbase Lite; account-database/runtime integration separately pins Couchbase Lite C 4.1.3-2. Disposable-kind PVC acceptance uses its test cluster's default provisioner and is not evidence for a production CSI/storage class. These are the validated CI environments, not a claim that all Linux kernels or filesystems are supported.
+Raw results are retained in [capacity-envelope artifact 17247725477](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17246840097). The recorded runner environment was Ubuntu 24.04.5 LTS, Linux kernel `7.0.0-1020-azure`, x86_64/Linux amd64, `/dev/nvme0n1p1` formatted ext4, Go 1.27.5 and glibc 2.39-0ubuntu8.12. The CompactFS-only capacity job does not load Couchbase Lite; account-database/runtime integration separately pins Couchbase Lite C 4.1.3-2. Disposable-kind PVC acceptance uses its test cluster's default provisioner and is not evidence for a production CSI/storage class. These are the validated CI environments, not a claim that all Linux kernels or filesystems are supported.
 
 The result exposed the need to budget file descriptors explicitly: the daemon now validates its soft `RLIMIT_NOFILE` against the configured volume count, SSH connection slots and service reserve before opening listeners. The default 32-volume configuration requires 9,024 descriptors; the Debian systemd unit sets `LimitNOFILE=65536`. Container/orchestrator deployments must supply an equivalent nofile limit. These are runner observations, not a production hardware capacity guarantee.
 
