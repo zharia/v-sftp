@@ -24,8 +24,8 @@
 
 ## Required migration and acceptance work
 
-- [ ] Implement a one-time Couchbase-filesystem-to-CompactFS importer. It must preserve directory structure, file bytes, modes and timestamps; be restartable; refuse destructive overwrite; and verify copied content before reporting completion.
-- [ ] Make upgrade/startup behaviour explicit for installations with existing Couchbase filesystem content. Never silently present an empty CompactFS root as though it were the user's existing home directory.
+- [x] Implement `v-sftp-migrate-filesystem`: copy each account's Couchbase filesystem tree, preserve file bytes/modes/timestamps, verify SHA-256 read-back, skip identical files on restart and refuse conflicting overwrites. Focused migration tests are included; final CI is pending.
+- [ ] Add an upgrade/startup guard for installations with existing Couchbase filesystem content. Documentation now requires migration before upgrade, but the daemon does not yet automatically detect and block an unmigrated legacy root.
 - [ ] Port the legacy Couchbase FUSE adapter to CompactFS or explicitly retire the FUSE command and its native dependency.
 - [ ] Update storage diagnostics to report CompactFS filesystem health separately from Couchbase account-store health.
 - [ ] Validate CompactFS startup recovery and account volume lifecycle through full SFTP, disconnect, restart and deployment acceptance.
@@ -34,7 +34,7 @@
 
 ## Data safety
 
-Existing installations may have user files in Couchbase Lite. The new SFTP path does not read those files. Do not upgrade an installation containing user data until the importer has completed and the migrated files have been verified. Keep the original database backup until post-migration SFTP reads and writes have been accepted.
+Existing installations may have user files in Couchbase Lite. The new SFTP path does not read those files. Do not upgrade an installation containing user data until `v-sftp-migrate-filesystem` has completed and the migrated files have been verified. Keep the original database backup until post-migration SFTP reads and writes have been accepted.
 
 Backups must include the complete Couchbase Lite account database, all CompactFS account-volume directories, and the SSH host key. Both storage roots must be inside `V_SFTP_DATA_DIR` for the repository backup/restore scripts.
 
