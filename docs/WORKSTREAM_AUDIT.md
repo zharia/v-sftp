@@ -2,29 +2,31 @@
 
 **Audit date:** 18 December 2026  
 **Audited branch:** `workstream/storage-adapter`  
-**Current implementation/test SHA:** `3f45388a90ace284b955fd72544196d406a61315` (Core, integration, FUSE, OpenSSH and security acceptance); subsequent changes are documentation-only except the packaged systemd descriptor-limit correction, which passed package validation #50338429057.  
-**Current repository state:** CompactFS durability and recovery, SFTP concurrency/isolation, session admission, auth/log redaction, bounded SIGTERM drain, recipient-encrypted cold backup/restore, Linux package hardening, startup RLIMIT validation and disk-capacity failure semantics are implemented. Preceding-release rollback rehearsal has been removed from current scope and is recorded solely as a potential future feature.
+**Core/SFTP regression SHA:** `3f45388a90ace284b955fd72544196d406a61315`  
+**Container build:** pinned amd64 base-image digests, `SOURCE_DATE_EPOCH=0`, deterministic application binary mtimes; clean-build binary comparison passed Container acceptance #50346524402. Full OCI image config/layer digests still differ because OS/package-manager layers are not byte-reproducible.  
+**Systemd packaging:** `LimitNOFILE=65536`, startup RLIMIT validation; package and `systemd-analyze verify` passed #50340523262.  
+**Current repository state:** CompactFS durability and recovery, SFTP concurrency/isolation, session admission, auth/log redaction, bounded SIGTERM drain, recipient-encrypted cold backup/restore, capacity budgeting, disk-full failure semantics, Prometheus alert templates and repository-level deployment acceptance are implemented. Preceding-release rollback rehearsal is excluded from current scope and recorded solely as a potential future feature.
 
 ## Current validated progress — 18 December 2026
-
-Repository-owned implementation and regression work is complete for the current SFTP scope. The latest acceptance on implementation/test SHA `3f45388a90ace284b955fd72544196d406a61315` reports:
 
 | Validation | Run | Result |
 |---|---:|---|
 | Core CI, race tests, vet and compile | [#50339307841](https://github.com/zharia/v-sftp/actions/runs/50339307841) | Passed |
-| SFTP protocol, disconnect, disk-capacity failure semantics and encrypted backup/restore | [#50339308121](https://github.com/zharia/v-sftp/actions/runs/50339308121) | Passed |
+| SFTP protocol, disk-capacity semantics and encrypted backup/restore | [#50339308121](https://github.com/zharia/v-sftp/actions/runs/50339308121) | Passed |
 | OpenSSH interoperability | [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) | Passed |
-| Kernel-mounted FUSE lifecycle | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | Passed on repository runner; FUSE is not part of SFTP GA |
-| Storage benchmarks and 32-volume resource envelope | [#50339307837](https://github.com/zharia/v-sftp/actions/runs/50339307837) | Passed |
-| Kubernetes schema and image validation | [#50339308752](https://github.com/zharia/v-sftp/actions/runs/50339308752) | Passed |
-| Go vulnerability and dependency licence audit | [#50339307997](https://github.com/zharia/v-sftp/actions/runs/50339307997) | Passed |
-| Debian package lifecycle and systemd unit validation | [#50338429057](https://github.com/zharia/v-sftp/actions/runs/50338429057) | Passed |
-| Non-root container persistent-state restart | [#50339307941](https://github.com/zharia/v-sftp/actions/runs/50339307941) | In progress at this snapshot |
-| Live kind PVC cold backup/restore | [#50339307953](https://github.com/zharia/v-sftp/actions/runs/50339307953) | In progress at this snapshot |
+| Kernel-mounted FUSE lifecycle | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | Passed on repository runner; writable FUSE approval remains separate |
+| Storage benchmarks and 32-volume resource envelope | [#50341766531](https://github.com/zharia/v-sftp/actions/runs/50341766531) | Passed |
+| Kubernetes schema/image validation | [#50346460471](https://github.com/zharia/v-sftp/actions/runs/50346460471) | Passed |
+| Live kind PVC cold backup/restore | [#50346460467](https://github.com/zharia/v-sftp/actions/runs/50346460467) | Passed |
+| Go vulnerability and dependency licence audit | [#50346460474](https://github.com/zharia/v-sftp/actions/runs/50346460474) | Passed |
+| Debian package, systemd syntax and descriptor-limit validation | [#50340523262](https://github.com/zharia/v-sftp/actions/runs/50340523262) | Passed |
+| Container build, binary reproducibility, SBOM, Grype, provenance and non-root persistence | [#50346524402](https://github.com/zharia/v-sftp/actions/runs/50346524402) | Passed; executable hashes match across two clean builds; full OCI layer digest variance remains documented |
 
-The CompactFS 32-account resource envelope passed: RSS increased 15.1 MiB; the process used 8,265 FDs total (8,256 added), 32 metadata handles, 8,224 raw-writeback directory handles and 354 goroutines total. The on-disk footprint was approximately 1 MiB metadata, 1.875 MiB immutable objects and 1.878 MiB raw writeback. Evidence is retained in [artifact 17246840097](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17246840097). The daemon now validates `RLIMIT_NOFILE` at startup against the configured volume count, 256 SSH connection slots and a service reserve; the default configuration requires 9,024 descriptors. The packaged systemd unit sets `LimitNOFILE=65536`.
+The CompactFS 32-account resource envelope passed: RSS increased 15.1 MiB; the process used 8,265 FDs total (8,256 added), 32 metadata handles, 8,224 raw-writeback directory handles and 354 goroutines total. The on-disk footprint was approximately 1 MiB metadata, 1.875 MiB immutable objects and 1.878 MiB raw writeback. Environment and raw evidence are retained in [artifact 17247725477](https://github.com/zharia/v-sftp/actions/runs/50341766531/artifacts/17247725477). The daemon validates `RLIMIT_NOFILE` at startup against the configured volume count, 256 SSH connection slots and a service reserve; the default configuration requires 9,024 descriptors. The packaged systemd unit sets `LimitNOFILE=65536`.
 
-Disk-capacity policy is now defined and tested. ENOSPC during staged WRITE and EDQUOT during writeback Sync are propagated; failed staged uploads preserve the previously published file. Metadata-sync failure after rename is explicitly treated as an ambiguous commit, tested by `TestMetadataCommitCapacityFailureReturnsAmbiguousCommitError`; clients must inspect the destination before retrying. Backup generation does not publish a partial final archive/checksum after an injected archive failure. Full operational semantics are in `docs/OPERATIONS_TROUBLESHOOTING.md`.
+Two clean no-cache amd64 builds produced identical SHA-256 hashes for all three application executables: `v-sftp` `c37b51071d6d057b807d9826103fd47768657652575be60200723e7363d31d0a`, `v-sftp-migrate-accounts` `f2fe12e8b01fd7547cc2a7a69d41cb2432b3cdb0b5f62dbc487205d0a63ce7cf`, and `v-sftp-migrate-filesystem` `ecfb137667e53819b37e37e1af3425d021aa5e6fab78b2433f2caa8b3326898b`. The full OCI image config/layer digests differ due to OS/package-manager layers; the repository makes no claim of full OCI image reproducibility.
+
+Disk-capacity policy is defined and tested. ENOSPC during staged WRITE and EDQUOT during writeback Sync are propagated; failed staged uploads preserve the previously published file. Metadata-sync failure after rename is explicitly treated as an ambiguous commit, tested by `TestMetadataCommitCapacityFailureReturnsAmbiguousCommitError`; clients must inspect the destination before retrying. Backup generation does not publish a partial final archive/checksum after an injected archive failure. Prometheus alert templates are provided at `deploy/monitoring/v-sftp-alerts.yaml`; active-writer pressure is a proxy, not an exact staged-byte growth metric.
 
 ## Scope decisions
 
@@ -45,11 +47,11 @@ These cannot be truthfully closed by repository changes alone:
 - **EXT-01 / P1-K8S-01 / P1-K8S-02:** production CSI/storage-class restore, capacity/expansion, target network policy and secret integration.
 - **EXT-03 / P2-SOAK-01:** representative production hardware/storage capacity and sustained-soak acceptance.
 - **EXT-02:** target-host writable-FUSE acceptance and unmount-failure handover, only if writable FUSE is to be approved.
-- **P1-OCI-01 / P1-UPG-03:** reproducible immutable release tagging, release notes and published package/image assets require an approved release version/tag.
-- **P2-PERF-04:** formal throughput/latency/concurrency/memory SLOs require a product/release-owner decision; the repository now records measured baselines but does not invent service guarantees.
-- **P2-SOAK-02:** target production kernel/filesystem/storage-class matrix must be declared by the deployment owner; CI runner environment is not a production support guarantee.
+- **P1-OCI-01 / P1-UPG-03:** full OCI layer reproducibility remains unresolved; immutable release tags, release notes and published package/image assets require an approved release version/tag.
+- **P2-PERF-04:** formal throughput/latency/concurrency/memory SLOs require a product/release-owner decision; the repository records measured baselines but does not invent service guarantees.
+- **P2-SOAK-02:** CI kernel/filesystem/architecture/native dependency baseline is recorded in `BENCHMARKS.md`; the target production storage/kernel matrix must be declared by the deployment owner.
 
-**Production approval remains NOT APPROVED** until the relevant operator, legal and target-environment obligations are completed or explicitly risk-accepted by the release owner. All repository-owned SFTP engineering tasks are complete; the unchecked items below are external approvals, target-environment evidence, or explicitly deferred release/product decisions.
+**Production approval remains NOT APPROVED** until the relevant operator, legal and target-environment obligations are completed or explicitly risk-accepted by the release owner. Repository-owned SFTP implementation and acceptance are complete; remaining unchecked items are release-owner decisions, full OCI reproducibility/publication, or target-environment evidence.
 
 **Authority:** This is the controlling engineering audit. `docs/PRODUCTION_GO_LIVE.md` remains the release approval checklist.
 
