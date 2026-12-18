@@ -159,17 +159,19 @@ Do not mark a gate complete because code exists or a unit test passes. Require a
 
 ## Latest repository validation — 18 December 2026
 
-The current CompactFS implementation was consolidated and validated on commit `5e05406c696fbd17ef86cc813bcfd836abb0baf7`:
+The current implementation and acceptance suite were consolidated on commit `8191ff99724e55ea3bb89be1cd72c37ebda45efa`; Debian package lifecycle hardening is on the subsequent workflow-only commit `903852d05aff05aab96bc7d808e0be9afafff2cc`.
 
 | Gate | Workflow | Result |
 |---|---|---|
-| Core unit tests, race checks, vet and compile | [#50258301718](https://github.com/zharia/v-sftp/actions/runs/50258301718) | Passed |
-| SFTP protocol and storage/recovery integration | [#50258301598](https://github.com/zharia/v-sftp/actions/runs/50258301598) | Passed |
-| OpenSSH client interoperability | [#50258301537](https://github.com/zharia/v-sftp/actions/runs/50258301537) | Passed |
-| Container persistence acceptance | [#50258301899](https://github.com/zharia/v-sftp/actions/runs/50258301899) | Passed |
-| Kubernetes manifest and image validation | [#50258301655](https://github.com/zharia/v-sftp/actions/runs/50258301655) | Passed |
-| Disposable-kind PVC cold backup/restore | [#50258301622](https://github.com/zharia/v-sftp/actions/runs/50258301622) | Passed |
+| Core unit tests, race checks, vet and compile | [#50260885543](https://github.com/zharia/v-sftp/actions/runs/50260885543) | Passed |
+| SFTP protocol, disconnect/reconnect and cold backup/restore integration | [#50260885626](https://github.com/zharia/v-sftp/actions/runs/50260885626) | Passed |
+| OpenSSH client interoperability | [#50260610660](https://github.com/zharia/v-sftp/actions/runs/50260610660) | Passed |
+| Actual kernel-mounted FUSE lifecycle, metadata, chown and link rejection | [#50260885546](https://github.com/zharia/v-sftp/actions/runs/50260885546) | Passed |
+| Non-root container persistence/restart acceptance | [#50260885518](https://github.com/zharia/v-sftp/actions/runs/50260885518) | Passed |
+| Kubernetes manifest and image validation | [#50260885586](https://github.com/zharia/v-sftp/actions/runs/50260885586) | Passed |
+| Disposable-kind PVC cold backup/restore | [#50260885538](https://github.com/zharia/v-sftp/actions/runs/50260885538) | Passed |
+| Debian package install, upgrade, remove/reinstall and persistence | [#50261428091](https://github.com/zharia/v-sftp/actions/runs/50261428091) | Passed |
 
-The Debian package lifecycle test then exposed two acceptance-harness defects: the maintainer scripts were not executable in the Git tree, and the sentinel setup used `install -o` despite the service account having already been created. Both have been corrected: lifecycle scripts are now mode `100755`, the workflow asserts the generated Debian `postinst` contains the account-creation command, and sentinel ownership is assigned using the resolved numeric UID/GID. The rerun is [Package validation #50261428091](https://github.com/zharia/v-sftp/actions/runs/50261428091); its final result must be checked before marking Debian packaging closed.
+The Debian acceptance now verifies that the generated package contains an executable `postinst`, creates the service account, installs correct private data roots and runtime dependencies, and preserves account-store, CompactFS, host-key and configuration sentinels through upgrade, removal and reinstall. Lifecycle scripts in Git are mode `100755`; persistence sentinels are written as the service account so the test also works with restricted container capabilities.
 
-These repository results do not close target-host FUSE, target CSI/storage-class restore, representative hardware capacity/soak, independent security review, or operator-owned backup/alerting/RPO/RTO decisions. Production remains **not approved** until those gates are completed and signed off. Clean fresh provisioning is the supported path; seeded development data requires no migration.
+The repository-hosted gates above are green. Production approval is nevertheless **not granted** until the remaining environment- and operator-owned items are closed: target-host writable FUSE acceptance; target CSI/storage-class restore; representative hardware capacity/soak; independent dependency/security review; backup encryption/off-host retention/access controls; and approved alerting, RPO/RTO and operational rollback policy. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
