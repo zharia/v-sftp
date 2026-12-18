@@ -39,7 +39,7 @@ func NewManager(config ManagerConfig) (*Manager, error) {
 		return nil, fmt.Errorf("create CompactFS storage root: %w", err)
 	}
 	if config.RawCacheBytes <= 0 {
-		config.RawCacheBytes = 64 << 20
+		config.RawCacheBytes = 4 << 20
 	}
 	if config.MaxOpenVolumes <= 0 {
 		config.MaxOpenVolumes = 64
