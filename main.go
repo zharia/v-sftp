@@ -79,6 +79,15 @@ func getPositiveInt64Env(key string, defaultValue int64) (int64, error) {
 	return parsed, nil
 }
 
+func getFileModeEnv(key, defaultValue string) (os.FileMode, error) {
+	value := getEnvOrDefault(key, defaultValue)
+	parsed, err := strconv.ParseUint(value, 8, 12)
+	if err != nil || parsed > 0o777 {
+		return 0, fmt.Errorf("%s must be an octal permission mask from 000 to 777, got %q", key, value)
+	}
+	return os.FileMode(parsed), nil
+}
+
 func initLogger() (*zap.SugaredLogger, error) {
 	logPath := getEnvOrDefault("LOG_PATH", "./logs/sftp.log")
 	logLevel := getEnvOrDefault("LOG_LEVEL", "info")
@@ -210,6 +219,8 @@ func main() {
 		logger.Fatalf("Invalid AUTH_ATTEMPT_LIMIT %q: expected a positive integer", getEnvOrDefault("AUTH_ATTEMPT_LIMIT", "10"))
 	}
 	authLimiter := newAuthAttemptLimiter(authLimit, time.Minute, 4096)
+	sftpUmask, err := getFileModeEnv("SFTP_UMASK", "022")
+	if err != nil { logger.Fatalf("Invalid SFTP file-creation umask: %v", err) }
 	dummyPasswordHash, err := bcrypt.GenerateFromPassword([]byte("v-sftp-invalid-auth-placeholder"), bcrypt.DefaultCost)
 	if err != nil { logger.Fatalf("Failed to initialise authentication verifier: %v", err) }
 	sshConfig := &ssh.ServerConfig{
@@ -371,7 +382,7 @@ func main() {
 								channel.Close()
 								return
 							}
-							handler := &SftpHandler{user: user, logger: logger}
+							handler := &SftpHandler{user: user, logger: logger, umask: sftpUmask, umaskSet: true}
 							filesystem, err := filesystemManager.ForUser(context.Background(), user.ID)
 							if err != nil {
 								logger.Errorf("Failed to open CompactFS filesystem for %s: %v", username, err)
