@@ -44,7 +44,7 @@ ENV LISTEN_ADDR=0.0.0.0:2022 \
     STORAGE_DB_NAME=v-sftp \
     FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems \
     LOG_PATH=/var/lib/v-sftp/logs/sftp.log \
-    LOG_LEVEL=info \\
+    LOG_LEVEL=info \
     SFTP_SHUTDOWN_GRACE_SECONDS=20
 USER 10001:10001
 EXPOSE 2022/tcp 8081/tcp
