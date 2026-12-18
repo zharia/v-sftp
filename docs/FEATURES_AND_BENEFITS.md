@@ -2,55 +2,59 @@
 
 ## Overview
 
-v-sftp is an open-source, self-hosted SFTP service written in Go. It keeps SSH/SFTP as the protocol boundary and separates identity from file persistence:
+v-sftp is an open-source, self-hosted SSH/SFTP service written in Go. It provides familiar file-transfer interoperability while keeping account identity, per-user isolation, filesystem persistence and operational controls within an inspectable deployment.
 
-- **Couchbase Lite C** stores account and authentication records.
+The runtime architecture is intentionally specific:
+
+- **Couchbase Lite C 4.1.3** stores account and authentication records only.
 - **CompactFS** stores per-account filesystem metadata and file content.
-- **SFTP and Linux FUSE** use the same CompactFS account volumes.
+- **SFTP and Linux FUSE** use the same CompactFS account volumes, with exclusive process ownership.
 
-There is no SQL runtime filesystem or account backend, and no host-directory fallback for user payloads. SQLite and PostgreSQL are supported only as one-time account migration sources.
+SQLite and PostgreSQL are not runtime backends. Optional legacy import utilities are not part of fresh production provisioning.
 
 ## Filesystem architecture
 
-CompactFS is the standard filesystem engine for SFTP and Linux FUSE. Each account receives an isolated volume under `FILESYSTEM_STORAGE_DIR`. The volume contains bbolt namespace metadata, immutable chunk objects and recoverable raw-writeback state.
+Each account receives an isolated CompactFS volume under `FILESYSTEM_STORAGE_DIR`. The volume contains bbolt namespace metadata, immutable local chunk objects and recoverable raw-writeback state. A daemon-lifetime manager shares one engine per account across that account's concurrent SFTP sessions.
 
-The v-sftp adapter preserves a staged-write contract: content is written to private temporary inodes and atomically published into the namespace when the writer closes successfully. Existing readers retain their original inode across replacement. Sparse files avoid allocating storage for unwritten regions, and directory listings use a bounded cache.
+Writes are staged privately and atomically published when the writer closes successfully. Sync persists recoverable staged state but does not publish the replacement. Existing readers retain their original view across replacement. Sparse files avoid allocating storage for unwritten regions. A staged-create fast path avoids redundant namespace work; a sequential read-ahead cache was evaluated and removed because it did not demonstrate repeatable gains.
 
-A daemon-owned volume manager shares one CompactFS engine per account across concurrent SFTP sessions. Multiple independent server processes or replicas opening the same account volume are not supported.
+Multiple independent server processes or replicas opening the same account volume are not supported. The daemon, standalone FUSE mount and backup/restore process are mutually exclusive owners.
 
-## SFTP and FUSE
+## SFTP and identity
 
-The service supports password and SSH public-key authentication, isolated per-account virtual roots, account-level read/list/write/delete permissions, and standard SFTP file and namespace operations.
+- SSH/SFTP with OpenSSH interoperability acceptance.
+- Password authentication using bcrypt hashes and SSH public-key authentication.
+- Isolated account roots and explicit read, list, write and delete permissions.
+- Bounded connection/session admission and authentication throttling.
+- Stable session permission snapshots: changes affect new sessions; established sessions retain their authentication-time snapshot until disconnected.
 
-The Linux FUSE adapter mounts the same CompactFS account volume used by SFTP. Changes made through one interface are visible through the other. FUSE writes are staged and atomically published on successful release; the adapter invalidates the kernel's cached directory entry after publication so subsequent path lookups resolve the new inode.
+## Administration and operations
 
-The historical `mount-couchbase-fuse` command remains as a compatibility alias for `mount-fuse`; it no longer mounts Couchbase filesystem data. See [the FUSE guide](COUCHBASE_FUSE.md) for requirements and supported operations.
+Account mutations are owned by the daemon. CLI, optional TUI and stdio MCP clients communicate through a permission-restricted local Unix socket; clients do not open the account database directly. The service provides liveness/readiness endpoints, structured logs, private Prometheus metrics, alert templates and storage diagnostics.
 
-## Accounts and identity
+## Backup and deployment
 
-Account documents, username indexes and account-ID allocation are maintained transactionally in Couchbase Lite. Password hashes use bcrypt; public keys use OpenSSH authorized-key form. The account store remains separate from file payload persistence.
+The supported deployment profile is Linux amd64, one process, one writable service instance and one persistent data volume containing the Couchbase Lite account store, CompactFS volumes and SSH host key. Kubernetes uses a single replica and `Recreate` strategy.
 
-## Migration and data safety
+Backups are cold snapshots and must include all three durable components. Recipient-based age encryption, checksum verification, staged restore and interrupted-restore preservation are implemented. Off-host backup destination, identity escrow, retention, access controls, RPO/RTO and production CSI restore remain operator gates.
 
-Existing installations may contain file data in the former Couchbase Lite filesystem. The one-time `v-sftp-migrate-filesystem` utility copies each account's directory tree into CompactFS, verifies file content with SHA-256 read-back, preserves file modes and file modification/access timestamps, and refuses conflicting destination content or metadata. Restart skips only identical content and metadata. Directory structure and modes are preserved.
+## Linux FUSE
 
-The daemon and direct FUSE mounts refuse to start while legacy filesystem data remains unmigrated. Stop the service and mounts, take a cold backup, migrate, and verify representative SFTP reads and writes before removing the source data. Backups must include the Couchbase Lite account database, all CompactFS account volumes and the SSH host key as one consistent snapshot.
+The FUSE adapter exposes the same CompactFS volume used by SFTP. Kernel-mounted repository acceptance covers write lifecycle, fsync-before-release visibility, atomic release publication, inode snapshots, sparse extension, truncate, rename, unlink and remount persistence. This is repository-level functional qualification, not blanket approval for every production host. Target-host kernel/helper/service identity/mount-policy acceptance remains required if FUSE is enabled.
 
-## Operations and deployment
-
-- Readiness checks startup completion and Couchbase Lite account-store connectivity; it does not claim to perform a per-request CompactFS integrity check.
-- Storage diagnostics report account-store and CompactFS filesystem health separately.
-- Backup and restore preserve both storage roots and the SSH host identity.
-- The supported initial deployment profile is one Linux process and one persistent data volume. Multi-replica access is deferred.
-- Linux amd64 Debian and OCI packaging are provided; the native Couchbase Lite runtime is required for the account store.
+See [the CompactFS FUSE guide](COUCHBASE_FUSE.md).
 
 ## Performance
 
-The project maintains separate storage microbenchmarks and paired end-to-end SFTP comparisons against OpenSSH. Results are workload-dependent: recent paired runs show large uploads competitive with or faster than OpenSSH in some configurations, while small transfers and downloads remain slower. See [BENCHMARKS.md](../BENCHMARKS.md) for the methodology and full measurements. No claim of universal superiority is made.
+The project maintains storage microbenchmarks and paired end-to-end SFTP comparisons against OpenSSH. Results are workload-dependent. The latest paired run aligns file-data durability by requesting OpenSSH fsync before close, but does not fully equate parent-directory namespace durability; the sample was noisy. Large uploads have been competitive in some runs, while downloads and metadata-heavy operations remain workload-sensitive. No universal superiority or production SLO is claimed.
+
+See [BENCHMARKS.md](../BENCHMARKS.md), especially section 27.
 
 ## Explicitly deferred
 
-- Multi-process or multi-replica access to a shared CompactFS account volume.
-- Production enablement of writable FUSE before target-host acceptance and separate approval.
-- Removal of Couchbase Lite before account persistence is migrated to a replacement store.
-- Production throughput SLOs before target-hardware capacity and soak testing.
+- Multi-process or multi-replica shared writable account volumes.
+- Concurrent SFTP daemon and standalone FUSE ownership.
+- Production writable-FUSE enablement before target-host acceptance and separate approval.
+- Couchbase Lite removal before account persistence moves to a replacement store.
+- Formal production performance SLOs before target-hardware capacity/soak evidence.
+- Preceding-release rollback rehearsal/tooling and full OCI layer/config byte-for-byte reproducibility.
