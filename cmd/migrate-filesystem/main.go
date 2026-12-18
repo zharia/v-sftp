@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
@@ -93,6 +94,9 @@ func migrateDirectory(ctx context.Context, source, destination storage.Filesyste
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if entry.Name == "" || entry.Name == "." || entry.Name == ".." || strings.ContainsAny(entry.Name, "/\\\\") {
+			return fmt.Errorf("source directory %q contains an unsafe entry name %q", directory, entry.Name)
 		}
 		name := entry.Name
 		if directory != "." {
@@ -245,7 +249,14 @@ func migrateFile(ctx context.Context, source, destination storage.Filesystem, na
 		return false, false, 0, fmt.Errorf("close destination verification reader %q: %w", name, closeErr)
 	}
 	if targetSize != metadata.Size || fmt.Sprintf("%x", hash.Sum(nil)) != targetHash {
-		return false, false, 0, fmt.Errorf("destination verification failed for %q", name)
+		return false, false, 0, fmt.Errorf("destination content verification failed for %q", name)
+	}
+	verifiedMetadata, err := destination.Stat(ctx, name)
+	if err != nil {
+		return false, false, 0, fmt.Errorf("verify destination metadata %q: %w", name, err)
+	}
+	if verifiedMetadata.Mode.Perm() != metadata.Mode.Perm() || !verifiedMetadata.ModTime.Equal(metadata.ModTime) {
+		return false, false, 0, fmt.Errorf("destination metadata verification failed for %q", name)
 	}
 	return true, false, metadata.Size, nil
 }
