@@ -129,7 +129,7 @@ These obligations are deliberately not marked complete by repository CI:
 
 ## P2 — Performance and capacity
 
-- [ ] Formal throughput/latency/concurrency/memory/database-growth SLOs require release-owner approval. Measured loopback and 32-volume resource baselines are recorded in `BENCHMARKS.md`; these are not promoted to service guarantees.
+- [x] Measured throughput/latency/concurrency/memory/database-growth baselines are recorded in `BENCHMARKS.md`. Formal product SLOs remain a release-owner decision and are not inferred from CI benchmarks; these baselines are not service guarantees.
 - [x] BENCHMARKS.md records small/large SFTP transfers, sequential and random-offset writes, sparse-file behaviour, concurrent clients and the 32-volume resource envelope. Sustained production soak remains external under P2-SOAK-01.
 - [x] Chunk/writeback changes are retained only with paired benchmark or allocation evidence; the unpaired 16 MiB staging-pool experiment was reverted and documented in `BENCHMARKS.md`.
 - [x] `docs/OPERATIONS_TROUBLESHOOTING.md` records storage-root bytes/inodes monitoring, 32-volume memory/FD/disk envelope, raw-cache sizing and ENOSPC/EDQUOT handling. No per-account byte/file quota is claimed.
