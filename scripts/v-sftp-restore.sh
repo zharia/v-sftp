@@ -100,12 +100,29 @@ if tar --list --verbose --quoting-style=escape --gzip --file="$ARCHIVE" | awk '
 fi
 
 stage=$(mktemp -d "$DATA_PARENT/.v-sftp-restore.XXXXXX")
-old="$DATA_DIR.pre-restore.$(date -u +%Y%m%dT%H%M%SZ)-$$"
+old="$DATA_DIR.pre-restore.$(date -u +%Y%m%dT%H%M%SZ)-$"
 [[ ! -e "$old" ]] || { echo "rollback path already exists: $old" >&2; exit 1; }
+restore_in_progress=false
 cleanup() {
+  local status=$?
+  # The live tree is moved aside immediately before the staged tree is
+  # installed. If the shell is interrupted in that narrow interval, put the
+  # original tree back before cleaning the staging directory.
+  if [[ "$restore_in_progress" == true && -d "$old" && ! -e "$DATA_DIR" ]]; then
+    if mv "$old" "$DATA_DIR"; then
+      restore_in_progress=false
+      echo "restore interrupted before installation; original data directory rolled back" >&2
+    else
+      echo "CRITICAL: automatic restore rollback failed; original data remains at $old" >&2
+    fi
+  fi
   [[ -z "${stage:-}" ]] || rm -rf "$stage"
+  return "$status"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 tar --extract --gzip --file="$ARCHIVE" --directory="$stage" --numeric-owner --same-owner --acls --xattrs
 [[ -d "$stage/$STORAGE_REL" ]] || { echo "archive is missing Couchbase Lite account directory: $STORAGE_REL" >&2; exit 1; }
@@ -141,13 +158,21 @@ fi
 chown --reference="$stage/$STORAGE_REL" /proc/self/fd/8
 
 # Keep the pre-restore tree for rollback; the restored tree is swapped into place.
+# Set the state before the first rename so a queued signal cannot arrive in the
+# interval between the rename completing and the state being recorded.
+restore_in_progress=true
 mv "$DATA_DIR" "$old"
 if ! mv "$stage" "$DATA_DIR"; then
-  mv "$old" "$DATA_DIR"
-  echo "could not install restored data directory; original data was rolled back" >&2
+  if mv "$old" "$DATA_DIR"; then
+    restore_in_progress=false
+    echo "could not install restored data directory; original data was rolled back" >&2
+  else
+    echo "CRITICAL: restore installation and automatic rollback both failed; original data remains at $old" >&2
+  fi
   exit 1
 fi
 stage=""
+restore_in_progress=false
 echo "Restore completed: $DATA_DIR"
 echo "Previous data retained at: $old"
 if [[ "$systemd_was_active" == true ]]; then echo "The service was stopped for restore and remains stopped; verify the restored data, then start it with systemctl start v-sftp.service."; else echo "Verify the restored data before starting v-sftp."; fi
