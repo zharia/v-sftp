@@ -14,8 +14,8 @@
 Do not mark an item complete because code or documentation appears to exist. Mark it complete only when its stated acceptance evidence has been inspected and recorded.
 
 - [ ] **Open** — not yet implemented, not yet verified, or evidence is absent.
-- [~] **Implemented; validation pending** — code/configuration appears to exist, but the final consolidated validation has not established correctness.
-- [!] **Known issue / decision required** — a defect, ambiguity, or unresolved operational constraint is recorded.
+- **Implemented; validation pending** — code/configuration appears to exist, but the final consolidated validation has not established correctness. Use an unchecked task box until its evidence is accepted.
+- **KNOWN ISSUE:** **Known issue / decision required** — a defect, ambiguity, or unresolved operational constraint is recorded.
 - [x] **Closed** — acceptance criteria met and evidence recorded below.
 
 For each item, record the implementation commit, exact validation run or reproducible manual evidence, result, and date. A successful run on an earlier SHA does not close an item changed after that SHA. A documentation statement is not evidence that the described behaviour works.
@@ -32,24 +32,24 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 
 ### Implementation recorded as present, but not yet validated on the final branch head
 
-- [~] CompactFS manager and per-account filesystem adapter.
-- [~] SFTP data path and Linux FUSE data path use CompactFS.
-- [~] Legacy Couchbase filesystem migration command and startup guard.
-- [~] Backup, restore, container, Kubernetes and Debian packaging updates.
-- [~] Staged publication, FUSE dentry invalidation and failed-writer cleanup.
-- [~] Path confinement, SFTP permission handling and FUSE metadata semantics.
-- [~] Host-key publication, authentication input bounds, shutdown handling and structured logging changes.
-- [~] Regression coverage added for the above changes.
-- [~] Documentation updated to describe the two-store architecture and operational boundaries.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** CompactFS manager and per-account filesystem adapter.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** SFTP data path and Linux FUSE data path use CompactFS.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** Legacy Couchbase filesystem migration command and startup guard.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** Backup, restore, container, Kubernetes and Debian packaging updates.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** Staged publication, FUSE dentry invalidation and failed-writer cleanup.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** Path confinement, SFTP permission handling and FUSE metadata semantics.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** Host-key publication, authentication input bounds, shutdown handling and structured logging changes.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** Regression coverage added for the above changes.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** Documentation updated to describe the two-store architecture and operational boundaries.
 
 ### Material outstanding items
 
-- [!] No consolidated validation has been deliberately run against the final branch head.
-- [!] The existing go-live checklist contains checked items whose evidence predates subsequent changes, as well as unchecked items that appear to describe implementation already added. It needs a final evidence-based reconciliation.
-- [!] Cross-process exclusivity is a critical data-integrity invariant. The actual lock coverage and failure behaviour must be demonstrated for daemon, FUSE, migration and backup/restore processes.
-- [!] The CompactFS manager retains opened account volumes until shutdown; there is no idle-volume eviction. Memory, file-descriptor and open-database growth must be measured against account cardinality.
-- [!] Couchbase Lite account/authentication transaction durability is not yet independently established.
-- [!] Production FUSE approval, production storage-class restore, target-host acceptance and hardware soak remain external release gates.
+- **KNOWN ISSUE:** No consolidated validation has been deliberately run against the final branch head.
+- **KNOWN ISSUE:** The existing go-live checklist contains checked items whose evidence predates subsequent changes, as well as unchecked items that appear to describe implementation already added. It needs a final evidence-based reconciliation.
+- **KNOWN ISSUE:** Cross-process exclusivity is a critical data-integrity invariant. The actual lock coverage and failure behaviour must be demonstrated for daemon, FUSE, migration and backup/restore processes.
+- **KNOWN ISSUE:** The CompactFS manager retains opened account volumes until shutdown; there is no idle-volume eviction. Memory, file-descriptor and open-database growth must be measured against account cardinality.
+- **KNOWN ISSUE:** Couchbase Lite account/authentication transaction durability is not yet independently established.
+- **KNOWN ISSUE:** Production FUSE approval, production storage-class restore, target-host acceptance and hardware soak remain external release gates.
 
 ## 3. P0 — Data integrity, confinement and storage lifecycle
 
