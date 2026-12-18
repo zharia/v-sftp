@@ -359,6 +359,12 @@ func (f *Filesystem) SetMetadata(ctx context.Context, name string, update storag
 	if update.UID != nil || update.GID != nil {
 		return storage.ErrUnsupportedMetadata
 	}
+	f.writerMu.Lock()
+	closed := f.closed
+	f.writerMu.Unlock()
+	if closed {
+		return os.ErrClosed
+	}
 	target, err := f.resolve(ctx, name, true, false)
 	if err != nil {
 		return mapCompactError(err)
