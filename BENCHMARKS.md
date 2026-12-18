@@ -1,8 +1,40 @@
 # Storage benchmarks
 
-The current filesystem data plane is Couchbase Lite C. The Go benchmark suite measures the actual storage contract implementation; historical SQLite/PostgreSQL filesystem benchmark results are obsolete and have been retired with that implementation.
+The current SFTP filesystem data plane is CompactFS. Couchbase Lite is retained for account/authentication records and the legacy FUSE path. The Couchbase Lite benchmark sections below are historical evidence from before the SFTP data-plane migration; they are not measurements of the current CompactFS runtime.
 
-## Current Go benchmarks
+## Current CompactFS end-to-end SFTP comparison
+
+- Workflow: [CompactFS/OpenSSH throughput run #7](https://github.com/zharia/v-sftp/actions/runs/50200502731)
+- Commit: `0e731414a9e5b7a4f7e98cff5477c0b7e3aa8469`
+- Runner: Ubuntu 24.04, Intel Xeon 6975P-C, 4 vCPU
+- Runtime: Go 1.25.0
+- Method: real SSH/SFTP over loopback TCP, same Go client and transfer sequence, three samples per configuration, one and two CPU settings.
+- Backend: CompactFS account volume with 64 MiB raw writeback cache; OpenSSH internal-sftp is the comparison baseline.
+
+Median throughput in MB/s:
+
+| Transfer | Size | CPUs | V-SFTP / CompactFS | OpenSSH | Relative |
+|---|---:|---:|---:|---:|---:|
+| Upload | 4 KiB | 1 | 12.64 | 20.89 | -39.5% |
+| Upload | 4 KiB | 2 | 12.03 | 20.10 | -40.1% |
+| Upload | 64 KiB | 1 | 138.58 | 223.94 | -38.1% |
+| Upload | 64 KiB | 2 | 128.53 | 164.83 | -22.0% |
+| Upload | 1 MiB | 1 | 331.00 | 336.45 | -1.6% |
+| Upload | 1 MiB | 2 | 299.10 | 259.64 | +15.2% |
+| Upload | 16 MiB | 1 | 368.74 | 344.02 | +7.2% |
+| Upload | 16 MiB | 2 | 331.23 | 278.48 | +18.9% |
+| Download | 4 KiB | 1 | 11.29 | 14.02 | -19.5% |
+| Download | 4 KiB | 2 | 10.58 | 16.32 | -35.2% |
+| Download | 64 KiB | 1 | 134.42 | 202.11 | -33.5% |
+| Download | 64 KiB | 2 | 126.31 | 163.27 | -22.6% |
+| Download | 1 MiB | 1 | 460.51 | 569.12 | -19.1% |
+| Download | 1 MiB | 2 | 481.89 | 602.72 | -20.0% |
+| Download | 16 MiB | 1 | 848.54 | 917.47 | -7.5% |
+| Download | 16 MiB | 2 | 968.51 | 1,172.00 | -17.4% |
+
+Large uploads are competitive and exceed OpenSSH in several configurations. Small uploads remain slower, while the download gap narrows at 16 MiB. This is a loopback comparison, not a WAN or production-storage SLO. The CompactFS result is the relevant end-to-end evidence for the current SFTP backend.
+
+## Historical Couchbase Lite Go benchmarks (pre-CompactFS adoption)
 
 Source: `storage_benchmark_test.go`.
 
@@ -32,7 +64,7 @@ The dedicated GitHub Actions workflow runs shorter repeated samples as regressio
 
 ## Paired SFTP/OpenSSH comparison
 
-The current paired workflow runs the same Go SFTP client, payloads and operation sequence against v-sftp/Couchbase Lite and OpenSSH/internal-sftp on the same Ubuntu runner over loopback TCP. It captures the environment, process resource usage, server commit-batch statistics, allocation profiles and CPU profiles. The primary comparison retains v-sftp's default Couchbase Lite Full Sync durability.
+The historical paired workflow ran the same Go SFTP client, payloads and operation sequence against v-sftp/Couchbase Lite and OpenSSH/internal-sftp on the same Ubuntu runner over loopback TCP. It predates the CompactFS SFTP data-plane adoption and must not be used as current CompactFS performance evidence. It captures the environment, process resource usage, server commit-batch statistics, allocation profiles and CPU profiles. The primary comparison retains v-sftp's default Couchbase Lite Full Sync durability.
 
 ### Latest run after writer-open preflight removal
 
