@@ -194,6 +194,6 @@ The code under test includes the staged-creation change and the reverted read-ca
 | Live Kubernetes deployment and PVC cold backup/restore | [#50385638028](https://github.com/zharia/v-sftp/actions/runs/50385638028) | PASS |
 | Kernel-mounted writable FUSE | [#50385077754](https://github.com/zharia/v-sftp/actions/runs/50385077754) | PASS |
 | Durability-aligned SFTP/OpenSSH throughput benchmark | [#50385654210](https://github.com/zharia/v-sftp/actions/runs/50385654210) | PASS; noisy sample, not a performance gate |
-| Container reproducibility, SBOM, dependency scan, provenance and hardened persistent restart | [#50385638043](https://github.com/zharia/v-sftp/actions/runs/50385638043) | IN PROGRESS — native/OS dependency scan step; no failure reported |
+| Container reproducibility, SBOM, dependency scan, provenance and hardened persistent restart | [#50385638043](https://github.com/zharia/v-sftp/actions/runs/50385638043) | PASS |
 
-All completed checks are green. The container acceptance workflow is the sole remaining CI item in this batch; do not claim the complete batch is green until it finishes.
+All nine validation areas in this batch completed successfully. The repository-level implementation and automated acceptance batch are green.
