@@ -49,6 +49,21 @@ A passing unit-test workflow is not production acceptance.
 
 ## Progress and scope update — 18 December 2026
 
-Current repository acceptance: Core #50331211527; SFTP integration including daemon SIGTERM and encrypted backup/restore #50333031399; OpenSSH #50331211496; container build/SBOM/Grype/provenance/non-root persistence #50332669237; Kubernetes schema #50332753568; Debian package #50333031496; Go security/licence audit #50331831538; and kernel-mounted FUSE #50331211458. All passed. Live kind PVC backup/restore #50332766094 passed. Repository FUSE acceptance does not grant target-host FUSE approval.
+Repository-owned implementation and validation are complete for the supported Linux amd64 SFTP product scope. The final evidence set is:
 
-Preceding-release rollback rehearsal/tooling is a potential future feature only. Backup integrity, cold restore and interrupted-restore safety remain mandatory.
+- Core CI, race tests, vet, compile, CompactFS manager readiness/capacity: [#50339307841](https://github.com/zharia/v-sftp/actions/runs/50339307841) — passed.
+- SFTP protocol, encrypted backup/restore, disk-capacity failure semantics and interrupted-restore SIGTERM preservation: [#50347158929](https://github.com/zharia/v-sftp/actions/runs/50347158929) — passed.
+- OpenSSH interoperability: [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) — passed.
+- Kernel-mounted FUSE lifecycle: [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) — passed on the repository runner; writable FUSE remains separately gated.
+- Storage benchmarks and 32-volume resource envelope: [#50339307837](https://github.com/zharia/v-sftp/actions/runs/50339307837) — passed.
+- Kubernetes schema validation: [#50346460471](https://github.com/zharia/v-sftp/actions/runs/50346460471) — passed.
+- Live disposable-kind PVC backup/restore: [#50346460467](https://github.com/zharia/v-sftp/actions/runs/50346460467) — passed.
+- Go vulnerability and dependency licence audit: [#50346460474](https://github.com/zharia/v-sftp/actions/runs/50346460474) — passed.
+- Container non-root persistence/log restart, SBOM, Grype scan and deterministic application executable hashes: [#50346524402](https://github.com/zharia/v-sftp/actions/runs/50346524402) — passed.
+- Debian package generation, clean Bookworm install and package lifecycle: [#50347150214](https://github.com/zharia/v-sftp/actions/runs/50347150214) — passed.
+
+The three application executables reproduce byte-for-byte across clean builds. Full OCI layer/config digest reproducibility is not claimed; OS/package-manager layers still differ. Release publication and immutable tags await an approved version.
+
+The remaining release gates are external rather than unimplemented repository tasks: operator provisioning/escrow of the age identity and approval of off-host retention/access controls/RPO/RTO; written Couchbase Lite Community binary distribution clearance; independent third-party security review; target CSI/storage-class restore, network policy and secrets integration; target-host systemd/FUSE handover where applicable; and representative production hardware capacity/soak. See the [engineering audit](docs/WORKSTREAM_AUDIT.md), [production go-live checklist](docs/PRODUCTION_GO_LIVE.md) and [dependency/security review](docs/DEPENDENCY_SECURITY_REVIEW.md).
+
+Preceding-release rollback rehearsal/tooling is a potential future feature only. Backup integrity, cold restore and interrupted-restore safety remain mandatory. The durability contract remains bounded by fsync semantics. Clean fresh provisioning is supported; all existing data is seeded development data and no production data migration is required.
