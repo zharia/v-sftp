@@ -96,3 +96,5 @@ Focused transfer-only benchmark selector validation: run upload/download size ma
 Retry transfer-only paired benchmark after repairing malformed workflow selector: 2026-12-17.
 
 CompactFS versus OpenSSH end-to-end SFTP benchmark trigger: 2026-12-18.
+
+Retry CompactFS SFTP benchmark after native linker dependency correction: ce4a0dc.
