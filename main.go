@@ -186,9 +186,9 @@ func main() {
 	logger.Infof("Listening on %s", listenAddr)
 
 	healthAddr := getEnvOrDefault("HEALTH_ADDR", "127.0.0.1:8081")
-	healthState, healthHandler := newHealthHandler(func(ctx context.Context) error { return storageEngine.Ping() })
+	healthState, healthHandler := newHealthHandler(func(ctx context.Context) error { return accountEngine.Ping() })
 	healthState.setReadinessCheck(func(ctx context.Context) error {
-		if storageEngine == nil { return errors.New("Couchbase storage engine is not initialised") }; if err := storageEngine.Ping(); err != nil { return err }
+		if accountEngine == nil { return errors.New("account database is not initialised") }; if err := accountEngine.Ping(); err != nil { return err }
 		return nil
 	})
 	healthListener, err := net.Listen("tcp", healthAddr)
