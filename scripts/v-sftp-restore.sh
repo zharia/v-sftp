@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 DATA_DIR=${V_SFTP_DATA_DIR:-/var/lib/v-sftp}
 STORAGE_DB_DIR=${STORAGE_DB_DIR:-$DATA_DIR/storage}
+FILESYSTEM_STORAGE_DIR=${FILESYSTEM_STORAGE_DIR:-$DATA_DIR/filesystems}
 ARCHIVE=${1:-}
 
 if [[ -z "$ARCHIVE" ]]; then
@@ -24,8 +25,11 @@ mkdir -p "$DATA_PARENT"
 DATA_PARENT=$(realpath -e "$DATA_PARENT")
 DATA_DIR="$DATA_PARENT/$(basename "$DATA_DIR")"
 STORAGE_DB_DIR=$(realpath -m "$STORAGE_DB_DIR")
+FILESYSTEM_STORAGE_DIR=$(realpath -m "$FILESYSTEM_STORAGE_DIR")
 case "$STORAGE_DB_DIR/" in "$DATA_DIR/"*) ;; *) echo "STORAGE_DB_DIR must be inside V_SFTP_DATA_DIR" >&2; exit 1;; esac
+case "$FILESYSTEM_STORAGE_DIR/" in "$DATA_DIR/"*) ;; *) echo "FILESYSTEM_STORAGE_DIR must be inside V_SFTP_DATA_DIR" >&2; exit 1;; esac
 STORAGE_REL=${STORAGE_DB_DIR#"$DATA_DIR"/}
+FILESYSTEM_REL=${FILESYSTEM_STORAGE_DIR#"$DATA_DIR"/}
 HOST_KEY_PATH=$(realpath -m "${HOST_KEY_PATH:-$DATA_DIR/host_key}")
 case "$HOST_KEY_PATH" in "$DATA_DIR"/*) ;; *) echo "HOST_KEY_PATH must be inside V_SFTP_DATA_DIR" >&2; exit 1;; esac
 HOST_KEY_REL=${HOST_KEY_PATH#"$DATA_DIR"/}
@@ -65,7 +69,8 @@ cleanup() {
 trap cleanup EXIT
 
 tar --extract --gzip --file="$ARCHIVE" --directory="$stage" --numeric-owner --same-owner --acls --xattrs
-[[ -d "$stage/$STORAGE_REL" ]] || { echo "archive is missing Couchbase Lite storage directory: $STORAGE_REL" >&2; exit 1; }
+[[ -d "$stage/$STORAGE_REL" ]] || { echo "archive is missing Couchbase Lite account directory: $STORAGE_REL" >&2; exit 1; }
+[[ -d "$stage/$FILESYSTEM_REL" ]] || { echo "archive is missing CompactFS filesystem directory: $FILESYSTEM_REL" >&2; exit 1; }
 DB_NAME=${STORAGE_DB_NAME:-v-sftp}
 [[ -d "$stage/$STORAGE_REL/$DB_NAME.cblite2" ]] || { echo "archive is missing Couchbase Lite database $DB_NAME.cblite2" >&2; exit 1; }
 [[ -s "$stage/$HOST_KEY_REL" ]] || { echo "archive is missing the SSH host key: $HOST_KEY_REL" >&2; exit 1; }
