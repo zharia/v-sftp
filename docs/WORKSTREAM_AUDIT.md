@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `8b8b1420516eea16a0fcc2754fb25c04ca8bb417`  
+**Latest implementation commit:** `add0bee30924a5c6d10ea2e8a72f80359044e71a`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -387,4 +387,4 @@ The workstream is not ready for release until all of the following are true:
 
 - Restore installation now records its rollback state before the first directory rename and handles HUP, INT and TERM by attempting to reinstate the original live tree if the staged tree has not been installed. A regression case injects TERM immediately after the original-tree rename and verifies that the database, account state and live payload remain available. This does not make the two-rename swap power-fail atomic: SIGKILL, kernel failure or power loss in the interval can still leave the data root absent, with the original tree retained under its `.pre-restore.*` name; the runbook now documents the recovery procedure. The regression case is added but has not been executed.
 
-| 18 Dec 2026 | Added signal-safe rollback for interrupted restore installation, regression coverage for termination in the rename window, and recovery documentation for uncatchable termination. | `c0495fb9b7a76e22db3a43a06bf7bbe5ee7ebf79`; `4a90c55a2ac68b51a46075300eebd2e9408d6354`; `8b8b1420516eea16a0fcc2754fb25c04ca8bb417` |
+| 18 Dec 2026 | Added signal-safe rollback for interrupted restore installation, regression coverage for termination in the rename window, and recovery documentation for uncatchable termination. | `c0495fb9b7a76e22db3a43a06bf7bbe5ee7ebf79`; `4a90c55a2ac68b51a46075300eebd2e9408d6354`; `8b8b1420516eea16a0fcc2754fb25c04ca8bb417`; `add0bee30924a5c6d10ea2e8a72f80359044e71a` |
