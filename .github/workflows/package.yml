@@ -73,7 +73,12 @@ jobs:
             apt-get update
             package="$(find /dist -maxdepth 1 -name "*.deb" -print -quit)"
             test -n "$package"
+            dpkg-deb --control "$package" /tmp/v-sftp-control
+            test -s /tmp/v-sftp-control/postinst
+            grep -q "useradd --system" /tmp/v-sftp-control/postinst
             apt-get install -y "$package"
+            getent group v-sftp
+            getent passwd v-sftp
             /usr/bin/v-sftp version
             LEGACY_DB_DSN="postgres://migration:topsecret@127.0.0.1/db" /usr/bin/v-sftp-migrate-accounts --help >/tmp/v-sftp-migrate-help.txt 2>&1
             ! grep -q "topsecret" /tmp/v-sftp-migrate-help.txt
