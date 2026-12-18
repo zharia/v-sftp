@@ -8,7 +8,7 @@ Verification is divided into unit and storage-contract checks, SFTP protocol int
 | --- | --- | --- | --- |
 | Core | `go test -short ./...`, `go vet ./...`, `go build ./...` | Unit tests, account/authentication, storage adapters, CLI and compilation | Core CI |
 | CompactFS contract | `go test -count=1 ./internal/storage/compactfs` | Namespace, staged writes, immutable publication, sparse files, reader snapshots, directory cache, manager lifecycle and recovery | Core CI and dedicated storage jobs |
-| Migration | `go test -count=1 ./cmd/migrate-filesystem` | Legacy Couchbase filesystem copy, SHA-256 read-back, metadata preservation, idempotent restart and conflict refusal | Core CI |
+| Optional import utilities | `go test -count=1 ./cmd/migrate-filesystem` | Legacy-data import utility regression coverage; not a production deployment or release gate | Core CI |
 | SFTP integration | Integration workflow | Protocol operations, concurrent sessions, reconnect and CompactFS-backed filesystem behaviour | Push / scheduled / manual, as configured |
 | OpenSSH end-to-end | OpenSSH E2E workflow | Real-client interoperability against the production CompactFS data path | Dedicated acceptance workflow |
 | Kernel FUSE | Kernel-mounted FUSE acceptance workflow | Actual Linux VFS create/write/read, random-offset updates, fsync, truncate, rename, unlink, open-handle lifetime and remount persistence | Dedicated acceptance workflow |
@@ -26,7 +26,7 @@ Couchbase Lite C 4.1.3 is installed by `.github/actions/setup-couchbase-lite`. B
 - Couchbase Lite is the account/authentication store and the source for one-time migration of legacy filesystem data.
 - CompactFS is the filesystem engine for both SFTP and Linux FUSE. Each account has an isolated volume under `FILESYSTEM_STORAGE_DIR`.
 - The daemon keeps one CompactFS engine open per account and shares it across sessions. Multiple independent server processes or replicas sharing an account volume are not an accepted deployment profile.
-- `v-sftp-migrate-filesystem` copies legacy filesystem content to CompactFS. The daemon and direct FUSE mount refuse to start while legacy filesystem content remains unmigrated.
+- Optional legacy-data import utilities remain outside the supported production path. Fresh production deployments create new accounts and empty CompactFS volumes; seeded development data is disposable and no migration is a release gate.
 - The general integration environment may not have `/dev/fuse`; the dedicated kernel-mounted workflow provisions and verifies it, and treats a missing device or failed mount as a hard failure.
 - SQLite and PostgreSQL are migration sources only; they are not runtime account or filesystem backends.
 
