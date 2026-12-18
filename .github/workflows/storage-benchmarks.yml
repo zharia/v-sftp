@@ -178,3 +178,28 @@ jobs:
           path: paired-storage-comparison.txt
           if-no-files-found: warn
           retention-days: 90
+
+  capacity-envelope:
+    name: CompactFS resource and disk-growth envelope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Measure 32-volume memory, descriptors, goroutines and disk footprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -v -run '^TestManagerResourceEnvelopeAtConfiguredVolumeLimit$' ./internal/storage/compactfs -count=1 -timeout=10m > capacity-envelope.txt 2>&1
+          cat capacity-envelope.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compactfs-capacity-envelope-${{ github.sha }}
+          path: capacity-envelope.txt
+          if-no-files-found: error
+          retention-days: 90
