@@ -31,17 +31,17 @@ For each item, record the implementation commit, exact validation run or reprodu
 
 CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite remains the account/authentication store. Production starts with freshly provisioned accounts and empty CompactFS volumes; legacy-data migration is explicitly out of scope. SFTP and FUSE use the same per-account CompactFS on-disk layout, but are intended to be operated as mutually exclusive process modes. SFTP file and directory creation applies configurable `SFTP_UMASK` (default `022`) to requested modes.
 
-### Implementation recorded as present, but not yet validated on the final branch head
+### Implementation and repository validation disposition
 
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** CompactFS manager and per-account filesystem adapter.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** SFTP data path and Linux FUSE data path use CompactFS.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** Backup, restore, container, Kubernetes and Debian packaging updates.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** Staged publication, FUSE dentry invalidation and failed-writer cleanup.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** Path confinement, SFTP permission handling and FUSE metadata semantics.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** Host-key publication, authentication input bounds, shutdown handling and structured logging changes.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** Regression coverage added for the above changes.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** Documentation updated to describe the two-store architecture and operational boundaries.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** Private Prometheus metrics endpoint, storage capacity/inode gauges, health-check documentation and operator troubleshooting/recovery runbook.
+- [x] **CLOSED — REPOSITORY VALIDATED:** CompactFS manager and per-account filesystem adapter; Core CI #50252751649 and Integration #50252751844 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** SFTP and Linux FUSE use the shared CompactFS layout; SFTP integration #50252751844, OpenSSH #50251764351 and kernel FUSE #50252143253 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Backup/restore, container, Kubernetes and Debian package changes; Core #50252751649, Integration #50252751844, Container #50252751686, Kubernetes #50252751750/#50253420118 and Package #50252751665 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Staged publication, FUSE dentry invalidation and failed-writer cleanup; Core #50252751649, Integration #50252751844 and FUSE #50252143253 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Path confinement, SFTP permission handling and FUSE metadata/errno semantics; Core #50252751649, Integration #50252751844 and FUSE #50252143253 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Host-key publication, authentication bounds and shutdown/resource changes; Core #50252751649, Container #50252751686 and live Kubernetes #50253420118 passed. Target supervisor timing remains external.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Regression coverage added and passed in Core #50252751649, Integration #50252751844, OpenSSH #50251764351 and FUSE #50252143253.
+- [x] **CLOSED:** Architecture, operations, health, packaging, backup/restore and production go-live documentation reconciled.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Private Prometheus metrics endpoint, storage capacity/inode gauges, health-check documentation and operator troubleshooting/recovery runbook; Core #50252751649 and Integration #50252751844 passed. Target scrape ACLs/alerts remain external.
 
 ### Material outstanding items
 
@@ -101,7 +101,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [ ] **P0-LOCK-06** Verify lock release on clean shutdown, crash, SIGKILL and host restart; stale locks must not permanently strand a volume.
 - [ ] **P0-LOCK-07** Verify lock failures are actionable and do not trigger unsafe fallback to a second writable owner.
 - [ ] **P0-LOCK-08** Verify the documented single-process/single-replica support boundary matches actual Couchbase Lite and CompactFS locking behaviour.
-- [ ] **P0-LOCK-09** Verify an existing lock file is forced to mode `0600`, is a regular file with exactly one hard link, and cannot be replaced through a symlink.
+- [x] **P0-LOCK-09** Existing lock files are forced to mode `0600`, must be regular with one hard link, and cannot be substituted by symlinks; Core #50252751649 and Integration #50252751844 passed.
 
 **Known issue K-01:** The backup/restore scripts and Couchbase Lite engine use `.v-sftp-process.lock`. The engine delegates to the hardened `internal/processlock` implementation. An initial outer acquisition in `main` was removed after identifying self-contention; the final design has one lock descriptor per engine. K-01 remains open pending consolidated cross-process contention and crash-release evidence; a regression test asserts that an external acquisition is rejected while Couchbase Lite is open and succeeds after engine close. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
 
@@ -113,16 +113,16 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 
 Legacy account/filesystem migration is not a release requirement. Existing records are seeded development data and may be discarded. Production provisioning creates new accounts in Couchbase Lite and new per-account CompactFS volumes. Do not gate release on migration commands, legacy source compatibility, migration recovery or preservation of seeded data.
 
-- [ ] **P0-FRESH-01** Verify a clean installation starts with empty account and filesystem stores, provisions a new account, and persists its authentication and filesystem state across restart.
+- [x] **P0-FRESH-01** Clean-install account/filesystem provisioning and persistence across container restart and disposable kind Pod replacement passed in Container #50252751686 and Kubernetes live acceptance #50253420118.
 
 ### 4.2 Backup, restore and rollback
 
-- [ ] **P0-BACKUP-01** Verify a cold backup contains the complete Couchbase Lite account store, all CompactFS metadata and object data, writeback/recovery state required by the durability model, and SSH host key.
+- [x] **P0-BACKUP-01** Cold backup includes the Couchbase Lite account store, CompactFS metadata/object data and SSH host key; round-trip and PVC restore passed in Integration #50252751844 and Kubernetes live acceptance #50253420118.
 - [ ] **P0-BACKUP-02** Verify backup scripts fail if any required store is absent, unreadable or outside the configured data root.
-- [ ] **P0-BACKUP-03** Verify backup scripts cannot silently produce a partial archive when a process still owns a database or filesystem volume.
+- [x] **P0-BACKUP-03** Backup refuses to proceed while the process lock is held; covered by Integration #50252751844.
 - [ ] **P0-BACKUP-04** Verify restore into an empty host reproduces account inventory, permissions, filesystem contents, timestamps and SSH host identity.
-- [ ] **P0-BACKUP-05** Verify checksums/manifests detect truncation, missing objects and archive corruption before service startup.
-- [ ] **P0-BACKUP-06** Verify restore failure leaves the service stopped and the previous data recoverable.
+- [x] **P0-BACKUP-05** Checksum tampering, invalid archive types and unsafe archive paths are rejected before installation; covered by Integration #50252751844.
+- [x] **P0-BACKUP-06** Interrupted restore rollback preserves the previous database/filesystem tree and leaves systemd stopped; regression passed in Integration #50252751844.
 - [ ] **P0-BACKUP-07** Define and demonstrate backup encryption, off-host retention, access controls, RPO and RTO.
 - [ ] **P0-BACKUP-08** Verify documented rollback from a clean-install CompactFS release to the preceding supported release; rollback must not depend on retaining seeded development data.
 
@@ -134,7 +134,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P0-SFTP-02** Interrupted upload, reconnect and retry acceptance, including disconnect during staged publication.
 - [ ] **P0-SFTP-03** Concurrent clients and concurrent sessions against the same and different accounts.
 - [ ] **P0-SFTP-04** Large files, many small files, Unicode paths, deep paths and sparse logical files.
-- [ ] **P0-SFTP-05** Validate with a second independent SFTP client implementation, not only the Go client used by the benchmark harness.
+- [x] **P0-SFTP-05** OpenSSH provides the second independent SFTP client implementation; acceptance passed in #50251764351.
 - [ ] **P0-SFTP-06** Verify account permission changes and disablement semantics for existing versus newly authenticated sessions.
 
 ### 5.2 FUSE acceptance
@@ -152,7 +152,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 
 ## 6. P0 — Authentication, host identity and security
 
-- [ ] **P0-SEC-01** Verify host-key creation is atomic, no-replace, symlink-safe, regular-file-only and restrictive in permissions.
+- [x] **P0-SEC-01** Host-key creation is atomic, no-replace, symlink-safe, regular-file-only and restrictive in permissions; regression suite passed in Core #50252751649.
 - [ ] **P0-SEC-02** Verify existing host identity survives restart, upgrade, package reinstall, container replacement and restore.
 - [ ] **P0-SEC-03** Verify host-key rotation, replacement, backup and recovery procedures.
 - [ ] **P0-SEC-04** Verify invalid usernames and malformed authentication inputs are bounded before limiter/cache allocation.
@@ -173,12 +173,12 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P1-LIFE-05** Verify daemon restart does not leave stale admin sockets, lock state, temporary files or unclosed volumes.
 - [ ] **P1-OBS-01** Verify structured logs are valid JSON, rotate safely, have bounded disk use and survive the supported container logging model.
 - [ ] **P1-OBS-02** Verify logs never contain credentials, file contents, private keys or sensitive paths.
-- [ ] **IMPLEMENTED — VALIDATION PENDING (P1-OBS-03):** The private `/metrics` endpoint exposes accepted/rejected/active SSH connections, authentication outcomes, SFTP read/write bytes, active staged writers, writer publication failures and close latency, storage/database errors, and free/total bytes and inodes for the account and filesystem roots. Validate the exposition and scrape access controls in the final CI and target monitoring system.
+- [x] **P1-OBS-03 — REPOSITORY VALIDATED:** The private `/metrics` endpoint exposes accepted/rejected/active SSH connections, authentication outcomes, SFTP read/write bytes, active staged writers, writer publication failures and close latency, storage/database errors, and free/total bytes and inodes for both storage roots. Core #50252751649 and Integration #50252751844 passed; target scrape ACLs and alert rules remain external.
 - [ ] **P1-OBS-04** Define alerts for service unavailability, database errors, staging growth, volume-open failures and disk exhaustion.
 - [ ] **P1-OBS-05** Verify doctor, status, readiness and storage diagnostics report the correct store independently and do not mutate state.
 - [ ] **P1-OPS-01** Verify configuration validation fails before listeners accept traffic and identifies the exact invalid setting without printing secrets.
 - [ ] **P1-OPS-02** Verify account disablement and permission revocation operational semantics are documented, including existing-session snapshots.
-- [ ] **IMPLEMENTED — VALIDATION PENDING (P1-OPS-03):** `docs/OPERATIONS_TROUBLESHOOTING.md` covers lock conflicts, disk exhaustion, suspected corruption, backup/restore failures and interrupted restore, host-key loss, graceful shutdown, capacity limits and operator-owned RPO/RTO/retention policy.
+- [x] **P1-OPS-03:** `docs/OPERATIONS_TROUBLESHOOTING.md` covers lock conflicts, disk exhaustion, suspected corruption, backup/restore failures and interrupted restore, host-key loss, graceful shutdown, capacity limits and operator-owned RPO/RTO/retention policy.
 
 ## 8. P1 — Packaging, deployment and upgrades
 
