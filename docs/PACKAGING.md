@@ -47,7 +47,7 @@ The flake currently provides a development shell only. It does not provide a dis
 ## Manual pages
 
 - `man v-sftp` documents the server and configuration.
-- `man v-sftp-mount-couchbase-fuse` documents the Linux Couchbase Lite-backed FUSE mount.
+- `man v-sftp-mount-fuse` documents the Linux CompactFS-backed FUSE mount. `mount-couchbase-fuse` remains a compatibility alias.
 - `man v-sftp-migrate-accounts` documents the one-time legacy account importer.
 
 A local `.env` file is optional. Process environment variables override values loaded from `.env`; this permits systemd and containers to configure v-sftp without relying on a working-directory file.
