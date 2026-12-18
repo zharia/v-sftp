@@ -669,7 +669,7 @@ func TestSetMetadataSupportsDirectoryModeAndTimestamps(t *testing.T) {
 func TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions(t *testing.T) {
 	_, filesystem := newTestFilesystem(t)
 	ctx := context.Background()
-	names := []string{"é", "e\u0301", "Case", "case"}
+	names := []string{"é", "e\u0301", "Case", "case", "back\\slash"}
 	entries := make(map[string]uint64, len(names))
 	for _, name := range names {
 		if err := filesystem.Mkdir(ctx, name, 0o755); err != nil {
