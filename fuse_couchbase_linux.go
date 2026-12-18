@@ -191,8 +191,10 @@ func (h *couchbaseFuseHandle) Release(context.Context)syscall.Errno{
 		if err!=nil {
 			// A failed publication must not strand its private inode or reserve
 			// the target name after the kernel releases the handle.
+			name := ""
+			if h.node != nil { name = h.node.currentPath() }
 			if abortErr:=h.writer.Abort();abortErr!=nil {
-				log.Printf("FUSE abort failed publication %q: %v (close error: %v)",h.node.currentPath(),abortErr,err)
+				log.Printf("FUSE abort failed publication %q: %v (close error: %v)",name,abortErr,err)
 			}
 		}
 		if h.node!=nil{
