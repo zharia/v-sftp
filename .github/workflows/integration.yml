@@ -69,3 +69,12 @@ jobs:
           sudo apt-get install -y age
       - name: Exercise encrypted backup and fail-closed policy
         run: bash scripts/test-backup-encryption.sh
+
+  restore-interruption:
+    name: Interrupted restore preserves prior live data
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Exercise SIGTERM in restore directory-swap window
+        run: bash scripts/test-restore-interruption.sh
