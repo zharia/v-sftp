@@ -39,6 +39,13 @@ type Filesystem struct {
 	writerMu sync.Mutex
 	writers  map[string]*writer
 	directoryCache *directoryListingCache
+
+	// The private staging directory is immutable after creation. Cache its
+	// inode so each SFTP open does not repeat a namespace lookup.
+	tempDirMu    sync.Mutex
+	tempDirInode uint64
+	tempDirReady bool
+
 	closed   bool
 	closeErr error
 	closeDone chan struct{}
@@ -463,16 +470,40 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 		return nil, err
 	}
 	tempName := "upload-" + id
-	file, err := f.access.CreateData(ctx, tempDir.Inode, tempName, 0)
-	if err != nil {
-		f.writerMu.Unlock()
-		return nil, mapCompactError(err)
-	}
-
 	mode := uint32(options.Mode.Perm())
 	if mode == 0 {
 		mode = 0o644
 	}
+	createMode, createUID, createGID := mode, uint32(0), uint32(0)
+	preserve := !target.Missing && (options.PreserveExisting || options.Append)
+	if preserve {
+		createMode, createUID, createGID = target.Entry.Mode, target.Entry.UID, target.Entry.GID
+	}
+	// Create the namespace entry with its final initial attributes, then open
+	// the inode directly. CreateData would perform an additional lookup and a
+	// zero-size quota/metadata update; a new SFTP upload needs neither.
+	created, err := f.access.Create(ctx, tempDir.Inode, tempName, meta.KindFile, createMode, createUID, createGID)
+	if err != nil {
+		f.writerMu.Unlock()
+		return nil, mapCompactError(err)
+	}
+	var file core.DataFile
+	if opener, ok := f.access.(interface {
+		OpenCreatedData(context.Context, meta.Entry) (core.DataFile, error)
+	}); ok {
+		file, err = opener.OpenCreatedData(ctx, created)
+	} else {
+		file, err = f.access.OpenData(ctx, created.Inode)
+	}
+	if err != nil {
+		cleanupErr := f.access.Unlink(ctx, tempDir.Inode, tempName, meta.UnlinkNonDirectory)
+		if cleanupErr == nil {
+			cleanupErr = f.access.SyncMetadata(ctx)
+		}
+		f.writerMu.Unlock()
+		return nil, errors.Join(mapCompactError(err), mapCompactError(cleanupErr))
+	}
+
 	writer := &writer{
 		owner:          f,
 		reservationKey: key,
@@ -490,7 +521,7 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 	f.writerMu.Unlock()
 
 	setupErr := func() error {
-		if !target.Missing && (options.PreserveExisting || options.Append) {
+		if preserve {
 			source, openErr := f.access.OpenData(ctx, target.Entry.Inode)
 			if openErr != nil {
 				return mapCompactError(openErr)
@@ -508,10 +539,6 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 			if _, err := file.SetAttr(ctx, core.AttrUpdate{Mode: &mode, UID: &uid, GID: &gid, ModTime: &modTime, AccessTime: &accessTime}); err != nil {
 				return mapCompactError(err)
 			}
-		} else {
-			if _, err := file.SetAttr(ctx, core.AttrUpdate{Mode: &mode}); err != nil {
-				return mapCompactError(err)
-			}
 		}
 		return nil
 	}()
@@ -524,11 +551,17 @@ func (f *Filesystem) BeginWrite(ctx context.Context, name string, options storag
 }
 
 func (f *Filesystem) lookupTempDirectory(ctx context.Context, create bool) (meta.Entry, error) {
+	f.tempDirMu.Lock()
+	defer f.tempDirMu.Unlock()
+	if f.tempDirReady {
+		return meta.Entry{Inode: f.tempDirInode, Kind: meta.KindDirectory}, nil
+	}
 	entry, err := f.access.Lookup(ctx, RootInode, privateTempDirectory)
 	if err == nil {
 		if entry.Kind != meta.KindDirectory {
 			return meta.Entry{}, syscall.ENOTDIR
 		}
+		f.tempDirInode, f.tempDirReady = entry.Inode, true
 		return entry, nil
 	}
 	if errors.Is(err, meta.ErrNotFound) && !create {
@@ -547,6 +580,7 @@ func (f *Filesystem) lookupTempDirectory(ctx context.Context, create bool) (meta
 	if entry.Kind != meta.KindDirectory {
 		return meta.Entry{}, syscall.ENOTDIR
 	}
+	f.tempDirInode, f.tempDirReady = entry.Inode, true
 	return entry, nil
 }
 
