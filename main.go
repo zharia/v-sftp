@@ -192,7 +192,7 @@ func main() {
 	store := NewUserStore(accountEngine, logger)
 	if store == nil { logger.Fatal("Failed to initialise account store.") }
 
-	maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 64)
+	maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 32)
 	if err != nil { logger.Fatalf("Invalid filesystem capacity configuration: %v", err) }
 	rawCacheBytes, err := getPositiveInt64Env("FILESYSTEM_RAW_CACHE_BYTES", 4 << 20)
 	if err != nil { logger.Fatalf("Invalid filesystem cache configuration: %v", err) }
