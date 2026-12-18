@@ -64,6 +64,14 @@ jobs:
           first="$(docker image inspect --format '{{.Id}}' v-sftp:acceptance)"
           second="$(docker image inspect --format '{{.Id}}' v-sftp:repro-check)"
           printf 'first=%s\nsecond=%s\n' "$first" "$second"
+          first_container="$(docker create v-sftp:acceptance)"
+          second_container="$(docker create v-sftp:repro-check)"
+          for binary in v-sftp v-sftp-migrate-accounts v-sftp-migrate-filesystem; do
+            docker cp "$first_container:/usr/local/bin/$binary" "/tmp/first-$binary"
+            docker cp "$second_container:/usr/local/bin/$binary" "/tmp/second-$binary"
+            sha256sum "/tmp/first-$binary" "/tmp/second-$binary"
+          done
+          docker rm "$first_container" "$second_container"
           docker image inspect --format 'created={{.Created}} layers={{json .RootFS.Layers}}' v-sftp:acceptance
           docker image inspect --format 'created={{.Created}} layers={{json .RootFS.Layers}}' v-sftp:repro-check
           test "$first" = "$second"
