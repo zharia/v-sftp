@@ -75,6 +75,8 @@ jobs:
             test -n "$package"
             dpkg-deb --control "$package" /tmp/v-sftp-control
             test -s /tmp/v-sftp-control/postinst
+            stat -c '%a %n' /tmp/v-sftp-control/postinst
+            test -x /tmp/v-sftp-control/postinst
             grep -q "useradd --system" /tmp/v-sftp-control/postinst
             apt-get install -y "$package"
             getent group v-sftp
