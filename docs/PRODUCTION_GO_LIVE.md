@@ -8,7 +8,7 @@
 - [x] Supported deployment profile documented: Linux, one v-sftp process, Couchbase Lite account database plus CompactFS account volumes on one persistent data volume.
 - [ ] Every P0 gate below closed with reproducible evidence.
 - [ ] Applicable P1 gates closed or an explicit exception approved.
-- [ ] Clean installation, upgrade, backup and restore rehearsals completed.
+- [ ] Clean installation, account provisioning, backup and restore rehearsals completed.
 - [ ] Security/dependency review completed; release notes, checksums, SBOM and rollback instructions published.
 - [ ] Go-live approval recorded.
 
@@ -22,7 +22,7 @@
 - [ ] Sparse files use chunk-indexed references; logical holes do not allocate dense chunk-reference arrays.
 - [ ] Unsupported UID/GID ownership changes fail explicitly.
 - [ ] Tests cover adversarial paths, Unicode names, large logical sparse files, concurrent directory operations and account isolation.
-- [ ] POSIX filename handling is consistent across SFTP, FUSE and legacy migration, including backslash as a valid Linux filename character.
+- [ ] POSIX filename handling is consistent across SFTP, FUSE and development-data legacy-data migration (out of scope), including backslash as a valid Linux filename character.
 - [ ] SFTP rename requires both delete and write permission; mkdir honours the requested mode.
 - [ ] FUSE create/open flags preserve existing data unless O_TRUNC is set, failed release/setattr aborts staged writes, and ownership matches the mounting service identity.
 - [ ] No filesystem payload bytes or host root paths are stored in account documents or ordinary payload files.
@@ -36,17 +36,17 @@
 - [ ] CompactFS recovery, after acquiring exclusive volume ownership, reclaims abandoned private staging inodes without changing the last published namespace.
 - [ ] In-process writer reservations and publication conflicts prevent two active writers from silently overwriting one another.
 - [ ] Tests cover failed close, explicit abort, disconnect, process restart and replacement of an existing file.
-- [ ] Cross-process volume ownership is rejected before a second daemon, FUSE mount, migration or backup process can open the same account volume.
+- [ ] Cross-process volume ownership is rejected before a second daemon, FUSE mount or backup process can open the same account volume.
 - [ ] CompactFS local recoverable writeback, metadata sync and backend-drain durability boundaries are documented and verified for the chosen SFTP acknowledgement policy.
 
 ## P0 — Native dependency and persistence
 
-- [x] Couchbase Lite C version is pinned and installed by CI/package build for the account store and one-time migration utility; CompactFS is pinned in go.mod for SFTP and Linux FUSE filesystem storage.
+- [x] Couchbase Lite C version is pinned and installed by CI/package build for the account store; CompactFS is pinned in go.mod for SFTP and Linux FUSE filesystem storage.
 - [x] Release binaries are built with CGo enabled and linked against the supported native library.
 - [x] Runtime library availability is verified in a clean Debian Bookworm package-install environment; package metadata provisions it.
 - [x] The Couchbase Lite account database and the complete CompactFS account-volume tree are persisted together.
 - [x] Account documents, username indexes and the account-ID sequence share the Couchbase Lite account database; CompactFS metadata, immutable objects and raw writeback are included in cold backup/restore.
-- [x] No SQL runtime backend, filesystem backend selector or host-directory fallback remains in the live data path; the legacy Couchbase filesystem adapter is isolated to migration and startup-safety checks.
+- [x] No SQL runtime backend, filesystem backend selector or host-directory fallback remains in the live data path; the legacy filesystem migration is outside the supported production path.
 - [ ] Couchbase Lite account/authentication transaction durability and credential update recovery are verified independently from CompactFS file durability.
 - [x] Backup/restore preserves the Couchbase Lite account database, all CompactFS account volumes and the SSH host key as one cold data-directory snapshot.
 - [x] Restore is tested together with account documents and SSH host identity.
@@ -84,7 +84,7 @@
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
 - [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback rehearsal.
 - [ ] Single-process/single-replica deployment remains the supported profile until cross-process CBL coordination is proven.
-- [ ] Verify exclusive ownership between the SFTP daemon, standalone FUSE mount, migration and backup/restore; no two processes may open the same account volumes concurrently.
+- [ ] Verify exclusive ownership between the SFTP daemon, standalone FUSE mount, backup/restore; no two processes may open the same account volumes concurrently.
 
 ## P1 — Operations and recoverability
 
@@ -106,7 +106,7 @@
 - [ ] Release archives run on every claimed OS and architecture.
 - [ ] Package ownership, permissions, service hardening, runtime library resolution and directory creation are verified.
 - [ ] Uninstall preserves user data, configuration, databases and host keys unless explicit purge is requested.
-- [ ] Upgrade and rollback instructions are tested from the preceding supported release.
+- [ ] Clean-install and rollback instructions are tested; rollback does not depend on preserving seeded development data.
 
 ## P2 — Performance and capacity
 
