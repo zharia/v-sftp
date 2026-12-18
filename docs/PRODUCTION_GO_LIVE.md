@@ -1,6 +1,6 @@
 # Production Go-Live Checklist
 
-**Current release posture: NOT APPROVED FOR PRODUCTION.** Repository implementation and acceptance are complete for the supported Linux amd64 SFTP scope. Core #50339307841, SFTP/backup/restore integration #50347158929, OpenSSH #50339307933, kernel FUSE #50339307865, storage capacity #50341766531, Kubernetes schema #50346460471, live kind PVC restore #50346460467, security/licence scan #50346460474, package lifecycle #50347150214 and container acceptance #50346524402 passed. The container run verified non-root persistent-state/log restart, SBOM/provenance, Grype High-severity threshold and identical hashes for all three application executables across clean builds. Full OCI layer/config digest equality is not claimed. Target-host, operator and legal release gates remain open. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
+**Current release posture: NOT APPROVED FOR PRODUCTION.** Repository implementation and acceptance are complete for the supported Linux amd64 SFTP scope. Core #50339307841, SFTP/backup/restore integration #50347158929, OpenSSH #50339307933, kernel FUSE #50339307865, storage capacity #50341766531, Kubernetes schema #50348706115, live kind PVC restore #50348706088, security/licence scan #50348706244, package lifecycle #50347150214 and container acceptance #50348706093 passed. The container run verified non-root persistent-state/log restart, SBOM/provenance, Grype High-severity threshold and identical hashes for all three application executables across clean builds. Full OCI layer/config digest equality is not claimed. Target-host, operator and legal release gates remain open. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
 
 ## Release decision
 
@@ -9,7 +9,7 @@
 - [x] Supported deployment profile documented: Linux, one v-sftp process, Couchbase Lite account database plus CompactFS account volumes on one persistent data volume.
 - [ ] Every P0 gate below closed with reproducible evidence. Operator backup policy and Couchbase binary distribution clearance remain outstanding; production approval is therefore withheld.
 - [ ] Applicable P1 gates closed or an explicit exception approved.
-- [x] Fresh install, account provisioning, encrypted cold backup/decryption/restore, deterministic SIGTERM interrupted-restore preservation, and disposable-kind PVC cold backup/restore passed in Integration #50347158929 and Kubernetes live acceptance #50346460467. Production-target CSI/backup policy rehearsal remains external.
+- [x] Fresh install, account provisioning, encrypted cold backup/decryption/restore, deterministic SIGTERM interrupted-restore preservation, and disposable-kind PVC cold backup/restore passed in Integration #50347158929 and Kubernetes live acceptance #50348706088. Production-target CSI/backup policy rehearsal remains external.
 - [x] Go dependency vulnerability scan, Go licence inventory and CycloneDX module SBOM generated; container SBOM, Grype scan and provenance attestation generated in CI. Couchbase Community binary distribution clearance remains a separate legal gate.
 - [ ] Release notes, checksums, approved version/tag and operator upgrade instructions published.
 - [ ] Go-live approval recorded.
@@ -80,8 +80,8 @@ These obligations are deliberately not marked complete by repository CI:
 
 - [x] Host keys are created atomically, opened without following symlinks, are regular files and have restrictive permissions; account and filesystem roots reject broad directory permissions. Core CI #50339307841 passed the corresponding regression suite.
 - [x] The local admin control socket is created beneath a canonical, non-group/world-writable directory and has mode 0600; active sockets cannot be replaced and stale sockets are reclaimed only after inode revalidation. Core CI #50339307841 passed parent, socket lifecycle, protocol-bound and peer-credential regression tests.
-- [x] Existing host identity survived container/Pod replacement, cold restore and Debian upgrade/removal/reinstall sentinel acceptance; Container #50346524402, Kubernetes live #50346460467 and Package #50347150214 passed.
-- [x] Host-key backup, restore, replacement and rotation are documented and tested; Core #50339307841 and live PVC restore #50346460467 passed.
+- [x] Existing host identity survived container/Pod replacement, cold restore and Debian upgrade/removal/reinstall sentinel acceptance; Container #50348706093, Kubernetes live #50348706088 and Package #50347150214 passed.
+- [x] Host-key backup, restore, replacement and rotation are documented and tested; Core #50339307841 and live PVC restore #50348706088 passed.
 - [x] Password and public-key authentication cover valid, invalid, disabled and malformed credentials.
 - [x] Authentication failures do not reveal whether a username exists or which credential check failed; auth callback regression tests passed Core #50339307841.
 - [x] Global connection admission (256), per-source/account authentication rate limits and per-account authenticated session cap (default 8) are implemented and tested; Core #50339307841 passed.
@@ -91,17 +91,17 @@ These obligations are deliberately not marked complete by repository CI:
 
 ## P0 — Deployment
 
-- [x] OCI base images are digest-pinned; SBOM/provenance are generated; all three Linux amd64 application executables reproduce byte-for-byte across independent clean builds (Container #50346524402). Full OCI layer/config byte reproducibility is not claimed.
+- [x] OCI base images are digest-pinned; SBOM/provenance are generated; all three Linux amd64 application executables reproduce byte-for-byte across independent clean builds (Container #50348706093). Full OCI layer/config byte reproducibility is not claimed.
 - [ ] Publish the image under an approved immutable version tag; release publication awaits release-owner version approval.
-- [x] Container image, Debian post-install/upgrade and Kubernetes PVC initialisation provision Couchbase Lite and CompactFS roots with mode `0700`; container and disposable-kind acceptance runs start the application as UID/GID 10001. Container #50346524402 and package #50347150214 pass; Kubernetes schema validation #50346460471 passes.
+- [x] Container image, Debian post-install/upgrade and Kubernetes PVC initialisation provision Couchbase Lite and CompactFS roots with mode `0700`; container and disposable-kind acceptance runs start the application as UID/GID 10001. Container #50348706093 and package #50347150214 pass; Kubernetes schema validation #50348706115 passes.
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
 - [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
-- [x] Container acceptance #50346524402 verifies the persistent log file remains readable after restart against the same data volume.
+- [x] Container acceptance #50348706093 verifies the persistent log file remains readable after restart against the same data volume.
 - [x] Real-daemon SIGTERM acceptance passed Integration #50347158929: readiness withdrawal, stopped SSH accepts, active-upload forced transport close, handler exit before storage-engine close, preservation of the prior committed file, clean restart and SIGINT shutdown. The configurable drain is 1–30 seconds (default 20); systemd/Kubernetes supervisor grace is 45 seconds.
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
-- [x] The single-replica PVC profile, persistent data-root layout and disposable-kind cold restore are documented and validated (#50346460471; live restore #50346460467 passed). Production CSI/access-mode/capacity/expansion acceptance remains external.
+- [x] The single-replica PVC profile, persistent data-root layout and disposable-kind cold restore are documented and validated (#50348706115; live restore #50348706088 passed). Production CSI/access-mode/capacity/expansion acceptance remains external.
 - [ ] Network exposure restricts SFTP and database traffic; health/metrics endpoints are not public. The deployment owner must apply cluster-specific NetworkPolicy/ingress ACLs; repository manifests do not invent a client source CIDR.
-- [x] Kubernetes manifests pass schema validation and a disposable kind-cluster live deploy, non-root startup, SFTP transfer and cold PVC backup/restore rehearsal (#50346460471 and #50346460467). Target-cluster CSI and upgrade acceptance remain external.
+- [x] Kubernetes manifests pass schema validation and a disposable kind-cluster live deploy, non-root startup, SFTP transfer and cold PVC backup/restore rehearsal (#50348706115 and #50348706088). Target-cluster CSI and upgrade acceptance remain external.
 - [x] Single-process/single-replica deployment remains the supported profile; the manifest uses one replica and a Recreate strategy. Shared multi-replica storage remains unsupported.
 - [x] Exclusive ownership between the SFTP daemon, standalone FUSE mount and backup/restore is enforced by the shared process lock; cross-process contention and abrupt-exit release tests passed Core #50339307841.
 
@@ -126,7 +126,7 @@ These obligations are deliberately not marked complete by repository CI:
 - [x] The supported release claim is Linux amd64 only; GoReleaser package/archive validation passed in #50347150214. No other OS or architecture is claimed.
 - [x] Package ownership, permissions, service hardening, runtime library resolution and directory creation are verified; Package validation #50347150214 passed.
 - [x] Uninstall preserves user data, configuration, databases and host keys unless explicit purge is requested; package lifecycle sentinel acceptance #50347150214 passed.
-- [x] Fresh installation and clean account provisioning passed container #50346524402, package #50347150214 and disposable-kind #50346460471 acceptance. Preceding-release rollback remains a potential future feature only.
+- [x] Fresh installation and clean account provisioning passed container #50348706093, package #50347150214 and disposable-kind #50348706115 acceptance. Preceding-release rollback remains a potential future feature only.
 
 ## P2 — Performance and capacity
 
@@ -189,14 +189,14 @@ Preceding-release rollback testing and rollback tooling are **deferred future wo
 | OpenSSH interoperability | [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) | Passed |
 | Kernel-mounted FUSE lifecycle | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | Passed on repository runner; writable FUSE approval separate |
 | Storage benchmarks and 32-volume resource envelope | [#50341766531](https://github.com/zharia/v-sftp/actions/runs/50339307837) | Passed |
-| Kubernetes schema/image validation | [#50346460471](https://github.com/zharia/v-sftp/actions/runs/50346460471) | Passed |
-| Live kind PVC cold backup/restore | [#50346460467](https://github.com/zharia/v-sftp/actions/runs/50346460467) | Passed |
-| Go vulnerability and dependency licence audit | [#50346460474](https://github.com/zharia/v-sftp/actions/runs/50346460474) | Passed |
-| Non-root container, persistent-state/log restart, SBOM, Grype and reproducible executable hashes | [#50346524402](https://github.com/zharia/v-sftp/actions/runs/50346524402) | Passed |
+| Kubernetes schema/image validation | [#50348706115](https://github.com/zharia/v-sftp/actions/runs/50346460471) | Passed |
+| Live kind PVC cold backup/restore | [#50348706088](https://github.com/zharia/v-sftp/actions/runs/50346460467) | Passed |
+| Go vulnerability and dependency licence audit | [#50348706244](https://github.com/zharia/v-sftp/actions/runs/50346460474) | Passed |
+| Non-root container, persistent-state/log restart, SBOM, Grype and reproducible executable hashes | [#50348706093](https://github.com/zharia/v-sftp/actions/runs/50346524402) | Passed |
 | Debian package lifecycle, release package/SBOM and systemd descriptor-limit validation | [#50347150214](https://github.com/zharia/v-sftp/actions/runs/50347150214) | Passed |
 
 The CompactFS capacity artifact is [17247725477](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17247725477). It records 32 account volumes, approximately 15.1 MiB RSS growth, 8,265 total open descriptors, 354 total goroutines and the corresponding metadata/object/raw-writeback disk footprint. The daemon validates the calculated descriptor budget before listening; default configuration requires 9,024 descriptors and the packaged systemd unit sets `LimitNOFILE=65536`.
 
-Two clean no-cache amd64 builds produced identical SHA-256 hashes for `v-sftp`, `v-sftp-migrate-accounts` and `v-sftp-migrate-filesystem` in Container #50346524402. OCI image config/layer digests still differ because OS/package-manager layers are not byte-reproducible; no full OCI reproducibility claim is made. Encrypted backup acceptance verifies recipient enforcement, checksum verification, decryption and full restore. The restore-interruption harness injects SIGTERM during the directory swap and verifies preservation of the previous live data. Disk-capacity regressions verify ENOSPC/EDQUOT propagation and ambiguous-commit handling after metadata sync failure.
+Two clean no-cache amd64 builds produced identical SHA-256 hashes for `v-sftp`, `v-sftp-migrate-accounts` and `v-sftp-migrate-filesystem` in Container #50348706093. OCI image config/layer digests still differ because OS/package-manager layers are not byte-reproducible; no full OCI reproducibility claim is made. Encrypted backup acceptance verifies recipient enforcement, checksum verification, decryption and full restore. The restore-interruption harness injects SIGTERM during the directory swap and verifies preservation of the previous live data. Disk-capacity regressions verify ENOSPC/EDQUOT propagation and ambiguous-commit handling after metadata sync failure.
 
 The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Production approval remains **NOT APPROVED** pending the external release-owner gates above. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
