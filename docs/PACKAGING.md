@@ -34,13 +34,13 @@ sudo systemctl enable --now v-sftp
 sudo systemctl status v-sftp
 ```
 
-The service stores account documents, username indexes and account identity data in Couchbase Lite under `/var/lib/v-sftp/storage`; CompactFS stores per-account filesystem metadata and file chunks under `/var/lib/v-sftp/filesystems`. The SSH host key is under `/var/lib/v-sftp`, and logs are under `/var/log/v-sftp`. The package installs `v-sftp-migrate-accounts` for one-time import from legacy SQLite or PostgreSQL account stores and `v-sftp-migrate-filesystem` as non-production legacy-data tooling; production uses clean account and CompactFS stores. The daemon has no SQL account backend. Package removal stops the service but preserves configuration and data.
+The service stores account documents, username indexes and account identity data in Couchbase Lite under `/var/lib/v-sftp/storage`; CompactFS stores per-account filesystem metadata and file chunks under `/var/lib/v-sftp/filesystems`. The SSH host key is under `/var/lib/v-sftp`, and logs are under `/var/log/v-sftp`. The package includes legacy account/filesystem import utilities for development and recovery tooling only; they are not part of the production installation path. Production uses clean account and CompactFS stores. The daemon has no SQL account backend. Package removal stops the service but preserves configuration and data.
 
 The systemd unit uses a 45-second stop timeout. Container supervisors must grant at least 45 seconds for shutdown as well; with Docker, use `docker stop --time 45 <container>`. v-sftp withdraws readiness, stops accepting new SSH sessions, allows a 20-second graceful drain, then closes remaining transports and waits for handler exit before closing storage.
 
 ## Linux archive
 
-The tar archive contains the v-sftp server, the `v-sftp-migrate-accounts` and `v-sftp-migrate-filesystem` utilities, and documentation, but not Couchbase Lite's shared library. Install the Couchbase Lite C 4.1.3 runtime as shown above and ensure the dynamic linker can resolve `libcblite` before running the binary. The archive is built for Linux amd64 only.
+The tar archive contains the v-sftp server, optional legacy-data utilities, and documentation, but not Couchbase Lite's shared library. Install the Couchbase Lite C 4.1.3 runtime as shown above and ensure the dynamic linker can resolve `libcblite` before running the binary. The archive is built for Linux amd64 only.
 
 ## Nix
 
