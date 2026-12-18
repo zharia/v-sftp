@@ -49,7 +49,7 @@ SIGINT, SIGTERM, and SIGHUP trigger an orderly unmount. Stop the mount before st
 | Rename | Atomic file and subtree moves; file replacement and empty-directory replacement supported |
 | O_EXCL create | Exclusive path reservation |
 
-The FUSE and SFTP adapters share one CompactFS volume manager per daemon process. A staged write is not visible as a completed file until successful release. A stale concurrent writer fails at publication rather than silently creating mixed content.
+The SFTP daemon and standalone FUSE command each create their own CompactFS manager over the same on-disk account-volume layout. They are not concurrent adapters: the Couchbase Lite database lock and CompactFS raw-writeback lock enforce one owning process. Stop the SFTP daemon before mounting FUSE, and unmount FUSE before starting the daemon or running backup, restore, or migration. Data written through either mode is visible when ownership is handed over. A staged write is not visible as a completed file until successful release. A stale concurrent writer within the owning process fails at publication rather than silently creating mixed content.
 
 ## Permission and metadata model
 
