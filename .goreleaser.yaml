@@ -59,7 +59,7 @@ nfpms:
     description: Self-hosted SFTP server with CompactFS filesystem storage and Couchbase Lite account storage.
     license: MIT
     formats: [deb]
-    builds: [v-sftp, migrate-accounts]
+    builds: [v-sftp, migrate-accounts, migrate-filesystem]
     dependencies: [libcblite-community]
     bindir: /usr/bin
     contents:
@@ -74,6 +74,8 @@ nfpms:
         dst: /usr/share/man/man1/v-sftp-mount-couchbase-fuse.1
       - src: man/v-sftp-migrate-accounts.1
         dst: /usr/share/man/man1/v-sftp-migrate-accounts.1
+      - src: man/v-sftp-migrate-filesystem.1
+        dst: /usr/share/man/man1/v-sftp-migrate-filesystem.1
       - src: scripts/v-sftp-backup.sh
         dst: /usr/lib/v-sftp/v-sftp-backup.sh
       - src: scripts/v-sftp-restore.sh
