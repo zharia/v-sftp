@@ -77,8 +77,67 @@ jobs:
             printf '%s first=%s second=%s\n' "$binary" "$first_binary" "$second_binary"
             test "$first_binary" = "$second_binary"
           done
+          docker export "$first_container" -o /tmp/first-rootfs.tar
+          docker export "$second_container" -o /tmp/second-rootfs.tar
+          mkdir -p /tmp/first-rootfs /tmp/second-rootfs
+          tar -xf /tmp/first-rootfs.tar -C /tmp/first-rootfs
+          tar -xf /tmp/second-rootfs.tar -C /tmp/second-rootfs
+          python3 - <<'PY'
+          import hashlib, json, os, stat, sys
+
+          def manifest(root):
+              records = []
+              pending = [("", root)]
+              while pending:
+                  rel, directory = pending.pop()
+                  with os.scandir(directory) as entries:
+                      children = sorted(entries, key=lambda item: item.name, reverse=True)
+                  for entry in children:
+                      path = os.path.join(directory, entry.name)
+                      name = os.path.join(rel, entry.name)
+                      info = os.lstat(path)
+                      record = {"path": name, "kind": stat.S_IFMT(info.st_mode),
+                                "mode": stat.S_IMODE(info.st_mode),
+                                "uid": info.st_uid, "gid": info.st_gid}
+                      if stat.S_ISREG(info.st_mode):
+                          digest = hashlib.sha256()
+                          with open(path, "rb") as source:
+                              for block in iter(lambda: source.read(1024 * 1024), b""):
+                                  digest.update(block)
+                          record.update(size=info.st_size, sha256=digest.hexdigest())
+                      elif stat.S_ISLNK(info.st_mode):
+                          record["target"] = os.readlink(path)
+                      elif stat.S_ISDIR(info.st_mode):
+                          pending.append((name, path))
+                      else:
+                          record.update(size=info.st_size, rdev=info.st_rdev)
+                      records.append(record)
+              return sorted(records, key=lambda item: item["path"])
+
+          first = manifest("/tmp/first-rootfs")
+          second = manifest("/tmp/second-rootfs")
+          with open("rootfs-manifest.json", "w", encoding="utf-8") as output:
+              json.dump(first, output, sort_keys=True, separators=(",", ":"))
+          if first != second:
+              left = {item["path"]: item for item in first}
+              right = {item["path"]: item for item in second}
+              differences = sorted(path for path in left.keys() | right.keys()
+                                   if left.get(path) != right.get(path))
+              print("Root filesystem content/ownership/mode mismatch:", file=sys.stderr)
+              for path in differences[:100]:
+                  print(path, file=sys.stderr)
+              raise SystemExit(1)
+          print(f"Independent clean builds have identical rootfs manifests ({len(first)} entries).")
+          PY
           docker rm "$first_container" "$second_container"
-          echo 'Application binaries are reproducible. OCI layer/config digest variance is reported but not represented as a reproducible-image guarantee.'
+          echo 'Application executables and canonical rootfs content/ownership/modes are reproducible. OCI layer/config digests may differ due archive metadata.'
+      - name: Retain canonical rootfs reproducibility manifest
+        uses: actions/upload-artifact@v7
+        with:
+          name: v-sftp-rootfs-reproducibility-manifest
+          path: rootfs-manifest.json
+          if-no-files-found: error
+          retention-days: 90
       - name: Generate container image SBOM
         uses: anchore/sbom-action/download-syft@v0
       - name: Scan built image inventory
