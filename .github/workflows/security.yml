@@ -53,9 +53,13 @@ jobs:
         run: |
           go run github.com/google/go-licenses@v1.6.0 report ./... > go-licenses.csv
           test -s go-licenses.csv
+          go run github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.9.0 mod -licenses -std -json -output go-module-sbom.cdx.json .
+          test -s go-module-sbom.cdx.json
       - uses: actions/upload-artifact@v7
         with:
           name: go-dependency-licence-inventory
-          path: go-licenses.csv
+          path: |
+            go-licenses.csv
+            go-module-sbom.cdx.json
           if-no-files-found: error
           retention-days: 90
