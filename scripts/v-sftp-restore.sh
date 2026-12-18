@@ -100,7 +100,7 @@ if tar --list --verbose --quoting-style=escape --gzip --file="$ARCHIVE" | awk '
 fi
 
 stage=$(mktemp -d "$DATA_PARENT/.v-sftp-restore.XXXXXX")
-old="$DATA_DIR.pre-restore.$(date -u +%Y%m%dT%H%M%SZ)-$"
+old="$DATA_DIR.pre-restore.$(date -u +%Y%m%dT%H%M%SZ)-$$"
 [[ ! -e "$old" ]] || { echo "rollback path already exists: $old" >&2; exit 1; }
 restore_in_progress=false
 cleanup() {
