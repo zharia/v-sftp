@@ -289,7 +289,9 @@ func main() {
 		_ = listener.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_ = healthServer.Shutdown(ctx)
+		if err := healthServer.Shutdown(ctx); err != nil {
+			logger.Errorf("Health endpoint shutdown failed: %v", err)
+		}
 	}()
 
 	var activeMu sync.Mutex
