@@ -25,6 +25,9 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      # The test binary still links legacy Couchbase package tests in this module;
+      # this installs the native linker dependency only. The benchmark server is CompactFS.
+      - uses: ./.github/actions/setup-couchbase-lite
       - name: Capture benchmark environment
         run: |
           { echo "commit=$(git rev-parse HEAD)"; go version; uname -a; lscpu; free -h; } | tee benchmark-environment.txt
@@ -90,9 +93,9 @@ jobs:
           name: sftp-throughput-comparison-${{ github.sha }}
           path: |
             benchmark-environment.txt
-            v-sftp-benchmark.txt
-            v-sftp-resource-usage.txt
-            v-sftp-server-resource-usage.txt
+            v-sftp-compactfs-benchmark.txt
+            v-sftp-compactfs-resource-usage.txt
+            compactfs-server-resource-usage.txt
             openssh-benchmark.txt
             openssh-resource-usage.txt
           if-no-files-found: warn
