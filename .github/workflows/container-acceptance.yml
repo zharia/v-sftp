@@ -45,8 +45,27 @@ jobs:
           load: true
           push: false
           tags: v-sftp:acceptance
+          build-args: SOURCE_DATE_EPOCH=0
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Rebuild without cache and verify reproducible image digest
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          no-cache: true
+          tags: v-sftp:repro-check
+          build-args: SOURCE_DATE_EPOCH=0
+      - name: Compare independently rebuilt image configuration digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          first="$(docker image inspect --format '{{.Id}}' v-sftp:acceptance)"
+          second="$(docker image inspect --format '{{.Id}}' v-sftp:repro-check)"
+          printf 'first=%s\nsecond=%s\n' "$first" "$second"
+          test "$first" = "$second"
       - name: Generate container image SBOM
         uses: anchore/sbom-action/download-syft@v0
       - name: Scan built image inventory
