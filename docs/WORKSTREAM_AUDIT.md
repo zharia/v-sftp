@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `d469eff2df556651d556520335e4118ffd6be56c`  
+**Latest implementation commit:** `1050ea6e3bbaf70ea95e81d82fa32a805243ce0d`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -373,3 +373,4 @@ The workstream is not ready for release until all of the following are true:
 
 
 - **Deployment permission reconciliation:** the application storage engines require private `0700` roots. Docker image defaults and Debian post-install previously created those roots with permissive modes; Kubernetes also relied on `fsGroup`, which can produce group-accessible volume permissions. The image and package hooks now enforce `0700`; the Kubernetes init container sets PVC ownership and private modes before the application container starts. The application container remains UID/GID 10001, read-only-root, and capability-free. CI acceptance assertions were added for container and Debian package directory modes.
+- Kubernetes PVC preparation fails closed on symlinked `logs`, `storage` or `filesystems` roots before running privileged ownership/mode changes; this prevents a pre-planted persistent-volume symlink from redirecting init-container `chown`/`chmod` into the container filesystem.
