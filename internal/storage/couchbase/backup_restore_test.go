@@ -120,6 +120,21 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("symlink-root backup archive must not be published, stat err=%v", err)
 	}
 
+	sharedBackupDir := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(sharedBackupDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(sharedBackupDir, 0777); err != nil {
+		t.Fatal(err)
+	}
+	unsafeLocationArchive := filepath.Join(sharedBackupDir, "backup.tar.gz")
+	if err := run(backupScript, unsafeLocationArchive); err == nil {
+		t.Fatal("backup unexpectedly wrote into a group/world-writable archive directory")
+	}
+	if _, err := os.Stat(unsafeLocationArchive); !os.IsNotExist(err) {
+		t.Fatalf("backup in an unsafe archive directory must not be published, stat err=%v", err)
+	}
+
 	// A backup must not succeed with entries that the restore contract rejects.
 	unsafeBackup := filepath.Join(filepath.Dir(dataDir), "v-sftp-unsafe-backup.tar.gz")
 	unsafeLink := filepath.Join(dataDir, "unsafe-link")
