@@ -57,3 +57,10 @@ These runs establish repository-hosted acceptance, not production approval.
 Preceding-release rollback rehearsal/tooling and full OCI layer/config byte-for-byte reproducibility are optional future features, not current release requirements. Backup integrity, cold restore and interrupted-restore safety remain mandatory.
 
 See the [engineering audit](WORKSTREAM_AUDIT.md), [production go-live checklist](PRODUCTION_GO_LIVE.md), [backup/restore procedure](BACKUP_RESTORE.md) and [operations runbook](OPERATIONS_TROUBLESHOOTING.md).
+
+
+## Current validation reconciliation — 18 December 2026
+
+The final workstream validation batch supersedes the historical run references earlier in this draft. The canonical run table is maintained in [the current status register](workstreams/storage-adapter-status.md). All nine validation areas passed: core/race/vet/build, SFTP integration and recovery, Debian package, Go security/licence audit, Kubernetes schema, live Kubernetes PVC restore, kernel-mounted FUSE, durability-aligned SFTP throughput harness and hardened container acceptance. The throughput harness completed with a noisy sample and is not a performance gate. Repository acceptance does not close legal distribution, independent security, off-host backup governance, production CSI/target-hardware or release-owner approval gates.
+
+The latest benchmark harness requests OpenSSH `fsync@openssh.com` before closing its baseline file, while v-sftp successful close performs durable staged publication. This improves file-data durability comparability but does not fully equate parent-directory namespace durability. No universal performance advantage is claimed.

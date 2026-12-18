@@ -4,67 +4,95 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b1118">
 <title>Storage benchmarks — v-sftp</title>
-<meta name="description" content="Current v-sftp CompactFS and SFTP/OpenSSH benchmark methodology, evidence and limitations.">
+<meta name="description" content="Traceable v-sftp storage benchmark results with backend comparisons, CI run references, dates and exact source revisions.">
 <meta property="og:title" content="Storage benchmarks — v-sftp">
-<meta property="og:description" content="Measured performance, paired workloads and explicit durability caveats.">
-<link rel="icon" href="assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="assets/site.css"><script defer src="assets/site.js"></script>
+<meta property="og:description" content="Measured storage performance with reproducible CI references.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+<script defer src="assets/site.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="header"><div class="wrap nav-wrap">
 <a class="brand" href="index.html" aria-label="v-sftp home"><img src="assets/mark.svg" alt=""><span>v-sftp<small>VIRTUAL FILE TRANSFER</small></span></a>
 <button class="nav-toggle" aria-expanded="false" aria-controls="nav" aria-label="Toggle navigation"><i></i><i></i></button>
-<nav id="nav" aria-label="Main navigation"><a href="index.html#why">Why v-sftp</a><a href="index.html#architecture">Architecture</a><a href="index.html#capabilities">Capabilities</a><a href="index.html#storage">Storage</a><a href="index.html#operations">Operations</a><a href="index.html#roadmap">Status</a><a href="benchmarks.html" aria-current="page">Benchmarks</a></nav>
+<nav id="nav" aria-label="Main navigation">
+<details class="nav-group"><summary>Explore</summary><div class="nav-menu"><div class="menu-heading"><span>UNDERSTAND THE PLATFORM</span><p>What it is, how it works, and where your data lives.</p></div><a href="index.html#why"><span class="menu-link"><b>Why v-sftp</b><small>The problem it solves</small></span><i>01</i></a><a href="index.html#architecture"><span class="menu-link"><b>Architecture</b><small>From SSH session to storage</small></span><i>02</i></a><a href="index.html#capabilities"><span class="menu-link"><b>Capabilities</b><small>The complete feature map</small></span><i>03</i></a><a href="index.html#storage"><span class="menu-link"><b>Storage models</b><small>Filesystem or SQL-backed</small></span><i>04</i></a><a href="benchmarks.html" aria-current="page"><span class="menu-link"><b>Benchmarks</b><small>Measured storage performance</small></span><i>05</i></a></div></details>
+<details class="nav-group"><summary>Operate</summary><div class="nav-menu"><div class="menu-heading"><span>PUT IT TO WORK</span><p>Build, deploy and understand operational readiness.</p></div><a href="index.html#operations"><span class="menu-link"><b>Getting started</b><small>Build and configure</small></span><i>01</i></a><a href="index.html#platform"><span class="menu-link"><b>Deployment</b><small>Containers and Kubernetes</small></span><i>02</i></a><a href="index.html#roadmap"><span class="menu-link"><b>Engineering roadmap</b><small>Status and next milestones</small></span><i>03</i></a></div></details>
+<details class="nav-group"><summary>Resources</summary><div class="nav-menu menu-right"><div class="menu-heading"><span>DOCUMENTATION</span><p>Technical detail and practical reference.</p></div><a href="https://github.com/zharia/v-sftp/blob/main/BENCHMARKS.md"><span class="menu-link"><b>Benchmark methodology</b><small>Harnesses and reproduction steps</small></span><i>↗</i></a><a href="https://github.com/zharia/v-sftp/blob/main/docs/PRODUCTION_GO_LIVE.md"><span class="menu-link"><b>Production checklist</b><small>Acceptance gates before go-live</small></span><i>↗</i></a></div></details>
+</nav>
 <a class="nav-cta" href="https://github.com/zharia/v-sftp" target="_blank" rel="noopener">GitHub <b>↗</b></a>
 </div></header>
 <main id="main">
 <section class="bench-hero"><div class="wrap">
 <div class="eyebrow"><span></span> STORAGE PERFORMANCE REGISTER</div>
-<h1>Measure the work.<br><em>Keep the caveats.</em></h1>
-<p class="bench-lead">The benchmark suite separates storage microbenchmarks, resource-envelope measurements and paired end-to-end SFTP comparisons. A green workflow proves that the harness completed; it does not prove that v-sftp is faster.</p>
-<div class="bench-meta"><span>COMPACTFS</span><span>OPENSSH INTERNAL-SFTP</span><span>LINUX AMD64</span><span>18 DEC 2026</span></div>
+<h1>Measure the work.<br><em>Keep the evidence.</em></h1>
+<p class="bench-lead">A compact record of the storage paths beneath v-sftp. Results are grouped by benchmark harness and workload, with the CI execution and exact source revision retained beside every dataset. These are engineering baselines, not marketing throughput claims.</p>
+<div class="bench-meta"><span>GO STORAGE ADAPTERS</span><span>SQLITE DISK + MEMORY</span><span>HOST FILESYSTEM</span><span>LWEXT4 / RAM BLOCK DEVICE</span><span>REFERENCE DATE · 14 DEC 2026</span></div>
 </div></section>
 <article class="bench-page"><div class="wrap bench-content">
 <div class="bench-highlights">
-<div class="bench-highlight"><strong>PASS</strong><span>Durability-aligned paired run</span><small><a href="https://github.com/zharia/v-sftp/actions/runs/50385654210">Actions #50385654210</a> completed; noisy sample.</small></div>
-<div class="bench-highlight"><strong>32</strong><span>Default retained account volumes</span><small>Resource envelope and descriptor budget are documented in BENCHMARKS.md.</small></div>
-<div class="bench-highlight"><strong>NO</strong><span>Universal speed claim</span><small>Workload-dependent results; no production SLO has been approved.</small></div>
+<div class="bench-highlight"><strong>6.57 ms</strong><span>1 MiB staged write · SQLite disk</span><small>Bounded 1 MiB coalescing buffer; atomic publication on close.</small></div>
+<div class="bench-highlight"><strong>53.5 µs</strong><span>32 KiB range read · SQLite disk</span><small>Persistent reader; one aligned 32 KiB storage chunk.</small></div>
+<div class="bench-highlight"><strong>15.35 µs</strong><span>100-entry listing · lwext4</span><small>Separate C filesystem-engine test on a 16 MiB RAM block device.</small></div>
 </div>
 <section class="bench-section">
-<div class="bench-section-head"><div><h2>Latest paired SFTP comparison</h2><p>v-sftp with CompactFS compared with OpenSSH internal-sftp on the same CI runner and workload harness.</p></div><div class="bench-dataset">RUN <a href="https://github.com/zharia/v-sftp/actions/runs/50385654210">#50385654210</a><br>DATE 18 DEC 2026</div></div>
-<div class="bench-table-frame"><table class="bench-data"><thead><tr><th>Dimension</th><th>Interpretation</th></tr></thead><tbody>
-<tr><td>Upload</td><td>Competitive in some large-transfer samples; no repeatable universal advantage established.</td></tr>
-<tr><td>Download</td><td>Remains behind the OpenSSH/filesystem reference in the latest observed workload.</td></tr>
-<tr><td>Small and metadata-heavy operations</td><td>Results are noisy and workload-sensitive; do not infer parity from a large sequential upload.</td></tr>
-<tr><td>Run outcome</td><td>Harness completed successfully. The sample variance makes it unsuitable as a performance acceptance gate.</td></tr>
-</tbody></table>
-<div class="bench-ref"><span><b>CI</b> <a href="https://github.com/zharia/v-sftp/actions/runs/50385654210">Actions #50385654210</a></span><span><b>BRANCH</b> workstream/storage-adapter</span><span><b>INTERPRETATION</b> Diagnostic evidence only</span></div></div>
+<div class="bench-section-head"><div><h2>Go storage backends</h2><p>Baseline comparison across the ordinary host filesystem and the two SQLite configurations.</p></div><div class="bench-dataset">RUN <a href="https://github.com/zharia/v-sftp/actions/runs/49298899051">#55</a> · 2026-12-14<br>REV <a href="https://github.com/zharia/v-sftp/commit/5d7f8ca79d7a7462bd4782e287ba8192393ad352">5d7f8ca79d7a7462bd4782e287ba8192393ad352</a></div></div>
+<div class="bench-table-frame"><table class="bench-data"><thead><tr><th>Operation</th><th>Host filesystem</th><th>SQLite disk</th><th>SQLite memory</th></tr></thead><tbody>
+<tr><td>Write · 4 KiB</td><td class="num">358.5 µs</td><td class="num">1.998 ms</td><td class="num">119.9 µs</td></tr>
+<tr><td>Read · 4 KiB</td><td class="num">3.48 µs</td><td class="num">77.2 µs</td><td class="num">60.1 µs</td></tr>
+<tr><td>Write · 1 MiB</td><td class="num">4.21 ms</td><td class="num">4.56 ms</td><td class="num">2.42 ms</td></tr>
+<tr><td>Read · 1 MiB</td><td class="num">46.5 µs</td><td class="num">4.90 ms</td><td class="num">4.81 ms</td></tr>
+<tr><td>Stat · 7-byte file</td><td class="num">922 ns</td><td class="num">30.3 µs</td><td class="num">25.1 µs</td></tr>
+<tr><td>Stat · 1 MiB file</td><td class="num">960 ns</td><td class="num">57.0 µs</td><td class="num">44.0 µs</td></tr>
+<tr><td>List · 100 entries</td><td class="num">32.1 µs</td><td class="num">426.4 µs</td><td class="num">418.4 µs</td></tr>
+</tbody></table><div class="bench-ref"><span><b>METHOD</b> Go storage adapter benchmarks</span><span><b>DATE</b> 2026-12-14 UTC</span><span><b>CI</b> <a href="https://github.com/zharia/v-sftp/actions/runs/49298899051">Actions #55</a></span><span><b>REVISION</b> <a href="https://github.com/zharia/v-sftp/commit/5d7f8ca79d7a7462bd4782e287ba8192393ad352">5d7f8ca79d7a7462bd4782e287ba8192393ad352</a></span></div></div>
+<p class="bench-separate"><strong>Durability comparison:</strong> explicit host-filesystem <code>fsync</code> measured 617.5 µs for a 4 KiB write and 6.01 ms for a 1 MiB write in the same CI run. These figures are deliberately kept separate from the default buffered write measurements.</p>
 </section>
 <section class="bench-section">
-<div class="bench-section-head"><div><h2>Durability methodology</h2><p>The harness was corrected so the two implementations do not compare unlike close semantics.</p></div><div class="bench-dataset">HARNESS COMMIT<br>5ee4e6580a1a</div></div>
-<div class="bench-table-frame"><table class="bench-data"><thead><tr><th>Implementation</th><th>Durability boundary used by the harness</th></tr></thead><tbody>
-<tr><td>v-sftp / CompactFS</td><td>Successful writer close performs durable staged publication; v-sftp does not advertise OpenSSH's fsync extension.</td></tr>
-<tr><td>OpenSSH internal-sftp</td><td>The harness requests <code>fsync@openssh.com</code> before closing the external baseline file.</td></tr>
-</tbody></table></div>
-<p class="bench-separate"><strong>Important limitation:</strong> this aligns file-data durability more fairly, but does not fully equate parent-directory namespace durability. A file fsync does not by itself establish that the directory entry has received the same durability treatment as CompactFS's publication path. Treat the result as improved methodology, not perfect semantic equivalence.</p>
+<div class="bench-section-head"><div><h2>Bounded staged writes</h2><p>Chunk writes are coalesced in a bounded buffer; the completed file is published atomically when the writer closes.</p></div><div class="bench-dataset">RUN <a href="https://github.com/zharia/v-sftp/actions/runs/49307969573">#145</a> · 2026-12-14<br>REV <a href="https://github.com/zharia/v-sftp/commit/597d0cea8475afb87d9de3016c1e0d16b3f38dec">597d0cea8475afb87d9de3016c1e0d16b3f38dec</a></div></div>
+<div class="bench-table-frame"><table class="bench-data"><thead><tr><th>Operation</th><th>SQLite disk</th><th>SQLite memory</th></tr></thead><tbody>
+<tr><td>Write · 4 KiB <span class="sub">38.6 KiB allocated / op</span></td><td class="num">767 µs</td><td class="num">240 µs</td></tr>
+<tr><td>Write · 1 MiB <span class="sub">1.07 MiB allocated / op</span></td><td class="num">6.57 ms</td><td class="num">4.26 ms</td></tr>
+</tbody></table><div class="bench-ref"><span><b>METHOD</b> 1 MiB bounded coalescing buffer · atomic close publication</span><span><b>DATE</b> 2026-12-14 UTC</span><span><b>CI</b> <a href="https://github.com/zharia/v-sftp/actions/runs/49307969573">Actions #145</a></span><span><b>REVISION</b> <a href="https://github.com/zharia/v-sftp/commit/597d0cea8475afb87d9de3016c1e0d16b3f38dec">597d0cea8475afb87d9de3016c1e0d16b3f38dec</a></span></div></div>
+<p class="bench-separate"><strong>Historical comparison:</strong> the preceding per-<code>WriteAt</code> transaction implementation measured 2.01 ms for 4 KiB and 301 ms for 1 MiB on SQLite disk. The 1 MiB result is approximately 46× lower in this CI sample. This is a revision-to-revision comparison, not a production throughput guarantee.</p>
 </section>
 <section class="bench-section">
-<div class="bench-section-head"><div><h2>Resource envelope</h2><p>Capacity measurements are constraints for deployment planning, not throughput claims.</p></div><div class="bench-dataset">32 ACCOUNT VOLUMES<br>SEE BENCHMARK REGISTER</div></div>
-<p>The default manager limit is 32 retained account volumes. Each volume retains metadata-engine resources and raw-writeback shard directory handles; the measured descriptor footprint is material. Startup validates the required <code>RLIMIT_NOFILE</code> budget, and the Debian systemd unit provisions <code>LimitNOFILE=65536</code>. Do not raise the volume limit without measuring memory and descriptor headroom on the target host.</p>
+<div class="bench-section-head"><div><h2>Chunked range reads</h2><p>Persistent open readers over a 1 MiB fixture. The timer covers <code>ReadAt</code>, not opening the reader.</p></div><div class="bench-dataset">RUN <a href="https://github.com/zharia/v-sftp/actions/runs/49303818269">#118</a> · 2026-12-14<br>REV <a href="https://github.com/zharia/v-sftp/commit/6f70e0ad5f4c1eb64e1cc88f992269f24385a163">6f70e0ad5f4c1eb64e1cc88f992269f24385a163</a></div></div>
+<div class="bench-table-frame"><table class="bench-data"><thead><tr><th>Requested range</th><th>SQLite disk</th><th>SQLite memory</th></tr></thead><tbody>
+<tr><td>4 KiB <span class="sub">33.3 KiB allocated / op</span></td><td class="num">52.8 µs</td><td class="num">44.7 µs</td></tr>
+<tr><td>16 KiB <span class="sub">33.3 KiB allocated / op</span></td><td class="num">53.5 µs</td><td class="num">44.2 µs</td></tr>
+<tr><td>32 KiB <span class="sub">33.3 KiB allocated / op</span></td><td class="num">53.5 µs</td><td class="num">45.4 µs</td></tr>
+<tr><td>64 KiB <span class="sub">64.7 KiB allocated / op</span></td><td class="num">96.9 µs</td><td class="num">84.8 µs</td></tr>
+<tr><td>256 KiB <span class="sub">257.0 KiB allocated / op</span></td><td class="num">320.7 µs</td><td class="num">295.4 µs</td></tr>
+<tr><td>1 MiB <span class="sub">1.00 MiB allocated / op</span></td><td class="num">1.28 ms</td><td class="num">1.21 ms</td></tr>
+</tbody></table><div class="bench-ref"><span><b>METHOD</b> Persistent reader · aligned ranges · 32 KiB chunks</span><span><b>DATE</b> 2026-12-14 UTC</span><span><b>CI</b> <a href="https://github.com/zharia/v-sftp/actions/runs/49303818269">Actions #118</a></span><span><b>REVISION</b> <a href="https://github.com/zharia/v-sftp/commit/6f70e0ad5f4c1eb64e1cc88f992269f24385a163">6f70e0ad5f4c1eb64e1cc88f992269f24385a163</a></span></div></div>
+<p class="bench-separate"><strong>Comparison caveat:</strong> earlier run <a href="https://github.com/zharia/v-sftp/actions/runs/49303714724">#116</a> measured 67.8 µs for a 32 KiB SQLite-disk range read (revision <a href="https://github.com/zharia/v-sftp/commit/20a8f9a01a5d32c4b628f85daf876f82b62b8be9">20a8f9a01a5d32c4b628f85daf876f82b62b8be9</a>). The earlier SQL-substring implementation was around 2.36 ms, but its benchmark reopened the reader on each iteration; do not treat that elapsed-time ratio as a strictly controlled algorithm-only comparison.</p>
 </section>
 <section class="bench-section">
-<div class="bench-section-head"><div><h2>How to reproduce and interpret</h2><p>Use the repository register for exact commands, revisions, raw values and runner metadata.</p></div></div>
-<ul>
-<li>Storage microbenchmarks isolate adapter operations; they are diagnostic and do not substitute for end-to-end SFTP.</li>
-<li>Paired comparisons must use the same runner, client, payload, operation sequence and concurrency.</li>
-<li>Report throughput, latency, allocations, CPU and resource usage separately.</li>
-<li>Keep durability settings explicit. A no-Full-Sync or non-durable run is diagnostic only and is not the supported configuration.</li>
-<li>Do not compare results from different runner generations as a controlled A/B experiment.</li>
-<li>Do not infer production SLOs from CI loopback measurements.</li>
-</ul>
-<div class="feature-bottom"><span>FULL METHODOLOGY AND HISTORY</span><i></i><a class="arrow-link" href="https://github.com/zharia/v-sftp/blob/main/BENCHMARKS.md">Open BENCHMARKS.md ↗</a></div>
+<div class="bench-section-head"><div><h2>Indexed directory operations</h2><p>Direct-child listing uses the persisted and indexed parent path, avoiding recursive path scans.</p></div><div class="bench-dataset">RUN <a href="https://github.com/zharia/v-sftp/actions/runs/49301557064">#84</a> · 2026-12-14<br>REV <a href="https://github.com/zharia/v-sftp/commit/c773e7eb9e01331a5f7e32dd3dec4a1969d489cb">c773e7eb9e01331a5f7e32dd3dec4a1969d489cb</a></div></div>
+<div class="bench-table-frame"><table class="bench-data"><thead><tr><th>Operation</th><th>SQLite disk</th><th>SQLite memory</th></tr></thead><tbody>
+<tr><td>List · 100 entries <span class="sub">67.3 KiB/op · 2,351 allocations/op</span></td><td class="num">220 µs</td><td class="num">208 µs</td></tr>
+</tbody></table><div class="bench-ref"><span><b>METHOD</b> Indexed direct-child query</span><span><b>DATE</b> 2026-12-14 UTC</span><span><b>CI</b> <a href="https://github.com/zharia/v-sftp/actions/runs/49301557064">Actions #84</a></span><span><b>REVISION</b> <a href="https://github.com/zharia/v-sftp/commit/c773e7eb9e01331a5f7e32dd3dec4a1969d489cb">c773e7eb9e01331a5f7e32dd3dec4a1969d489cb</a></span></div></div>
+<p class="bench-separate"><strong>Previous baseline:</strong> run <a href="https://github.com/zharia/v-sftp/actions/runs/49298899051">#55</a> recorded 426.4 µs (SQLite disk) and 418.4 µs (SQLite memory) for 100-entry listing. Current and prior revisions are linked above; these are short CI samples with a deliberately small fixture.</p>
 </section>
+<section class="bench-section">
+<div class="bench-section-head"><div><h2>lwext4 · ext4 on a RAM block device</h2><p>A separate C filesystem-engine benchmark. This is not the v-sftp Go adapter and is intentionally reported independently.</p></div><div class="bench-dataset">RUN <a href="https://github.com/zharia/v-sftp/actions/runs/49299074390">#56</a> · 2026-12-14<br>REV <a href="https://github.com/zharia/v-sftp/commit/c3558131182f58e418c44d6bce7b37063c704bac">c3558131182f58e418c44d6bce7b37063c704bac</a></div></div>
+<div class="bench-table-frame"><table class="bench-data"><thead><tr><th>Operation</th><th>Fixture</th><th>Time / operation</th><th>Throughput</th></tr></thead><tbody>
+<tr><td>Write · 4 KiB</td><td>16 MiB RAM block device</td><td class="num">4.37 µs</td><td>893.6 MiB/s</td></tr>
+<tr><td>Write · 1 MiB</td><td>16 MiB RAM block device</td><td class="num">53.28 µs</td><td>18,769.9 MiB/s</td></tr>
+<tr><td>Read · 4 KiB</td><td>16 MiB RAM block device</td><td class="num">720 ns</td><td>5,429.0 MiB/s</td></tr>
+<tr><td>Read · 1 MiB</td><td>16 MiB RAM block device</td><td class="num">34.47 µs</td><td>29,012.2 MiB/s</td></tr>
+<tr><td>Inode lookup · 4 KiB file</td><td>Metadata</td><td class="num">490 ns</td><td class="muted">—</td></tr>
+<tr><td>Inode lookup · 1 MiB file</td><td>Metadata</td><td class="num">496 ns</td><td class="muted">—</td></tr>
+<tr><td>List · 100 files</td><td>Directory</td><td class="num">15.35 µs</td><td class="muted">—</td></tr>
+</tbody></table><div class="bench-ref"><span><b>METHOD</b> lwext4 C API · ext4 · 4 KiB blocks · journal enabled · 512-byte sectors</span><span><b>DATE</b> 2026-12-14 UTC</span><span><b>CI</b> <a href="https://github.com/zharia/v-sftp/actions/runs/49299074390">Actions #56</a></span><span><b>REVISION</b> <a href="https://github.com/zharia/v-sftp/commit/c3558131182f58e418c44d6bce7b37063c704bac">c3558131182f58e418c44d6bce7b37063c704bac</a></span></div></div>
+<div class="bench-separate" style="margin-top:14px"><strong>Test configuration:</strong> 16 MiB byte-array RAM disk exposed through 512-byte sector callbacks; actual lwext4 ext4 implementation, 4 KiB blocks, journaling enabled. mkfs, mount and fixture setup are outside timed regions. Upstream lwext4 was pinned at <code>b2d8fe025940cf4091fc40334aedd64d56034cdc</code>.</div>
+</section>
+<div class="bench-method"><h3>How to interpret these numbers</h3><div><p>These are short CI measurements, useful as revision-to-revision engineering baselines. They are not production SLAs or promises of sustained throughput. Runner CPU, filesystem, cache state, database configuration and benchmark duration affect the result.</p><p>Do not compare lwext4's C API numbers directly with the Go adapter results. The C benchmark uses one large write call per file; the Go adapter exercises the v-sftp storage interface and its 32 KiB chunking. SQLite memory still executes SQL and performs allocation; it is not a filesystem.</p><p>Range-read comparisons also need care: the newer persistent-reader benchmark matches the open/read lifecycle more closely, while the older SQL-substring benchmark reopened its reader each iteration.</p><p>For reproducible comparisons, keep the operation, fixture, backend, runner class, benchmark harness and duration constant. Record a new CI run, UTC date and exact full source revision for every new baseline.</p><p><strong>Reproduce Go benchmarks:</strong> <code>go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5</code></p></div></div>
+<a class="bench-back" href="index.html">← Back to v-sftp overview</a>
 </div></article>
 </main>
-<footer class="footer"><div class="wrap"><a class="brand" href="index.html"><img src="assets/mark.svg" alt=""><span>v-sftp<small>VIRTUAL FILE TRANSFER</small></span></a><p>Measured engineering, not marketing throughput claims · MIT licence</p><div><a href="https://github.com/zharia/v-sftp">Source</a><a href="https://github.com/zharia/v-sftp/blob/main/BENCHMARKS.md">Methodology</a><a href="https://github.com/zharia/v-sftp/blob/main/docs/PRODUCTION_GO_LIVE.md">Production gates</a></div></div></footer>
+<footer class="footer"><div class="wrap footer-main"><a class="brand" href="index.html"><img src="assets/mark.svg" alt=""><span>v-sftp<small>OPEN INFRASTRUCTURE</small></span></a><p>Secure file exchange. Your infrastructure. Your storage model.</p><div class="footer-links"><a href="index.html#architecture">Architecture</a><a href="index.html#storage">Storage</a><a href="benchmarks.html" aria-current="page">Benchmarks</a><a href="index.html#platform">Deployment</a><a href="index.html#roadmap">Roadmap</a><a href="https://github.com/zharia/v-sftp/blob/main/docs/FEATURES_AND_BENEFITS.md">Capabilities</a><a href="https://github.com/zharia/v-sftp/blob/main/docs/PRODUCTION_GO_LIVE.md">Go-live checklist</a><a href="https://github.com/zharia/v-sftp/blob/main/LICENSE">MIT License</a></div></div><div class="wrap footer-bottom"><span>© 2026 v-sftp contributors</span><span>Built for operators who prefer to own their infrastructure.</span><a href="https://github.com/zharia/v-sftp">GitHub ↗</a></div></footer>
 </body></html>
