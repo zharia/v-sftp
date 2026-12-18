@@ -2,9 +2,9 @@
 
 **Audit date:** 18 December 2026  
 **Audited branch:** `workstream/storage-adapter`  
-**Runtime/test baseline:** `94aa75f904afc09603a5e636a08d4ca5059419ca`. Subsequent commits add only a shutdown-grace comment, example configuration and documentation.  
+**Runtime/test baseline:** `cfe0c76de70ab02c1372108707db8dc028f68be1`. Docker runtime hardening baseline: `4b0fbf923c4b244e7a16c71f362dec2b06431aa6`. Subsequent commits update only CI packaging/SBOM/security scans, example configuration and documentation.  
 **Latest implementation additions:** real-daemon SIGTERM active-upload drain and recovery test; readiness withdrawal and stopped SSH accepts; forced transport close and handler exit before storage shutdown; SIGINT restart and admin-socket cleanup; Go 1.27.5 and patched dependency upgrades; reachable Go vulnerability scan; Go licence inventory; bounded `SFTP_SHUTDOWN_GRACE_SECONDS` configuration.  
-**Current acceptance:** Core #50274222045; SFTP integration #50274221850; OpenSSH #50273692509; FUSE #50273332007; Container #50274221913; Kubernetes schema/image #50274221889; live PVC backup/restore #50274221799; Debian package #50274221862; security/dependency #50274222054. All passed.  
+**Current acceptance:** Core #50276583252; SFTP integration #50276583275; OpenSSH #50273692509; FUSE #50273332007; Container #50279291068; Kubernetes schema/image #50276583058; live PVC backup/restore #50276583028; Debian package/SBOM #50277875899; Go security/licence #50279291088. Repository acceptance passed. The Grype image report in Container #50279291068 still contains Critical/High Debian 12 findings and is not a clean vulnerability result.  
 **Status:** Repository implementation acceptance is green. Production approval remains withheld pending operator-approved backup policy, Couchbase Lite C Community binary distribution clearance, independent third-party review, target CSI/storage-class restore and representative hardware capacity/soak. Writable FUSE remains a separately approved experimental feature. Preceding-release rollback rehearsal is a potential future feature only.  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -185,7 +185,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P0-SEC-07** Global SSH admission remains capped at 256 connections; authentication attempts are rate-limited per source/account; authenticated sessions are capped at 8 per account by `MAX_SESSIONS_PER_ACCOUNT`. `TestAccountSessionLimiterEnforcesConcurrentPerAccountCap` exercises 64 concurrent contenders and independent account slots; Core #50267034876 passed.
 - [x] **P0-SEC-08** Authentication callbacks, SSH/session diagnostics and disconnected-writer logs no longer emit raw error payloads or usernames; `TestAuthenticationLogsDoNotExposeCredentialMaterial` verifies username/password/key markers are absent from auth logs. Core #50267034876 passed. Independent threat review remains separately open under P0-SEC-11.
 - [x] **P0-SEC-09** Local admin socket permissions, canonical non-group/world-writable parent, peer-credential checks, request bounds and mutation audit attribution passed Core CI #50254727189.
-- [ ] **P0-SEC-10** Go dependency review is complete: Go 1.27.5 and patched modules are pinned; govulncheck found no reachable Go vulnerabilities; a Go licence inventory is attached to Security audit #50274222054. Native Couchbase Lite C 4.1.3-2 Community binary distribution terms remain unresolved for external image distribution; obtain written vendor/legal clearance or appropriate commercial rights before distributing the bundled image. See `docs/DEPENDENCY_SECURITY_REVIEW.md`.
+- [ ] **P0-SEC-10** Go dependency review is complete: Go 1.27.5 and patched modules are pinned; govulncheck found no reachable Go vulnerabilities; Go licence inventory and CycloneDX SBOM are attached to Security audit #50279291088. The Grype image scan #50279291068 still reports Critical/High Debian 12 packages; the Couchbase Lite C 4.1.3-2 Community binary's distribution terms also remain unresolved. Resolve/accept the OS findings and obtain written vendor/legal clearance before external distribution. See `docs/DEPENDENCY_SECURITY_REVIEW.md`.
 - [x] **P0-SEC-11 — INTERNAL REVIEW COMPLETE.** Path confinement, archive extraction, permissions, authentication, session admission, process locks, concurrent writers and lifecycle boundaries are reviewed and mapped to tests in `docs/DEPENDENCY_SECURITY_REVIEW.md`. This is an internal review, not an independent third-party audit; independent sign-off remains EXT-04.
 
 ## 7. P1 — Lifecycle, observability and operations
@@ -195,12 +195,12 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P1-LIFE-03** Active-upload shutdown completes inside the configured 45-second supervisor window; the daemon drain is configurable from 1–30 seconds (default 20) and is tested at 1 second in #50274221850. Target supervisor configuration remains deployment-specific.
 - [x] **P1-LIFE-04** SIGTERM under an active upload and SIGINT after restart both exit cleanly with storage ownership released (#50274221850). Unexpected listener/dependency failures remain covered by existing server/health tests; no separate fault-injection of every OS failure mode is claimed.
 - [x] **P1-LIFE-05** The daemon restarts against the same account/CompactFS stores after SIGTERM; the test verifies the admin socket was removed and the persisted file remains readable (#50274221850).
-- [x] **P1-OBS-01** File logs are JSON encoded, rotated at 20 MiB with seven backups and 14-day age retention, and emitted to stdout; `TestInitLoggerCreatesParentAndWritesValidJSON` passed Core CI #50275655609. Container acceptance verifies the persistent log file survives container replacement (#50275655189).
+- [x] **P1-OBS-01** File logs are JSON encoded, rotated at 20 MiB with seven backups and 14-day age retention, and emitted to stdout; `TestInitLoggerCreatesParentAndWritesValidJSON` passed Core CI #50276583252. Container acceptance verifies the persistent log file survives container replacement (#50279291068).
 - [x] **P1-OBS-02** Authentication/session diagnostics are redacted; `TestAuthenticationLogsDoNotExposeCredentialMaterial` passed Core CI #50274222045. The threat review documents the remaining logging boundary.
 - [x] **P1-OBS-03 — REPOSITORY VALIDATED:** The private `/metrics` endpoint exposes accepted/rejected/active SSH connections, authentication outcomes, SFTP read/write bytes, active staged writers, writer publication failures and close latency, storage/database errors, and free/total bytes and inodes for both storage roots. Core #50254727189 and Integration #50252751844 passed; target scrape ACLs and alert rules remain external.
 - [x] **P1-OBS-04** Alert signals are defined in `docs/OPERATIONS_TROUBLESHOOTING.md` using readiness, storage/database errors, publication failures, active-writer accumulation and available bytes/inodes. Thresholds and notification routing remain operator-owned.
-- [x] **P1-OBS-05** Doctor address validation, readiness/liveness semantics and split Couchbase-account/CompactFS diagnostics are covered by `TestDoctorValidatesAddressSyntax`, health endpoint tests and `TestInspectStorageReportsCompactFSAndAccountStoreSeparately`; Core CI #50275655609 passed.
-- [x] **P1-OPS-01** Startup validates the SSH address, host-key path, storage settings, file mode, connection/session limits and bounded shutdown grace before entering the accept loop; doctor address validation and config redaction tests passed Core CI #50275655609.
+- [x] **P1-OBS-05** Doctor address validation, readiness/liveness, live `status` and `storage inspect` JSON, and split Couchbase-account/CompactFS diagnostics are covered by doctor/health tests and the real-daemon integration test #50276583275.
+- [x] **P1-OPS-01** Startup validates the SSH address, host-key path, storage settings, file mode, connection/session limits and bounded shutdown grace before opening listeners; `TestConfiguredShutdownGracePeriodValidation` and doctor/config redaction tests passed Core CI #50276583252.
 - [x] **P1-OPS-02** Permission/disablement snapshot semantics are documented and `TestPermissionChangesAndDisablementApplyToNewSessionSnapshots` passed Core CI #50274222045.
 - [x] **P1-OPS-03:** `docs/OPERATIONS_TROUBLESHOOTING.md` covers lock conflicts, disk exhaustion, suspected corruption, backup/restore failures and interrupted restore, host-key loss, graceful shutdown, capacity limits and operator-owned RPO/RTO/retention policy.
 
@@ -211,15 +211,15 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P1-PKG-03** Package remove/reinstall preserved account-store, CompactFS, host-key and configuration sentinels in Package validation #50261428091.
 - [x] **P1-PKG-04 — CLOSED BY SCOPE.** RPM is unsupported and is not advertised.
 - [x] **P1-PKG-05 — CLOSED BY SCOPE.** Nix/NixOS is unsupported and is not advertised.
-- [x] **P1-PKG-06 — CLOSED BY SCOPE.** Release archives are not an advertised deployment artifact; the initial supported package is Debian Linux amd64. Other OS/architectures remain unsupported.
-- [ ] **P1-OCI-01** Verify reproducible OCI builds for each claimed architecture, immutable release tags, provenance and SBOM.
+- [x] **P1-PKG-06** Linux amd64 Debian package and archive were smoke-tested in a clean Bookworm container, including native library resolution and `v-sftp version`; package SBOMs and checksums were generated in Package validation #50277875899. Other OS/architectures remain unsupported.
+- [ ] **P1-OCI-01** SPDX image SBOM and build-provenance attestation are generated and retained in Container acceptance #50279291068. Reproducible rebuild comparison and immutable registry release tags remain unverified; only Linux amd64 is claimed.
 - [x] **P1-OCI-02** Non-root execution, dropped capabilities, privilege-escalation prevention, read-only root filesystem and writable persistent-volume ownership passed Container acceptance #50274221913.
 - [x] **P1-OCI-03** Account, filesystem and host-key persistence across container/Pod replacement passed Container acceptance #50274221913 and live PVC acceptance #50274221799. Log-file continuity is tracked separately under P1-OBS-01.
 - [ ] **P1-K8S-01** Verify single-replica deployment, probes, PVC access mode, capacity, expansion, network policy and secrets handling.
 - [ ] **P1-K8S-02** Verify cold PVC backup/restore and live-cluster upgrade on the actual target storage class.
 - [x] **P1-K8S-03 — CLOSED BY SUPPORT SCOPE.** Multi-replica/shared-writable deployment is disabled and unsupported; single-replica/Recreate is the only advertised Kubernetes profile.
 - [x] **P1-UPG-02 — CLOSED BY SCOPE DECISION.** Preceding-release rollback is not part of the current release scope; do not gate release on rollback rehearsal. Backup/restore remains the recovery mechanism.
-- [ ] **P1-UPG-03** Publish release notes, checksums, SBOM, dependency inventory and operator upgrade instructions.
+- [ ] **P1-UPG-03** GoReleaser now generates checksums and SPDX SBOMs for the Debian package/archive; Go dependency inventory/SBOM is retained in Security audit #50279291088 and operator upgrade instructions are documented. Release notes and published release assets await an approved version/tag.
 
 ## 9. P1/P2 — Capacity, performance and support boundaries
 
@@ -258,22 +258,22 @@ These are explicit issues/risks to resolve or formally accept. Repository-level 
 
 ## 11. Consolidated validation results
 
-Repository-hosted acceptance for runtime/test baseline `94aa75f904afc09603a5e636a08d4ca5059419ca` passed. The subsequent commits `19f899d8c6538ecbcf3a8f8e3b171d0c90f508e3`, `acef6fb5b654802338c946bf13a82fc854621f0d` and `84249a51cd203048a3a8cdb5a270331e15a89b79` only document the bounded shutdown configuration and update the example environment/runbook.
+Runtime/test baseline `cfe0c76de70ab02c1372108707db8dc028f68be1` and Docker hardening baseline `4b0fbf923c4b244e7a16c71f362dec2b06431aa6` were validated as follows. Later commits only update workflow reporting, package metadata, example configuration and documentation.
 
 | Gate | Tested commit | Workflow/evidence | Result |
 |---|---|---|---|
-| Core CI, race checks, vet and compile | `94aa75f904afc09603a5e636a08d4ca5059419ca` | [#50274222045](https://github.com/zharia/v-sftp/actions/runs/50274222045) | **PASS** |
-| SFTP protocol and daemon lifecycle integration | `94aa75f904afc09603a5e636a08d4ca5059419ca` | [#50274221850](https://github.com/zharia/v-sftp/actions/runs/50274221850) | **PASS** — real daemon SIGTERM during active replacement upload, readiness withdrawal, forced transport close, committed-file preservation, restart and SIGINT |
-| OpenSSH interoperability | `cadc14c99c8434ae724ea721a38b828f9710c32c` | [#50273692509](https://github.com/zharia/v-sftp/actions/runs/50273692509) | **PASS** |
-| Kernel-mounted FUSE | `882e4529aa06df621d9db53ef73c1b1a07b6845f` | [#50273332007](https://github.com/zharia/v-sftp/actions/runs/50273332007) | **PASS** — repository kernel acceptance; target-host FUSE remains separate |
-| Container persistence and hardening | `94aa75f904afc09603a5e636a08d4ca5059419ca` | [#50274221913](https://github.com/zharia/v-sftp/actions/runs/50274221913) | **PASS** |
-| Kubernetes schema/image validation | `94aa75f904afc09603a5e636a08d4ca5059419ca` | [#50274221889](https://github.com/zharia/v-sftp/actions/runs/50274221889) | **PASS** |
-| Kubernetes live deployment and PVC backup/restore | `94aa75f904afc09603a5e636a08d4ca5059419ca` | [#50274221799](https://github.com/zharia/v-sftp/actions/runs/50274221799) | **PASS** — disposable kind, not target CSI |
-| Debian package validation | `94aa75f904afc09603a5e636a08d4ca5059419ca` | [#50274221862](https://github.com/zharia/v-sftp/actions/runs/50274221862) | **PASS** |
-| Go vulnerability scan and licence inventory | `94aa75f904afc09603a5e636a08d4ca5059419ca` | [#50274222054](https://github.com/zharia/v-sftp/actions/runs/50274222054) | **PASS** — no reachable Go vulnerabilities; licence artifact retained |
+| Core CI, race checks, vet and compile | `cfe0c76de70ab02c1372108707db8dc028f68be1` | [#50276583252](https://github.com/zharia/v-sftp/actions/runs/50276583252) | **PASS** |
+| SFTP protocol and daemon lifecycle integration | `cfe0c76de70ab02c1372108707db8dc028f68be1` | [#50276583275](https://github.com/zharia/v-sftp/actions/runs/50276583275) | **PASS** — real daemon SIGTERM during active replacement upload, readiness withdrawal, forced transport close, committed-file preservation, restart, SIGINT and read-only diagnostics |
+| OpenSSH interoperability | dependency-updated code | [#50273692509](https://github.com/zharia/v-sftp/actions/runs/50273692509) | **PASS** |
+| Kernel-mounted FUSE | repository kernel baseline | [#50273332007](https://github.com/zharia/v-sftp/actions/runs/50273332007) | **PASS** — target-host FUSE remains separate |
+| Container hardening, persistence, SBOM, provenance and Grype report | `4b0fbf923c4b244e7a16c71f362dec2b06431aa6` | [#50279291068](https://github.com/zharia/v-sftp/actions/runs/50279291068) | **PASS WITH FINDINGS** — image report retains Critical/High Debian 12 findings; see security review |
+| Kubernetes schema/image validation | `cfe0c76de70ab02c1372108707db8dc028f68be1` | [#50276583058](https://github.com/zharia/v-sftp/actions/runs/50276583058) | **PASS** |
+| Kubernetes live deployment and PVC backup/restore | `cfe0c76de70ab02c1372108707db8dc028f68be1` | [#50276583028](https://github.com/zharia/v-sftp/actions/runs/50276583028) | **PASS** — disposable kind, not target CSI |
+| Debian package/archive and SPDX SBOMs | `f631f50024eeed1bff6ed7bc4e503152ab84c846` | [#50277875899](https://github.com/zharia/v-sftp/actions/runs/50277875899) | **PASS** |
+| Go vulnerability scan and Go licence inventory/SBOM | `4b0fbf923c4b244e7a16c71f362dec2b06431aa6` | [#50279291088](https://github.com/zharia/v-sftp/actions/runs/50279291088) | **PASS** — no reachable Go vulnerabilities; Go licence inventory and CycloneDX SBOM retained |
 | Storage backend benchmark comparison | `1f72a23c839a203a3fbdf7e319954d95ae2256bd` | [#50267034956](https://github.com/zharia/v-sftp/actions/runs/50267034956) | **PASS** — prior paired measurements; no new benchmark cycle claimed |
 
-The OpenSSH and FUSE workflows ran on earlier commits than the final lifecycle test baseline; no subsequent changes modified their respective protocol/data-path or FUSE code. The current Go dependency graph and Go toolchain were included in Core, Integration, package, container, Kubernetes and security validation.
+The image vulnerability report is a reporting artifact, not a clean bill of health. It identifies unpatched Debian 12 Critical/High packages; the runtime image now applies all available Debian security upgrades, but unresolved findings remain. No external production approval is implied by passing repository workflows.
 
 ## 12. External production gates
 
