@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 077
 
 DATA_DIR=${V_SFTP_DATA_DIR:-/var/lib/v-sftp}
 STORAGE_DB_DIR=${STORAGE_DB_DIR:-$DATA_DIR/storage}
@@ -44,7 +45,7 @@ if command -v systemctl >/dev/null && systemctl is-active --quiet v-sftp.service
 fi
 
 LOCK_FILE="$STORAGE_DB_DIR/.v-sftp-process.lock"
-exec 9>"$LOCK_FILE"
+exec 9>>"$LOCK_FILE"
 if ! flock -n 9; then
   echo "v-sftp or a FUSE mount still owns the Couchbase Lite directory; restore aborted" >&2
   exit 1
