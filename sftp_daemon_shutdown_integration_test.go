@@ -159,9 +159,11 @@ func TestSFTPDaemonSIGTERMAbortsActiveUploadBeforeStorageClose(t *testing.T) {
 	if err != nil { _ = manager.Close(); t.Fatal(err) }
 	reader, err := filesystem.Read(context.Background(), "shutdown-proof.bin")
 	if err != nil { _ = manager.Close(); t.Fatal(err) }
-	got, err := io.ReadAll(reader)
+	got := make([]byte, reader.Metadata().Size)
+	n, readErr := reader.ReadAt(got, 0)
 	_ = reader.Close()
-	if err != nil { _ = manager.Close(); t.Fatal(err) }
+	if readErr != nil && readErr != io.EOF { _ = manager.Close(); t.Fatal(readErr) }
+	got = got[:n]
 	if err := manager.Close(); err != nil { t.Fatal(err) }
 	if !bytes.Equal(got, original) {
 		t.Fatalf("daemon shutdown published incomplete replacement: got %d bytes, expected original %d bytes", len(got), len(original))
