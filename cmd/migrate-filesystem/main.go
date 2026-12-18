@@ -89,6 +89,7 @@ func main() {
 func migrateDirectory(ctx context.Context, source, destination storage.Filesystem, directory string, stats *migrationStats) error {
 	entries, err := source.List(ctx, directory)
 	if err != nil {
+		if directory == "." && errors.Is(err, os.ErrNotExist) { return nil }
 		return fmt.Errorf("list %q: %w", directory, err)
 	}
 	for _, entry := range entries {
