@@ -18,11 +18,12 @@ RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp . \
 
 FROM mirror.gcr.io/library/debian:bookworm-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
     && curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb \
     && dpkg -i couchbase-release-1.0-noarch.deb \
     && apt-get update \
     && apt-get install -y --no-install-recommends libcblite-community=4.1.3-2 tzdata \
+    && apt-get purge -y --auto-remove curl \
     && rm -rf /var/lib/apt/lists/* couchbase-release-1.0-noarch.deb \
     && groupadd --system --gid 10001 v-sftp \
     && useradd --system --uid 10001 --gid v-sftp --home-dir /var/lib/v-sftp --no-create-home v-sftp \
