@@ -28,7 +28,21 @@ Couchbase's [Community Edition License Agreement](https://www.couchbase.com/comm
 
 A native/OS image scan is part of container acceptance. The base was moved to Ubuntu 24.04 to match the vendor's supported repository and avoid carrying the previous Debian 12 package findings forward. Container acceptance #50353479691 completed its scan with the then-current non-gating Grype configuration. Its Ubuntu-distro severity contained no High/Critical primary findings, but the NVD cross-reference set included High/Critical severities as detailed above. The workflow has now been tightened to `fail-build: true` with `severity-cutoff: high`, using the Ubuntu distro advisory severity as the gate; the new gated run is pending. The full report is retained as an artifact; lower-severity findings still require normal triage. Grype's inability to match the Couchbase Community binary is not equivalent to vendor security assurance.
 
-**Security disposition:** Go reachability and Go dependency licence inventory passed. The Ubuntu 24.04 image's Grype report recorded zero Ubuntu-distro High/Critical primary severities; NVD cross-reference High/Critical items remain subject to manual triage. A fail-closed High-severity gate is now configured and awaits CI confirmation. This is not a guarantee of zero findings: review the full SBOM and report, and treat Couchbase binary licensing/security as a separate vendor assurance issue.
+**Security disposition:** Go reachability and Go dependency licence inventory passed. The 10 unique CVEs whose NVD cross-references carry High/Critical severity are:
+
+| CVE | Installed package family | NVD cross-reference | Ubuntu Grype severity |
+|---|---|---:|---:|
+| CVE-2026-151128, CVE-2026-151129 | `perl-base` | Critical | Medium |
+| CVE-2026-146837, CVE-2026-146838 | `libc6`, `libc-bin` | High | Medium |
+| CVE-2026-137326 | `libicu74` | High | Medium |
+| CVE-2016-20013 | `libc6`, `libc-bin` | High | Negligible |
+| CVE-2026-78410 | `util-linux` family | High | Medium |
+| CVE-2026-121876 | `systemd` libraries | High | Medium |
+| CVE-2026-54369, CVE-2026-54370 | `libacl1` | High | Medium |
+
+These are not suppressed or declared false positives. NVD severity and Ubuntu's package-specific advisory priority are different data fields. The container scan alone does not establish exploitability or code reachability. The conditions described by the advisories vary (for example, particular Perl module-loading APIs, locale/message-catalog paths, ICU converter use, privileged mount/ACL operations, and confidential-VM boot partition discovery). A release security reviewer must verify package/module presence, reachable call paths, container privilege boundaries and vendor backports before accepting or mitigating each item. Several records are marked `not-fixed` or `wont-fix` by the Ubuntu feed; do not assume an apt upgrade resolves them.
+
+The Ubuntu 24.04 image's Grype report recorded zero Ubuntu-distro High/Critical primary severities; NVD cross-reference High/Critical items remain subject to manual triage. A fail-closed High-severity gate is now configured and awaits CI confirmation. This is not a guarantee of zero findings: review the full SBOM and report, and treat Couchbase binary licensing/security as a separate vendor assurance issue.
 
 **Release restriction:** Do not externally distribute the current Couchbase-bundled image or package until the organisation has obtained written confirmation from Couchbase/legal counsel that the intended distribution is permitted, or has obtained the appropriate commercial licence/redistribution rights. Internal deployment under an accepted licence is not a substitute for confirming third-party distribution rights. The C API source repository is Apache-2.0, but that fact alone does not establish redistribution rights for the separately licensed Community binary or every LiteCore component.
 
