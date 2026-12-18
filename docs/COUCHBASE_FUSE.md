@@ -29,7 +29,7 @@ Unmount with:
 fusermount3 -u /mnt/v-sftp/alice
 ```
 
-SIGINT, SIGTERM, and SIGHUP trigger an orderly unmount. Stop the mount before stopping the service or CompactFS volume manager.
+SIGINT, SIGTERM, and SIGHUP trigger an orderly unmount. Because the mount process exclusively owns the account database and CompactFS volume, unmount it before starting or restarting the SFTP daemon.
 
 ## Supported operations
 
