@@ -94,6 +94,22 @@ A missing or invalid host key must not be replaced silently. Restore the key fro
 
 Scrape the private `GET /metrics` endpoint on the health listener. It exports low-cardinality counters for accepted/rejected/active SSH connections, authentication outcomes, SFTP read/write bytes, active staged writers, writer publication failures and cumulative close latency, plus observed storage and account-database errors, and total/free bytes and inodes for both storage roots. It deliberately omits usernames, addresses, account IDs, filenames and paths. Build alerts around sustained readiness failure, rising authentication failures, non-zero publication failures, storage/database errors, active-writer accumulation and low available bytes/inodes reported by `v_sftp_storage_available_bytes` and `v_sftp_storage_available_inodes`. Metrics are process-local counters and reset on restart; use the external monitoring system for retention and alert state. Do not expose port 8081 publicly.
 
+
+### Measured CompactFS per-volume descriptor budget
+
+The repository capacity acceptance on 18 December 2026 opened 32 account volumes (4 MiB configured raw cache each; 128 MiB aggregate configured cache) and recorded:
+
+- RSS increase: 16,154,624 bytes.
+- Open-FD increase: 8,256.
+- Open metadata DB descriptors: 32.
+- Open raw-writeback descriptors: 8,224 (256 pre-opened shard-directory descriptors plus the per-volume lock descriptor).
+- Goroutine increase: 352.
+- Disk footprint for the synthetic 32-file workload: metadata 1,048,576 bytes; immutable objects 1,966,080 bytes; raw writeback 1,969,344 bytes.
+
+Evidence: Storage backend benchmarks #50334449835, artifact `compactfs-capacity-envelope-bf07b2bb1f0afb84fb39d807c1281fcb7f15e7b7`. This is a GitHub-hosted Linux baseline, not a production hardware capacity guarantee.
+
+The raw-writeback implementation retains 256 directory handles per open account volume. The daemon now validates RLIMIT_NOFILE at startup against the configured volume count, 256 SSH connection slots and a service reserve. With the default 32 volumes the required soft limit is 9,024. The Debian systemd unit sets `LimitNOFILE=65536`. For custom service managers/containers, provision an equivalent soft limit; otherwise reduce `FILESYSTEM_MAX_OPEN_VOLUMES`. The daemon fails at startup rather than accepting a configuration that will exhaust descriptors under normal volume admission.
+
 ## Capacity and support boundary
 
 The default SSH admission limits are 256 simultaneous unauthenticated/authenticated TCP connections globally and 8 authenticated SSH connections per account (`MAX_SESSIONS_PER_ACCOUNT`). Authentication attempts are rate-limited per source address and account (`AUTH_ATTEMPT_LIMIT`). Tune these only after reviewing CPU, memory and storage capacity. The default manager limit is 32 retained account volumes, with a 4 MiB raw-writeback cache per volume (128 MiB configured aggregate raw-cache budget). These are configuration bounds, not total process-memory estimates. Couchbase Lite, metadata indexes, Go runtime, active readers/writers, kernel caches and file descriptors add overhead. The manager fails closed when the volume limit is reached; it does not evict a potentially active volume. Increase the limit only after representative measurement of resident memory, file descriptors, database handles and concurrent account activity.
