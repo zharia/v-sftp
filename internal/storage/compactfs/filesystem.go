@@ -577,13 +577,13 @@ func mapCompactError(err error) error {
 type reader struct {
 	file     core.DataFile
 	metadata storage.Metadata
-	mu       sync.Mutex
+	mu       sync.RWMutex
 	closed   bool
 }
 
 func (r *reader) ReadAt(p []byte, off int64) (int, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	if r.closed {
 		return 0, os.ErrClosed
 	}
