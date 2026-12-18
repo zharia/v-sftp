@@ -91,7 +91,7 @@ These obligations are deliberately not marked complete by repository CI:
 
 ## P0 — Deployment
 
-- [ ] OCI image builds reproducibly for every claimed architecture and is published with immutable tags, provenance and an SBOM.
+- [ ] Full OCI image/layer reproducibility and immutable release publication remain open. Base images are digest-pinned; the three application executables must match SHA-256 across two clean builds (Container #50346524402). OS/package-manager layers still differ, so the image is not claimed reproducible. Release tags/assets require an approved version.
 - [x] Container image, Debian post-install/upgrade and Kubernetes PVC initialisation provision Couchbase Lite and CompactFS roots with mode `0700`; container and disposable-kind acceptance runs start the application as UID/GID 10001. Container #50339307941 and package #50338429057 pass; Kubernetes schema validation #50339308752 passes.
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
 - [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
