@@ -2,7 +2,7 @@
 
 **Current storage decision:** CompactFS is the standard filesystem engine for SFTP and Linux FUSE. Couchbase Lite remains the account/authentication store and the source for one-time legacy filesystem migration.
 
-**Current posture: NOT APPROVED FOR PRODUCTION.** The production go-live checklist in [docs/PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md) remains authoritative.
+**Current posture: NOT APPROVED FOR PRODUCTION.** The [engineering audit and trackable acceptance register](docs/WORKSTREAM_AUDIT.md) records implementation findings and outstanding work; the production go-live checklist in [docs/PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md) remains authoritative for release approval.
 
 ## Completed in the CompactFS adoption
 
