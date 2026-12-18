@@ -4,7 +4,7 @@
 **Audited branch:** `workstream/storage-adapter`  
 **Core/SFTP regression SHA:** `3f45388a90ace284b955fd72544196d406a61315`  
 **Container build:** pinned amd64 base-image digests, `SOURCE_DATE_EPOCH=0`, deterministic application binary mtimes; clean-build binary comparison passed Container acceptance #50346524402. Full OCI image config/layer digests still differ because OS/package-manager layers are not byte-reproducible.  
-**Systemd packaging:** `LimitNOFILE=65536`, startup RLIMIT validation; package and `systemd-analyze verify` passed #50340523262.  
+**Systemd packaging:** `LimitNOFILE=65536`, startup RLIMIT validation; package and `systemd-analyze verify` passed #50347150214.  
 **Current repository state:** CompactFS durability and recovery, SFTP concurrency/isolation, session admission, auth/log redaction, bounded SIGTERM drain, recipient-encrypted cold backup/restore, capacity budgeting, disk-full failure semantics, Prometheus alert templates and repository-level deployment acceptance are implemented. Preceding-release rollback rehearsal is excluded from current scope and recorded solely as a potential future feature.
 
 ## Current validated progress — 18 December 2026
