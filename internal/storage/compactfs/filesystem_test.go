@@ -780,7 +780,7 @@ func TestDirectoryListingsRemainCoherentDuringConcurrentMutations(t *testing.T) 
 				if err := writer.Close(); err != nil { recordErr(err); return }
 				renamed := name + ".renamed"
 				if err := filesystem.Rename(ctx, name, renamed); err != nil { recordErr(err); return }
-				if err := filesystem.Remove(ctx, renamed); err != nil { recordErr(err); return }
+				if err := filesystem.Remove(ctx, renamed, false); err != nil { recordErr(err); return }
 			}
 		}(worker)
 	}
