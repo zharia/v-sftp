@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 	"sync"
+	"strings"
 	"syscall"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
@@ -689,3 +691,123 @@ func TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions(t *testing.T)
 		}
 	}
 }
+
+func TestRenameAcrossDirectoriesAndDirectorySubtrees(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	for _, dir := range []string{"source", "destination", "source/sub"} {
+		if err := filesystem.Mkdir(ctx, dir, 0700); err != nil { t.Fatal(err) }
+	}
+	writeCommitted(t, filesystem, "source/sub/move.bin", []byte("cross-directory rename"))
+	if err := filesystem.Rename(ctx, "source/sub/move.bin", "destination/move.bin"); err != nil {
+		t.Fatalf("rename across directories: %v", err)
+	}
+	got, reader := readAll(t, filesystem, "destination/move.bin")
+	_ = reader.Close()
+	if string(got) != "cross-directory rename" { t.Fatalf("cross-directory rename content=%q", got) }
+
+	writeCommitted(t, filesystem, "source/sub/keep.bin", []byte("directory subtree"))
+	if err := filesystem.Rename(ctx, "source", "renamed"); err != nil {
+		t.Fatalf("rename non-empty directory: %v", err)
+	}
+	got, reader = readAll(t, filesystem, "renamed/sub/keep.bin")
+	_ = reader.Close()
+	if string(got) != "directory subtree" { t.Fatalf("directory rename content=%q", got) }
+}
+
+func TestConcurrentWritersToDifferentFilesDoNotInterfere(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	if err := filesystem.Mkdir(ctx, "shared", 0700); err != nil { t.Fatal(err) }
+	type writeJob struct { path string; payload []byte }
+	jobs := []writeJob{
+		{path: "shared/left.bin", payload: bytes.Repeat([]byte("LEFT"), 4096)},
+		{path: "shared/right.bin", payload: bytes.Repeat([]byte("RIGHT"), 4096)},
+	}
+	writers := make([]storage.Writer, len(jobs))
+	for i, job := range jobs {
+		writer, err := filesystem.BeginWrite(ctx, job.path, storage.WriteOptions{Mode: 0600})
+		if err != nil { t.Fatal(err) }
+		writers[i] = writer
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, len(jobs)*2)
+	for i, job := range jobs {
+		wg.Add(1)
+		go func(i int, job writeJob) {
+			defer wg.Done()
+			if n, err := writers[i].WriteAt(job.payload, 0); err != nil || n != len(job.payload) {
+				errs <- fmt.Errorf("write %s: n=%d err=%v", job.path, n, err)
+				_ = writers[i].Abort()
+				return
+			}
+			if err := writers[i].Close(); err != nil { errs <- fmt.Errorf("close %s: %w", job.path, err) }
+		}(i, job)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs { t.Error(err) }
+	for _, job := range jobs {
+		got, reader := readAll(t, filesystem, job.path)
+		_ = reader.Close()
+		if !bytes.Equal(got, job.payload) { t.Errorf("%s content was cross-contaminated or incomplete", job.path) }
+	}
+}
+
+func TestDirectoryListingsRemainCoherentDuringConcurrentMutations(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	if err := filesystem.Mkdir(ctx, "listing", 0700); err != nil { t.Fatal(err) }
+	var writers sync.WaitGroup
+	var readers sync.WaitGroup
+	var firstErr error
+	var errMu sync.Mutex
+	recordErr := func(err error) {
+		if err == nil { return }
+		errMu.Lock()
+		if firstErr == nil { firstErr = err }
+		errMu.Unlock()
+	}
+	for worker := 0; worker < 3; worker++ {
+		writers.Add(1)
+		go func(worker int) {
+			defer writers.Done()
+			for i := 0; i < 40; i++ {
+				name := fmt.Sprintf("listing/w%d-%d", worker, i)
+				writer, err := filesystem.BeginWrite(ctx, name, storage.WriteOptions{Mode: 0600})
+				if err != nil { recordErr(err); return }
+				if _, err := writer.WriteAt([]byte("entry"), 0); err != nil { _ = writer.Abort(); recordErr(err); return }
+				if err := writer.Close(); err != nil { recordErr(err); return }
+				renamed := name + ".renamed"
+				if err := filesystem.Rename(ctx, name, renamed); err != nil { recordErr(err); return }
+				if err := filesystem.Remove(ctx, renamed); err != nil { recordErr(err); return }
+			}
+		}(worker)
+	}
+	for reader := 0; reader < 3; reader++ {
+		readers.Add(1)
+		go func() {
+			defer readers.Done()
+			for i := 0; i < 120; i++ {
+				entries, err := filesystem.List(ctx, "listing")
+				if err != nil { recordErr(err); return }
+				seen := make(map[string]struct{}, len(entries))
+				for _, entry := range entries {
+					if entry.Name == "" || strings.Contains(entry.Name, "/") {
+						recordErr(fmt.Errorf("listing returned invalid child name %q", entry.Name))
+						return
+					}
+					if _, exists := seen[entry.Name]; exists {
+						recordErr(fmt.Errorf("listing returned duplicate child %q", entry.Name))
+						return
+					}
+					seen[entry.Name] = struct{}{}
+				}
+			}
+		}()
+	}
+	writers.Wait()
+	readers.Wait()
+	if firstErr != nil { t.Fatal(firstErr) }
+}
+
