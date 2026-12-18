@@ -47,6 +47,21 @@ func newTestFilesystem(t *testing.T) (*Engine, *Filesystem) {
 	return engine, filesystem
 }
 
+type readCountingDataFile struct {
+	core.DataFile
+	mu    sync.Mutex
+	calls int
+	sizes []int
+}
+
+func (f *readCountingDataFile) ReadAt(ctx context.Context, p []byte, off int64) (int, error) {
+	f.mu.Lock()
+	f.calls++
+	f.sizes = append(f.sizes, len(p))
+	f.mu.Unlock()
+	return f.DataFile.ReadAt(ctx, p, off)
+}
+
 func writeCommitted(t *testing.T, filesystem *Filesystem, name string, data []byte) {
 	t.Helper()
 	writer, err := filesystem.BeginWrite(context.Background(), name, storage.WriteOptions{Mode: 0o640})
@@ -136,6 +151,57 @@ func TestFilesystemStagedPublicationAndStableReader(t *testing.T) {
 	defer newReader.Close()
 	if !bytes.Equal(got, newBytes) {
 		t.Fatalf("published bytes = %q, want %q", got, newBytes)
+	}
+}
+
+func TestReaderCoalescesSequentialReadsAndPreservesRandomReadSemantics(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	payload := make([]byte, 1<<20)
+	for i := range payload {
+		payload[i] = byte((i*37 + 11) % 251)
+	}
+	writeCommitted(t, filesystem, "sequential.bin", payload)
+
+	opened, err := filesystem.Read(context.Background(), "sequential.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer opened.Close()
+	cached := opened.(*reader)
+	counted := &readCountingDataFile{DataFile: cached.file}
+	cached.file = counted
+
+	buffer := make([]byte, 32<<10)
+	for offset := 0; offset < len(payload); offset += len(buffer) {
+		n, err := opened.ReadAt(buffer, int64(offset))
+		want := min(len(buffer), len(payload)-offset)
+		if n != want || (err != nil && err != io.EOF) {
+			t.Fatalf("sequential read at %d: n=%d err=%v, want n=%d", offset, n, err, want)
+		}
+		if !bytes.Equal(buffer[:n], payload[offset:offset+n]) {
+			t.Fatalf("sequential read at %d returned incorrect bytes", offset)
+		}
+	}
+	counted.mu.Lock()
+	calls := counted.calls
+	counted.mu.Unlock()
+	if calls > 5 {
+		t.Fatalf("1 MiB sequential read used %d underlying reads, want at most 5", calls)
+	}
+
+	random := make([]byte, 19)
+	randomOffset := int64(123456)
+	if n, err := opened.ReadAt(random, randomOffset); err != nil || n != len(random) {
+		t.Fatalf("random read: n=%d err=%v", n, err)
+	}
+	if !bytes.Equal(random, payload[randomOffset:randomOffset+int64(len(random))]) {
+		t.Fatal("random read returned incorrect bytes")
+	}
+
+	tail := make([]byte, 32)
+	n, err := opened.ReadAt(tail, int64(len(payload)-10))
+	if n != 10 || err != io.EOF || !bytes.Equal(tail[:n], payload[len(payload)-10:]) {
+		t.Fatalf("short read at EOF: n=%d err=%v bytes=%v", n, err, tail[:n])
 	}
 }
 
