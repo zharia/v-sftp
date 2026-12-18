@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -247,7 +248,18 @@ func Open(directory, databaseName string) (*Engine, error) {
 }
 
 func open(directory, databaseName string, fullSync bool) (*Engine, error) {
-	if err:=os.MkdirAll(directory,0700);err!=nil{return nil,fmt.Errorf("create Couchbase Lite directory: %w",err)}
+	absolute, err := filepath.Abs(directory)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Couchbase Lite directory: %w", err)
+	}
+	if err := os.MkdirAll(absolute, 0700); err != nil {
+		return nil, fmt.Errorf("create Couchbase Lite directory: %w", err)
+	}
+	canonical, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return nil, fmt.Errorf("canonicalise Couchbase Lite directory: %w", err)
+	}
+	directory = canonical
 	release,err:=acquireProcessLock(directory);if err!=nil{return nil,err}
 	db,err:=native.OpenWithFullSync(directory,databaseName,fullSync);if err!=nil{_ = release();return nil,err}
 	commitDB,err:=native.OpenWithFullSync(directory,databaseName,fullSync);if err!=nil{_ = db.Close();_ = release();return nil,fmt.Errorf("open Couchbase Lite commit connection: %w",err)}
