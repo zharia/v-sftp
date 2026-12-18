@@ -102,8 +102,8 @@ jobs:
             dpkg -L v-sftp | grep -Eq "/BACKUP_RESTORE[.]md([.]gz)?$"
 
             # Exercise the Debian lifecycle against real persisted state.
-            # Upgrade must retain the store; remove/reinstall must retain both
-            # the store and generated configuration/host identity.
+            # Build a synthetic higher-version package with identical payload
+            # to exercise dpkg's upgrade path, then remove/reinstall.
             install -d -o v-sftp -g v-sftp -m 0700 /var/lib/v-sftp/storage/lifecycle-sentinel
             printf 'persistent-account-store-sentinel\\n' > /var/lib/v-sftp/storage/lifecycle-sentinel/account
             printf 'persistent-filesystem-store-sentinel\\n' > /var/lib/v-sftp/filesystems/lifecycle-sentinel
@@ -111,7 +111,15 @@ jobs:
             chown v-sftp:v-sftp /var/lib/v-sftp/host_key
             chmod 0600 /var/lib/v-sftp/host_key
             printf 'persistent-config-sentinel\\n' >> /etc/v-sftp/v-sftp.env
-            dpkg -i "$package"
+            upgrade_root=/tmp/v-sftp-upgrade-root
+            mkdir -p "$upgrade_root"
+            dpkg-deb --extract "$package" "$upgrade_root"
+            dpkg-deb --control "$package" "$upgrade_root/DEBIAN"
+            base_version="$(dpkg-deb -f "$package" Version)"
+            upgrade_version="${base_version}+acceptance1"
+            sed -i "s/^Version: .*/Version: ${upgrade_version}/" "$upgrade_root/DEBIAN/control"
+            dpkg-deb --build "$upgrade_root" /tmp/v-sftp-upgrade.deb
+            dpkg -i /tmp/v-sftp-upgrade.deb
             grep -q persistent-account-store-sentinel /var/lib/v-sftp/storage/lifecycle-sentinel/account
             grep -q persistent-filesystem-store-sentinel /var/lib/v-sftp/filesystems/lifecycle-sentinel
             grep -q persistent-host-key-sentinel /var/lib/v-sftp/host_key
