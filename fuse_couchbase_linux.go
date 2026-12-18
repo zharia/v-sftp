@@ -177,7 +177,25 @@ func (h *couchbaseFuseHandle) Write(ctx context.Context,data []byte,off int64)(u
 func (h *couchbaseFuseHandle) Flush(context.Context)syscall.Errno{if h.writer==nil{return 0};return fuseErr(h.writer.Sync())}
 func (h *couchbaseFuseHandle) Fsync(context.Context,uint32)syscall.Errno{if h.writer==nil{return 0};return fuseErr(h.writer.Sync())}
 func (h *couchbaseFuseHandle) Release(context.Context)syscall.Errno{
-	if h.writer!=nil{err:=h.writer.Close();if h.node!=nil{h.node.clearPending(h.writer)};return fuseErr(err)}
+	if h.writer!=nil{
+		err:=h.writer.Close()
+		if h.node!=nil{
+			h.node.clearPending(h.writer)
+			if err==nil {
+				// CompactFS publishes writes by replacing the target inode with
+				// the committed private inode. Invalidate the kernel's cached
+				// (parent,name) dentry so the next open performs LOOKUP and
+				// receives the newly published inode. Existing open handles
+				// retain their original inode, as POSIX requires.
+				if name,parent:=h.node.Inode.Parent();parent!=nil {
+					if notifyErr:=parent.NotifyEntry(name);notifyErr!=0 {
+						log.Printf("FUSE invalidate committed entry %q: %v",h.node.currentPath(),notifyErr)
+					}
+				}
+			}
+		}
+		return fuseErr(err)
+	}
 	if h.reader!=nil{return fuseErr(h.reader.Close())};return 0
 }
 
