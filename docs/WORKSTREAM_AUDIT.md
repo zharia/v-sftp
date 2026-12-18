@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `db759b742e99aaa9b1c4dd98fffbd87f675a24d9`  
+**Latest implementation commit:** `e92e2cdacbf7c5d56bafec7d723ed57da62ea429`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -375,3 +375,4 @@ The workstream is not ready for release until all of the following are true:
 - **Deployment permission reconciliation:** the application storage engines require private `0700` roots. Docker image defaults and Debian post-install previously created those roots with permissive modes; Kubernetes also relied on `fsGroup`, which can produce group-accessible volume permissions. The image and package hooks now enforce `0700`, and systemd explicitly sets state/log parent directories to `0750`; the Kubernetes init container sets PVC ownership and private modes before the application container starts. The application container remains UID/GID 10001, read-only-root, and capability-free. CI acceptance assertions were added for container and Debian package directory modes.
 - Kubernetes PVC preparation fails closed on symlinked `logs`, `storage` or `filesystems` roots before running privileged ownership/mode changes; this prevents a pre-planted persistent-volume symlink from redirecting init-container `chown`/`chmod` into the container filesystem.
 - systemd now declares `StateDirectoryMode=0750` and `LogsDirectoryMode=0750`; package acceptance checks both settings in the installed unit. This prevents systemd's default directory modes from drifting from the package's documented private-directory policy.
+- Debian post-install now refuses symlinked state, log, account-database and filesystem directories before applying ownership or permissions. Backup likewise requires the configured data root itself to be a real directory, matching restore's contract; regression coverage exercises a symlink alias.
