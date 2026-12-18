@@ -65,6 +65,7 @@
 ## P0 — SSH identity and authentication
 
 - [ ] Host keys are created atomically, opened without following symlinks, are regular files and have restrictive permissions; account and filesystem roots reject broad directory permissions.
+- [ ] The local admin control socket is created beneath a canonical, non-group/world-writable directory and has mode 0600; active sockets cannot be replaced and stale sockets are reclaimed only after inode revalidation.
 - [ ] Existing host identity survives restart, upgrade, package reinstall and Pod replacement.
 - [ ] Host-key backup, restore, replacement and rotation are documented and tested.
 - [x] Password and public-key authentication cover valid, invalid, disabled and malformed credentials.
@@ -114,7 +115,7 @@
 - [ ] Benchmarks cover small and large files, sequential and random I/O, sparse files, concurrent clients and sustained operation.
 - [ ] Chunk size and write coalescing are tuned only from benchmark evidence.
 - [ ] Capacity guidance covers database size, blob growth, staging volume and disk exhaustion.
-- [ ] Measure memory and file-descriptor growth against distinct account volumes opened during one daemon uptime; the current manager retains opened volumes until shutdown and has no idle eviction.
+- [ ] Capacity-test the configured `FILESYSTEM_MAX_OPEN_VOLUMES` limit and memory/file-descriptor footprint. The manager intentionally retains volumes until shutdown and fails closed at the cap; it does not evict volumes because safe eviction requires operation/writer/open-handle leases that the current storage interface does not expose.
 - [ ] Soak testing demonstrates no leaks, unbounded growth or degraded correctness.
 
 ## Proposed supported deployment matrix
@@ -131,7 +132,7 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 ## Evidence ledger
 
-The evidence table below records a previously passing repository-hosted acceptance snapshot; it is historical evidence, not validation of the current implementation. Since that snapshot, the workstream has added graceful session draining, atomic host-key publication, FUSE create/release/ownership corrections, explicit unsupported ownership handling, SFTP rename/mkdir permission semantics, stricter path confinement, authentication-key bounds, structured file logging, packaged storage-path fixes, bounded CompactFS volume capacity, readiness checks, and corresponding regression coverage. The latest implementation commit is `9d667960e1b1973c82fc0456ddab150b4d731f17`. No deliberate validation run has been initiated during this implementation pass. Automatic push-triggered workflow activity, if any, is not being used as an implementation checkpoint; the requested validation remains one consolidated pass after implementation closure.
+The evidence table below records a previously passing repository-hosted acceptance snapshot; it is historical evidence, not validation of the current implementation. Since that snapshot, the workstream has added graceful session draining, atomic host-key publication, FUSE create/release/ownership corrections, explicit unsupported ownership handling, SFTP rename/mkdir permission semantics, stricter path confinement, authentication-key bounds, structured file logging, packaged storage-path fixes, bounded CompactFS volume capacity, readiness checks, storage lifecycle hardening and corresponding regression coverage. The implementation branch is still being completed; no deliberate validation pass has been run during this implementation phase. Automatic push-triggered workflow activity is not being treated as acceptance evidence. The final consolidated validation must target the final branch head.
 
 | Gate | Tested commit | Workflow run | Environment | Result |
 |---|---|---|---|---|
