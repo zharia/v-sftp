@@ -86,11 +86,17 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	localFile := filepath.Join(base, "upload.txt")
 	payload := []byte("OpenSSH SFTP interoperability acceptance\nsecond line\n")
 	if err := os.WriteFile(localFile, payload, 0600); err != nil { t.Fatal(err) }
+	replacementFile := filepath.Join(base, "replacement.txt")
+	replacementPayload := []byte("atomic overwrite through OpenSSH SFTP\n")
+	if err := os.WriteFile(replacementFile, replacementPayload, 0600); err != nil { t.Fatal(err) }
 	downloaded := filepath.Join(base, "downloaded.txt")
+	replacementDownloaded := filepath.Join(base, "replacement-downloaded.txt")
 	batch := strings.Join([]string{
 		"mkdir remote-dir",
 		"put " + localFile + " remote-dir/upload.txt",
 		"get remote-dir/upload.txt " + downloaded,
+		"put " + replacementFile + " remote-dir/upload.txt",
+		"get remote-dir/upload.txt " + replacementDownloaded,
 		"rename remote-dir/upload.txt remote-dir/renamed.txt",
 		"rm remote-dir/renamed.txt",
 		"rmdir remote-dir",
@@ -107,5 +113,10 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	got, err := os.ReadFile(downloaded)
 	if err != nil { t.Fatalf("read downloaded file: %v", err) }
 	if string(got) != string(payload) { t.Fatalf("OpenSSH downloaded %q, want %q", got, payload) }
+	gotReplacement, err := os.ReadFile(replacementDownloaded)
+	if err != nil { t.Fatalf("read downloaded replacement: %v", err) }
+	if string(gotReplacement) != string(replacementPayload) {
+		t.Fatalf("OpenSSH downloaded replacement %q, want %q", gotReplacement, replacementPayload)
+	}
 	select { case <-serverDone: case <-time.After(5*time.Second): t.Error("SFTP server did not stop after OpenSSH client exited") }
 }
