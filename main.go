@@ -215,6 +215,8 @@ func main() {
 	maxSessionsPerAccount, err := getPositiveIntEnv("MAX_SESSIONS_PER_ACCOUNT", 8)
 	if err != nil { logger.Fatalf("Invalid per-account session limit: %v", err) }
 	accountSessions := newAccountSessionLimiter(maxSessionsPerAccount)
+	shutdownGraceSeconds, err := getPositiveIntEnv("SFTP_SHUTDOWN_GRACE_SECONDS", 20)
+	if err != nil { logger.Fatalf("Invalid SFTP shutdown grace period: %v", err) }
 	sftpUmask, err := getFileModeEnv("SFTP_UMASK", "022")
 	if err != nil { logger.Fatalf("Invalid SFTP file-creation umask: %v", err) }
 	metrics := newRuntimeMetrics()
@@ -433,7 +435,7 @@ func main() {
 
 	// Give existing clients a bounded drain window after readiness has
 	// been withdrawn and new SSH accepts have stopped.
-	drained := waitForSessionDrain(&sessions, 20*time.Second, func() {
+	drained := waitForSessionDrain(&sessions, time.Duration(shutdownGraceSeconds)*time.Second, func() {
 		logger.Warn("SFTP drain window expired; closing remaining transports")
 		activeMu.Lock()
 		defer activeMu.Unlock()
