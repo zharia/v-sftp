@@ -53,7 +53,7 @@ if ! flock -n 9; then
 fi
 
 # Reject path traversal and absolute paths before extraction.
-if tar --list --gzip --file="$ARCHIVE" | awk '
+if tar --list --quoting-style=escape --gzip --file="$ARCHIVE" | awk '
   /^\// { bad=1 }
   /(^|\/)\.\.(\/|$)/ { bad=1 }
   END { exit bad ? 0 : 1 }
@@ -64,7 +64,7 @@ fi
 
 # The persisted data layout requires regular files and directories only.
 # Reject links and special nodes before extraction to prevent path redirection.
-if tar --list --verbose --gzip --file="$ARCHIVE" | awk '
+if tar --list --verbose --quoting-style=escape --gzip --file="$ARCHIVE" | awk '
   substr($0, 1, 1) != "-" && substr($0, 1, 1) != "d" { bad=1 }
   END { exit bad ? 0 : 1 }
 '; then
