@@ -126,7 +126,6 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 	if err := server.Unmount(); err != nil { t.Fatalf("unmount before restart: %v", err) }
 	firstMounted = false
 	select { case <-wait: case <-time.After(5*time.Second): t.Fatal("FUSE server did not stop before restart") }
-	if err := store.Recover(ctx); err != nil { t.Fatalf("storage recovery before remount: %v", err) }
 	root = &couchbaseFuseNode{store:store, name:"", perms:PermRead|PermList|PermWrite|PermDelete}
 	server, err = fs.Mount(mountpoint, root, &fs.Options{MountOptions:fuse.MountOptions{FsName:"v-sftp-acceptance-restart"}})
 	if err != nil { t.Fatalf("remount CompactFS FUSE filesystem: %v", err) }
