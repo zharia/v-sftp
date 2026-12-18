@@ -82,6 +82,7 @@ jobs:
             curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb
             dpkg -i couchbase-release-1.0-noarch.deb
             apt-get update
+            apt-get install -y --no-install-recommends libcblite-community
             archive="$(find /dist -maxdepth 1 -name "*.tar.gz" -print -quit)"
             mkdir -p /tmp/v-sftp-archive
             tar -xzf "$archive" -C /tmp/v-sftp-archive
