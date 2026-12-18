@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon and FUSE; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `1403d5617d5f44a093e2cdf5a34a7f528bd6ce36`  
+**Latest implementation commit:** `5945ac131aabbd2a46f0590e5a556094b36df880`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -316,3 +316,9 @@ The workstream is not ready for release until all of the following are true:
 
 - Couchbase Lite production opens use `fullSync=true`; account creation and mutations commit account records, username indexes and sequence state atomically. Added a subprocess abrupt-exit recovery regression case and extended restart coverage to include disabled/permission updates.
 - Backup/restore now opens the shared lock without truncation, applies a restrictive umask, rejects archive links/special nodes, and holds the restored storage lock across the data-directory swap. Restore rollback paths include the process ID.
+
+| 18 Dec 2026 | Added concurrent-safe process-lock release and regression coverage. | `402642c95becf1793097d5ed7bc4f01df7864c34`; `9aacc9b3764d26162efd509aff1fd6418df1a181` |
+| 18 Dec 2026 | Added CompactFS storage-root canonicalisation, secure permissions, readiness checks and capacity validation. | `5d0f67c0d918acdbe2e82f7cc452999ff1956304`; `3fc05d40d8f3d756c3b778cafda4828b07b8add4` |
+| 18 Dec 2026 | Hardened cold backup/restore lock handling, archive node validation, staged-owner fencing and rollback naming. | `2af196b72324db30df9a3a22668dc1938a161d7a`; `647dc420d1a7ac004f2e053af26f6368f217903d`; `fcebcedf0b4b417aa9cd4d78fa45c44b2d242b98`; `2965be89e14a6440e34939b3e8fcf7909190e58f`; `50e54e27e5cd46fb6fa7e9ccaf085dd7ac60a117` |
+| 18 Dec 2026 | Added Couchbase Lite Full Sync account update and abrupt-process-exit recovery regression coverage. | `557b3a6082fb5b6e84b0967293b1053cad671150`; `1403d5617d5f44a093e2cdf5a34a7f528bd6ce36` |
+| 18 Dec 2026 | Reduced default retained account volumes to 32 and aligned runtime, Kubernetes and documentation defaults. | `5945ac131aabbd2a46f0590e5a556094b36df880`; `943dbbb2912681991446f2ac530a5901e249c0f8` |
