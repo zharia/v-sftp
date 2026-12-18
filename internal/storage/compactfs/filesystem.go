@@ -243,6 +243,13 @@ func (f *Filesystem) Remove(ctx context.Context, name string, directory bool) er
 	if result.Entry.Inode == RootInode {
 		return syscall.EBUSY
 	}
+	if directory {
+		for _, active := range f.writers {
+			if active.targetParent == result.Entry.Inode {
+				return syscall.EBUSY
+			}
+		}
+	}
 	kind := meta.UnlinkNonDirectory
 	if directory {
 		kind = meta.UnlinkDirectory
