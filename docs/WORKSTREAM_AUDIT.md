@@ -213,61 +213,51 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 
 ## 10. Known issue register
 
-These are explicit issues/risks to resolve or formally accept. Add new entries rather than burying findings in commit messages.
+These are explicit issues/risks to resolve or formally accept. Repository-level items are closed only against the exact passing workflow evidence below; target-environment and operator-owned decisions remain open.
 
 | ID | Priority | Finding / risk | Required disposition |
 |---|---|---|---|
-| K-01 | P0 | One shared advisory lock now protects the Couchbase Lite account directory. The Couchbase Lite engine acquires it once; daemon and FUSE must not acquire it again around `Open`. Backup/restore use the same lock file. | Close P0-LOCK-01 through 08 with exact cross-process contention, crash-release and backup/restore evidence in the consolidated pass. |
-| K-02 | P0 | Final branch head has not had the requested consolidated validation pass. Historical green runs cover earlier SHAs. | Run the consolidated validation only after implementation audit closure; record exact SHA for every workflow. |
-| K-03 | P0 | Existing production go-live checkboxes mix historical CI evidence, implementation claims and outstanding acceptance. Some checked claims may not cover the latest code. | Reconcile every checkbox against this register and exact validation evidence after the final pass. |
-| K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown. Safe idle-volume eviction is not supported by the current storage interface because active operations, writers and open handles are not represented by a close-safe lease. | This is an explicit fail-closed capacity boundary, not a silent eviction bug. The configurable hard cap (`FILESYSTEM_MAX_OPEN_VOLUMES`, default 32) and per-volume raw-cache budget (`FILESYSTEM_RAW_CACHE_BYTES`, default 4 MiB) bound the configured raw-cache budget to 128 MiB. Validate total RSS and file-descriptor use under representative load. A future lease-aware lifecycle is required before enabling eviction. |
-| K-05 | P0 | Couchbase Lite production transactions use Full Sync and atomically update account, username index and sequence records. Persistence and abrupt-process-exit regression coverage has been added but not executed. | Consolidated validation must pass the account transaction, clean-restart and subprocess crash-recovery cases; host power-loss guarantees remain subject to native library and storage-device sync semantics. |
-| K-06 | P1 | Existing SFTP sessions retain the authenticated account and permission snapshot; disablement and permission changes do not terminate already-established sessions. | Explicit policy: changes apply to new authentication/session setup; existing sessions must be closed to revoke access immediately. Documented in operator guidance; a daemon restart closes all active transports. |
+| K-01 | P0 | One shared advisory lock protects the Couchbase Lite account directory. Couchbase Lite acquires it once; daemon and FUSE do not acquire a second lock around `Open`. Backup/restore use the same lock path. | **Repository-validated:** process-lock, cross-process release, hard-link/symlink and backup-exclusion tests passed in Core CI #50252751649 and Integration #50252751844. Actual target-host daemon/FUSE handover remains part of EXT-02. |
+| K-02 | P0 | Final implementation and repository acceptance needed one reconciled validation record. | **Closed for repository validation:** Core, integration, container, Kubernetes schema/image, Debian package and live kind PVC restore passed. Implementation SHA `e3732f4130ddd83b8183c4207a5e0de231effb9a`; Kubernetes workflow correction SHA `31b5d926882c767c7d9106cdc9a99214c068610f`. Documentation-only commits followed. |
+| K-03 | P0 | Historical checkboxes needed reconciliation against exact current evidence. | **Closed:** `docs/PRODUCTION_GO_LIVE.md` now links each repository-hosted gate to its exact run and distinguishes repository evidence from external release gates. |
+| K-04 | P1 | CompactFS retains opened account volumes until daemon shutdown; safe eviction is unsupported without operation/writer/open-handle leases. | Intentional fail-closed boundary. `FILESYSTEM_MAX_OPEN_VOLUMES` defaults to 32 and `FILESYSTEM_RAW_CACHE_BYTES` to 4 MiB per volume (128 MiB configured raw-cache budget). The configured cap and fail-closed behaviour are covered by Core CI. Resident memory, file descriptors and database handles still require representative hardware sizing under EXT-03. Do not implement opportunistic eviction. |
+| K-05 | P0 | Couchbase Lite production transactions use Full Sync and atomically update account, username index and sequence records. | **Repository-validated:** clean-restart, abrupt-process-exit and transaction tests passed in Core CI #50252751649. Host power-loss guarantees remain dependent on the native library, filesystem and storage device honouring sync requests; validate on target storage. |
+| K-06 | P1 | Existing SFTP sessions retain their authenticated account and permission snapshot; disablement and permission changes do not terminate already-established sessions. | Explicit policy: changes apply to new authentication/session setup; existing sessions must be closed to revoke access immediately. Documented in operator guidance; daemon restart closes all active transports. |
+| K-08 | P0 | Backup correctness depends on a cold/quiesced snapshot of the account store, CompactFS volumes and host identity. | **Repository-validated:** lock exclusion, archive validation, corruption rejection, rollback, account/file/host-key restore and kind PVC cold backup/restore passed in Core CI #50252751649, Integration #50252751844 and live Kubernetes acceptance #50253420118. Production CSI/storage-class restore remains EXT-01. |
+| K-09 | P1 | Repository-hosted FUSE acceptance does not imply target-kernel or operational acceptance. | Kernel-mounted FUSE acceptance passed on GitHub-hosted Linux (#50252143253). Target distribution/kernel, writable FUSE approval and operational unmount/recovery remain EXT-02. |
+| K-10 | P1 | Production storage-class restore, target hardware capacity and sustained soak cannot be established by kind or GitHub-hosted runners. | Remains external: complete EXT-01 and EXT-03 on the intended production infrastructure. |
+| K-11 | P1 | Repository support scope was previously described too broadly. | **Closed as a scope decision:** published support is Linux amd64. RPM, Nix, Windows, macOS and non-amd64 artifacts are explicitly unsupported and must not be advertised. Debian package validation passed; Debian upgrade/removal acceptance remains open. |
+| K-12 | P1 | Existing host-key Lstat/Open sequence could race a symlink replacement. | **Repository-validated:** Unix host-key open uses `O_NOFOLLOW`, followed by inode identity and permission checks; symlink/no-replace/concurrency regression tests passed in Core CI #50252751649. |
+| K-13 | P1 | Graceful shutdown, log persistence and packaged storage paths changed after historical acceptance. | **Partially validated:** container persistence, Kubernetes startup/restore, package permission assertions and all repository CI passed. Active-upload SIGTERM timing, target supervisor alignment and log continuity remain operational acceptance items. |
+| K-15 | P0 | Existing process-lock files could retain permissive mode bits or be hard-linked to an unexpected path. | **Repository-validated:** mode `0600`, single-link, regular-file, symlink rejection and process-release tests passed in Core CI #50252751649; backup-created lock ownership/mode was verified in Integration #50252751844. |
+| K-16 | P1 | Metrics and operator recovery guidance were absent from the implementation audit. | **Repository-validated:** low-cardinality Prometheus connection/authentication/SFTP/writer/storage-capacity metrics and the operational troubleshooting runbook are implemented. Metrics exposition and transfer instrumentation passed Core CI #50252751649 and Integration #50252751844. Target scrape ACLs and alert thresholds remain operator-owned. |
 
-| K-08 | P0 | Backup correctness depends on a cold/quiesced snapshot of two persistence engines and host identity. | Prove process exclusion, completeness, corruption detection and clean restore. |
-| K-09 | P1 | Production FUSE acceptance is not implied by SFTP acceptance or repository-hosted kernel tests. | Obtain target-host acceptance and separate FUSE approval. |
-| K-10 | P1 | Production storage-class restore, target hardware capacity and sustained soak remain external gates. | Complete target-environment rehearsals and attach evidence. |
-| K-11 | P1 | Repository support scope was previously described too broadly. | Narrowed the published support target to Linux amd64; RPM, Nix, Windows, macOS and non-amd64 artifacts are explicitly unsupported and must not be advertised. Debian and Linux archive clean-host acceptance remains a release gate. |
-| K-12 | P1 | Host-key publication was atomic and restrictive, but the existing-key Lstat/Open sequence could race a symlink replacement. | Existing keys now use a kernel `O_NOFOLLOW` open on Unix, followed by inode identity and permission checks; retain symlink/no-replace/concurrency regression coverage. |
-| K-13 | P1 | Graceful shutdown, log persistence and packaged storage paths changed after historical acceptance. | Include all in final consolidated package/container/lifecycle validation. |
+## 11. Consolidated validation results
 
-| K-15 | P0 | Existing process-lock files could retain permissive mode bits, and a regular hard-linked lock file could alias an unexpected path. | Lock acquisition now enforces mode `0600` and rejects link counts other than one; close P0-LOCK-09 in the consolidated pass. |
-| K-16 | P1 | Metrics and operational guidance were absent from the implementation audit. | A low-cardinality Prometheus endpoint now exports connection/authentication/SFTP/writer/storage metrics and disk/inode capacity for both stores. A recovery runbook now records first-response procedures and operator-owned backup policy. Final CI and target scrape/alert acceptance remain pending. |
+The repository-hosted validation is complete. All current-code gates below passed. The exact implementation SHA is `e3732f4130ddd83b8183c4207a5e0de231effb9a`; the live Kubernetes workflow correction is `31b5d926882c767c7d9106cdc9a99214c068610f`. Later commits update documentation only.
 
-## 11. Consolidated validation plan — execute once implementation is closed
+| Gate | Commit SHA | Workflow/evidence | Result | Scope and limitation |
+|---|---|---|---|---|
+| Core CI | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751649](https://github.com/zharia/v-sftp/actions/runs/50252751649) | **PASS** | Unit suite, Couchbase Lite and CompactFS race checks, vet, full package compile and benchmark harness compile. |
+| Storage contract and recovery | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751649](https://github.com/zharia/v-sftp/actions/runs/50252751649), [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) | **PASS** | CompactFS semantics, account persistence, crash recovery, writer lifecycle, process locks and backup/restore regression coverage. |
+| SFTP integration | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) | **PASS** | SFTP protocol, storage lifecycle, transfer metrics and backup/restore. |
+| OpenSSH interoperability | `c7c23dcd32bf235b351b7c004d13f65ec5929bb2` | [#50251764351](https://github.com/zharia/v-sftp/actions/runs/50251764351) | **PASS** | Real OpenSSH client acceptance. No subsequent SFTP data-path changes were made. |
+| Kernel FUSE | `3c70b67e5a0aecd3e51f78befdd7e2710e7b0964` | [#50252143253](https://github.com/zharia/v-sftp/actions/runs/50252143253) | **PASS** | Kernel mount lifecycle, dentry invalidation, writer publication, errno, remount recovery. Target-host approval remains open. |
+| Backup/restore | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751649](https://github.com/zharia/v-sftp/actions/runs/50252751649), [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844), [#50253420118](https://github.com/zharia/v-sftp/actions/runs/50253420118) | **PASS** | Cold backup, checksum and archive rejection, interrupted restore rollback, account/file/host-key recovery, PVC restore on kind. |
+| Container | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751686](https://github.com/zharia/v-sftp/actions/runs/50252751686) | **PASS** | Non-root image, private storage modes and persistent state across container restart. |
+| Kubernetes schema/image | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751750](https://github.com/zharia/v-sftp/actions/runs/50252751750) | **PASS** | Kustomize/schema validation and production image build. |
+| Kubernetes live PVC restore | `31b5d926882c767c7d9106cdc9a99214c068610f` | [#50253420118](https://github.com/zharia/v-sftp/actions/runs/50253420118) | **PASS** | Disposable kind deployment, readiness, SFTP write, cold PVC backup, mutation, restore, original file and host-key verification. Not the production CSI/storage class. |
+| Debian package | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751665](https://github.com/zharia/v-sftp/actions/runs/50252751665) | **PASS** | Package build/install, native library linkage, manuals and storage permission assertions. Upgrade, uninstall and reinstall acceptance remain open. |
+| Security review | — | — | **OPEN** | Repository tests cover host-key/authentication/archive/lock edge cases; independent dependency, licence, native-library and operational security review remains required. |
+| Performance/capacity/soak | — | — | **OPEN** | No new benchmark cycle was run. Target hardware, storage and soak measurements remain EXT-03. |
 
-Do not start these workflows piecemeal. First close the implementation audit, reconcile documentation, and freeze the intended validation commit.
+### Validation disposition
 
-- [ ] **VAL-01 Core:** formatting, unit tests, race-sensitive tests, vet, build and static checks.
-- [ ] **VAL-02 Storage contract:** CompactFS adapter semantics, recovery, concurrency, sparse files, metadata and failure injection.
-- [ ] **VAL-03 SFTP integration:** protocol operations, concurrent sessions, disconnects and account isolation.
-- [ ] **VAL-04 OpenSSH interoperability:** real OpenSSH client upload/download/overwrite/append/rename/permissions/timestamps and interrupted transfers.
-- [ ] **VAL-05 FUSE kernel acceptance:** actual mount lifecycle, kernel cache invalidation, ownership, errno, failed publication and remount recovery.
-- [ ] **VAL-07 Backup/restore:** cold backup, clean-environment restore, integrity manifest and host identity.
-- [ ] **VAL-08 Process/lifecycle:** daemon/FUSE/backup mutual exclusion, SIGTERM drain, forced close and resource shutdown ordering.
-- [ ] **VAL-09 Container:** build, non-root runtime, persistence, logging and supervisor grace period.
-- [ ] **VAL-10 Kubernetes:** schema, single-replica deployment, target storage-class persistence, backup/restore and rollback.
-- [ ] **VAL-11 Debian packaging:** clean install, runtime linkage, manuals, service settings, upgrade and uninstall preservation.
-- [ ] **VAL-12 Security:** dependency review, host-key edge cases, authentication bounds, log redaction and admin socket controls.
-- [ ] **VAL-13 Performance/capacity:** run only the agreed benchmark/capacity set required to resolve K-04 and confirm release targets.
-
-### Validation evidence ledger
-
-| Gate | Commit SHA | Workflow/run or evidence link | Result (pass/fail/skipped) | Date | Notes |
-|---|---|---|---|---|---|
-| Core | — | — | — | — | |
-| Storage contract | — | — | — | — | |
-| SFTP integration | — | — | — | — | |
-| OpenSSH | — | — | — | — | |
-| FUSE | — | — | — | — | |
-
-| Backup/restore | — | — | — | — | |
-| Lifecycle/locking | — | — | — | — | |
-| Container | — | — | — | — | |
-| Kubernetes | — | — | — | — | |
-| Debian package | — | — | — | — | |
-| Security | — | — | — | — | |
-| Performance/capacity | — | — | — | — | |
+- Repository-hosted implementation gates are complete and passing for the stated Linux amd64 candidate.
+- FUSE kernel tests are not target-host production approval.
+- The kind PVC rehearsal is not validation of the production CSI driver, storage class, topology or expansion policy.
+- Debian upgrade/removal, active-upload supervisor timing, dependency/security review and operational alert policy remain open.
+- No migration of seeded development data is required or included in the production release path.
 
 ## 12. External production gates
 
