@@ -1,11 +1,11 @@
 # Storage Adapter Workstream — Engineering Audit & Exit Checklist
 
 **Audit date:** 18 December 2026  
-**Audited branch:** workstream/storage-adapter  
-**Audit baseline:** runtime implementation `1f72a23c839a203a3fbdf7e319954d95ae2256bd`; final backup fault-injection regression test `3321cb12aabccd164751332da1e7a216ae3d50e1`. All repository-hosted acceptance evidence is recorded below.  
-**Implementation additions:** CompactFS namespace mutations now synchronise metadata before acknowledgement; staged writer close confirms the bbolt publication commit; recovery re-establishes its metadata barrier; process-crash publication tests cover pre/post commit; per-account SSH sessions are capped; authentication and session diagnostics redact raw credential/error payloads; SFTP acceptance covers concurrent sessions, large/sparse/Unicode/deep paths; backup tests inject an archive-read failure; benchmark fixtures now use private storage roots.  
-**Latest runtime implementation:** `1f72a23c839a203a3fbdf7e319954d95ae2256bd`; **latest test commit:** `3321cb12aabccd164751332da1e7a216ae3d50e1`.  
-**Status:** Repository-hosted Core #50267857547; Integration #50267857325; OpenSSH #50267857272; FUSE #50267857318; Container #50267857382; Kubernetes schema/image #50267858040; live PVC backup/restore #50267857286; and storage benchmarks #50267034956 are the current acceptance runs. The runtime implementation was unchanged between the non-Core acceptance SHA `1f72a23c839a203a3fbdf7e319954d95ae2256bd` and final test SHA `3321cb12aabccd164751332da1e7a216ae3d50e1`; the latter adds deterministic backup fault-injection coverage. Production approval remains withheld. The preceding-release rollback rehearsal has been removed from the release scope at the owner's direction and is recorded as a potential future feature, not an outstanding gate. Remaining P0 gaps are full daemon shutdown under active uploads, target-host durability evidence, backup/retention policy, target-host FUSE acceptance and independent security reviews.  
+**Audited branch:** `workstream/storage-adapter`  
+**Runtime/test baseline:** `94aa75f904afc09603a5e636a08d4ca5059419ca`. Subsequent commits add only a shutdown-grace comment, example configuration and documentation.  
+**Latest implementation additions:** real-daemon SIGTERM active-upload drain and recovery test; readiness withdrawal and stopped SSH accepts; forced transport close and handler exit before storage shutdown; SIGINT restart and admin-socket cleanup; Go 1.27.5 and patched dependency upgrades; reachable Go vulnerability scan; Go licence inventory; bounded `SFTP_SHUTDOWN_GRACE_SECONDS` configuration.  
+**Current acceptance:** Core #50274222045; SFTP integration #50274221850; OpenSSH #50273692509; FUSE #50273332007; Container #50274221913; Kubernetes schema/image #50274221889; live PVC backup/restore #50274221799; Debian package #50274221862; security/dependency #50274222054. All passed.  
+**Status:** Repository implementation acceptance is green. Production approval remains withheld pending operator-approved backup policy, Couchbase Lite C Community binary distribution clearance, independent third-party review, target CSI/storage-class restore and representative hardware capacity/soak. Writable FUSE remains a separately approved experimental feature. Preceding-release rollback rehearsal is a potential future feature only.  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
 ---
@@ -277,13 +277,14 @@ The OpenSSH and FUSE workflows ran on earlier commits than the final lifecycle t
 
 ## 12. External production gates
 
-These cannot be closed by repository CI alone.
+These require the actual target environment, operator decisions or independent review; repository CI cannot close them.
 
 - [ ] **EXT-01** Restore rehearsal on the actual production storage class and target deployment topology.
-- [ ] **EXT-02** Writable FUSE acceptance on the target Linux distribution and kernel, including operational unmount/recovery.
+- [ ] **EXT-02** Writable FUSE target-host acceptance on the supported Linux distribution/kernel, including unmount-failure handling and operational handover. This is separate from SFTP GA.
 - [ ] **EXT-03** Capacity and sustained-soak run on representative production hardware and storage.
-- [ ] **EXT-04** Release owner, operations owner and security reviewer identified; production risk exceptions explicitly approved.
-- [ ] **EXT-05** RPO, RTO, backup retention, encryption, off-host storage and incident recovery procedures approved.
+- [ ] **EXT-04** Independent third-party security review and release-owner/operations-owner sign-off; record any explicit risk exceptions.
+- [ ] **EXT-05** Approve RPO, RTO, backup retention, encryption/key ownership, off-host storage, access controls and incident recovery procedures.
+- [ ] **EXT-06** Obtain written Couchbase/legal clearance or appropriate commercial rights for external distribution of the bundled Couchbase Lite C Community runtime image.
 
 ## 13. Closure criteria
 
