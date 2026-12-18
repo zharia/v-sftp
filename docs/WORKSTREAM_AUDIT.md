@@ -3,7 +3,7 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
-**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, account migration and filesystem migration; validation pending.  
+**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, account migration and filesystem migration; lock-file permissions and hard-link checks hardened; validation pending.  
 **Latest implementation commit recorded in the workstream notes:** 9d667960e1b1973c82fc0456ddab150b4d731f17  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
@@ -101,6 +101,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [ ] **P0-LOCK-06** Verify lock release on clean shutdown, crash, SIGKILL and host restart; stale locks must not permanently strand a volume.
 - [ ] **P0-LOCK-07** Verify lock failures are actionable and do not trigger unsafe fallback to a second writable owner.
 - [ ] **P0-LOCK-08** Verify the documented single-process/single-replica support boundary matches actual Couchbase Lite and CompactFS locking behaviour.
+- [ ] **P0-LOCK-09** Verify an existing lock file is forced to mode `0600`, is a regular file with exactly one hard link, and cannot be replaced through a symlink.
 
 **Known issue K-01:** The backup/restore scripts already used `.v-sftp-process.lock`, but the daemon, FUSE and migration utilities did not acquire it. A shared `internal/processlock` implementation has now been added and wired into those entry points. K-01 remains open pending the consolidated contention/crash-recovery evidence. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
 
@@ -236,6 +237,7 @@ These are explicit issues/risks to resolve or formally accept. Add new entries r
 | K-12 | P1 | Host-key atomicity and permissions are described as implemented, while the go-live checklist still has an unchecked host-key atomicity item. | Inspect implementation, test symlink/permissions/no-replace/race cases, then reconcile documentation. |
 | K-13 | P1 | Graceful shutdown, log persistence and packaged storage paths changed after historical acceptance. | Include all in final consolidated package/container/lifecycle validation. |
 | K-14 | P1 | Directory timestamp preservation is not supported by the current CompactFS contract. | Keep limitation explicit in migration docs and verify file timestamp preservation; do not claim directory timestamp fidelity. |
+| K-15 | P0 | Existing process-lock files could retain permissive mode bits, and a regular hard-linked lock file could alias an unexpected path. | Lock acquisition now enforces mode `0600` and rejects link counts other than one; close P0-LOCK-09 in the consolidated pass. |
 
 ## 11. Consolidated validation plan — execute once implementation is closed
 
@@ -301,4 +303,5 @@ The workstream is not ready for release until all of the following are true:
 | Date | Change | Commit |
 |---|---|---|
 | 18 Dec 2026 | Initial comprehensive engineering audit and acceptance register created. | c1f400f580c25e2cca979f67c6035ff804c1c266 |
-| 18 Dec 2026 | Added shared advisory process ownership lock to daemon, FUSE, account migration and filesystem migration; recorded validation-pending status. | pending |
+| 18 Dec 2026 | Added shared advisory process ownership lock to daemon, FUSE, account migration and filesystem migration; recorded validation-pending status. | see branch history |
+| 18 Dec 2026 | Enforced restrictive permissions and single-link integrity for the shared process-lock file. | `5e395ff2899d2afa32a098784b5c63e5e40c560b` |
