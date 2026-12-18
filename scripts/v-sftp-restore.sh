@@ -21,10 +21,10 @@ done
 [[ -f "$ARCHIVE" && -f "$ARCHIVE.sha256" ]] || { echo "archive and checksum sidecar are both required" >&2; exit 1; }
 (cd "$(dirname "$ARCHIVE")" && sha256sum --check "$(basename "$ARCHIVE").sha256")
 
+[[ -d "$DATA_DIR" && ! -L "$DATA_DIR" ]] || { echo "data directory must be an existing real directory: $DATA_DIR" >&2; exit 1; }
+DATA_DIR=$(realpath -e "$DATA_DIR")
 DATA_PARENT=$(dirname "$DATA_DIR")
-mkdir -p "$DATA_PARENT"
 DATA_PARENT=$(realpath -e "$DATA_PARENT")
-DATA_DIR="$DATA_PARENT/$(basename "$DATA_DIR")"
 STORAGE_DB_DIR=$(realpath -m "$STORAGE_DB_DIR")
 FILESYSTEM_STORAGE_DIR=$(realpath -m "$FILESYSTEM_STORAGE_DIR")
 case "$STORAGE_DB_DIR/" in "$DATA_DIR/"*) ;; *) echo "STORAGE_DB_DIR must be inside V_SFTP_DATA_DIR" >&2; exit 1;; esac
@@ -34,7 +34,6 @@ FILESYSTEM_REL=${FILESYSTEM_STORAGE_DIR#"$DATA_DIR"/}
 HOST_KEY_PATH=$(realpath -m "${HOST_KEY_PATH:-$DATA_DIR/host_key}")
 case "$HOST_KEY_PATH" in "$DATA_DIR"/*) ;; *) echo "HOST_KEY_PATH must be inside V_SFTP_DATA_DIR" >&2; exit 1;; esac
 HOST_KEY_REL=${HOST_KEY_PATH#"$DATA_DIR"/}
-[[ -d "$DATA_DIR" ]] || { echo "existing data directory is required: $DATA_DIR" >&2; exit 1; }
 
 # Refuse to restore over a live service. systemd is stopped before the process
 # lock is acquired; non-systemd/container operators must stop all owners first.
