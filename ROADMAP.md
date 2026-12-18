@@ -1,6 +1,6 @@
 # v-sftp Roadmap
 
-**Current storage decision:** CompactFS is the standard SFTP filesystem engine. Couchbase Lite remains the account/authentication store and the backend for the legacy Couchbase FUSE command while the migration work is completed.
+**Current storage decision:** CompactFS is the standard filesystem engine for both SFTP and Linux FUSE. Couchbase Lite remains the account/authentication store and the source for one-time legacy filesystem migration.
 
 **Current posture: NOT APPROVED FOR PRODUCTION.** The production go-live checklist in [docs/PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md) remains authoritative.
 
@@ -21,7 +21,7 @@
 
 1. **Filesystem migration utility:** import existing Couchbase Lite filesystem trees into CompactFS without data loss. It must be restartable, verify content, preserve directory structure and file metadata, and refuse destructive overwrite.
 2. **Upgrade guard:** existing installations must not silently start with empty CompactFS roots while their files remain in Couchbase Lite. Require migration or an explicit clean-install path.
-3. **FUSE decision:** port the legacy Couchbase Lite FUSE adapter to CompactFS, or retire that command and its native runtime dependency.
+3. **FUSE acceptance:** complete kernel-mounted CompactFS acceptance on the current implementation and retain separate production approval for writable FUSE.
 4. **Storage health:** report CompactFS filesystem health and Couchbase account-store health separately.
 5. **Documentation and packaging:** remove stale claims that Couchbase Lite stores SFTP file payloads, update migration/restore/release instructions, and review the reduced native dependency footprint once FUSE is resolved.
 6. **Acceptance:** pass core, race, SFTP, OpenSSH, container, Kubernetes, backup/restore and package workflows on the exact final migration commit.
@@ -39,8 +39,8 @@ The paired CompactFS/OpenSSH end-to-end run #7 (18 December 2026) showed 16 MiB 
 ## Explicitly deferred
 
 - Multi-process or multi-replica access to one CompactFS account volume.
-- FUSE support on CompactFS until separately implemented and accepted.
-- Removal of Couchbase Lite before account persistence and the legacy FUSE dependency have been addressed.
+- Writable FUSE production enablement until target-host acceptance and separate approval.
+- Removal of Couchbase Lite before account persistence has been moved to a replacement store.
 - Production performance SLOs before target-hardware capacity and soak testing.
 
 Update this roadmap only when implementation and corresponding acceptance evidence exist. A passing unit-test workflow is not production acceptance.
