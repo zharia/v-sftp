@@ -248,7 +248,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P2-PERF-03** Benchmarking is decision-driven; no recurring benchmark schedule is added without a concrete engineering decision to inform.
 - [ ] **P2-PERF-04** Establish throughput, latency, concurrency and memory targets before further optimisation.
 - [ ] **P2-SOAK-01** Run a sustained workload on representative hardware and storage to expose leaks, unbounded growth, fragmentation and long-run correctness failures.
-- [ ] **P2-SOAK-02** Record supported kernel, filesystem, storage class, CPU architecture and native dependency versions.
+- [x] **P2-SOAK-02 — CI ENVIRONMENT RECORDED.** `BENCHMARKS.md` records the validated runner: Ubuntu 24.04.5 LTS, Linux `7.0.0-1020-azure`, x86_64/Linux amd64, ext4 on `/dev/nvme0n1p1`, Go 1.27.5, glibc 2.39-0ubuntu8.12 and Couchbase Lite C 4.1.3-2 for account-database integration. Disposable-kind uses its test provisioner; no production CSI/storage class or broader kernel/filesystem compatibility is claimed. The deployment owner must declare the target production matrix under EXT-01/03.
 
 ## 10. Known issue register
 
