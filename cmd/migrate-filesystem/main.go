@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
+	"codelabs.co.zm/v-sftp/internal/processlock"
 	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 )
@@ -44,6 +45,11 @@ func runMigration() (runErr error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
+	releaseProcessLock, err := processlock.Acquire(*sourceDir)
+	if err != nil { return fmt.Errorf("refuse filesystem migration while storage is owned: %w", err) }
+	defer func() {
+		if err := releaseProcessLock(); err != nil { runErr = errors.Join(runErr, fmt.Errorf("release storage process lock: %w", err)) }
+	}()
 	source, err := couchbasestorage.Open(*sourceDir, *sourceName)
 	if err != nil {
 		return fmt.Errorf("open Couchbase Lite source: %w", err)
