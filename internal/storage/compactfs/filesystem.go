@@ -38,6 +38,7 @@ type Filesystem struct {
 
 	writerMu sync.Mutex
 	writers  map[string]*writer
+	directoryCache *directoryListingCache
 	closed   bool
 }
 
@@ -51,7 +52,7 @@ func NewFilesystem(engine *Engine) (*Filesystem, error) {
 	if access == nil {
 		return nil, os.ErrClosed
 	}
-	return &Filesystem{engine: engine, access: access, writers: make(map[string]*writer)}, nil
+	return &Filesystem{engine: engine, access: access, writers: make(map[string]*writer), directoryCache: newDirectoryListingCache()}, nil
 }
 
 func (f *Filesystem) DurabilityPolicy() string {
@@ -171,6 +172,8 @@ func (f *Filesystem) List(ctx context.Context, name string) ([]storage.Entry, er
 	if result.Entry.Kind != meta.KindDirectory {
 		return nil, syscall.ENOTDIR
 	}
+	cached, epoch, ok := f.directoryCache.Get(strconv.FormatUint(result.Entry.Inode, 10))
+	if ok { return cached, nil }
 	var entries []storage.Entry
 	parentID := strconv.FormatUint(result.Entry.Inode, 10)
 	cursor := ""
@@ -195,6 +198,7 @@ func (f *Filesystem) List(ctx context.Context, name string) ([]storage.Entry, er
 		}
 		cursor = page[len(page)-1].Name
 	}
+	f.directoryCache.SetIfUnchanged(parentID, epoch, entries)
 	return entries, nil
 }
 
@@ -215,6 +219,7 @@ func (f *Filesystem) Mkdir(ctx context.Context, name string, mode os.FileMode) e
 		return syscall.EBUSY
 	}
 	_, err = f.access.Create(ctx, result.Parent, result.Name, meta.KindDirectory, uint32(mode.Perm()), 0, 0)
+	if err == nil { f.directoryCache.InvalidateAll() }
 	return mapCompactError(err)
 }
 
@@ -241,7 +246,9 @@ func (f *Filesystem) Remove(ctx context.Context, name string, directory bool) er
 	if directory {
 		kind = meta.UnlinkDirectory
 	}
-	return mapCompactError(f.access.Unlink(ctx, result.Parent, result.Name, kind))
+	err = f.access.Unlink(ctx, result.Parent, result.Name, kind)
+	if err == nil { f.directoryCache.InvalidateAll() }
+	return mapCompactError(err)
 }
 
 func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error {
@@ -277,6 +284,7 @@ func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error 
 			if err := f.access.RenameEntryFlags(ctx, source.Parent, source.Name, destination.Parent, destination.Name, 0); err != nil {
 				return mapCompactError(err)
 			}
+			f.directoryCache.InvalidateAll()
 		}
 		if source.Missing && sourceKey != destinationKey {
 			delete(f.writers, sourceKey)
@@ -290,7 +298,9 @@ func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error 
 	if source.Missing {
 		return os.ErrNotExist
 	}
-	return mapCompactError(f.access.RenameEntryFlags(ctx, source.Parent, source.Name, destination.Parent, destination.Name, 0))
+	err = f.access.RenameEntryFlags(ctx, source.Parent, source.Name, destination.Parent, destination.Name, 0)
+	if err == nil { f.directoryCache.InvalidateAll() }
+	return mapCompactError(err)
 }
 
 // SetMetadata uses the same private-inode publication path as ordinary
@@ -785,6 +795,7 @@ func (w *writer) Close() error {
 		return mapCompactError(err)
 	}
 	w.committed = true
+	if w.owner != nil { w.owner.directoryCache.InvalidateAll() }
 	if w.owner != nil && w.owner.writers[w.reservationKey] == w {
 		delete(w.owner.writers, w.reservationKey)
 	}
