@@ -189,10 +189,10 @@ Preceding-release rollback testing and rollback tooling are **deferred future wo
 | OpenSSH interoperability | [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) | Passed |
 | Kernel-mounted FUSE lifecycle | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | Passed on repository runner; writable FUSE approval separate |
 | Storage benchmarks and 32-volume resource envelope | [#50341766531](https://github.com/zharia/v-sftp/actions/runs/50339307837) | Passed |
-| Kubernetes schema/image validation | [#50348706115](https://github.com/zharia/v-sftp/actions/runs/50346460471) | Passed |
-| Live kind PVC cold backup/restore | [#50348706088](https://github.com/zharia/v-sftp/actions/runs/50346460467) | Passed |
-| Go vulnerability and dependency licence audit | [#50348706244](https://github.com/zharia/v-sftp/actions/runs/50346460474) | Passed |
-| Non-root container, persistent-state/log restart, SBOM, Grype and reproducible executable hashes | [#50348706093](https://github.com/zharia/v-sftp/actions/runs/50346524402) | Passed |
+| Kubernetes schema/image validation | [#50348706115](https://github.com/zharia/v-sftp/actions/runs/50348706115) | Passed |
+| Live kind PVC cold backup/restore | [#50348706088](https://github.com/zharia/v-sftp/actions/runs/50348706088) | Passed |
+| Go vulnerability and dependency licence audit | [#50348706244](https://github.com/zharia/v-sftp/actions/runs/50348706244) | Passed |
+| Non-root container, persistent-state/log restart, SBOM, Grype and reproducible executable hashes | [#50348706093](https://github.com/zharia/v-sftp/actions/runs/50348706093) | Passed |
 | Debian package lifecycle, release package/SBOM and systemd descriptor-limit validation | [#50347150214](https://github.com/zharia/v-sftp/actions/runs/50347150214) | Passed |
 
 The CompactFS capacity artifact is [17247725477](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17247725477). It records 32 account volumes, approximately 15.1 MiB RSS growth, 8,265 total open descriptors, 354 total goroutines and the corresponding metadata/object/raw-writeback disk footprint. The daemon validates the calculated descriptor budget before listening; default configuration requires 9,024 descriptors and the packaged systemd unit sets `LimitNOFILE=65536`.
