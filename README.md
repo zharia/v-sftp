@@ -341,7 +341,7 @@ See **[BENCHMARKS.md](BENCHMARKS.md)** for methodology, caveats, reproducible co
 
 ## Roadmap
 
-The storage-adapter implementation uses Couchbase Lite for accounts and authentication, and CompactFS for filesystem metadata and file content. SFTP and Linux FUSE share per-account volumes, with staged publication and stable reader lifetimes. Remaining production work is tracked in [ROADMAP.md](ROADMAP.md) and the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
+The storage-adapter implementation uses Couchbase Lite for accounts and authentication, and CompactFS for filesystem metadata and file content. SFTP and Linux FUSE share per-account volumes, with staged publication and stable reader lifetimes. Engineering findings and the trackable acceptance register are maintained in the [storage-adapter workstream audit](docs/WORKSTREAM_AUDIT.md); remaining production work is tracked in [ROADMAP.md](ROADMAP.md) and the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
 
 Policy engines and external storage/data-plane adapters are deliberately deferred until those foundation exit criteria are met.
 
