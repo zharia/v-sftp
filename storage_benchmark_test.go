@@ -17,9 +17,18 @@ type storageBenchmark struct {
 	fs storage.Filesystem
 }
 
+func secureBenchmarkTempDir(b *testing.B) string {
+	b.Helper()
+	dir := b.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		b.Fatalf("secure benchmark storage directory: %v", err)
+	}
+	return dir
+}
+
 func newStorageBenchmark(b *testing.B) *storageBenchmark {
 	b.Helper()
-	engine, err := cblstorage.Open(b.TempDir(), "benchmark")
+	engine, err := cblstorage.Open(secureBenchmarkTempDir(b), "benchmark")
 	if err != nil { b.Fatal(err) }
 	fs := engine.ForUser(1)
 	if err := fs.EnsureRoot(b.Context()); err != nil { _ = engine.Close(); b.Fatal(err) }
@@ -92,7 +101,7 @@ func BenchmarkStorage(b *testing.B) {
 		}
 	})
 	b.Run("couchbase/entry-node-lookup",func(b *testing.B){
-		db,err:=cblnative.Open(b.TempDir(),"entry-node-lookup")
+		db,err:=cblnative.Open(secureBenchmarkTempDir(b),"entry-node-lookup")
 		if err!=nil{b.Fatal(err)}
 		b.Cleanup(func(){_ = db.Close()})
 		parentDocID:="root::1"
@@ -137,7 +146,7 @@ func BenchmarkStorage(b *testing.B) {
 // node metadata projection at a fixed 256-entry directory size. It is separate
 // from the end-to-end SFTP suite.
 func BenchmarkStorageDirectoryQueryVariants(b *testing.B) {
-	db, err := cblnative.Open(b.TempDir(), "directory-query-variants")
+	db, err := cblnative.Open(secureBenchmarkTempDir(b), "directory-query-variants")
 	if err != nil { b.Fatal(err) }
 	defer db.Close()
 	const count = 256
