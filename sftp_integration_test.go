@@ -95,6 +95,39 @@ func TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations(t *testing.T)
 	if err:=client.RemoveDirectory("protocol");err!=nil{t.Fatal(err)}
 }
 
+func TestSFTPUmaskAppliesToFileAndDirectoryModes(t *testing.T) {
+	filesystem := testSFTPFilesystem(t)
+	handler := &SftpHandler{
+		user: &User{Username: "umask-user", Perms: PermRead | PermList | PermWrite | PermDelete},
+		logger: zap.NewNop().Sugar(),
+		fs: filesystem,
+		umask: 0027,
+		umaskSet: true,
+	}
+	client := startSFTPProtocolPair(t, handler)
+	if err := client.Mkdir("private"); err != nil {
+		t.Fatal(err)
+	}
+	dirInfo, err := client.Stat("private")
+	if err != nil || dirInfo.Mode().Perm() != 0750 {
+		t.Fatalf("directory mode after umask 0027 = %v err=%v, want 0750", dirInfo, err)
+	}
+	file, err := client.OpenFile("private/data.bin", os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := file.Write([]byte("private payload")); err != nil || n != len("private payload") {
+		t.Fatalf("file write=%d err=%v", n, err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fileInfo, err := client.Stat("private/data.bin")
+	if err != nil || fileInfo.Mode().Perm() != 0640 {
+		t.Fatalf("file mode after umask 0027 = %v err=%v, want 0640", fileInfo, err)
+	}
+}
+
 func TestSFTPRenameRequiresDeleteAndWritePermissions(t *testing.T) {
 	filesystem := testSFTPFilesystem(t)
 	writer, err := filesystem.BeginWrite(context.Background(), "source.bin", storage.WriteOptions{Mode: 0600})
