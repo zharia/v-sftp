@@ -45,6 +45,11 @@ case "$HOST_KEY_PATH" in "$DATA_DIR"/*) ;; *) echo "HOST_KEY_PATH must be inside
 ARCHIVE_PARENT=$(dirname "$ARCHIVE")
 mkdir -p "$ARCHIVE_PARENT"
 ARCHIVE_PARENT=$(realpath -e "$ARCHIVE_PARENT")
+ARCHIVE_PARENT_MODE=$(stat -c '%a' "$ARCHIVE_PARENT")
+if (( (8#$ARCHIVE_PARENT_MODE & 0022) != 0 )); then
+  echo "archive directory must not be group- or world-writable: $ARCHIVE_PARENT (mode $ARCHIVE_PARENT_MODE)" >&2
+  exit 1
+fi
 ARCHIVE="$ARCHIVE_PARENT/$(basename "$ARCHIVE")"
 case "$ARCHIVE/" in "$DATA_DIR/"*) echo "backup archive must be outside the live data directory" >&2; exit 1;; esac
 LOCK_FILE="$STORAGE_DB_DIR/.v-sftp-process.lock"
