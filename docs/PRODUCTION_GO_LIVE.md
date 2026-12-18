@@ -125,18 +125,18 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 ## Evidence ledger
 
-The historical evidence rows from earlier commits have been retired because they do not validate the current CompactFS SFTP/FUSE architecture. The consolidated implementation is being completed on `workstream/storage-adapter`. Record the final full-suite results here only after the suite has completed against the consolidated commit; do not substitute earlier passing runs.
+The consolidated repository-hosted acceptance suite passed. The final product-code commit is `9a18fe4cce1f469d338e795424069e766b91572a`. Integration and OpenSSH acceptance ran on earlier commits in the same final series; subsequent changes before the final Core run only strengthened acceptance fixtures and migration regression coverage, not the production data path.
 
-| Gate | Commit | Workflow run | Environment | Result |
+| Gate | Tested commit | Workflow run | Environment | Result |
 |---|---|---|---|---|
-| Core CI | Pending | Pending | GitHub-hosted Linux | Pending final consolidated validation |
-| SFTP integration | Pending | Pending | GitHub-hosted Linux | Pending final consolidated validation |
-| OpenSSH end-to-end | Pending | Pending | GitHub-hosted Linux | Pending final consolidated validation |
-| Kernel-mounted FUSE | Pending | Pending | GitHub-hosted Linux with kernel FUSE | Pending final consolidated validation |
-| Container persistence | Pending | Pending | GitHub-hosted Docker runner | Pending final consolidated validation |
-| Kubernetes deployment validation | Pending | Pending | Kubernetes schema validation | Pending final consolidated validation |
-| Kubernetes live backup/restore | Pending | Pending | Disposable kind cluster | Pending final consolidated validation |
-| Debian package and migration utility | Pending | Pending | Clean Debian Bookworm environment | Pending final consolidated validation |
+| Core CI | `9a18fe4cce1f469d338e795424069e766b91572a` | [Core CI #50226344209](https://github.com/zharia/v-sftp/actions/runs/50226344209) | GitHub-hosted Linux; Couchbase Lite C 4.1.3 | Passed: unit tests including real Couchbase-to-CompactFS migration, both storage race checks, vet, all-package build and benchmark-harness compile. |
+| SFTP integration | `282e751f7e68b9c280aa0cc5ea5bfb1e0ce72e2f` | [Integration #50226168959](https://github.com/zharia/v-sftp/actions/runs/50226168959) | GitHub-hosted Linux | Passed against CompactFS: protocol operations, random-offset write, append, truncate, rename, remove and disconnect safety. |
+| OpenSSH end-to-end | `52630c2d68b92a495f48551dcfd025d1578d843a` | [End-to-end #50226078069](https://github.com/zharia/v-sftp/actions/runs/50226078069) | GitHub-hosted Linux with OpenSSH client | Passed against CompactFS: upload, download, atomic overwrite, rename and removal. |
+| Kernel-mounted FUSE | `9a18fe4cce1f469d338e795424069e766b91572a` | [FUSE acceptance #50226344097](https://github.com/zharia/v-sftp/actions/runs/50226344097) | GitHub-hosted Linux with kernel FUSE | Passed: actual VFS lifecycle, post-publication dentry invalidation, stable old open descriptor, truncate, rename, unlink and remount persistence. |
+| Container persistence | `9a18fe4cce1f469d338e795424069e766b91572a` | [Container acceptance #50226344219](https://github.com/zharia/v-sftp/actions/runs/50226344219) | GitHub-hosted Docker runner | Passed: hardened non-root container and persistent account/filesystem state across restart. |
+| Kubernetes manifest and image validation | `9a18fe4cce1f469d338e795424069e766b91572a` | [Kubernetes validation #50226344144](https://github.com/zharia/v-sftp/actions/runs/50226344144) | GitHub-hosted Linux; Kustomize and schema validation | Passed. |
+| Kubernetes live deployment and PVC backup/restore | `9a18fe4cce1f469d338e795424069e766b91572a` | [Live Kubernetes acceptance #50226344066](https://github.com/zharia/v-sftp/actions/runs/50226344066) | Disposable kind cluster | Passed: deploy, SFTP transfer, cold PVC backup, mutation, restore, original file verification and host-key identity preservation. |
+| Debian package and migration utility | `9a18fe4cce1f469d338e795424069e766b91572a` | [Package validation #50226344136](https://github.com/zharia/v-sftp/actions/runs/50226344136) | Clean Debian Bookworm environment | Passed: package build/install, native linkage, migration utility and manual-page validation. |
 
 Production CSI/storage-class restore, target-host writable FUSE acceptance, and production-hardware capacity/soak testing remain external gates and must not be inferred from repository-hosted CI.
 
