@@ -22,7 +22,7 @@
 
 Core CI, SFTP integration, OpenSSH interoperability, kernel-mounted FUSE, container persistence, Kubernetes manifest/image validation, live kind PVC backup/restore and Debian package install/upgrade/remove/reinstall acceptance are green. Final run IDs and the remaining P0 gaps are recorded in [the engineering audit](docs/WORKSTREAM_AUDIT.md) and [the production go-live evidence ledger](docs/PRODUCTION_GO_LIVE.md).
 
-Repository-hosted CI is not production approval. The remaining gates are external or require operator decisions: target-host writable FUSE acceptance; target CSI/storage-class restore; representative hardware capacity and soak; independent dependency/security review; defined alerting, retention, encryption, RPO/RTO and access-control policy; and target-platform installation/rollback rehearsal. Do not represent these as completed by GitHub-hosted tests.
+Repository-hosted CI is not production approval. The remaining gates are external or require operator decisions: full daemon SIGTERM drain with an active upload; target-host power-loss durability evidence; target-host writable FUSE and unmount handover; target CSI/storage-class restore; representative hardware capacity and soak; independent dependency/security review; and defined alerting, retention, encryption, RPO/RTO and access-control policy. Preceding-release rollback rehearsal is explicitly excluded from current release scope and is not a production gate. Do not represent these as completed by GitHub-hosted tests.
 
 ## Data safety
 
@@ -38,5 +38,13 @@ The paired CompactFS/OpenSSH end-to-end run #7 (18 December 2026) showed 16 MiB 
 - Writable FUSE production enablement until target-host acceptance and separate approval.
 - Removal of Couchbase Lite before account persistence has been moved to a replacement store.
 - Production performance SLOs before target-hardware capacity and soak testing.
+- Preceding-release rollback rehearsal/tooling: potential future feature only; deliberately not required for the current release.
 
 A passing unit-test workflow is not production acceptance.
+
+
+## Progress and scope update — 18 December 2026
+
+The repository implementation and recorded repository-hosted acceptance suite are green. Remaining work is now explicitly limited to lifecycle acceptance, target-host/target-storage validation, operator-owned backup and observability policy, independent security review, and representative capacity/soak evidence. See [WORKSTREAM_AUDIT.md](docs/WORKSTREAM_AUDIT.md) for the itemised register and exact evidence, and [PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md) for release gates.
+
+Rollback to a preceding release is not in the current release scope. It is a possible future feature, not an outstanding defect or release blocker. Backup integrity and restore acceptance remain mandatory.
