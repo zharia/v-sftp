@@ -182,4 +182,18 @@ Repository-level writable FUSE functional qualification remains PASS on [kernel-
 
 ### Latest validation batch
 
-The code under test includes the staged-creation change and the reverted read-cache experiment. Current final validation for the benchmark-harness correction is running against the branch workstream; see [Core CI #50385638123](https://github.com/zharia/v-sftp/actions/runs/50385638123), [Integration #50385638327](https://github.com/zharia/v-sftp/actions/runs/50385638327), [Package validation #50385638131](https://github.com/zharia/v-sftp/actions/runs/50385638131), [Security #50385638087](https://github.com/zharia/v-sftp/actions/runs/50385638087), [Container #50385638043](https://github.com/zharia/v-sftp/actions/runs/50385638043), [Kubernetes live acceptance #50385638028](https://github.com/zharia/v-sftp/actions/runs/50385638028), and [paired SFTP benchmark #50385654210](https://github.com/zharia/v-sftp/actions/runs/50385654210). Do not mark this batch complete until all required runs have final conclusions.
+The code under test includes the staged-creation change and the reverted read-cache experiment. The final validation batch now reports:
+
+| Validation | Run | Result |
+|---|---:|---|
+| Core unit tests, race checks, vet, package compilation and benchmark harness compilation | [#50385638123](https://github.com/zharia/v-sftp/actions/runs/50385638123) | PASS |
+| SFTP protocol, disconnect, backup and interrupted-restore integration | [#50385638327](https://github.com/zharia/v-sftp/actions/runs/50385638327) | PASS |
+| Debian package and manual-page validation | [#50385638131](https://github.com/zharia/v-sftp/actions/runs/50385638131) | PASS |
+| Go vulnerability and dependency licence audit | [#50385638087](https://github.com/zharia/v-sftp/actions/runs/50385638087) | PASS |
+| Kubernetes schema/deployment validation | [#50385638090](https://github.com/zharia/v-sftp/actions/runs/50385638090) | PASS |
+| Live Kubernetes deployment and PVC cold backup/restore | [#50385638028](https://github.com/zharia/v-sftp/actions/runs/50385638028) | PASS |
+| Kernel-mounted writable FUSE | [#50385077754](https://github.com/zharia/v-sftp/actions/runs/50385077754) | PASS |
+| Durability-aligned SFTP/OpenSSH throughput benchmark | [#50385654210](https://github.com/zharia/v-sftp/actions/runs/50385654210) | PASS; noisy sample, not a performance gate |
+| Container reproducibility, SBOM, dependency scan, provenance and hardened persistent restart | [#50385638043](https://github.com/zharia/v-sftp/actions/runs/50385638043) | IN PROGRESS — native/OS dependency scan step; no failure reported |
+
+All completed checks are green. The container acceptance workflow is the sole remaining CI item in this batch; do not claim the complete batch is green until it finishes.
