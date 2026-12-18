@@ -16,7 +16,7 @@ import (
 
 func openTestUserStore(t *testing.T) (*couchbasestorage.Engine, *UserStore) {
 	t.Helper()
-	engine, err := couchbasestorage.Open(t.TempDir(), "user-store-test")
+	engine, err := couchbasestorage.Open(privateTestStorageDir(t), "user-store-test")
 	if err != nil { t.Fatal(err) }
 	t.Cleanup(func() { if err := engine.Close(); err != nil { t.Errorf("close engine: %v", err) } })
 	return engine, NewUserStore(engine, nil)
