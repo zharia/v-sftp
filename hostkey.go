@@ -35,7 +35,7 @@ func loadOrCreateHostKey(path string) (ssh.Signer, error) {
 				return nil, fmt.Errorf("host key path %q is not a regular file", path)
 			}
 
-			file, err := os.Open(path)
+			file, err := openHostKeyNoFollow(path)
 			if err != nil {
 				return nil, fmt.Errorf("open host key: %w", err)
 			}
