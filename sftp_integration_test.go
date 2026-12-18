@@ -47,12 +47,19 @@ func TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations(t *testing.T)
 	handler:=&SftpHandler{user:&User{Username:"protocol-user",Perms:PermRead|PermList|PermWrite|PermDelete},logger:zap.NewNop().Sugar(),fs:filesystem}
 	client:=startSFTPProtocolPair(t,handler)
 	if err:=client.Mkdir("protocol");err!=nil{t.Fatal(err)}
+	directoryInfo, err := client.Stat("protocol")
+	if err != nil || directoryInfo.Mode().Perm() != 0755 {
+		t.Fatalf("default SFTP directory mode=%v err=%v, want 0755", directoryInfo, err)
+	}
 	if _,err:=client.OpenFile("protocol/missing.bin",os.O_WRONLY);err==nil{t.Fatal("open without O_CREATE created a missing file")}
 	payload:=bytes.Repeat([]byte("sftp-protocol-acceptance-"),8192)
 	remote,err:=client.Create("protocol/upload.bin");if err!=nil{t.Fatal(err)}
 	if n,err:=remote.Write(payload);err!=nil||n!=len(payload){t.Fatalf("upload write=%d err=%v",n,err)}
 	if err:=remote.Close();err!=nil{t.Fatal(err)}
 	info,err:=client.Stat("protocol/upload.bin");if err!=nil||info.Size()!=int64(len(payload)){t.Fatalf("stat uploaded file: info=%v err=%v",info,err)}
+	if info.Mode().Perm() != 0644 {
+		t.Fatalf("default SFTP file mode=%04o, want 0644 after default umask 022", info.Mode().Perm())
+	}
 	remote,err=client.Open("protocol/upload.bin");if err!=nil{t.Fatal(err)}
 	got,err:=io.ReadAll(remote);if err!=nil{t.Fatal(err)};if err:=remote.Close();err!=nil{t.Fatal(err)}
 	if !bytes.Equal(got,payload){t.Fatal("downloaded payload differs")}
