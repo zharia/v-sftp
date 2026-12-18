@@ -6,7 +6,7 @@
 **Latest code/packaging hardening commit:** `3f578884adc303e1a75ca1f323df12c47385509d`  
 **Production posture:** NOT APPROVED — external release-owner and target-environment gates remain open.
 
-This document reconciles the current branch state, repository-owned implementation, measured performance, and work still required. It supersedes older progress notes where their chronology or wording is less precise; it does not replace the detailed acceptance register in [WORKSTREAM_AUDIT.md](../WORKSTREAM_AUDIT.md) or the release authority in [PRODUCTION_GO_LIVE.md](../PRODUCTION_GO_LIVE.md).
+This document reconciles the current branch state, repository-owned implementation, measured performance, and work still required. It supersedes older progress notes where their chronology or wording is less precise; it does not replace the detailed architecture and implementation record in [the storage-adapter workstream](workstreams/storage-adapter.md) or the release authority in [the production go-live checklist](PRODUCTION_GO_LIVE.md).
 
 ## Executive finding
 
@@ -27,7 +27,7 @@ The open checkboxes in the engineering audit and production checklist are predom
 
 ## Validation evidence and chronology
 
-The consolidated repository evidence is recorded in [WORKSTREAM_AUDIT.md](../WORKSTREAM_AUDIT.md) and [PRODUCTION_GO_LIVE.md](../PRODUCTION_GO_LIVE.md). The material passing runs include:
+Current progress and evidence are recorded in [the storage-adapter status](workstreams/storage-adapter-status.md) and [the production go-live checklist](PRODUCTION_GO_LIVE.md). The material passing runs include:
 
 | Area | Evidence |
 |---|---|
@@ -45,7 +45,7 @@ The latest Docker hardening code head `3f578884` independently passed Kubernetes
 
 ## Performance disposition
 
-CompactFS is selected and should not be reopened as a backend-selection exercise. The paired end-to-end SFTP comparison is in [BENCHMARKS.md](../../BENCHMARKS.md), section 26.
+CompactFS is selected and should not be reopened as a backend-selection exercise. The paired end-to-end SFTP comparison is in [BENCHMARKS.md](../BENCHMARKS.md), section 26.
 
 The latest recorded CompactFS comparison shows:
 - 16 MiB uploads: 7.2% faster than OpenSSH at one CPU and 18.9% faster at two CPUs.
