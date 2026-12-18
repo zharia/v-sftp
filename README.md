@@ -2,7 +2,7 @@
 
 > **A self-hosted SFTP service with isolated accounts and a deliberately bounded storage architecture.**
 >
-> Project website: [v-sftp](https://zharia.github.io/v-sftp/) · [Benchmark register](https://zharia.github.io/v-sftp/benchmarks.html)
+> Project website: [v-sftp](https://zharia.github.io/v-sftp/) · [Benchmark register](https://zharia.github.io/v-sftp/benchmarks.html) · [Domain ontology](https://zharia.github.io/v-sftp/ontology.html)
 
 [![Core CI](https://github.com/zharia/v-sftp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zharia/v-sftp/actions/workflows/ci.yml)
 [![SFTP integration](https://github.com/zharia/v-sftp/actions/workflows/integration.yml/badge.svg?branch=main)](https://github.com/zharia/v-sftp/actions/workflows/integration.yml)
@@ -189,6 +189,7 @@ The consolidated status and evidence are maintained in [the storage-adapter stat
 | Document | Purpose |
 |---|---|
 | [Architecture and benefits](docs/FEATURES_AND_BENEFITS.md) | Product scope and design |
+| [Domain ontology](docs/ONTOLOGY.md) | OWL 2/RDF vocabulary, SHACL constraints and JSON-LD context |
 | [Roadmap](ROADMAP.md) | Current scope and deferred work |
 | [Workstream status](docs/workstreams/storage-adapter-status.md) | Canonical implementation and CI evidence |
 | [Engineering audit](docs/WORKSTREAM_AUDIT.md) | Audit entry point and evidence navigation |

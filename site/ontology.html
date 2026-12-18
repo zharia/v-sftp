@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1118">
+<title>Domain ontology — v-sftp</title>
+<meta name="description" content="The formal OWL, RDF and SHACL domain model for v-sftp identity, SFTP sessions, CompactFS storage, write publication, exclusive ownership and recovery.">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="assets/site.css"><script defer src="assets/site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="header"><div class="wrap nav-wrap">
+<a class="brand" href="index.html" aria-label="v-sftp home"><img src="assets/mark.svg" alt=""><span>v-sftp<small>VIRTUAL FILE TRANSFER</small></span></a>
+<button class="nav-toggle" aria-expanded="false" aria-controls="nav" aria-label="Toggle navigation"><i></i><i></i></button>
+<nav id="nav" aria-label="Main navigation"><a href="index.html#why">Why v-sftp</a><a href="index.html#architecture">Architecture</a><a href="index.html#capabilities">Capabilities</a><a href="index.html#storage">Storage</a><a href="index.html#operations">Operations</a><a href="index.html#roadmap">Status</a><a href="benchmarks.html">Benchmarks</a><a href="ontology.html" aria-current="page">Ontology</a></nav>
+<a class="nav-cta" href="https://github.com/zharia/v-sftp" target="_blank" rel="noopener">GitHub <b>↗</b></a>
+</div></header>
+<main id="main">
+<section class="bench-hero"><div class="wrap">
+<div class="eyebrow"><span></span> FORMAL DOMAIN MODEL · OWL 2 / RDF / SHACL</div>
+<h1>Make the system<br><em>semantically legible.</em></h1>
+<p class="bench-lead">The v-sftp ontology defines the entities, relationships and operational invariants behind identity, protocol sessions, isolated filesystem volumes, staged writes, durability, exclusive ownership and recovery.</p>
+<div class="bench-meta"><span>OWL 2</span><span>RDF TURTLE</span><span>SHACL</span><span>JSON-LD</span><span>VERSION 1.0.0</span></div>
+</div></section>
+<article class="bench-page"><div class="wrap bench-content">
+<div class="bench-highlights">
+<div class="bench-highlight"><strong>OWL</strong><span>Shared vocabulary</span><small>Classes, properties, domain/range and semantic axioms.</small></div>
+<div class="bench-highlight"><strong>SHACL</strong><span>Structural constraints</span><small>Cardinality and type validation for concrete knowledge graphs.</small></div>
+<div class="bench-highlight"><strong>RDF</strong><span>Interoperable graph</span><small>Machine-readable deployment examples and JSON-LD context.</small></div>
+</div>
+<section class="bench-section">
+<div class="bench-section-head"><div><h2>One product, six semantic domains</h2><p>The model follows the actual service boundary rather than inventing an abstract storage platform.</p></div></div>
+<div class="ontology-domains">
+<article><span>01 / IDENTITY</span><h3>Service, account, credential</h3><p>Accounts possess credentials, one effective policy, a confined virtual root and an isolated volume.</p></article>
+<article><span>02 / PROTOCOL</span><h3>SSH transport and SFTP session</h3><p>Each session is associated with an authenticated account and its authentication-time permission snapshot.</p></article>
+<article><span>03 / PERSISTENCE</span><h3>Two distinct storage roles</h3><p>Couchbase Lite stores account records. CompactFS owns filesystem metadata and content. They are not interchangeable backends.</p></article>
+<article><span>04 / FILESYSTEM</span><h3>Volume, entries and chunks</h3><p>Account volumes contain directory entries; file objects may reference immutable content chunks.</p></article>
+<article><span>05 / WRITE LIFECYCLE</span><h3>Stage, sync, publish</h3><p>Sync persists recoverable staged state. Successful close/release is the atomic namespace publication boundary.</p></article>
+<article><span>06 / OWNERSHIP & RECOVERY</span><h3>Exclusive owner, backup, restore</h3><p>A writable volume has one process owner. FUSE is an alternative exclusive access path; recovery is modelled explicitly.</p></article>
+</div>
+</section>
+<section class="bench-section">
+<div class="bench-section-head"><div><h2>Formal artefacts</h2><p>Use the machine-readable assets directly in RDF-aware tooling and validation pipelines.</p></div><div class="bench-dataset">NAMESPACE<br>zharia.github.io/v-sftp/ontology#</div></div>
+<div class="bench-table-frame"><table class="bench-data"><thead><tr><th>Asset</th><th>Format</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><a href="../ontology/v-sftp.ttl">v-sftp.ttl ↗</a></td><td>OWL 2 / Turtle</td><td>Canonical vocabulary and semantic relationships.</td></tr>
+<tr><td><a href="../ontology/shapes.ttl">shapes.ttl ↗</a></td><td>SHACL</td><td>Graph constraints for supported deployment invariants.</td></tr>
+<tr><td><a href="../ontology/examples/minimal-deployment.ttl">minimal-deployment.ttl ↗</a></td><td>RDF / Turtle</td><td>Reference graph demonstrating a conforming single-account deployment.</td></tr>
+<tr><td><a href="../ontology/context.jsonld">context.jsonld ↗</a></td><td>JSON-LD</td><td>Compact terms for structured integration data.</td></tr>
+<tr><td><a href="https://github.com/zharia/v-sftp/blob/main/docs/ONTOLOGY.md">Ontology guide ↗</a></td><td>Documentation</td><td>Conceptual model, invariants, versioning and extension rules.</td></tr>
+<tr><td><a href="https://github.com/zharia/v-sftp/actions/workflows/ontology.yml">Validation workflow ↗</a></td><td>GitHub Actions</td><td>RDF parsing and SHACL conformance checks.</td></tr>
+</tbody></table></div>
+</section>
+<section class="bench-section">
+<div class="bench-section-head"><div><h2>Operational invariants encoded in the model</h2><p>These are the architectural truths downstream systems must not silently erase.</p></div></div>
+<ul>
+<li>Identity persistence and filesystem persistence are separate responsibilities.</li>
+<li>Each account has an isolated virtual root and filesystem volume.</li>
+<li>Authorization is account-scoped; active sessions retain their authentication-time permission snapshot.</li>
+<li>Sync and publication are distinct events. A successful sync does not expose a replacement file.</li>
+<li>One process owns writable state. Concurrent daemon/FUSE writers and shared writable replicas are unsupported.</li>
+<li>Cold backup covers the account store, filesystem volumes and SSH host identity.</li>
+<li>Durability is bounded by host filesystem and device flush semantics; the ontology makes no unconditional power-loss claim.</li>
+</ul>
+<p class="bench-separate"><strong>Scope:</strong> this is a domain ontology, not a new runtime database, a live introspection feed or a promise of unimplemented features. OWL expresses meaning; SHACL validates concrete graph constraints.</p>
+<div class="feature-bottom"><span>SPECIFICATION & VERSIONING</span><i></i><a class="arrow-link" href="https://github.com/zharia/v-sftp/blob/main/docs/ONTOLOGY.md">Read the ontology guide ↗</a></div>
+</section>
+</div></article>
+</main>
+<footer class="footer"><div class="wrap"><a class="brand" href="index.html"><img src="assets/mark.svg" alt=""><span>v-sftp<small>VIRTUAL FILE TRANSFER</small></span></a><p>A formal model of the product's actual architecture · MIT licence</p><div><a href="https://github.com/zharia/v-sftp">Source</a><a href="https://github.com/zharia/v-sftp/blob/main/docs/ONTOLOGY.md">Ontology guide</a><a href="benchmarks.html">Benchmarks</a></div></div></footer>
+</body></html>
