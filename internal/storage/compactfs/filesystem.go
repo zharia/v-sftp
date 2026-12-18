@@ -40,6 +40,8 @@ type Filesystem struct {
 	writers  map[string]*writer
 	directoryCache *directoryListingCache
 	closed   bool
+	closeErr error
+	closeDone chan struct{}
 }
 
 // NewFilesystem creates the protocol-neutral V-SFTP adapter over an already
@@ -52,7 +54,7 @@ func NewFilesystem(engine *Engine) (*Filesystem, error) {
 	if access == nil {
 		return nil, os.ErrClosed
 	}
-	return &Filesystem{engine: engine, access: access, writers: make(map[string]*writer), directoryCache: newDirectoryListingCache()}, nil
+	return &Filesystem{engine: engine, access: access, writers: make(map[string]*writer), directoryCache: newDirectoryListingCache(), closeDone: make(chan struct{})}, nil
 }
 
 func (f *Filesystem) DurabilityPolicy() string {
@@ -62,8 +64,15 @@ func (f *Filesystem) DurabilityPolicy() string {
 func (f *Filesystem) Close() error {
 	f.writerMu.Lock()
 	if f.closed {
+		done := f.closeDone
 		f.writerMu.Unlock()
-		return f.engine.Close()
+		if done != nil {
+			<-done
+		}
+		f.writerMu.Lock()
+		closeErr := f.closeErr
+		f.writerMu.Unlock()
+		return closeErr
 	}
 	f.closed = true
 	active := make([]*writer, 0, len(f.writers))
@@ -78,7 +87,15 @@ func (f *Filesystem) Close() error {
 			abortErrors = append(abortErrors, err)
 		}
 	}
-	return errors.Join(errors.Join(abortErrors...), f.engine.Close())
+	closeErr := errors.Join(errors.Join(abortErrors...), f.engine.Close())
+
+	f.writerMu.Lock()
+	f.closeErr = closeErr
+	if f.closeDone != nil {
+		close(f.closeDone)
+	}
+	f.writerMu.Unlock()
+	return closeErr
 }
 
 func (f *Filesystem) EnsureRoot(ctx context.Context) error {
