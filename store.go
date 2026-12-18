@@ -34,9 +34,9 @@ type User struct {
 	CreatedAt    time.Time
 }
 
-// UserStore is the daemon-facing account service. It deliberately has no
-// independent database handle: account records share the Couchbase Lite
-// engine, process lock and transaction coordinator with filesystem metadata.
+// UserStore is the daemon-facing account service. Account/authentication
+// records remain in Couchbase Lite; SFTP filesystem metadata and payloads are
+// owned independently by the CompactFS account-volume manager.
 type UserStore struct {
 	engine   *couchbasestorage.Engine
 	accounts *couchbasestorage.AccountStore
@@ -63,10 +63,10 @@ func (s *UserStore) FetchUserByUsername(ctx context.Context, username string) (*
 
 func (s *UserStore) InspectStorage(ctx context.Context) (admincontrol.StorageReport, error) {
 	report := admincontrol.StorageReport{
-		Backend: "couchbase",
-		DatabaseDriver: "couchbase-lite",
+		Backend: "compactfs",
+		DatabaseDriver: "bbolt (CompactFS filesystem); couchbase-lite (accounts)",
 		DatabaseStatus: "unreachable",
-		FilesystemRootStatus: "not_applicable",
+		FilesystemRootStatus: "account-volumes-opened-on-demand",
 		IntegrityStatus: "not_checked",
 	}
 	if s == nil || s.accounts == nil || s.engine == nil {
@@ -83,7 +83,7 @@ func (s *UserStore) InspectStorage(ctx context.Context) (admincontrol.StorageRep
 		return report, err
 	}
 	report.UserCount = int64(count)
-	report.IntegrityStatus = "not_applicable"
+	report.IntegrityStatus = "account-store-connected"
 	return report, nil
 }
 
