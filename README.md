@@ -107,6 +107,8 @@ LOG_PATH=./logs/sftp.log
 LOG_LEVEL=info
 # Maximum retained account volumes (default: 64)
 FILESYSTEM_MAX_OPEN_VOLUMES=64
+# Raw writeback cache per account volume (default: 4 MiB)
+FILESYSTEM_RAW_CACHE_BYTES=4194304
 ```
 
 The application loads .env when present; process environment variables can be used directly and take precedence over values loaded from the file.
@@ -288,7 +290,7 @@ The mount runs in the foreground. Unmount from another terminal:
 fusermount3 -u /mnt/v-sftp/alice
 ```
 
-The daemon and mount must use the same Couchbase Lite account database and `FILESYSTEM_STORAGE_DIR`. The daemon startup guard refuses to start while legacy Couchbase filesystem content remains unmigrated; direct FUSE mounts apply the same guard. Stop the daemon and all mounts, take a cold backup, run `v-sftp-migrate-filesystem`, then restart.
+The daemon and mount must use the same Couchbase Lite account database and `FILESYSTEM_STORAGE_DIR`. Production uses a clean Couchbase Lite account store and empty CompactFS root. Create accounts through the daemon administration interface; no legacy filesystem migration or startup marker is required.
 
 ## Development
 
