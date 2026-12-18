@@ -5,7 +5,7 @@
 ## Release decision
 
 - [ ] Release and operational owners identified.
-- [x] Supported deployment profile documented: Linux, one v-sftp process, unified Couchbase Lite database for accounts, filesystem metadata and blobs.
+- [x] Supported deployment profile documented: Linux, one v-sftp process, Couchbase Lite account database plus CompactFS account volumes on one persistent data volume.
 - [ ] Every P0 gate below closed with reproducible evidence.
 - [ ] Applicable P1 gates closed or an explicit exception approved.
 - [ ] Clean installation, upgrade, backup and restore rehearsals completed.
@@ -34,18 +34,18 @@
 - [ ] Lease ownership is checked at every stage update and publication.
 - [ ] Tests cover lease expiry for both new-file creation and replacement of an existing file.
 - [ ] Cross-process lease fencing and recovery are proven before multiple server processes or replicas are supported.
-- [ ] Couchbase Lite full-sync durability is retained unless measured results and documented guarantees justify a deliberate change.
+- [ ] CompactFS local recoverable writeback, metadata sync and backend-drain durability boundaries are documented and verified for the chosen SFTP acknowledgement policy.
 - [ ] The exact durability boundary of Couchbase Lite transaction commit is documented and verified.
 
 ## P0 — Native dependency and persistence
 
-- [x] Couchbase Lite C version is pinned and installed by CI/package build.
+- [x] Couchbase Lite C version is pinned and installed by CI/package build for the account store and legacy FUSE path; CompactFS is pinned in go.mod for SFTP filesystem storage.
 - [x] Release binaries are built with CGo enabled and linked against the supported native library.
 - [x] Runtime library availability is verified in a clean Debian Bookworm package-install environment; package metadata provisions it.
-- [x] The Couchbase Lite database directory and blob store are persisted together.
-- [x] Account documents, username indexes and the account-ID sequence share the unified Couchbase Lite database and are included in cold backup/restore.
+- [x] The Couchbase Lite account database and the complete CompactFS account-volume tree are persisted together.
+- [x] Account documents, username indexes and the account-ID sequence share the Couchbase Lite account database; CompactFS metadata, immutable objects and raw writeback are included in cold backup/restore.
 - [x] No SQL runtime backend, filesystem schema, backend selector, host-directory fallback or legacy filesystem adapter remains; the one-time legacy account importer is isolated from the daemon.
-- [x] Backup/restore preserves Couchbase Lite documents and blobs as one consistent database state.
+- [x] Backup/restore preserves the Couchbase Lite account database, all CompactFS account volumes and the SSH host key as one cold data-directory snapshot.
 - [x] Restore is tested together with account documents and SSH host identity.
 
 ## P0 — SFTP protocol and FUSE acceptance
@@ -53,7 +53,7 @@
 - [ ] OpenSSH SFTP client acceptance covers upload, download, overwrite, append, random-offset writes, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps.
 - [ ] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths and large files.
 - [ ] A second independent SFTP client is tested.
-- [x] SFTP and Linux FUSE use the same Couchbase Lite database and storage contract.
+- [x] SFTP uses CompactFS. The legacy Couchbase Lite FUSE mount remains separate and is not the SFTP filesystem backend.
 - [ ] FUSE tests cover create, read, write, flush/fsync, release, rename, unlink, truncate, sparse reads and restart recovery.
 - [ ] FUSE ownership presentation and unsupported operations are documented.
 - [ ] Writable FUSE receives separate approval; SFTP production readiness does not imply FUSE production readiness.
@@ -72,7 +72,7 @@
 
 - [ ] OCI image builds reproducibly for every claimed architecture and is published with immutable tags, provenance and an SBOM.
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
-- [x] Couchbase Lite state (accounts, metadata and blobs) and host key persist across container/Pod replacement.
+- [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
 - [ ] Log-file continuity across container/Pod replacement is explicitly tested.
 - [ ] SIGTERM stops new sessions and gives active handlers a bounded shutdown window.
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
@@ -135,7 +135,7 @@ Record commit, workflow run, test name, platform and result. A checkbox is compl
 | Current kernel-mounted FUSE acceptance | `997bab821ce02a93e4450c445d3c699a2a3f8875` | [FUSE #50028102709](https://github.com/zharia/v-sftp/actions/runs/50028102709) | GitHub-hosted Linux with kernel FUSE | Passed. | |
 | Current container persistence and account restart | `997bab821ce02a93e4450c445d3c699a2a3f8875` | [Container #50028103010](https://github.com/zharia/v-sftp/actions/runs/50028103010) | GitHub-hosted Docker runner | Passed; creates an account and verifies it survives container restart. | |
 | Current Kubernetes manifest validation | `997bab821ce02a93e4450c445d3c699a2a3f8875` | [Kubernetes validation #50028102774](https://github.com/zharia/v-sftp/actions/runs/50028102774) | Kubernetes schema validation | Passed; retired PostgreSQL overlay is no longer part of the deployment. | |
-| Current live Kubernetes PVC backup/restore | `997bab821ce02a93e4450c445d3c699a2a3f8875` | [Live Kubernetes #50028102868](https://github.com/zharia/v-sftp/actions/runs/50028102868) | Disposable kind cluster | Passed; SFTP data, account records and host identity survived cold PVC backup/restore. Production CSI/storage-class acceptance remains external. | |
+| Current live Kubernetes PVC backup/restore | `997bab821ce02a93e4450c445d3c699a2a3f8875` | [Live Kubernetes #50028102868](https://github.com/zharia/v-sftp/actions/runs/50028102868) | Disposable kind cluster | Passed; SFTP data in CompactFS, account records in Couchbase Lite and host identity survived cold PVC backup/restore. Production CSI/storage-class acceptance remains external. | |
 | Current Debian package and migration utility | `997bab821ce02a93e4450c445d3c699a2a3f8875` | [Package validation #50028102801](https://github.com/zharia/v-sftp/actions/runs/50028102801) | Clean Debian Bookworm environment | Passed; server and importer binaries, native linkage and all manual pages validated. The migration help test also verifies that LEGACY_DB_DSN is not printed. | |
 | Current paired SFTP/OpenSSH benchmark | `997bab821ce02a93e4450c445d3c699a2a3f8875` | [Benchmark batch #50028102782](https://github.com/zharia/v-sftp/actions/runs/50028102782) | GitHub-hosted Ubuntu 24.04; AMD EPYC 7763, Go 1.25.0, CBL 4.1.3 | Passed; raw artifact 17104575638 reviewed. Writer-open optimisation narrowed small-upload gaps; metadata and random-write latency remain the primary performance work. |
 | Storage contract, persistence, recovery, process ownership and concurrency | `3dd99970f322ff74a23183e316d713cfa5d10484` | [Core CI #49903326010](https://github.com/zharia/v-sftp/actions/runs/49903326010) | GitHub-hosted Linux; Couchbase Lite C 4.1.3 | Passed. Includes competing exclusive create, mkdir, rename destination and replacement-writer reservation tests; process-level shared database access remains unsupported and fenced. |
