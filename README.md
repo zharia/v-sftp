@@ -207,7 +207,7 @@ Global `--json` (or `--output json`) may appear before or after the command. JSO
 
 User administration is performed through the daemon's versioned local management socket. The daemon owns the account store; the CLI and TUI never open or mutate the database directly.
 
-Storage diagnostics are exposed through `v-sftp storage status`, `v-sftp storage inspect`, `doctor`, and the MCP read-only tools `storage_status` / `storage_inspect`. Storage diagnostics report the unified Couchbase Lite database and account count. They do not expose file contents or perform staging cleanup.
+Storage diagnostics are exposed through `v-sftp storage status`, `v-sftp storage inspect`, `doctor`, and the MCP read-only tools `storage_status` / `storage_inspect`. They report Couchbase Lite account-store health separately from CompactFS filesystem-volume health. They do not expose file contents or perform staging cleanup.
 
 The default listener is 0.0.0.0:2022. Choose an address appropriate to your network and firewall configuration.
 
@@ -215,7 +215,7 @@ The default listener is 0.0.0.0:2022. Choose an address appropriate to your netw
 
 The SFTP service uses CompactFS by default. Each account receives an isolated CompactFS volume under `FILESYSTEM_STORAGE_DIR` (default `./data/filesystems`), containing a bbolt metadata database, immutable local chunk objects and a recoverable raw-writeback cache. The daemon keeps one engine open per active account and shares it across that account's concurrent SFTP sessions. `STORAGE_DB_DIR` and `STORAGE_DB_NAME` now identify the Couchbase Lite account database; they no longer select the SFTP filesystem backend.
 
-Couchbase Lite remains required for account/authentication records and for the explicitly named legacy `mount-couchbase-fuse` command. The FUSE mount has not yet been ported to CompactFS and must not be mistaken for the SFTP data path. Backups must include both the account database and the complete CompactFS directory tree.
+Couchbase Lite remains required for account/authentication records and as the source for one-time legacy filesystem migration. Linux FUSE and SFTP both use the same CompactFS account volumes. The historical `mount-couchbase-fuse` command is retained as a compatibility alias for `mount-fuse`; it no longer accesses Couchbase filesystem data. Backups must include both the account database and the complete CompactFS directory tree.
 
 ## Container and Kubernetes deployment
 
@@ -225,7 +225,7 @@ A non-root OCI image and Kustomize deployment are provided. The supported initia
 
 User records are stored as Couchbase Lite account documents. Account IDs, username indexes and the sequence counter are committed transactionally. Filesystem metadata and payload chunks are stored separately by CompactFS. Password hashes remain bcrypt hashes; public keys are stored in OpenSSH authorized-key form.
 
-The main fields include username, display and group names, bcrypt password hash, optional OpenSSH public key, permissions, and disabled status. Filesystem roots are virtual and keyed by account ID in Couchbase Lite; no host root path is stored in the account record.
+The main fields include username, display and group names, bcrypt password hash, optional OpenSSH public key, permissions, and disabled status. Filesystem volumes are isolated by account ID in CompactFS; no host root path is stored in the account record.
 
 | Value | Permission |
 |---:|---|
@@ -273,7 +273,7 @@ sudo /usr/bin/v-sftp-migrate-filesystem \
 sudo systemctl start v-sftp.service
 ```
 
-The importer walks every account root, copies directories and file contents, preserves file modes and timestamps, and verifies each newly copied file with SHA-256 read-back. It is restartable: identical existing destination files are skipped; conflicting files are never overwritten. Keep the original cold backup until representative SFTP reads and writes have been verified. Do not treat a successful process exit as a substitute for checking the migrated account inventory and sample content. The daemon itself no longer reads `DB_TYPE` or `DB_DSN`.
+The importer walks every account root, copies directories and file contents, preserves file modes and file timestamps, and verifies each newly copied file with SHA-256 read-back. On restart it skips only files whose content, mode and timestamps match; conflicting files or metadata are never overwritten. Directory modes are preserved. Keep the original cold backup until representative SFTP reads and writes have been verified. Do not treat a successful process exit as a substitute for checking the migrated account inventory and sample content. The daemon itself no longer reads `DB_TYPE` or `DB_DSN`.
 
 ## Configuration reference
 
@@ -290,42 +290,27 @@ The importer walks every account root, copies directories and file contents, pre
 
 The server creates required account-database, CompactFS, and log directories as needed. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
 
-## Linux FUSE database mount
+## Linux FUSE mount
 
-On Linux, the legacy `mount-couchbase-fuse` command can expose one Couchbase Lite-backed user's virtual root. This remains a separate legacy path; normal SFTP sessions use CompactFS. The adapter supports directory traversal, metadata, chunk-backed range reads, file creation, staged writes, basic directory/file removal, and transactional file/directory rename.
+On Linux, `v-sftp mount-fuse` exposes the selected account's CompactFS virtual root. FUSE and SFTP share the same per-account volume, so changes made through either interface are visible through the other. Couchbase Lite is used only for account lookup. The historical `mount-couchbase-fuse` command remains as a compatibility alias and now mounts CompactFS.
 
-Requirements:
-- Linux with kernel FUSE support.
-- `/dev/fuse` accessible to the mounting user.
-- The user running the mount must have permission to access the configured database.
-- The selected v-sftp account must have read and list permissions. Write, delete, and directory mutation operations additionally require their corresponding v-sftp permissions.
-- The adapter enforces owner read/write/execute mode bits during lookup, open, and directory mutation. It does not use kernel `default_permissions`; mounted files are presented as owned by the mount process, because per-file UID/GID ownership is not modelled.
+Requirements, supported operations, permission semantics, consistency behaviour and kernel acceptance details are documented in [the CompactFS FUSE guide](docs/COUCHBASE_FUSE.md).
 
 Build and mount:
 
 ```sh
 go build -o v-sftp .
 mkdir -p /mnt/v-sftp/alice
-./v-sftp mount-couchbase-fuse alice /mnt/v-sftp/alice
+./v-sftp mount-fuse alice /mnt/v-sftp/alice
 ```
 
-The command loads the same `.env`, `STORAGE_DB_DIR`, and `STORAGE_DB_NAME` configuration as the SFTP service. It mounts only the named account's virtual root. Writes use the database's bounded staging writer: flush/fsync persists staging data, while successful file-handle release atomically publishes the completed file. A failed publication is returned as a FUSE release error and does not expose a partially written replacement.
-
-The current writable contract is deliberately explicit:
-- New files can be created and written at arbitrary offsets.
-- Existing files support non-truncating random-offset updates. Untouched chunks remain in place; modified chunks are staged and atomically overlaid on successful release.
-- Existing files can also be replaced through an explicit truncate-on-open.
-- `mkdir`, `rm`, `rmdir`, and same-filesystem file/directory rename use the account's write/delete permissions. Directory subtree moves update path metadata transactionally without copying payload chunks.
-- `O_APPEND` writes append at the current end of the open handle under its writer lock. If another append handle publishes first, a stale handle fails with `EAGAIN` rather than overwriting the earlier append; callers may reopen and retry. This protects data but does not yet provide transparent cross-process append serialization. Read/write (`O_RDWR`) handles are supported when the account has both read and write permissions; reads observe that handle's staged writes before publication. `chmod` and file-size/time changes are supported through `setattr`; ownership changes are rejected because per-file UID/GID ownership is not represented in the database. Unsupported operations fail rather than silently weakening atomicity or data preservation.
-- Files remain invisible as completed namespace entries until the writer is released successfully.
-
-Unmount from another terminal:
+The mount runs in the foreground. Unmount from another terminal:
 
 ```sh
 fusermount3 -u /mnt/v-sftp/alice
 ```
 
-The mount process remains in the foreground until the mount is unmounted or the process exits. Do not run the SFTP daemon and FUSE mount with different database files or connection settings if they are intended to expose the same data.
+The daemon and mount must use the same Couchbase Lite account database and `FILESYSTEM_STORAGE_DIR`. The daemon startup guard refuses to start while legacy Couchbase filesystem content remains unmigrated; direct FUSE mounts apply the same guard. Stop the daemon and all mounts, take a cold backup, run `v-sftp-migrate-filesystem`, then restart.
 
 ## Development
 
@@ -338,7 +323,7 @@ go vet ./...
 go build ./...
 ```
 
-The core GitHub Actions workflow is intentionally lean: isolated unit tests, vet and compilation only. Couchbase Lite storage-contract tests and SFTP protocol/OpenSSH interoperability live in separate workflows. Dedicated automated acceptance mounts FUSE in the Linux kernel and exercises the database-backed lifecycle; the separate FUSE workflow is a required release evidence gate. See [the test strategy](docs/TESTING.md) for exact tiers and local commands.
+The core GitHub Actions workflow is intentionally lean: unit tests, vet and compilation. CompactFS storage-contract tests and SFTP protocol/OpenSSH interoperability live in separate workflows. Dedicated automated acceptance mounts FUSE in the Linux kernel and exercises the CompactFS-backed lifecycle; the separate FUSE workflow is a required release evidence gate. See [the test strategy](docs/TESTING.md) for exact tiers and local commands.
 
 ### Storage benchmarks
 
@@ -356,7 +341,7 @@ See **[BENCHMARKS.md](BENCHMARKS.md)** for methodology, caveats, reproducible co
 
 ## Roadmap
 
-The storage-adapter implementation now uses Couchbase Lite for accounts, authentication, filesystem metadata and blobs, with staged publication, stable reader lifetimes and shared SFTP/FUSE storage. The remaining work is performance evidence on the current head, production-hardware soak/capacity testing, and external deployment/restore rehearsals.
+The storage-adapter implementation uses Couchbase Lite for accounts and authentication, and CompactFS for filesystem metadata and file content. SFTP and Linux FUSE share per-account volumes, with staged publication and stable reader lifetimes. Remaining production work is tracked in [ROADMAP.md](ROADMAP.md) and the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
 
 Policy engines and external storage/data-plane adapters are deliberately deferred until those foundation exit criteria are met.
 
