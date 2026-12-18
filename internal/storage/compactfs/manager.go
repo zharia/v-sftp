@@ -106,16 +106,25 @@ func (m *Manager) ForUser(ctx context.Context, accountID int) (storage.Filesyste
 	}
 	filesystem, err := NewFilesystem(engine)
 	if err != nil {
-		_ = engine.Close()
-		return nil, fmt.Errorf("create CompactFS filesystem for account %d: %w", accountID, err)
+		primary := fmt.Errorf("create CompactFS filesystem for account %d: %w", accountID, err)
+		if closeErr := engine.Close(); closeErr != nil {
+			primary = errors.Join(primary, fmt.Errorf("close failed CompactFS engine for account %d: %w", accountID, closeErr))
+		}
+		return nil, primary
 	}
 	if err := filesystem.EnsureRoot(ctx); err != nil {
-		_ = filesystem.Close()
-		return nil, fmt.Errorf("ensure CompactFS root for account %d: %w", accountID, err)
+		primary := fmt.Errorf("ensure CompactFS root for account %d: %w", accountID, err)
+		if closeErr := filesystem.Close(); closeErr != nil {
+			primary = errors.Join(primary, fmt.Errorf("close failed CompactFS filesystem for account %d: %w", accountID, closeErr))
+		}
+		return nil, primary
 	}
 	if err := filesystem.Recover(ctx); err != nil {
-		_ = filesystem.Close()
-		return nil, fmt.Errorf("recover CompactFS filesystem for account %d: %w", accountID, err)
+		primary := fmt.Errorf("recover CompactFS filesystem for account %d: %w", accountID, err)
+		if closeErr := filesystem.Close(); closeErr != nil {
+			primary = errors.Join(primary, fmt.Errorf("close failed CompactFS filesystem for account %d: %w", accountID, closeErr))
+		}
+		return nil, primary
 	}
 	m.volumes[accountID] = filesystem
 	return filesystem, nil
