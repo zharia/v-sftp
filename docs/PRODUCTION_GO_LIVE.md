@@ -131,7 +131,7 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 ## Evidence ledger
 
-The consolidated repository-hosted acceptance suite passed. The final product-code commit is `9a18fe4cce1f469d338e795424069e766b91572a`. Integration and OpenSSH acceptance ran on earlier commits in the same final series; subsequent changes before the final Core run only strengthened acceptance fixtures and migration regression coverage, not the production data path.
+The evidence table below records a previously passing repository-hosted acceptance snapshot; it is historical evidence, not validation of the current implementation. Since that snapshot, the workstream has added graceful session draining, atomic host-key publication, FUSE create/release/ownership corrections, explicit unsupported ownership handling, SFTP rename/mkdir permission semantics, stricter path confinement, authentication-key bounds, structured file logging, packaged storage-path fixes, migration volume lifecycle changes, and corresponding regression coverage. The latest implementation commit is `4e5b1bffaeafa85484973eba0c2f661d40726c6d`. No tests or CI workflows have been run against these final changes; the requested workflow is implementation completion first, followed by one consolidated validation pass.
 
 | Gate | Tested commit | Workflow run | Environment | Result |
 |---|---|---|---|---|
