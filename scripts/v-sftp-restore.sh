@@ -35,6 +35,7 @@ HOST_KEY_PATH=$(realpath -m "${HOST_KEY_PATH:-$DATA_DIR/host_key}")
 case "$HOST_KEY_PATH" in "$DATA_DIR"/*) ;; *) echo "HOST_KEY_PATH must be inside V_SFTP_DATA_DIR" >&2; exit 1;; esac
 HOST_KEY_REL=${HOST_KEY_PATH#"$DATA_DIR"/}
 [[ -d "$DATA_DIR" ]] || { echo "existing data directory is required: $DATA_DIR" >&2; exit 1; }
+mkdir -p "$STORAGE_DB_DIR"
 
 # Refuse to restore over a live service. systemd is stopped before the process
 # lock is acquired; non-systemd/container operators must stop all owners first.
@@ -58,6 +59,16 @@ if tar --list --gzip --file="$ARCHIVE" | awk '
   END { exit bad ? 0 : 1 }
 '; then
   echo "backup contains an unsafe archive path" >&2
+  exit 1
+fi
+
+# The persisted data layout requires regular files and directories only.
+# Reject links and special nodes before extraction to prevent path redirection.
+if tar --list --verbose --gzip --file="$ARCHIVE" | awk '
+  substr($0, 1, 1) != "-" && substr($0, 1, 1) != "d" { bad=1 }
+  END { exit bad ? 0 : 1 }
+'; then
+  echo "backup contains unsupported link or special-file entries" >&2
   exit 1
 fi
 
