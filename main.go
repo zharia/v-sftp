@@ -178,7 +178,7 @@ func main() {
 	store := NewUserStore(accountEngine, logger)
 	if store == nil { logger.Fatal("Failed to initialise account store.") }
 
-	maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 1024)
+	maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 64)
 	if err != nil { logger.Fatalf("Invalid filesystem capacity configuration: %v", err) }
 	filesystemManager, err := compactstorage.NewManager(compactstorage.ManagerConfig{
 		BaseDir: getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"),
