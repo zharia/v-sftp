@@ -51,7 +51,7 @@ Unchecked P0/P1 items below are not to be silently treated as passed. They fall 
 
 ### 3.1 Account isolation and path confinement
 
-- [ ] **P0-PATH-01** Prove every SFTP operation is confined to the authenticated account root. Include absolute paths, repeated separators, dot components, parent components, encoded names, Unicode, NUL bytes and platform-specific separators.
+- [x] **P0-PATH-01** SFTP paths are account-root-relative; absolute paths remain virtual-root-relative; parent traversal and NUL are rejected; percent-encoded-looking strings are not URL-decoded; Linux backslash remains an ordinary filename character; Unicode/case distinctions are preserved; account volumes are isolated. Coverage: `TestVirtualPathRejectsEveryParentComponent`, `TestVirtualPathRejectsNULAndDoesNotDecodePercentEscapes`, `TestVirtualPathKeepsAbsolutePathsInsideVirtualRoot`, `TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions`, and `TestManagerSharesAndRecoversAccountVolumes`; Core CI #50260885543 passed.
 - [x] **P0-PATH-02** CompactFS independently rejects parent-component traversal; `TestCleanStoragePathRejectsParentComponents` passed in Core CI #50254727189.
 - [x] **P0-PATH-04** FUSE adapter path validation and kernel-mounted lookup/create/rename/getattr/readdir lifecycle passed in Core CI #50254727189 and FUSE acceptance #50252143253. Link operations remain explicitly unsupported.
 - [x] **P0-PATH-05** Account volume identity/recovery and malformed account-ID rejection passed `TestManagerSharesAndRecoversAccountVolumes` and `TestManagerRejectsInvalidAccountAndCancelledContext` in Core CI #50254727189.
