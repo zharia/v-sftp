@@ -367,6 +367,14 @@ func (f *Filesystem) SetMetadata(ctx context.Context, name string, update storag
 		if update.Size != nil {
 			return syscall.EISDIR
 		}
+		// Serialize directory attribute changes with namespace mutations and
+		// shutdown. Directory entries cache child metadata, so invalidate
+		// snapshots around the durable attribute update.
+		f.writerMu.Lock()
+		defer f.writerMu.Unlock()
+		if f.closed {
+			return os.ErrClosed
+		}
 		attributes := core.AttrUpdate{
 			ModTime: update.ModTime,
 			AccessTime: update.AccessTime,
@@ -375,9 +383,13 @@ func (f *Filesystem) SetMetadata(ctx context.Context, name string, update storag
 			mode := uint32(update.Mode.Perm())
 			attributes.Mode = &mode
 		}
+		f.directoryCache.InvalidateAll()
 		_, err := f.access.SetAttr(ctx, target.Entry.Inode, attributes)
 		if err == nil {
 			err = f.access.SyncMetadata(ctx)
+		}
+		if err == nil {
+			f.directoryCache.InvalidateAll()
 		}
 		return mapCompactError(err)
 	}
