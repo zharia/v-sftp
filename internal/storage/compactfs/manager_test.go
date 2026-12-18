@@ -1,0 +1,83 @@
+package compactfs
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"codelabs.co.zm/v-sftp/internal/storage"
+)
+
+func TestManagerSharesAndRecoversAccountVolumes(t *testing.T) {
+	ctx := context.Background()
+	root := filepath.Join(t.TempDir(), "volumes")
+	manager, err := NewManager(ManagerConfig{BaseDir: root, RawCacheBytes: 8 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := manager.ForUser(ctx, 41)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := manager.ForUser(ctx, 41)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != again {
+		t.Fatal("same account must reuse its process-owned CompactFS volume")
+	}
+	if err := first.Mkdir(ctx, "persisted", 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	other, err := manager.ForUser(ctx, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.Stat(ctx, "persisted"); !os.IsNotExist(err) {
+		t.Fatalf("account volumes are not isolated: Stat error = %v", err)
+	}
+	if err := manager.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.ForUser(ctx, 41); err == nil {
+		t.Fatal("closed manager accepted a new volume request")
+	}
+
+	reopened, err := NewManager(ManagerConfig{BaseDir: root, RawCacheBytes: 8 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	recovered, err := reopened.ForUser(ctx, 41)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := recovered.Stat(ctx, "persisted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !metadata.Directory || metadata.Mode.Perm() != 0o750 {
+		t.Fatalf("recovered directory metadata = %#v", metadata)
+	}
+}
+
+func TestManagerRejectsInvalidAccountAndCancelledContext(t *testing.T) {
+	manager, err := NewManager(ManagerConfig{BaseDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	if _, err := manager.ForUser(context.Background(), 0); err == nil {
+		t.Fatal("expected invalid account ID to be rejected")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := manager.ForUser(ctx, 1); err == nil {
+		t.Fatal("expected cancelled context to be rejected")
+	}
+}
+
+var _ storage.Filesystem = (*Filesystem)(nil)
