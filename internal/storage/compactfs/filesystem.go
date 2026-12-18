@@ -745,7 +745,11 @@ func (r *reader) ReadAt(p []byte, off int64) (int, error) {
 	if len(r.cache) != 0 && off >= r.cacheStart && off+int64(len(p)) <= r.cacheEnd {
 		start := int(off - r.cacheStart)
 		n := copy(p, r.cache[start:start+len(p)])
-		r.lastReadEnd, r.lastReadValid = off+int64(n), true
+		end := off + int64(n)
+		if !r.lastReadValid || end > r.lastReadEnd {
+			r.lastReadEnd = end
+		}
+		r.lastReadValid = true
 		if n < len(p) {
 			return n, io.EOF
 		}
@@ -777,8 +781,16 @@ func (r *reader) ReadAt(p []byte, off int64) (int, error) {
 	// sequential stream earns the extra bounded read-ahead allocation.
 	r.cache = nil
 	r.cacheStart, r.cacheEnd = 0, 0
+	// Do not serialize unrelated/random reads behind a single per-handle
+	// cache lock. Concurrent direct reads remain parallel; completion order
+	// only advances the sequential frontier and can never move it backwards.
+	r.cacheMu.Unlock()
 	n, err := r.file.ReadAt(context.Background(), p, off)
-	r.lastReadEnd, r.lastReadValid = off+int64(n), n > 0
+	r.cacheMu.Lock()
+	end := off + int64(n)
+	if n > 0 && (!r.lastReadValid || end > r.lastReadEnd) {
+		r.lastReadEnd, r.lastReadValid = end, true
+	}
 	return n, err
 }
 
