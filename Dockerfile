@@ -1,6 +1,6 @@
 # Couchbase Lite is a native library. Build on the target architecture rather
 # than cross-compiling a Go binary against the wrong architecture's C library.
-FROM docker.io/library/golang:1.27.5-noble AS build
+FROM docker.io/library/golang:1.27.5-bookworm AS build
 WORKDIR /src
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl build-essential \
