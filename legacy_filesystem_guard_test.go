@@ -22,6 +22,21 @@ func TestLegacyFilesystemGuardAllowsEmptyAccounts(t *testing.T) {
 	}
 }
 
+func TestLegacyFilesystemGuardRejectsDirectoryOnlyHome(t *testing.T) {
+	engine, err := couchbasestorage.Open(t.TempDir(), "legacy-guard-directory")
+	if err != nil { t.Fatal(err) }
+	defer engine.Close()
+	ctx := context.Background()
+	accountID, err := engine.Accounts().CreatePassword(ctx, "legacy-directory-user", "Legacy Directory User", "ops", "correct horse battery staple", 3)
+	if err != nil { t.Fatal(err) }
+	legacyFS := engine.ForUser(accountID)
+	if err := legacyFS.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	if err := legacyFS.Mkdir(ctx, "empty-directory", 0o750); err != nil { t.Fatal(err) }
+	if err := rejectUnmigratedLegacyFilesystem(ctx, engine); err == nil {
+		t.Fatal("legacy directory-only home was not detected")
+	}
+}
+
 func TestLegacyFilesystemGuardRejectsExistingFiles(t *testing.T) {
 	engine, err := couchbasestorage.Open(t.TempDir(), "legacy-guard-populated")
 	if err != nil { t.Fatal(err) }
