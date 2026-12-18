@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `20e86b96c30faa29c0a74a69c9c9b5f595276df6`  
+**Latest implementation commit:** `003a6fcb9bba64f2207e168d072f5fd8c59e3d75`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -381,3 +381,4 @@ The workstream is not ready for release until all of the following are true:
 - Backup now applies the same archive-parent trust rule as restore: output is refused when its canonical parent is group/world-writable. Regression coverage checks that no archive is published in a permissive directory.
 - Backup/restore no longer chmod a lock path after opening it. They validate the opened descriptor via `/proc/self/fd`, compare device/inode and link count with the pathname, require a regular `0600` single-link inode, acquire `flock`, and set the lock inode's owner to the storage directory owner through the pinned descriptor. The staged restore lock follows the same validation and ownership rule. A regression test plants a symlink at the process-lock path and requires backup to refuse it.
 - Debian post-install now repairs ownership and mode of an existing regular, single-link process-lock file to match the service account, while refusing symlink and hard-link lock paths. This covers installations where an earlier root-run maintenance script left the lock inode root-owned.
+- Backup/restore regression coverage now removes the released process-lock file before backup, then asserts that the root-created replacement is mode `0600` and owned by the storage directory's service UID/GID. This specifically guards against maintenance scripts stranding the service with a root-owned lock inode.
