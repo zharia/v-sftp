@@ -53,9 +53,9 @@
 - [ ] OpenSSH SFTP client acceptance covers upload, download, overwrite, append, random-offset writes, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps.
 - [ ] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths and large files.
 - [ ] A second independent SFTP client is tested.
-- [x] SFTP uses CompactFS. The legacy Couchbase Lite FUSE mount remains separate and is not the SFTP filesystem backend.
-- [ ] FUSE tests cover create, read, write, flush/fsync, release, rename, unlink, truncate, sparse reads and restart recovery.
-- [ ] FUSE ownership presentation and unsupported operations are documented.
+- [x] SFTP and Linux FUSE use the same CompactFS account volumes; Couchbase Lite is account storage only.
+- [x] FUSE tests cover create, read, write, flush/fsync, release, rename, unlink, truncate, sparse reads and restart/remount recovery against CompactFS.
+- [x] FUSE ownership presentation and unsupported operations are documented.
 - [ ] Writable FUSE receives separate approval; SFTP production readiness does not imply FUSE production readiness.
 
 ## P0 — SSH identity and authentication
@@ -117,7 +117,7 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 | Deployment mode | Intended status | Required gate |
 |---|---|---|
-| Linux, one process, unified Couchbase Lite accounts + filesystem + blobs | Initial GA target | Storage, SFTP, recovery, backup/restore and package acceptance |
+| Linux, one process, Couchbase Lite accounts + CompactFS filesystem volumes | Initial GA target | Storage, SFTP, recovery, backup/restore and package acceptance |
 | Multiple server processes / replicas sharing storage | Deferred | Cross-process CBL transaction, lease and host-key coordination proof |
 | Writable Linux FUSE | Experimental | Separate mounted-kernel and lifecycle acceptance |
 | OCI container / Kubernetes single replica | Target | Image, persistence, probes, network and restore acceptance |
