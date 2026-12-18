@@ -214,12 +214,13 @@ func main() {
 	authLimiter := newAuthAttemptLimiter(authLimit, time.Minute, 4096)
 	sftpUmask, err := getFileModeEnv("SFTP_UMASK", "022")
 	if err != nil { logger.Fatalf("Invalid SFTP file-creation umask: %v", err) }
+	metrics := newRuntimeMetrics()
 	dummyPasswordHash, err := bcrypt.GenerateFromPassword([]byte("v-sftp-invalid-auth-placeholder"), bcrypt.DefaultCost)
 	if err != nil { logger.Fatalf("Failed to initialise authentication verifier: %v", err) }
 	sshConfig := &ssh.ServerConfig{
 		NoClientAuth: false,
-		PasswordCallback: passwordAuthCallback(store, logger, authLimiter, dummyPasswordHash),
-		PublicKeyCallback: publicKeyAuthCallback(store, logger, authLimiter),
+		PasswordCallback: passwordAuthCallback(store, logger, authLimiter, dummyPasswordHash, metrics),
+		PublicKeyCallback: publicKeyAuthCallback(store, logger, authLimiter, metrics),
 	}
 	sshConfig.AddHostKey(hostSigner)
 	listener, err := net.Listen("tcp", listenAddr)
@@ -232,7 +233,7 @@ func main() {
 	healthState, healthHandler := newHealthHandler(func(ctx context.Context) error {
 		if accountEngine == nil { return errors.New("account database is not initialised") }
 		return accountEngine.Ping()
-	})
+	}, metrics)
 	healthState.setReadinessCheck(func(ctx context.Context) error {
 		if accountEngine == nil { return errors.New("account database is not initialised") }
 		if err := accountEngine.Ping(); err != nil { return err }
@@ -257,7 +258,7 @@ func main() {
 		}
 	}()
 	healthState.ready.Store(true)
-	logger.Infof("Health endpoints listening on %s (/livez, /readyz)", healthAddr)
+	logger.Infof("Health and metrics endpoints listening on %s (/livez, /readyz, /metrics)", healthAddr)
 
 	// Stop accepting new sessions on SIGTERM/SIGINT, then close active
 	// transports so SFTP handlers can release staged writers and resources.
@@ -316,15 +317,19 @@ func main() {
 		case connectionSlots <- struct{}{}:
 		default:
 			logger.Warn("Connection limit reached; rejecting new connection")
+			metrics.connectionsRejected.Add(1)
 			_ = nConn.Close()
 			continue
 		}
 		activeMu.Lock()
 		activeConnections[nConn] = admincontrol.ConnectionSummary{RemoteAddr: nConn.RemoteAddr().String(), ConnectedAt: time.Now().UTC()}
 		activeMu.Unlock()
+		metrics.connectionsAccepted.Add(1)
+		metrics.connectionsActive.Add(1)
 		sessions.Add(1)
 		go func(conn net.Conn) {
 			defer sessions.Done()
+			defer metrics.connectionsActive.Add(-1)
 			defer conn.Close()
 			defer func() {
 				activeMu.Lock()
@@ -376,14 +381,16 @@ func main() {
 							cxt, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 							user, err := store.FetchUserByUsername(cxt, username)
 							cancel()
+							if err != nil { metrics.databaseErrors.Add(1) }
 							if err != nil {
 								logger.Errorf("Failed to fetch user %s: %v", username, err)
 								channel.Close()
 								return
 							}
-							handler := &SftpHandler{user: user, logger: logger, umask: sftpUmask, umaskSet: true}
+							handler := &SftpHandler{user: user, logger: logger, umask: sftpUmask, umaskSet: true, metrics: metrics}
 							filesystem, err := filesystemManager.ForUser(context.Background(), user.ID)
 							if err != nil {
+								metrics.storageErrors.Add(1)
 								logger.Errorf("Failed to open CompactFS filesystem for %s: %v", username, err)
 								channel.Close()
 								return
