@@ -16,6 +16,28 @@ import (
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
 
+func waitForCommittedContent(t *testing.T, store storage.Filesystem, name string, expected []byte) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		reader, err := store.Read(context.Background(), name)
+		if err == nil {
+			got := make([]byte, len(expected))
+			n, readErr := reader.ReadAt(got, 0)
+			closeErr := reader.Close()
+			if readErr == nil && closeErr == nil && n == len(expected) && bytes.Equal(got, expected) {
+				return
+			}
+			if readErr != nil { lastErr = readErr } else if closeErr != nil { lastErr = closeErr }
+		} else {
+			lastErr = err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("file %q did not publish expected content %q (last error: %v)", name, expected, lastErr)
+}
+
 func waitForCommittedFile(t *testing.T, store storage.Filesystem, name string, expectedSize int64) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -86,10 +108,9 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 	if _, err := file.WriteAt([]byte("updated"), 7); err != nil { t.Fatalf("kernel random-offset write: %v", err) }
 	if err := file.Sync(); err != nil { t.Fatalf("kernel fsync: %v", err) }
 	if err := file.Close(); err != nil { t.Fatalf("kernel close/release: %v", err) }
-	waitForCommittedFile(t, store, "資料/payload.bin", int64(len(payload)))
-
 	want := append([]byte(nil), payload...)
 	copy(want[7:], []byte("updated"))
+	waitForCommittedContent(t, store, "資料/payload.bin", want)
 	got, err := os.ReadFile(name)
 	if err != nil { t.Fatalf("kernel read: %v", err) }
 	if !bytes.Equal(got, want) { t.Fatalf("kernel read=%q want=%q", got, want) }
