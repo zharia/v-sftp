@@ -48,7 +48,7 @@ func Acquire(storageDir string) (func() error, error) {
 		_ = unix.Close(dirFD)
 		return nil, fmt.Errorf("storage directory %q has insecure permissions %04o; require 0700", canonicalDir, directoryStat.Mode&0777)
 	}
-	fd, err := unix.Openat(dirFD, ".v-sftp-process.lock", unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
+	fd, err := unix.Openat(dirFD, ".v-sftp-process.lock", unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
 	dirCloseErr := unix.Close(dirFD)
 	if err != nil {
 		return nil, fmt.Errorf("open storage process lock %q without following symlinks: %w", path, err)
