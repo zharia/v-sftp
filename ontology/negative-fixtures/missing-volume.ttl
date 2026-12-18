@@ -1,0 +1,10 @@
+@prefix v: <https://zharia.github.io/v-sftp/ontology#> .
+# Deliberately invalid: account has no filesystem volume.
+v:broken-account a v:Account ;
+  v:accountIdentifier "broken" ;
+  v:confinedTo v:broken-root ;
+  v:hasAuthorizationPolicy v:broken-policy .
+v:broken-root a v:VirtualRoot .
+v:broken-policy a v:AuthorizationPolicy ;
+  v:policyForAccount v:broken-account ;
+  v:grantsPermission v:ReadPermission .

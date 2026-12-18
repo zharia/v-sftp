@@ -97,3 +97,42 @@ v:backupCreatedAt a owl:DatatypeProperty ; rdfs:domain v:BackupSnapshot ; rdfs:r
 
 [] a owl:AllDisjointClasses ; owl:members ( v:Account v:Credential v:Session v:FilesystemVolume v:DirectoryEntry v:ProcessOwner v:BackupSnapshot ) .
 [] a owl:AllDisjointClasses ; owl:members ( v:AccountStore v:FilesystemEngine v:AuthorizationPolicy v:VirtualRoot v:OwnershipLease ) .
+
+
+# Human-readable labels for the relationship vocabulary
+v:hasAccount rdfs:label "has account"@en .
+v:hasCredential rdfs:label "has credential"@en .
+v:hasAuthorizationPolicy rdfs:label "has authorization policy"@en .
+v:policyForAccount rdfs:label "policy for account"@en .
+v:grantsPermission rdfs:label "grants permission"@en .
+v:confinedTo rdfs:label "confined to virtual root"@en .
+v:hasVolume rdfs:label "has filesystem volume"@en .
+v:backedByAccountStore rdfs:label "backed by account store"@en .
+v:backedByFilesystemEngine rdfs:label "backed by filesystem engine"@en .
+v:volumeEngine rdfs:label "volume engine"@en .
+v:containsEntry rdfs:label "contains directory entry"@en .
+v:containsChunk rdfs:label "contains immutable chunk"@en .
+v:hasSession rdfs:label "has SFTP session"@en .
+v:sessionAccount rdfs:label "session account"@en .
+v:sessionPolicy rdfs:label "session policy snapshot"@en .
+v:usesTransport rdfs:label "uses SSH transport"@en .
+v:usesProtocol rdfs:label "uses protocol"@en .
+v:ownedBy rdfs:label "owned by process"@en .
+v:holdsOwnership rdfs:label "holds ownership lease"@en .
+v:ownsResource rdfs:label "owns resource"@en .
+v:stagesWrite rdfs:label "stages write"@en .
+v:targetsFile rdfs:label "targets file"@en .
+v:generatesEvent rdfs:label "generates durability event"@en .
+v:publishesFile rdfs:label "publishes file"@en .
+v:exposesVolume rdfs:label "exposes volume"@en .
+v:createsSnapshot rdfs:label "creates snapshot of entity"@en .
+v:restoresSnapshot rdfs:label "restores snapshot"@en .
+v:accountIdentifier rdfs:label "account identifier"@en .
+v:virtualPath rdfs:label "virtual path"@en .
+v:contentLength rdfs:label "content length in bytes"@en .
+v:chunkCount rdfs:label "chunk count"@en .
+v:publicationState rdfs:label "publication state"@en .
+v:sessionEstablishedAt rdfs:label "session established at"@en .
+v:processIdentifier rdfs:label "process identifier"@en .
+v:exclusive rdfs:label "exclusive ownership"@en .
+v:backupCreatedAt rdfs:label "backup created at"@en .
