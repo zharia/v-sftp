@@ -103,8 +103,12 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 	if err != nil { t.Fatalf("database list after kernel create/write: %v", err) }
 	if len(entries) != 1 || entries[0].Name != "payload.bin" { t.Fatalf("database directory entries after kernel create/write: %+v", entries) }
 
+	// Keep an old descriptor open across atomic replacement. POSIX requires
+	// it to retain the old inode while a fresh path lookup sees the new inode.
+	oldSnapshot, err := os.Open(name)
+	if err != nil { t.Fatalf("open old inode snapshot: %v", err) }
 	file, err := os.OpenFile(name, os.O_RDWR, 0)
-	if err != nil { t.Fatalf("kernel open: %v", err) }
+	if err != nil { _ = oldSnapshot.Close(); t.Fatalf("kernel open: %v", err) }
 	if _, err := file.WriteAt([]byte("updated"), 7); err != nil { t.Fatalf("kernel random-offset write: %v", err) }
 	if err := file.Sync(); err != nil { t.Fatalf("kernel fsync: %v", err) }
 	if err := file.Close(); err != nil { t.Fatalf("kernel close/release: %v", err) }
@@ -114,6 +118,14 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 	got, err := os.ReadFile(name)
 	if err != nil { t.Fatalf("kernel read: %v", err) }
 	if !bytes.Equal(got, want) { t.Fatalf("kernel read=%q want=%q", got, want) }
+	oldGot := make([]byte, len(payload))
+	if n, err := oldSnapshot.ReadAt(oldGot, 0); err != nil || n != len(oldGot) {
+		t.Fatalf("read existing open inode after replacement: n=%d err=%v", n, err)
+	}
+	if !bytes.Equal(oldGot, payload) {
+		t.Fatalf("existing open inode changed after replacement: got=%q want=%q", oldGot, payload)
+	}
+	if err := oldSnapshot.Close(); err != nil { t.Fatalf("close old inode snapshot: %v", err) }
 
 	// Sparse extension and truncate must retain zero-fill semantics through
 	// the actual kernel mount, not merely through adapter handles.
