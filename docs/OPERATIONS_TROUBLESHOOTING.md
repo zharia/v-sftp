@@ -98,6 +98,12 @@ Scrape the private `GET /metrics` endpoint on the health listener. It exports lo
 
 The default SSH admission limits are 256 simultaneous unauthenticated/authenticated TCP connections globally and 8 authenticated SSH connections per account (`MAX_SESSIONS_PER_ACCOUNT`). Authentication attempts are rate-limited per source address and account (`AUTH_ATTEMPT_LIMIT`). Tune these only after reviewing CPU, memory and storage capacity. The default manager limit is 32 retained account volumes, with a 4 MiB raw-writeback cache per volume (128 MiB configured aggregate raw-cache budget). These are configuration bounds, not total process-memory estimates. Couchbase Lite, metadata indexes, Go runtime, active readers/writers, kernel caches and file descriptors add overhead. The manager fails closed when the volume limit is reached; it does not evict a potentially active volume. Increase the limit only after representative measurement of resident memory, file descriptors, database handles and concurrent account activity.
 
+### Verified workload envelope (not hard resource ceilings)
+
+The repository acceptance suite has exercised a 16 MiB transfer, 300 small files, Unicode names, a 12-component path, a 64 MiB sparse logical file, concurrent independent sessions and same-account writer reservation. These are tested workloads, not promises that larger directories or files have been capacity-tested.
+
+Admission bounds are 256 concurrent SSH connections globally and 8 authenticated sessions per account by default. One active staged writer is reserved per pathname; independent paths may be written concurrently. The daemon retains at most 32 account volumes per process by default and fails closed at the limit. There is no per-account byte quota, file-count quota or hard directory-entry ceiling. Total storage consumption is bounded by the provisioned filesystem and must be monitored by bytes and inodes. Do not treat the acceptance workload as a substitute for target-hardware capacity and soak testing.
+
 The supported release artifacts are Linux amd64. RPM, Nix, Windows, macOS and non-amd64 artifacts are not supported. Writable FUSE remains separately gated from SFTP service approval. Multiple server processes or replicas sharing the same stores are not supported.
 
 ## Operator policy record
