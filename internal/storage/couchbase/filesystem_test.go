@@ -1440,7 +1440,9 @@ func TestFilesystemListMetadataProjectionMatchesStat(t *testing.T) {
 
 func benchmarkDirectoryListingFixture(b *testing.B, count int) (*Engine, *Filesystem) {
 	b.Helper()
-	engine, err := Open(b.TempDir(), "directory-list-benchmark")
+	dir := b.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil { b.Fatalf("secure directory-list benchmark root: %v", err) }
+	engine, err := Open(dir, "directory-list-benchmark")
 	if err != nil { b.Fatal(err) }
 	fs := engine.ForUser(9107)
 	ctx := context.Background()

@@ -141,3 +141,38 @@ func TestAuthenticationLogsDoNotExposeCredentialMaterial(t *testing.T) {
 		}
 	}
 }
+
+
+func TestPermissionChangesAndDisablementApplyToNewSessionSnapshots(t *testing.T) {
+	store, dummy, _ := newAuthTestStore(t)
+	ctx := context.Background()
+	existingUser, err := store.FetchUserByUsername(ctx, "alice")
+	if err != nil { t.Fatal(err) }
+	existingSession := &SftpHandler{user: existingUser, logger: zap.NewNop().Sugar()}
+	if !existingSession.hasPermission(PermWrite) {
+		t.Fatal("existing session did not start with the account's write permission")
+	}
+
+	if err := store.SetUserPermissions(ctx, existingUser.ID, uint8(PermRead|PermList)); err != nil { t.Fatal(err) }
+	if err := store.SetUserDisabled(ctx, existingUser.ID, true); err != nil { t.Fatal(err) }
+
+	// Existing handlers deliberately retain their authentication-time policy
+	// snapshot. Immediate revocation requires terminating that SSH session.
+	if !existingSession.hasPermission(PermWrite) {
+		t.Fatal("existing session permission snapshot changed unexpectedly")
+	}
+
+	newUser, err := store.FetchUserByUsername(ctx, "alice")
+	if err != nil { t.Fatal(err) }
+	if !newUser.Disabled || Permission(newUser.Perms)&PermWrite != 0 {
+		t.Fatalf("new session account snapshot = disabled:%t perms:%b", newUser.Disabled, newUser.Perms)
+	}
+	newSession := &SftpHandler{user: newUser, logger: zap.NewNop().Sugar()}
+	if newSession.hasPermission(PermWrite) {
+		t.Fatal("new session retained a revoked write permission")
+	}
+	callback := passwordAuthCallback(store, zap.NewNop().Sugar(), newAuthAttemptLimiter(10, time.Minute, 64), dummy)
+	if _, err := callback(authMeta("alice", "192.0.2.92"), []byte("correct horse")); err == nil || err.Error() != "authentication failed" {
+		t.Fatalf("new authentication after disablement = %v, want generic rejection", err)
+	}
+}

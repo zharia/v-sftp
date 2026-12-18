@@ -58,7 +58,7 @@ func NewFilesystem(engine *Engine) (*Filesystem, error) {
 }
 
 func (f *Filesystem) DurabilityPolicy() string {
-	return "Writer.Sync persists data and metadata to recoverable local raw writeback; successful namespace mutations and Writer.Close sync the bbolt metadata commit before acknowledgement; Engine.SyncBackend additionally drains immutable objects"
+	return "SFTP WRITE acknowledgement is not a durability promise; Writer.Sync and successful Writer.Close persist dirty chunks to fsynced local raw writeback; Close also syncs the bbolt namespace commit; Engine.SyncBackend additionally drains immutable objects; host power-loss survival depends on the underlying filesystem and device honoring fsync"
 }
 
 func (f *Filesystem) Close() error {
