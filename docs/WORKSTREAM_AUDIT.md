@@ -5,7 +5,7 @@
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; Prometheus connection/authentication/transfer/writer/storage-capacity metrics and operator recovery runbook added; validation in progress.  
 **Latest implementation commit:** `e3732f4130ddd83b8183c4207a5e0de231effb9a`  
-**Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION IN PROGRESS AGAINST IMPLEMENTATION SHA `e3732f4130ddd83b8183c4207a5e0de231effb9a` (subsequent commits are documentation-only)  
+**Status:** IMPLEMENTATION AUDIT OPEN — CORE, INTEGRATION, PACKAGE, CONTAINER AND KUBERNETES MANIFEST VALIDATION PASSED ON IMPLEMENTATION SHA `e3732f4130ddd83b8183c4207a5e0de231effb9a`; LIVE KUBERNETES PVC RESTORE RE-RUNNING WITH WORKFLOW FIX AT `31b5d926882c767c7d9106cdc9a99214c068610f`  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
 ---
@@ -21,7 +21,7 @@ Do not mark an item complete because code or documentation appears to exist. Mar
 
 For each item, record the implementation commit, exact validation run or reproducible manual evidence, result, and date. A successful run on an earlier SHA does not close an item changed after that SHA. A documentation statement is not evidence that the described behaviour works.
 
-**Work-order constraint:** Implementation and audit are complete to the extent possible without target-environment access. The consolidated repository-hosted validation pass is now running against implementation SHA `e3732f4130ddd83b8183c4207a5e0de231effb9a`; subsequent commits are documentation-only. Any failed gate is corrected and the affected gate rerun before closing the audit.
+**Work-order constraint:** Implementation and audit are complete to the extent possible without target-environment access. Core CI, SFTP integration, container persistence, Kubernetes manifest/image validation and Debian package validation have passed against implementation SHA `e3732f4130ddd83b8183c4207a5e0de231effb9a`. The live Kubernetes PVC acceptance workflow was corrected to probe the deliberately curl-free production image from the runner; its final rerun is in progress on workflow commit `31b5d926882c767c7d9106cdc9a99214c068610f`. Any failed gate is corrected and rerun before closing the audit.
 
 **Branch policy:** Continue on workstream/storage-adapter. No new branch, pull request, merge or default-branch promotion without explicit authorisation.
 
