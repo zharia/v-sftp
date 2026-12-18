@@ -50,8 +50,15 @@ func NewManager(config ManagerConfig) (*Manager, error) {
 	if err != nil {
 		return nil, fmt.Errorf("canonicalise CompactFS storage root: %w", err)
 	}
-	if err := os.Chmod(baseDir, 0o700); err != nil {
-		return nil, fmt.Errorf("secure CompactFS storage root: %w", err)
+	rootInfo, err := os.Lstat(baseDir)
+	if err != nil {
+		return nil, fmt.Errorf("inspect CompactFS storage root: %w", err)
+	}
+	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("CompactFS storage root is not a real directory: %s", baseDir)
+	}
+	if rootInfo.Mode().Perm()&0077 != 0 {
+		return nil, fmt.Errorf("CompactFS storage root %q has insecure permissions %04o; require 0700", baseDir, rootInfo.Mode().Perm())
 	}
 	if config.RawCacheBytes <= 0 {
 		config.RawCacheBytes = 4 << 20
@@ -151,6 +158,9 @@ func (m *Manager) Check(ctx context.Context) error {
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("CompactFS storage root is not a real directory: %s", m.baseDir)
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return fmt.Errorf("CompactFS storage root has insecure permissions %04o; require 0700", info.Mode().Perm())
 	}
 	for accountID, filesystem := range m.volumes {
 		if err := filesystem.EnsureRoot(ctx); err != nil {
