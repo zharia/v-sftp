@@ -11,7 +11,8 @@
 - [ ] Applicable P1 gates closed or an explicit exception approved.
 - [x] Fresh install, account provisioning, encrypted cold backup/decryption/restore, deterministic SIGTERM interrupted-restore preservation, and disposable-kind PVC cold backup/restore passed in Integration #50347158929 and Kubernetes live acceptance #50348706088. Production-target CSI/backup policy rehearsal remains external.
 - [x] Go dependency vulnerability scan, Go licence inventory and CycloneDX module SBOM generated; container SBOM, Grype scan and provenance attestation generated in CI. Couchbase Community binary distribution clearance remains a separate legal gate.
-- [ ] Release notes, checksums, approved version/tag and operator upgrade instructions published.
+- [x] Draft release notes prepared in `docs/RELEASE_NOTES.md`; operator upgrade instructions are documented.
+- [ ] Approved semantic version/tag selected and immutable package/image assets, checksums, SBOM and provenance published.
 - [ ] Go-live approval recorded.
 
 ## External release-owner gates
