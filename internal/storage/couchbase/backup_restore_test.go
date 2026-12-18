@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"syscall"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
 )
@@ -92,8 +93,25 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if err := engine.Close(); err != nil {
 		t.Fatal(err)
 	}
+	lockPath := filepath.Join(storageDir, ".v-sftp-process.lock")
+	if err := os.Remove(lockPath); err != nil {
+		t.Fatalf("remove released process lock to exercise backup creation: %v", err)
+	}
 	if err := run(backupScript, archive); err != nil {
 		t.Fatal(err)
+	}
+	storageInfo, err := os.Stat(storageDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockInfo, err := os.Stat(lockPath)
+	if err != nil {
+		t.Fatalf("backup did not create its process lock: %v", err)
+	}
+	storageStat := storageInfo.Sys().(*syscall.Stat_t)
+	lockStat := lockInfo.Sys().(*syscall.Stat_t)
+	if lockStat.Uid != storageStat.Uid || lockStat.Gid != storageStat.Gid || lockInfo.Mode().Perm() != 0600 {
+		t.Fatalf("backup-created process lock ownership/mode mismatch: lock uid=%d gid=%d mode=%o storage uid=%d gid=%d", lockStat.Uid, lockStat.Gid, lockInfo.Mode().Perm(), storageStat.Uid, storageStat.Gid)
 	}
 	if _, err := os.Stat(archive + ".sha256"); err != nil {
 		t.Fatalf("backup checksum missing: %v", err)
@@ -153,7 +171,6 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 
 	// Root-run backup must not follow a symlink planted at the process-lock
 	// pathname or chmod/chown its target.
-	lockPath := filepath.Join(storageDir, ".v-sftp-process.lock")
 	savedLockPath := lockPath + ".saved"
 	if err := os.Rename(lockPath, savedLockPath); err != nil {
 		t.Fatal(err)
