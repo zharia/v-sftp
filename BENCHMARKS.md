@@ -533,3 +533,48 @@ All six workflows for this benchmark commit passed: [core CI #50061988643](https
 3. Inspect writer publication and random-offset update paths for redundant native lookups and transaction boundaries. Preserve atomic publication and durable acknowledgement semantics.
 4. Do not implement path-resolution caching or narrower cache invalidation until mixed read/write measurements show that global invalidation is materially reducing hit rate.
 5. Keep Full Sync enabled and keep the filesystem-backed OpenSSH comparison as the acceptance reference.
+
+
+## 26. CompactFS end-to-end SFTP comparison (2026-12-18)
+
+The CompactFS-backed SFTP server was compared directly with OpenSSH `internal-sftp` in [workflow #50200502731](https://github.com/zharia/v-sftp/actions/runs/50200502731), on commit `0e731414a9e5b7a4f7e98cff5477c0b7e3aa8469` on `workstream/storage-adapter`. Both workloads ran on the same Ubuntu 24.04 GitHub Actions runner (Intel Xeon 6975P-C, 4 vCPU, Go 1.25.0), over loopback TCP using the same Go SSH/SFTP client, payload generation and transfer sequence. The test covered 4 KiB, 64 KiB, 1 MiB and 16 MiB uploads and downloads, with three samples at each of `-cpu=1` and `-cpu=2`. The CompactFS server used a 64 MiB raw writeback cache and the production SFTP handler over the CompactFS filesystem adapter. The benchmark workflow completed successfully and uploaded artifact 17184420723.
+
+### 26.1 Median end-to-end throughput
+
+Values are medians of the three samples for each CPU setting, in MB/s. Positive relative values mean CompactFS-backed V-SFTP is faster.
+
+| Direction | Size | CPUs | V-SFTP / CompactFS | OpenSSH | Relative |
+|---|---:|---:|---:|---:|---:|
+| Upload | 4 KiB | 1 | 12.64 | 20.89 | -39.5% |
+| Upload | 4 KiB | 2 | 12.03 | 20.10 | -40.1% |
+| Upload | 64 KiB | 1 | 138.58 | 223.94 | -38.1% |
+| Upload | 64 KiB | 2 | 128.53 | 164.83 | -22.0% |
+| Upload | 1 MiB | 1 | 331.00 | 336.45 | -1.6% |
+| Upload | 1 MiB | 2 | 299.10 | 259.64 | +15.2% |
+| Upload | 16 MiB | 1 | 368.74 | 344.02 | +7.2% |
+| Upload | 16 MiB | 2 | 331.23 | 278.48 | +18.9% |
+| Download | 4 KiB | 1 | 11.29 | 14.02 | -19.5% |
+| Download | 4 KiB | 2 | 10.58 | 16.32 | -35.2% |
+| Download | 64 KiB | 1 | 134.42 | 202.11 | -33.5% |
+| Download | 64 KiB | 2 | 126.31 | 163.27 | -22.6% |
+| Download | 1 MiB | 1 | 460.51 | 569.12 | -19.1% |
+| Download | 1 MiB | 2 | 481.89 | 602.72 | -20.0% |
+| Download | 16 MiB | 1 | 848.54 | 917.47 | -7.5% |
+| Download | 16 MiB | 2 | 968.51 | 1,172.00 | -17.4% |
+
+### 26.2 Interpretation
+
+- Large uploads are competitive: V-SFTP is 7.2% faster at 16 MiB / one CPU and 18.9% faster at 16 MiB / two CPUs. At 1 MiB / two CPUs it is 15.2% faster; at one CPU it is effectively level (-1.6%).
+- Small uploads remain the clearest deficit: 4 KiB is approximately 40% slower and 64 KiB is 22–38% slower.
+- Downloads remain behind OpenSSH at every tested size. The gap narrows at 16 MiB / one CPU (7.5%) but widens at two CPUs (17.4%).
+- Increasing the Go CPU setting does not consistently improve V-SFTP throughput. The 4 KiB and 64 KiB workloads are slower at two CPUs; 1 MiB and 16 MiB downloads improve, while large uploads decline.
+
+This is a same-runner, loopback comparison, not a WAN or production storage benchmark. The result establishes the current end-to-end profile; it does not establish performance on remote object backends, cold storage, or concurrent production workloads. Do not combine these CompactFS measurements with the historical Couchbase Lite measurements in sections 22–25.
+
+### 26.3 Acceptance
+
+The benchmark job passed every step: Go setup, native link dependency setup, environment capture, isolated OpenSSH preparation, CompactFS V-SFTP transfer benchmark, OpenSSH transfer benchmark and artifact upload. Artifact 17184420723 contains the raw outputs and resource reports. The broader core, integration, package, container and Kubernetes acceptance suite had passed on the preceding code head `eb2073f881e6572502d0b53015e09ad63e98ce81`; the trigger-only commit `0e731414a9e5b7a4f7e98cff5477c0b7e3aa8469` ran only the SFTP throughput workflow.
+
+### 26.4 Next engineering focus
+
+The next optimisation work should target the observed transfer-path deficits, not reopen backend selection. Prioritise small-file upload latency and download throughput. Preserve the current durability and atomic-publication contract. Any claimed improvement must be visible in the same end-to-end SFTP workload, not inferred from a storage microbenchmark.
