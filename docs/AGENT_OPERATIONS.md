@@ -1,6 +1,6 @@
 # CLI and agent operations
 
-This guide documents the administration surface implemented on the `workstream/admin-tui` development branch. It is a development-workstream capability, not a claim that the latest administration features are already present in a released binary.
+This guide documents the administration surface present on `workstream/storage-adapter`: the daemon-owned CLI, TUI and stdio MCP adapter. They communicate with the running daemon over its local Unix socket; they do not open the account database independently. Release availability remains governed by the packaging and production go-live checklists.
 
 ## Architecture
 
