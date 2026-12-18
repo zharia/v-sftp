@@ -3,7 +3,7 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
-**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, migration utilities (non-production tooling); lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
+**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, optional non-production migration utilities; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
 **Latest implementation commit:** `a612171072b248111a2598ced75fc8de40c4e499`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
@@ -241,7 +241,7 @@ Do not start these workflows piecemeal. First close the implementation audit, re
 - [ ] **VAL-04 OpenSSH interoperability:** real OpenSSH client upload/download/overwrite/append/rename/permissions/timestamps and interrupted transfers.
 - [ ] **VAL-05 FUSE kernel acceptance:** actual mount lifecycle, kernel cache invalidation, ownership, errno, failed publication and remount recovery.
 - [ ] **VAL-07 Backup/restore:** cold backup, clean-environment restore, integrity manifest and host identity.
-- [ ] **VAL-08 Process/lifecycle:** daemon/FUSE/migration/backup mutual exclusion, SIGTERM drain, forced close and resource shutdown ordering.
+- [ ] **VAL-08 Process/lifecycle:** daemon/FUSE/backup mutual exclusion, SIGTERM drain, forced close and resource shutdown ordering.
 - [ ] **VAL-09 Container:** build, non-root runtime, persistence, logging and supervisor grace period.
 - [ ] **VAL-10 Kubernetes:** schema, single-replica deployment, target storage-class persistence, backup/restore and rollback.
 - [ ] **VAL-11 Debian packaging:** clean install, runtime linkage, manuals, service settings, upgrade and uninstall preservation.
