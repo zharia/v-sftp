@@ -5,10 +5,31 @@
 **Audit baseline:** runtime implementation `1f72a23c839a203a3fbdf7e319954d95ae2256bd`; final backup fault-injection regression test `3321cb12aabccd164751332da1e7a216ae3d50e1`. All repository-hosted acceptance evidence is recorded below.  
 **Implementation additions:** CompactFS namespace mutations now synchronise metadata before acknowledgement; staged writer close confirms the bbolt publication commit; recovery re-establishes its metadata barrier; process-crash publication tests cover pre/post commit; per-account SSH sessions are capped; authentication and session diagnostics redact raw credential/error payloads; SFTP acceptance covers concurrent sessions, large/sparse/Unicode/deep paths; backup tests inject an archive-read failure; benchmark fixtures now use private storage roots.  
 **Latest runtime implementation:** `1f72a23c839a203a3fbdf7e319954d95ae2256bd`; **latest test commit:** `3321cb12aabccd164751332da1e7a216ae3d50e1`.  
-**Status:** Repository-hosted Core #50267857547; Integration #50267857325; OpenSSH #50267857272; FUSE #50267857318; Container #50267857382; Kubernetes schema/image #50267858040; live PVC backup/restore #50267857286; and storage benchmarks #50267034956 are the current acceptance runs. The runtime implementation was unchanged between the non-Core acceptance SHA `1f72a23c839a203a3fbdf7e319954d95ae2256bd` and final test SHA `3321cb12aabccd164751332da1e7a216ae3d50e1`; the latter adds deterministic backup fault-injection coverage. Production approval remains withheld. Remaining P0 gaps are host-power-loss durability evidence, full daemon shutdown under active uploads, permission/abuse behaviour beyond the implemented limits, dependency/threat review, and external operator/target-host gates.  
+**Status:** Repository-hosted Core #50267857547; Integration #50267857325; OpenSSH #50267857272; FUSE #50267857318; Container #50267857382; Kubernetes schema/image #50267858040; live PVC backup/restore #50267857286; and storage benchmarks #50267034956 are the current acceptance runs. The runtime implementation was unchanged between the non-Core acceptance SHA `1f72a23c839a203a3fbdf7e319954d95ae2256bd` and final test SHA `3321cb12aabccd164751332da1e7a216ae3d50e1`; the latter adds deterministic backup fault-injection coverage. Production approval remains withheld. The preceding-release rollback rehearsal has been removed from the release scope at the owner's direction and is recorded as a potential future feature, not an outstanding gate. Remaining P0 gaps are full daemon shutdown under active uploads, target-host durability evidence, backup/retention policy, target-host FUSE acceptance and independent security reviews.  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
 ---
+
+
+
+## Current progress snapshot — 18 December 2026
+
+The repository implementation and all repository-hosted acceptance tiers listed in Section 11 are green. The final implementation/test evidence remains the run set recorded above. This snapshot distinguishes code/CI work from work that cannot be completed inside this repository.
+
+**Scope decision:** Preceding-release rollback testing is not required for this workstream's current release scope. P0-BACKUP-08 is closed by scope decision and moved to the future-feature backlog; it must not appear as a release blocker. This does not waive ordinary backup integrity, cold restore, or interrupted-restore safety, which remain implemented and tested.
+
+**Repository implementation completed and evidenced:** account isolation/path confinement; namespace and staged-write semantics; process locking; crash-boundary recovery; metadata commit durability barriers; concurrent session/account isolation; large, sparse, Unicode and deep-path acceptance; per-account session admission; authentication/log redaction; permission snapshot semantics; backup archive fault injection; package/container/Kubernetes/FUSE/OpenSSH acceptance.
+
+**Outstanding P0 gates (seven):**
+- **P0-WRITE-05:** full daemon SIGTERM drain with an active SFTP upload. Existing disconnect/close and process-crash tests do not substitute for this end-to-end lifecycle test.
+- **P0-WRITE-12:** target-host power-loss durability evidence. The fsync contract is implemented and documented; actual device/filesystem behaviour under power loss remains unverified.
+- **P0-BACKUP-07:** operator policy and evidence for encryption, off-host retention, access control, RPO and RTO.
+- **P0-FUSE-08 / P0-FUSE-09:** target-host FUSE unmount-failure/operational handover and writable-mount acceptance on the supported host.
+- **P0-SEC-10 / P0-SEC-11:** independent dependency/licence/native-library review and independent threat-boundary review.
+
+These are not silently closed by repository CI. P0-WRITE-05 is the remaining repository-level engineering/acceptance task; the others require the actual target storage/host, operator decisions, or independent reviewers. Production approval remains **NOT APPROVED** until applicable release gates are evidenced.
+
+**Outstanding P1/P2 work:** lifecycle/shutdown acceptance beyond current unit/integration coverage; structured logging and operational alert definitions; target deployment networking/secrets/CSI and restore rehearsal; immutable release provenance/SBOM; representative capacity, disk-full and soak testing; and explicit performance/capacity support limits. Items that concern unsupported RPM/Nix/multi-replica profiles remain unsupported rather than release work.
 
 ## 1. How to use this register
 
@@ -118,7 +139,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P0-BACKUP-05** Checksum tampering, invalid archive types and unsafe archive paths are rejected before installation; covered by Integration #50252751844.
 - [x] **P0-BACKUP-06** Interrupted restore rollback preserves the previous database/filesystem tree and leaves systemd stopped; regression passed in Integration #50252751844.
 - [ ] **P0-BACKUP-07** Define and demonstrate backup encryption, off-host retention, access controls, RPO and RTO.
-- [ ] **P0-BACKUP-08** Verify documented rollback from a clean-install CompactFS release to the preceding supported release; rollback must not depend on retaining seeded development data.
+- [x] **P0-BACKUP-08 — CLOSED BY SCOPE DECISION (18 December 2026).** Preceding-release rollback rehearsal is not required for the current product scope. This is not an assertion that rollback was tested. Track it only as a potential future feature; it is not a production release gate.
 
 ## 5. P0 — SFTP protocol and Linux FUSE
 
@@ -188,7 +209,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P1-K8S-01** Verify single-replica deployment, probes, PVC access mode, capacity, expansion, network policy and secrets handling.
 - [ ] **P1-K8S-02** Verify cold PVC backup/restore and live-cluster upgrade/rollback on the actual target storage class.
 - [ ] **P1-K8S-03** Keep multi-replica/shared-volume deployment disabled until cross-process database, filesystem and host-key coordination is proven.
-- [ ] **P1-UPG-02** Verify rollback instructions and explicitly document whether post-upgrade writes can be reversed.
+- [x] **P1-UPG-02 — CLOSED BY SCOPE DECISION.** Preceding-release rollback is not part of the current release scope; do not gate release on rollback rehearsal. Backup/restore remains the recovery mechanism.
 - [ ] **P1-UPG-03** Publish release notes, checksums, SBOM, dependency inventory and operator upgrade/rollback instructions.
 
 ## 9. P1/P2 — Capacity, performance and support boundaries
@@ -395,3 +416,8 @@ The workstream is not ready for release until all of the following are true:
 - The workflow seeds sentinels in the account-store tree, CompactFS tree, host-key path and generated environment configuration; it verifies all survive upgrade, package removal and reinstall, and confirms private storage-root modes are restored.
 - This specifically closes the previous evidence gap around Debian package upgrade/removal preservation. The acceptance rerun is tracked separately because the workflow change is newer than the implementation SHA used by the original package pass.
 - Workflow update: `705d86194ddf9e6cabb1c624db373eccdec9050b`; run #50256367456.
+
+
+## Future feature backlog
+
+- [ ] **FUTURE-BACKUP-ROLLBACK:** Optional preceding-release rollback rehearsal and tooling. Deliberately deferred by product-scope decision on 18 December 2026; not a defect, not a current acceptance requirement, and not a production blocker.
