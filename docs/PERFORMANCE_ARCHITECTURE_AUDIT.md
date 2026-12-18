@@ -2,8 +2,10 @@
 
 **Repository:** `zharia/v-sftp`  
 **Branch:** `workstream/storage-adapter`  
-**Audit scope:** SFTP data path, Couchbase Lite persistence, concurrency, recovery and benchmark behaviour.  
-**Current implementation:** process-local writer ownership and shared-blob batching are implemented; the paired benchmark on the current storage-adapter implementation has completed.
+**Audit scope:** Historical SFTP data path, Couchbase Lite filesystem persistence, concurrency, recovery and benchmark behaviour.
+
+> **Historical document.** This audit describes an earlier Couchbase Lite-backed filesystem implementation and predates the CompactFS filesystem adoption. Its architecture descriptions and performance measurements are not measurements of the current CompactFS data path. The current storage architecture and validation state are documented in [the CompactFS workstream](workstreams/storage-adapter.md) and [the roadmap](../ROADMAP.md).
+
 
 ## Executive finding
 
