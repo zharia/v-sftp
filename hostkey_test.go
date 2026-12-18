@@ -133,6 +133,12 @@ func TestLoadOrCreateHostKeyRejectsBroadPermissions(t *testing.T) {
 	if _, err := loadOrCreateHostKey(path); err == nil {
 		t.Fatal("world-readable host key was accepted")
 	}
+	if err := os.Chmod(path, 0400); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadOrCreateHostKey(path); err == nil {
+		t.Fatal("host key without the required exact 0600 mode was accepted")
+	}
 }
 
 func mustReadFile(t *testing.T, path string) []byte {
