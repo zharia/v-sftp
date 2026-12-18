@@ -524,6 +524,27 @@ func TestExistingWriterTracksRenameAndMetadataReplacementPreservesReaders(t *tes
 	}
 }
 
+func TestOwnershipMetadataChangesAreRejectedWithoutPublishing(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	writeCommitted(t, filesystem, "owned.bin", []byte("original"))
+	uid := uint32(1001)
+	if err := filesystem.SetMetadata(ctx, "owned.bin", storage.MetadataUpdate{UID: &uid}); !errors.Is(err, storage.ErrUnsupportedMetadata) {
+		t.Fatalf("SetMetadata UID error = %v, want ErrUnsupportedMetadata", err)
+	}
+	writer, err := filesystem.BeginWrite(ctx, "owned.bin", storage.WriteOptions{PreserveExisting: true, RequireExisting: true})
+	if err != nil { t.Fatal(err) }
+	gid := uint32(1001)
+	if err := writer.SetMetadata(storage.MetadataUpdate{GID: &gid}); !errors.Is(err, storage.ErrUnsupportedMetadata) {
+		_ = writer.Abort()
+		t.Fatalf("Writer.SetMetadata GID error = %v, want ErrUnsupportedMetadata", err)
+	}
+	if err := writer.Abort(); err != nil { t.Fatal(err) }
+	got, reader := readAll(t, filesystem, "owned.bin")
+	_ = reader.Close()
+	if string(got) != "original" { t.Fatalf("ownership rejection changed file content to %q", got) }
+}
+
 func TestExclusivePublicationConflictLeavesDestinationUntouched(t *testing.T) {
 	_, filesystem := newTestFilesystem(t)
 	ctx := context.Background()
