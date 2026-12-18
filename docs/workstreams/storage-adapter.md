@@ -56,24 +56,24 @@ The controlling, itemised engineering findings and acceptance checklist are main
 
 ## Consolidated validation
 
-Repository-hosted implementation and acceptance are complete. The implementation SHA is `e3732f4130ddd83b8183c4207a5e0de231effb9a`; the final live Kubernetes workflow correction is `31b5d926882c767c7d9106cdc9a99214c068610f`. Later commits update documentation only.
+Repository-hosted implementation and acceptance are complete. The production implementation SHA is `e3732f4130ddd83b8183c4207a5e0de231effb9a`; the final cross-process lock regression and Core CI SHA is `46bbea31908e808b0f051b4fe5f31f05d2dc6267`. The live Kubernetes readiness workflow uses runner-side port-forwarding because the production image intentionally contains no curl/wget.
 
 ### Passed repository evidence
 
-- Core CI: [#50252751649](https://github.com/zharia/v-sftp/actions/runs/50252751649) — unit tests, Couchbase Lite and CompactFS race checks, vet and full compilation passed.
+- Core CI, including Couchbase Lite and CompactFS race checks, vet, full compilation and independent-process lock contention: [#50254727189](https://github.com/zharia/v-sftp/actions/runs/50254727189) — passed.
 - SFTP integration and storage recovery: [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) — passed, including backup/restore regression and transfer metrics.
-- OpenSSH client interoperability: [#50251764351](https://github.com/zharia/v-sftp/actions/runs/50251764351) — passed.
+- OpenSSH client interoperability: [#50254727097](https://github.com/zharia/v-sftp/actions/runs/50254727097) — passed.
 - Kernel-mounted FUSE lifecycle: [#50252143253](https://github.com/zharia/v-sftp/actions/runs/50252143253) — passed.
-- Container persistence and non-root runtime: [#50252751686](https://github.com/zharia/v-sftp/actions/runs/50252751686) — passed.
-- Kubernetes schema and image validation: [#50252751750](https://github.com/zharia/v-sftp/actions/runs/50252751750) — passed.
-- Kubernetes live deployment and cold PVC backup/restore: [#50253420118](https://github.com/zharia/v-sftp/actions/runs/50253420118) — passed on disposable kind. The workflow probes readiness from the runner because the production image intentionally has no curl/wget.
+- Container persistence and non-root runtime: [#50254727063](https://github.com/zharia/v-sftp/actions/runs/50254727063) — passed.
+- Kubernetes schema and image validation: [#50254727071](https://github.com/zharia/v-sftp/actions/runs/50254727071) — passed.
+- Kubernetes live deployment and cold PVC backup/restore: [#50254727066](https://github.com/zharia/v-sftp/actions/runs/50254727066) — passed on disposable kind, including readiness, SFTP write, restore and host-key verification.
 - Debian package validation: [#50252751665](https://github.com/zharia/v-sftp/actions/runs/50252751665) — passed.
 
-The prior failed attempts and their corrections are recorded in the controlling audit. The initial Kubernetes acceptance failure was a workflow assumption that `curl` existed inside the minimal production image; both readiness checks now use runner-side port-forwarding. The image was not enlarged to accommodate the test harness.
+The earlier failed attempts and their corrections are recorded in the controlling audit. The first Kubernetes acceptance failure was a workflow assumption that `curl` existed inside the minimal production image; both readiness checks now use runner-side port-forwarding. The image was not enlarged to accommodate the test harness.
 
 ### Remaining production gates
 
-Passing repository CI does not approve production. The target CSI/storage class, target-host FUSE kernel/distribution, representative hardware capacity and sustained soak, independent dependency/security review, Debian upgrade/removal, target monitoring access controls/alerts, and operator-approved RPO/RTO/encryption/retention remain external or release-owner decisions. See `docs/WORKSTREAM_AUDIT.md` and `docs/PRODUCTION_GO_LIVE.md` for the controlling registers.
+Passing repository CI does not approve production. The target CSI/storage class, target-host FUSE kernel/distribution and operational handover, representative hardware capacity and sustained soak, independent dependency/security review, Debian upgrade/removal, target monitoring access controls/alerts, and operator-approved RPO/RTO/encryption/retention remain external or release-owner decisions. See `docs/WORKSTREAM_AUDIT.md` and `docs/PRODUCTION_GO_LIVE.md` for the controlling registers.
 
 ## Branch and release policy
 
