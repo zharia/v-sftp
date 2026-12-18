@@ -55,6 +55,20 @@ jobs:
           syft v-sftp:acceptance -o spdx-json=v-sftp-image.spdx.json
           test -s v-sftp-image.spdx.json
           docker save v-sftp:acceptance -o v-sftp-image.tar
+      - name: Scan native and operating-system dependencies
+        uses: anchore/scan-action@v6
+        with:
+          image: v-sftp:acceptance
+          fail-build: true
+          severity-cutoff: high
+          output-format: json
+          output-file: grype-image-scan.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: v-sftp-image-vulnerability-report
+          path: grype-image-scan.json
+          if-no-files-found: error
+          retention-days: 90
       - name: Attest container image build provenance
         uses: actions/attest-build-provenance@v3
         with:
