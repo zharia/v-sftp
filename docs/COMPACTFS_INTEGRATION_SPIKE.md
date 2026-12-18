@@ -1087,3 +1087,8 @@ Couchbase Lite remains the production backend. These microbenchmarks establish a
 The adapter previously passed `option.WithRead(core.ReadConfig{})` to CompactFS. This is an explicit opt-out: it disables the decoded immutable-chunk cache and sequential read-ahead. The upstream CompactFS default is a bounded 128 MiB decoded cache, four concurrent loads, four-chunk read-ahead, and raw refill. This made the earlier adapter read benchmark unrepresentative of the intended production configuration.
 
 The explicit zero-value override has been removed. CompactFS now uses its documented defaults, preserving the bounded cache and read-ahead. The earlier Couchbase-versus-CompactFS read numbers must not be treated as evidence of an inherent CompactFS read-path disadvantage; they were measured with CompactFS's read cache disabled. No additional diagnostic benchmark is being introduced. The existing storage benchmark and integration suite are sufficient to validate this configuration change.
+
+
+## 36. Concurrent reads on shared CompactFS readers
+
+The adapter's CompactFS reader previously held an exclusive mutex across every `ReadAt`. That serialized independent read requests sharing one open reader, despite CompactFS core's `DataFile.ReadAt` being designed for concurrent reads and its underlying `File.ReadAt` using a read lock. The adapter now uses an `sync.RWMutex`: concurrent `ReadAt` calls share the read lock, while `Close` takes the exclusive lock and remains a barrier against in-flight reads. This removes adapter-level read serialization without weakening close semantics. The existing integration, race, SFTP protocol and end-to-end workflows validate the change.
