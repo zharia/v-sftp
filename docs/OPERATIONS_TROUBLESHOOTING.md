@@ -145,3 +145,14 @@ Record the approved values in the operational change record and test a restore a
 The default service configuration permits 32 open account volumes with a 4 MiB raw writeback cache per volume. The repository-runner envelope test (Storage backend benchmarks #50334449835, artifact `17244840992`) measured 8,265 open file descriptors, 354 goroutines and a 15.4 MiB RSS increase after opening and writing one file in each volume. The measured on-disk footprint was approximately 1 MiB metadata, 1.875 MiB immutable objects and 1.878 MiB raw writeback. This is a controlled acceptance observation, not a universal hardware capacity guarantee.
 
 The packaged systemd unit sets `LimitNOFILE=65536`. The daemon validates the soft RLIMIT_NOFILE against a calculated budget before opening listeners; the default 32-volume configuration requires 9,024 descriptors. If changing `FILESYSTEM_MAX_OPEN_VOLUMES` or `FILESYSTEM_RAW_CACHE_BYTES`, reassess descriptor, memory and disk capacity together; do not raise the volume cap without a corresponding file-descriptor budget. Container/orchestrator deployments must likewise provide a nofile limit above the measured process requirement. Production hardware still requires a sustained soak and disk-full/quota policy validation.
+
+
+## Disk-full and quota exhaustion
+
+CompactFS does not impose per-account byte, inode or directory-entry quotas. The host filesystem/PVC is the capacity boundary; monitor both free bytes and free inodes and alert before exhaustion. Do not assume the SFTP daemon will reserve space for a complete upload.
+
+- A staged upload that receives `ENOSPC` during WRITE or `EDQUOT` during a writeback sync fails and must be aborted; the previously published destination remains intact. Regression coverage: `TestDiskCapacityErrorsPropagateAndNeverPublishFailedUpload`.
+- Capacity errors are propagated without being rewritten as generic I/O success: `TestCompactErrorMappingPreservesCapacityFailures`.
+- If the namespace metadata sync fails after the atomic rename, `Writer.Close` returns the sync error, but the in-process namespace may already expose the replacement. Treat the result as an **ambiguous commit**: inspect the destination before retrying; never blindly replay a replacement upload. A restart runs CompactFS recovery and resolves durable namespace state according to the fsync boundary.
+- Backup archive/checksum publication uses temporary files and publishes final names only after successful completion. An archive-generation failure must leave neither a final archive nor a final checksum; this is covered by the injected backup failure case in `TestColdBackupRestoreRoundTrip`.
+- When space is exhausted, restore free capacity first, then inspect the target and available backup state. Do not delete raw-writeback or immutable-object files manually; they participate in the recovery/reference protocol.
