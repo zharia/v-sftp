@@ -19,6 +19,7 @@ for command in flock tar sha256sum realpath stat; do
   command -v "$command" >/dev/null || { echo "required command not found: $command" >&2; exit 1; }
 done
 
+[[ -d "$DATA_DIR" && ! -L "$DATA_DIR" ]] || { echo "data directory must be an existing real directory: $DATA_DIR" >&2; exit 1; }
 DATA_DIR=$(realpath -e "$DATA_DIR")
 DATA_MODE=$(stat -c '%a' "$DATA_DIR")
 if (( (8#$DATA_MODE & 0022) != 0 )); then
