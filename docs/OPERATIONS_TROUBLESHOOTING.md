@@ -156,3 +156,10 @@ CompactFS does not impose per-account byte, inode or directory-entry quotas. The
 - If the namespace metadata sync fails after the atomic rename, `Writer.Close` returns the sync error, but the in-process namespace may already expose the replacement. Treat the result as an **ambiguous commit**: inspect the destination before retrying; never blindly replay a replacement upload. A restart runs CompactFS recovery and resolves durable namespace state according to the fsync boundary.
 - Backup archive/checksum publication uses temporary files and publishes final names only after successful completion. An archive-generation failure must leave neither a final archive nor a final checksum; this is covered by the injected backup failure case in `TestColdBackupRestoreRoundTrip`.
 - When space is exhausted, restore free capacity first, then inspect the target and available backup state. Do not delete raw-writeback or immutable-object files manually; they participate in the recovery/reference protocol.
+
+
+## Prometheus alert rules
+
+A portable Prometheus rule group is provided at `deploy/monitoring/v-sftp-alerts.yaml`. It covers scrape-target unavailability, low free bytes/inodes, account-database errors, storage errors, failed staged publications and sustained staged-writer pressure. The thresholds are conservative starting points, not a service-level agreement; tune them to the deployment's provisioned capacity and client concurrency.
+
+The current metric contract exposes active staged-writer count, not exact staged-byte growth. `VSFTPStagedWriterPressure` is therefore a concurrency-pressure signal, not a byte-growth alarm. Capacity alerts use filesystem free-byte and free-inode gauges. Do not expose the metrics/health listener publicly; restrict it to the monitoring network and use authenticated/private scrape paths at the ingress or network-policy layer.
