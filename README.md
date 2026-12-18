@@ -9,7 +9,7 @@
 <p align="center">
   <strong>A practical, self-hosted SFTP service — with a database at its heart.</strong>
 </p>
-<p align="center">Secure file transfer, isolated user spaces, and a Couchbase Lite document-and-blob filesystem.</p>
+<p align="center">Secure file transfer, isolated user spaces, and an embedded CompactFS storage engine.</p>
 <p align="center">
   <a href="https://github.com/zharia/v-sftp/actions/workflows/ci.yml"><img alt="Core CI" src="https://github.com/zharia/v-sftp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml"><img alt="Storage benchmarks" src="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml/badge.svg?branch=main"></a>
@@ -23,7 +23,7 @@
 
 **v-sftp is a lightweight, self-hosted SFTP server written in Go.** It gives teams and applications a straightforward way to exchange files over the established SSH File Transfer Protocol, while retaining control over identity, permissions, and data storage.
 
-It supports password and SSH public-key authentication, isolated per-user virtual roots, and a unified persistence model: account/authentication records and filesystem metadata are Couchbase Lite documents, while file contents are Couchbase Lite blobs. SQL drivers exist only in the separate one-time legacy account importer; the daemon has no SQL runtime backend.
+It supports password and SSH public-key authentication, isolated per-user virtual roots, and an embedded CompactFS filesystem. CompactFS stores per-account namespace metadata and file chunks; Couchbase Lite remains the account/authentication store and supports the legacy FUSE path during migration.
 
 v-sftp is deliberately focused: a dependable SFTP boundary and a sound storage foundation, without requiring a sprawling platform or proprietary storage service.
 
@@ -34,7 +34,7 @@ File transfer is infrastructure, but infrastructure should not become a tax on e
 - **Your infrastructure, your rules.** Self-host the service and retain control over the database, host keys, network exposure, and operational policies.
 - **A familiar protocol.** Use the broad ecosystem of SFTP clients and automation already deployed in production.
 - **Clear user boundaries.** Each account receives an isolated virtual root and an explicit permission set.
-- **Database-resident files.** Keep filesystem metadata and file contents together inside the embedded Couchbase Lite database.
+- **Embedded object storage.** CompactFS stores filesystem metadata and immutable file chunks locally, without a separate storage service.
 - **Measured engineering.** Storage performance is benchmarked independently, with methodology and trade-offs documented.
 
 ## A small contribution to a better world
@@ -53,13 +53,13 @@ That is a modest ambition, but a consequential one: **more control over data, fe
 | Authentication | Password (bcrypt) and SSH public key |
 | User isolation | Per-user virtual filesystem root |
 | Permissions | Read, list, write, and delete permission bits |
-| Filesystem persistence | Couchbase Lite C documents and database-resident blobs |
+| Filesystem persistence | CompactFS account volumes (bbolt metadata + immutable local chunks) |
 | Account persistence | Couchbase Lite account documents |
-| File layout | Chunked Couchbase Lite blobs with document metadata |
+| File layout | Fixed-size CompactFS chunks with bbolt namespace metadata |
 | Writes | Staged writes and atomic publication on successful close |
 | Operations | Environment-based configuration, rotating logs, liveness and readiness probes |
 | Container / Kubernetes | Non-root OCI image, Kustomize deployment, persistent state, probes and graceful shutdown |
-| Linux FUSE | Couchbase Lite-backed mount with staged writes and permissions |
+| Linux FUSE | Legacy Couchbase Lite-backed mount; CompactFS FUSE port pending |
 
 ### Storage at a glance
 
