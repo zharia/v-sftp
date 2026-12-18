@@ -633,3 +633,14 @@ The benchmark job passed every step: Go setup, native link dependency setup, env
 ### 26.4 Next engineering focus
 
 The next optimisation work should target the observed transfer-path deficits, not reopen backend selection. Prioritise small-file upload latency and download throughput. Preserve the current durability and atomic-publication contract. Any claimed improvement must be visible in the same end-to-end SFTP workload, not inferred from a storage microbenchmark.
+
+
+## 27. Durability-aligned SFTP comparison — 18 December 2026
+
+The paired SFTP transfer harness now aligns the file-data durability boundary more closely. V-SFTP's successful writer `CLOSE` is already the durable staged-publication boundary. The OpenSSH file-backed baseline now issues `fsync@openssh.com` before `CLOSE`; the V-SFTP side does not issue that extension because its server does not advertise it and its durable `CLOSE` already provides the required commit boundary.
+
+Run: [SFTP throughput #50385654210](https://github.com/zharia/v-sftp/actions/runs/50385654210), code/harness commit `5ee4e6580a1a6eaf9665cef9b8f0856f55a391aa`.
+
+The workflow completed successfully. The runner exhibited substantial within-run variance, especially for small and medium transfers, so these numbers are retained as diagnostic evidence rather than used to claim a performance win or regression. Large transfers still show V-SFTP competitive upload throughput, while downloads remain behind the OpenSSH baseline in this run. A production optimisation should not be accepted from this noisy sample; repeat on a controlled, otherwise idle runner before changing the storage chunking or read path.
+
+The benchmark is not a complete durability equivalence: OpenSSH's file fsync does not establish the same parent-directory namespace publication guarantee as V-SFTP's durable atomic rename. That distinction remains explicit.
