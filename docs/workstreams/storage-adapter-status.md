@@ -156,3 +156,30 @@ The strengthened kernel-mounted writable-FUSE acceptance passed on code commit `
 At the time of this update, the remaining checks for the same code SHA were still running: [Core CI #50370194380](https://github.com/zharia/v-sftp/actions/runs/50370194380) (CompactFS race check), and [container acceptance #50370194271](https://github.com/zharia/v-sftp/actions/runs/50370194271) (clean rebuild/reproducibility and hardened runtime). [Live Kubernetes deployment and PVC backup/restore #50370194268](https://github.com/zharia/v-sftp/actions/runs/50370194268) subsequently completed successfully. These in-progress checks must be polled to completion before declaring the full validation batch green; no failure has been identified in the available results.
 
 **Qualification disposition:** repository-level writable FUSE functional qualification is now PASS. The remaining boundary is deployment-specific acceptance on the intended production host: kernel version/configuration, FUSE helper version, service identity, mount options, and host security policy. The GitHub-hosted kernel acceptance does not certify those external conditions. Writable FUSE remains separate from SFTP GA.
+
+
+## Final technical follow-through — 18 December 2026
+
+### Staged creation path
+
+The staged writer now creates the temporary namespace entry with its final initial mode and opens the returned inode directly through CompactFS's `OpenCreatedData` capability (falling back to `OpenData` for other access implementations). This avoids the extra lookup and zero-size quota/metadata update performed by `CreateData`. The private staging-directory inode is cached behind its own mutex because the directory is immutable after creation. Regression coverage explicitly verifies the mode of a newly published file and existing preserve/append behavior.
+
+Implementation: `667cf2313a2760fe406b8b0b564bbbfe7e6d0411`; regression test: `163141f9ae9cfd6b0cd7a981217a067a3acbc64d`.
+
+### Sequential-read experiment
+
+A bounded per-reader read-ahead cache was prototyped and tested against the paired SFTP workload. It did not establish a repeatable throughput improvement and introduced additional per-handle state/locking. It has therefore been removed; the production reader retains the simpler direct `ReadAt` path. No unproven read-cache complexity is being retained.
+
+### Benchmark methodology correction
+
+The earlier paired SFTP benchmark did not align durability boundaries: V-SFTP's successful `CLOSE` is a durable staged publication, whereas OpenSSH's ordinary `CLOSE` does not request `fsync`. The benchmark now invokes OpenSSH's `fsync@openssh.com` extension for the external OpenSSH baseline before close. V-SFTP continues to use its own durable `CLOSE` boundary; it does not advertise the OpenSSH fsync extension. This makes the comparison materially fairer for file-data durability while retaining the documented distinction that V-SFTP also durably commits its namespace publication.
+
+Benchmark harness change: `5ee4e6580a1a6eaf9665cef9b8f0856f55a391aa`. The corresponding paired run is [SFTP throughput #50385654210](https://github.com/zharia/v-sftp/actions/runs/50385654210); its result must be recorded after completion.
+
+### Writable FUSE
+
+Repository-level writable FUSE functional qualification remains PASS on [kernel-mounted acceptance #50370194254](https://github.com/zharia/v-sftp/actions/runs/50370194254). Deployment-host qualification remains external and must not be conflated with the repository runner.
+
+### Latest validation batch
+
+The code under test includes the staged-creation change and the reverted read-cache experiment. Current final validation for the benchmark-harness correction is running against the branch workstream; see [Core CI #50385638123](https://github.com/zharia/v-sftp/actions/runs/50385638123), [Integration #50385638327](https://github.com/zharia/v-sftp/actions/runs/50385638327), [Package validation #50385638131](https://github.com/zharia/v-sftp/actions/runs/50385638131), [Security #50385638087](https://github.com/zharia/v-sftp/actions/runs/50385638087), [Container #50385638043](https://github.com/zharia/v-sftp/actions/runs/50385638043), [Kubernetes live acceptance #50385638028](https://github.com/zharia/v-sftp/actions/runs/50385638028), and [paired SFTP benchmark #50385654210](https://github.com/zharia/v-sftp/actions/runs/50385654210). Do not mark this batch complete until all required runs have final conclusions.
