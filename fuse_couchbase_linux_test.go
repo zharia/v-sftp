@@ -15,6 +15,17 @@ import (
 )
 
 // TestCompactFSFuseAdapterSharesStorageWithSFTPHandler proves FUSE and SFTP share one CompactFS account volume.
+func TestValidFuseNameUsesPOSIXPathSeparators(t *testing.T) {
+	if !validFuseName("literal\\backslash.txt") {
+		t.Fatal("backslash should be a valid POSIX filename character")
+	}
+	for _, name := range []string{"", ".", "..", "nested/name", "bad\x00name"} {
+		if validFuseName(name) {
+			t.Errorf("invalid FUSE entry name %q was accepted", name)
+		}
+	}
+}
+
 func TestCompactFSFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
 	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:t.TempDir()})
 	if err != nil { t.Fatal(err) }
