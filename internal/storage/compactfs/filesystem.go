@@ -487,6 +487,11 @@ func cleanStoragePath(name string) (string, error) {
 	if strings.IndexByte(name, 0) >= 0 {
 		return "", syscall.EINVAL
 	}
+	for _, component := range strings.Split(name, "/") {
+		if component == ".." {
+			return "", syscall.EPERM
+		}
+	}
 	clean := strings.TrimPrefix(path.Clean("/"+name), "/")
 	if clean == "." {
 		clean = ""
