@@ -110,6 +110,9 @@ func migrateDirectory(ctx context.Context, source, destination storage.Filesyste
 				if !existing.Directory {
 					return fmt.Errorf("destination path %q exists and is not a directory", name)
 				}
+				if existing.Mode.Perm() != entry.Metadata.Mode.Perm() {
+					return fmt.Errorf("destination directory %q has mode %04o; source requires %04o", name, existing.Mode.Perm(), entry.Metadata.Mode.Perm())
+				}
 			case os.IsNotExist(statErr):
 				if err := destination.Mkdir(ctx, name, entry.Metadata.Mode.Perm()); err != nil {
 					return fmt.Errorf("create directory %q: %w", name, err)
@@ -168,6 +171,9 @@ func migrateFile(ctx context.Context, source, destination storage.Filesystem, na
 		}
 		if metadata.Size != existing.Size || sourceHash != targetHash {
 			return false, false, 0, fmt.Errorf("destination file %q exists with different content; refusing overwrite", name)
+		}
+		if !sameMigratedFileMetadata(metadata, existing) {
+			return false, false, 0, fmt.Errorf("destination file %q has different mode or timestamps; refusing to treat it as migrated", name)
 		}
 		return false, true, 0, nil
 	}
@@ -256,10 +262,16 @@ func migrateFile(ctx context.Context, source, destination storage.Filesystem, na
 	if err != nil {
 		return false, false, 0, fmt.Errorf("verify destination metadata %q: %w", name, err)
 	}
-	if verifiedMetadata.Mode.Perm() != metadata.Mode.Perm() || !verifiedMetadata.ModTime.Equal(metadata.ModTime) {
+	if !sameMigratedFileMetadata(metadata, verifiedMetadata) {
 		return false, false, 0, fmt.Errorf("destination metadata verification failed for %q", name)
 	}
 	return true, false, metadata.Size, nil
+}
+
+func sameMigratedFileMetadata(source, destination storage.Metadata) bool {
+	return source.Mode.Perm() == destination.Mode.Perm() &&
+		source.ModTime.Equal(destination.ModTime) &&
+		source.AccessTime.Equal(destination.AccessTime)
 }
 
 func hashReader(reader storage.Reader, size int64) (string, error) {
