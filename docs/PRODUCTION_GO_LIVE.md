@@ -80,6 +80,7 @@
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
 - [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback rehearsal.
 - [ ] Single-process/single-replica deployment remains the supported profile until cross-process CBL coordination is proven.
+- [ ] Verify exclusive ownership between the SFTP daemon, standalone FUSE mount, migration and backup/restore; no two processes may open the same account volumes concurrently.
 
 ## P1 — Operations and recoverability
 
@@ -109,6 +110,7 @@
 - [ ] Benchmarks cover small and large files, sequential and random I/O, sparse files, concurrent clients and sustained operation.
 - [ ] Chunk size and write coalescing are tuned only from benchmark evidence.
 - [ ] Capacity guidance covers database size, blob growth, staging volume and disk exhaustion.
+- [ ] Measure memory and file-descriptor growth against distinct account volumes opened during one daemon uptime; the current manager retains opened volumes until shutdown and has no idle eviction.
 - [ ] Soak testing demonstrates no leaks, unbounded growth or degraded correctness.
 
 ## Proposed supported deployment matrix
