@@ -15,7 +15,7 @@ if [[ $EUID -ne 0 ]]; then
   echo "backup must run as root to preserve database and host-key ownership" >&2
   exit 1
 fi
-for command in flock tar sha256sum realpath; do
+for command in flock tar sha256sum realpath stat; do
   command -v "$command" >/dev/null || { echo "required command not found: $command" >&2; exit 1; }
 done
 
@@ -31,6 +31,9 @@ DB_NAME=${STORAGE_DB_NAME:-v-sftp}
 HOST_KEY_PATH=$(realpath -m "${HOST_KEY_PATH:-$DATA_DIR/host_key}")
 case "$HOST_KEY_PATH" in "$DATA_DIR"/*) ;; *) echo "HOST_KEY_PATH must be inside V_SFTP_DATA_DIR for a complete backup" >&2; exit 1;; esac
 [[ -s "$HOST_KEY_PATH" ]] || { echo "SSH host key does not exist: $HOST_KEY_PATH" >&2; exit 1; }
+[[ "$(stat -c '%a' "$STORAGE_DB_DIR")" == "700" ]] || { echo "Couchbase Lite directory must have mode 0700: $STORAGE_DB_DIR" >&2; exit 1; }
+[[ "$(stat -c '%a' "$FILESYSTEM_STORAGE_DIR")" == "700" ]] || { echo "CompactFS directory must have mode 0700: $FILESYSTEM_STORAGE_DIR" >&2; exit 1; }
+[[ "$(stat -c '%a' "$HOST_KEY_PATH")" == "600" ]] || { echo "SSH host key must have mode 0600: $HOST_KEY_PATH" >&2; exit 1; }
 
 
 ARCHIVE_PARENT=$(dirname "$ARCHIVE")
