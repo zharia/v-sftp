@@ -38,6 +38,7 @@ type SftpHandler struct {
 
 type sessionWriter struct {
 	storage.Writer
+	path string
 	handler *SftpHandler
 	metrics *runtimeMetrics
 	tracked bool
@@ -61,8 +62,8 @@ func (r *sessionReader) Close() error {
 	return err
 }
 
-func (h *SftpHandler) trackWriter(writer storage.Writer) *sessionWriter {
-	tracked := &sessionWriter{Writer: writer, handler: h, metrics: h.metrics, tracked: true}
+func (h *SftpHandler) trackWriter(writer storage.Writer, path string) *sessionWriter {
+	tracked := &sessionWriter{Writer: writer, path: path, handler: h, metrics: h.metrics, tracked: true}
 	if h.metrics != nil { h.metrics.activeWriters.Add(1) }
 	h.writerMu.Lock()
 	if h.writers == nil { h.writers = make(map[*sessionWriter]struct{}) }
@@ -114,6 +115,21 @@ func (w *sessionWriter) Sync() error {
 	err := w.Writer.Sync()
 	if err != nil && w.metrics != nil { w.metrics.storageErrors.Add(1) }
 	return err
+}
+
+var errSessionWriterClosed = errors.New("SFTP staged writer is already closed")
+
+// SetMetadata serializes FSETSTAT with writes, close and abort. OpenSSH sends
+// FSETSTAT against the file handle before CLOSE when using "put -p"; applying
+// metadata to the published namespace at that point would target a file that
+// is intentionally still hidden in the private staging area.
+func (w *sessionWriter) SetMetadata(update storage.MetadataUpdate) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.Writer.State().Active {
+		return errSessionWriterClosed
+	}
+	return w.Writer.SetMetadata(update)
 }
 
 func (w *sessionWriter) Abort() error {
@@ -213,7 +229,7 @@ func (h *SftpHandler) openWriter(r *sftp.Request, flags sftp.FileOpenFlags) (sto
 		Append: flags.Append,
 	})
 	if err != nil { if h.metrics != nil { h.metrics.storageErrors.Add(1) }; return nil, err }
-	return h.trackWriter(writer), nil
+	return h.trackWriter(writer, name), nil
 }
 
 func (h *SftpHandler) Filewrite(r *sftp.Request) (io.WriterAt, error) {
@@ -245,7 +261,30 @@ func (h *SftpHandler) setMetadata(r *sftp.Request) error {
 		atime, mtime := time.Unix(int64(attrs.Atime), 0), time.Unix(int64(attrs.Mtime), 0)
 		update.AccessTime, update.ModTime = &atime, &mtime
 	}
-	err = fs.SetMetadata(context.Background(), r.Filepath, update)
+	name, err := virtualPath(r.Filepath)
+	if err != nil { return err }
+	if name == "." { return os.ErrInvalid }
+
+	// FSETSTAT addresses an open handle. During an upload the new file is
+	// deliberately absent from the public namespace until CLOSE publishes it.
+	// Apply attributes to the matching staged writer first; ordinary SETSTAT
+	// and metadata changes after publication fall through to the filesystem.
+	h.writerMu.Lock()
+	var pending *sessionWriter
+	for writer := range h.writers {
+		if writer.path == name {
+			pending = writer
+			break
+		}
+	}
+	h.writerMu.Unlock()
+	if pending != nil {
+		err = pending.SetMetadata(update)
+		if err == nil { return nil }
+		if !errors.Is(err, errSessionWriterClosed) { return err }
+	}
+
+	err = fs.SetMetadata(context.Background(), name, update)
 	if err != nil && h.metrics != nil { h.metrics.storageErrors.Add(1) }
 	return err
 }
