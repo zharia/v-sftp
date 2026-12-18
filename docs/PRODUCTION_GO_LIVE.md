@@ -39,12 +39,12 @@
 
 ## P0 — Native dependency and persistence
 
-- [x] Couchbase Lite C version is pinned and installed by CI/package build for the account store and legacy FUSE path; CompactFS is pinned in go.mod for SFTP filesystem storage.
+- [x] Couchbase Lite C version is pinned and installed by CI/package build for the account store and one-time migration utility; CompactFS is pinned in go.mod for SFTP and Linux FUSE filesystem storage.
 - [x] Release binaries are built with CGo enabled and linked against the supported native library.
 - [x] Runtime library availability is verified in a clean Debian Bookworm package-install environment; package metadata provisions it.
 - [x] The Couchbase Lite account database and the complete CompactFS account-volume tree are persisted together.
 - [x] Account documents, username indexes and the account-ID sequence share the Couchbase Lite account database; CompactFS metadata, immutable objects and raw writeback are included in cold backup/restore.
-- [x] No SQL runtime backend, filesystem schema, backend selector, host-directory fallback or legacy filesystem adapter remains; the one-time legacy account importer is isolated from the daemon.
+- [x] No SQL runtime backend, filesystem backend selector or host-directory fallback remains in the live data path; the legacy Couchbase filesystem adapter is isolated to migration and startup-safety checks.
 - [x] Backup/restore preserves the Couchbase Lite account database, all CompactFS account volumes and the SSH host key as one cold data-directory snapshot.
 - [x] Restore is tested together with account documents and SSH host identity.
 
@@ -54,7 +54,7 @@
 - [ ] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths and large files.
 - [ ] A second independent SFTP client is tested.
 - [x] SFTP and Linux FUSE use the same CompactFS account volumes; Couchbase Lite is account storage only.
-- [x] FUSE tests cover create, read, write, flush/fsync, release, rename, unlink, truncate, sparse reads and restart/remount recovery against CompactFS.
+- [x] FUSE tests cover create, read, write, flush/fsync, release, random-offset replacement, dentry invalidation after atomic publication, rename, unlink, truncate, sparse reads and restart/remount recovery against CompactFS.
 - [x] FUSE ownership presentation and unsupported operations are documented.
 - [ ] Writable FUSE receives separate approval; SFTP production readiness does not imply FUSE production readiness.
 
