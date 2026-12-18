@@ -14,6 +14,8 @@ import (
 	"go.uber.org/zap"
 )
 
+const defaultSFTPUmask os.FileMode = 0o022
+
 const (
 	SSH_FXP_REMOVE = "Remove"
 	SSH_FXP_RENAME = "Rename"
@@ -26,6 +28,8 @@ type SftpHandler struct {
 	user *User
 	logger *zap.SugaredLogger
 	fs storage.Filesystem
+	umask os.FileMode
+	umaskSet bool
 	writerMu sync.Mutex
 	writers map[*sessionWriter]struct{}
 }
@@ -116,6 +120,13 @@ func (p Permission) String() string {
 	}
 }
 
+func (h *SftpHandler) permissionMask() os.FileMode {
+	if h.umaskSet {
+		return h.umask.Perm()
+	}
+	return defaultSFTPUmask
+}
+
 func (h *SftpHandler) filesystem() (storage.Filesystem, error) {
 	if h.fs == nil { return nil, errors.New("storage filesystem is not initialised") }
 	return h.fs, nil
@@ -133,8 +144,13 @@ func (h *SftpHandler) openWriter(r *sftp.Request, flags sftp.FileOpenFlags) (sto
 	fs, err := h.filesystem(); if err != nil { return nil, err }
 	name, err := virtualPath(r.Filepath); if err != nil { return nil, err }
 	if name == "." { return nil, os.ErrInvalid }
+	requestedMode := os.FileMode(0666)
+	if attrs := r.Attributes(); attrs != nil && r.AttrFlags().Permissions {
+		requestedMode = os.FileMode(attrs.Mode)
+	}
+	mode := requestedMode.Perm() &^ h.permissionMask()
 	writer, err := fs.BeginWrite(context.Background(), name, storage.WriteOptions{
-		Mode: 0666,
+		Mode: mode,
 		PreserveExisting: !flags.Trunc,
 		Exclusive: flags.Creat && flags.Excl,
 		RequireExisting: !flags.Creat,
@@ -194,10 +210,11 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 	case SSH_FXP_MKDIR:
 		if !h.hasPermission(PermWrite) { return os.ErrPermission }
 		name, err := virtualPath(r.Filepath); if err != nil { return err }; if name == "." { return os.ErrExist }
-		mode := os.FileMode(0755)
+		mode := os.FileMode(0777)
 		if attrs := r.Attributes(); attrs != nil && r.AttrFlags().Permissions {
 			mode = os.FileMode(attrs.Mode)
 		}
+		mode = mode.Perm() &^ h.permissionMask()
 		return fs.Mkdir(context.Background(), name, mode)
 	case SSH_FXP_RMDIR:
 		if !h.hasPermission(PermDelete) { return os.ErrPermission }
