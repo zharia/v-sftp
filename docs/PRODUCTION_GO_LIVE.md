@@ -208,3 +208,12 @@ The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md).
 ## Writable FUSE qualification — 18 December 2026
 
 The repository FUSE acceptance mounts the real CompactFS adapter through the Linux kernel and exercises writes and namespace changes. It now explicitly verifies that `fsync` persists staged content without publishing it, that the previous committed version remains visible until successful handle release, and that existing open descriptors retain their original inode after atomic replacement. This is repository functional qualification; production enablement still requires execution on the intended target host with its actual kernel, FUSE helper, service identity and mount/security policy. Do not describe the feature as unimplemented or as merely lifecycle-tested.
+
+
+## Writable FUSE qualification update — 18 December 2026
+
+Repository-level writable FUSE functional acceptance is PASS. The Linux kernel-mounted workflow [#50370194254](https://github.com/zharia/v-sftp/actions/runs/50370194254) exercised actual kernel-mounted create/write, fsync-before-release visibility, release publication, stable old-reader snapshots, sparse extension, truncate, rename, unlink and remount persistence.
+
+This does not close the target-host gate. Production approval still requires the same acceptance on the intended host kernel and FUSE helper, using the actual service identity, mount options and host security policy. Writable FUSE remains a separately gated capability and is not an SFTP GA prerequisite.
+
+The current consolidated engineering evidence and technical follow-through are in [the storage-adapter status](workstreams/storage-adapter-status.md).
