@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 
@@ -195,4 +197,47 @@ func TestAccountStoreSparseImportedIDsUseIndexedInventory(t *testing.T) {
 	if nextID != account.ID+1 { t.Fatalf("next account ID=%d, want %d", nextID, account.ID+1) }
 	count, err = store.Count(ctx)
 	if err != nil || count != 2 { t.Fatalf("account count after create=%d err=%v, want 2", count, err) }
+}
+
+func TestAccountStoreRecoversCommittedStateAfterAbruptProcessExit(t *testing.T) {
+	const childFlag = "V_SFTP_ACCOUNT_CRASH_CHILD"
+	const directoryFlag = "V_SFTP_ACCOUNT_CRASH_DIRECTORY"
+	if os.Getenv(childFlag) == "1" {
+		directory := os.Getenv(directoryFlag)
+		engine, err := Open(directory, "account-crash-recovery")
+		if err != nil {
+			t.Fatalf("child open: %v", err)
+		}
+		store := engine.Accounts()
+		id, err := store.CreatePassword(context.Background(), "crash-user", "Crash User", "ops", "correct horse battery staple", 7)
+		if err != nil {
+			t.Fatalf("child create: %v", err)
+		}
+		if err := store.SetDisabled(context.Background(), id, true); err != nil {
+			t.Fatalf("child disable: %v", err)
+		}
+		// Deliberately bypass Close and all deferred cleanup to model abrupt
+		// process termination after a successful Full Sync transaction.
+		os.Exit(0)
+	}
+
+	directory := t.TempDir()
+	command := exec.Command(os.Args[0], "-test.run=^TestAccountStoreRecoversCommittedStateAfterAbruptProcessExit$")
+	command.Env = append(os.Environ(), childFlag+"=1", directoryFlag+"="+directory)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("crash-recovery child failed: %v\n%s", err, output)
+	}
+
+	engine, err := Open(directory, "account-crash-recovery")
+	if err != nil {
+		t.Fatalf("reopen after abrupt process exit: %v", err)
+	}
+	defer engine.Close()
+	account, err := engine.Accounts().GetByUsername(context.Background(), "crash-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if account.ID != 1 || !account.Disabled || account.Perms != 7 {
+		t.Fatalf("committed account state did not recover after abrupt process exit: %#v", account)
+	}
 }
