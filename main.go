@@ -152,7 +152,7 @@ func main() {
 		defer engine.Close()
 		store := NewUserStore(engine, nil)
 		if store == nil { log.Fatal("Couchbase Lite account store is unavailable") }
-		maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 64)
+		maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 32)
 		if err != nil { log.Fatalf("Invalid filesystem capacity configuration: %v", err) }
 		rawCacheBytes, err := getPositiveInt64Env("FILESYSTEM_RAW_CACHE_BYTES", 4 << 20)
 		if err != nil { log.Fatalf("Invalid filesystem cache configuration: %v", err) }
