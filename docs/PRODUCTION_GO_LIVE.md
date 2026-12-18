@@ -125,15 +125,18 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 | Deployment mode | Intended status | Required gate |
 |---|---|---|
-| Linux, one process, Couchbase Lite accounts + CompactFS filesystem volumes | Initial GA target | Storage, SFTP, recovery, backup/restore and package acceptance |
-| Multiple server processes / replicas sharing storage | Deferred | Cross-process CBL transaction, lease and host-key coordination proof |
-| Writable Linux FUSE | Experimental | Separate mounted-kernel and lifecycle acceptance |
-| OCI container / Kubernetes single replica | Target | Image, persistence, probes, network and restore acceptance |
-| Debian / RPM / Nix packages | Target by platform | Native dependency provisioning and clean-host install acceptance |
+| Linux amd64, one process, Couchbase Lite accounts + CompactFS filesystem volumes | Initial GA candidate; not production-approved | Final storage/SFTP/recovery/backup acceptance and operational sign-off |
+| Multiple server processes / replicas sharing storage | Unsupported / deferred | Cross-process database, volume-lease and host-key coordination proof |
+| Writable Linux FUSE | Experimental; separate approval required | Target-host kernel mount, lifecycle and failure acceptance |
+| OCI container, single replica | Repository-tested deployment target | Target registry, storage, network, secrets and restore acceptance |
+| Kubernetes, single replica | Repository-tested on disposable kind only | Target cluster CSI/storage-class, ingress, network policy and restore rehearsal |
+| Debian package | Linux amd64 candidate | Clean-host install/upgrade/removal and final-SHA package validation |
+| Linux archive | Linux amd64 only | Clean-host runtime-library and execution validation |
+| RPM, Nix, Windows, macOS, non-amd64 | Unsupported | Do not advertise or deploy |
 
 ## Evidence ledger
 
-The evidence table below records a previously passing repository-hosted acceptance snapshot; it is historical evidence, not validation of the current implementation. Since that snapshot, the workstream has added graceful session draining, atomic host-key publication, FUSE create/release/ownership corrections, explicit unsupported ownership handling, SFTP rename/mkdir permission semantics, stricter path confinement, authentication-key bounds, structured file logging, packaged storage-path fixes, bounded CompactFS volume capacity, readiness checks, storage lifecycle hardening and corresponding regression coverage. The implementation branch is still being completed; no deliberate validation pass has been run during this implementation phase. Automatic push-triggered workflow activity is not being treated as acceptance evidence. The final consolidated validation must target the final branch head. The latest implementation also corrected storage-root permission provisioning across Docker, Debian and Kubernetes; corresponding acceptance assertions are awaiting that pass.
+The evidence table below records the earlier passing repository-hosted acceptance snapshot; it is historical and does not validate later code. The current branch's automatic push-triggered runs are being inspected, and any failed gate is being corrected before the final evidence ledger is updated. Passing repository-hosted tests do not substitute for target-host FUSE, production CSI/storage-class, production hardware soak, dependency/security review or operator approval. The supported release scope is Linux amd64; RPM, Nix, Windows, macOS and non-amd64 artifacts are not supported. The production go-live posture remains NOT APPROVED until all P0 evidence and operator decisions are recorded.
 
 | Gate | Tested commit | Workflow run | Environment | Result |
 |---|---|---|---|---|
