@@ -151,28 +151,9 @@ func main() {
 		return
 	}
 	if len(os.Args) == 4 && (os.Args[1] == "mount-fuse" || os.Args[1] == "mount-couchbase-fuse") {
-		accountDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
-		engine, err := couchbasestorage.Open(accountDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
-		if err != nil { log.Fatalf("Couchbase Lite account store open failed: %v", err) }
-		defer func() {
-			if err := engine.Close(); err != nil {
-				log.Printf("Couchbase Lite shutdown failed: %v", err)
-			}
-		}()
-		store := NewUserStore(engine, nil)
-		if store == nil { log.Fatal("Couchbase Lite account store is unavailable") }
-		maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 32)
-		if err != nil { log.Fatalf("Invalid filesystem capacity configuration: %v", err) }
-		rawCacheBytes, err := getPositiveInt64Env("FILESYSTEM_RAW_CACHE_BYTES", 4 << 20)
-		if err != nil { log.Fatalf("Invalid filesystem cache configuration: %v", err) }
-		manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"), RawCacheBytes:rawCacheBytes, MaxOpenVolumes:maxOpenVolumes})
-		if err != nil { log.Fatalf("CompactFS open failed: %v", err) }
-		defer func() {
-			if err := manager.Close(); err != nil {
-				log.Printf("CompactFS shutdown failed: %v", err)
-			}
-		}()
-		if err := runCompactFSFuse(store, manager, os.Args[2], os.Args[3]); err != nil { log.Fatalf("FUSE mount failed: %v", err) }
+		if err := runFuseCommand(os.Args[2], os.Args[3]); err != nil {
+			log.Fatalf("FUSE mount failed: %v", err)
+		}
 		return
 	}
 	logger, err := initLogger()
@@ -461,6 +442,49 @@ func main() {
 		logger.Errorf("Health endpoint shutdown failed: %v", err)
 	}
 	logger.Info("v-sftp shutdown complete")
+}
+
+// runFuseCommand owns the account engine and CompactFS manager for the entire
+// mount lifetime. Returning errors (rather than calling log.Fatal here) lets
+// deferred shutdown release both storage layers before main exits.
+func runFuseCommand(mountpoint, accountID string) error {
+	accountDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
+	engine, err := couchbasestorage.Open(accountDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
+	if err != nil {
+		return fmt.Errorf("open Couchbase Lite account store: %w", err)
+	}
+	defer func() {
+		if err := engine.Close(); err != nil {
+			log.Printf("Couchbase Lite shutdown failed: %v", err)
+		}
+	}()
+
+	store := NewUserStore(engine, nil)
+	if store == nil {
+		return errors.New("Couchbase Lite account store is unavailable")
+	}
+	maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 32)
+	if err != nil {
+		return fmt.Errorf("invalid filesystem capacity configuration: %w", err)
+	}
+	rawCacheBytes, err := getPositiveInt64Env("FILESYSTEM_RAW_CACHE_BYTES", 4<<20)
+	if err != nil {
+		return fmt.Errorf("invalid filesystem cache configuration: %w", err)
+	}
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{
+		BaseDir: getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"),
+		RawCacheBytes: rawCacheBytes,
+		MaxOpenVolumes: maxOpenVolumes,
+	})
+	if err != nil {
+		return fmt.Errorf("open CompactFS manager: %w", err)
+	}
+	defer func() {
+		if err := manager.Close(); err != nil {
+			log.Printf("CompactFS shutdown failed: %v", err)
+		}
+	}()
+	return runCompactFSFuse(store, manager, mountpoint, accountID)
 }
 
 // loadOrCreateHostKey loads an existing persistent SSH host key or creates one
