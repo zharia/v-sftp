@@ -14,6 +14,12 @@ func TestAcquireEnforcesPrivateSingleLinkLockAndExclusion(t *testing.T) {
 	if err := os.Chmod(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := Acquire(dir); err == nil {
+		t.Fatal("broadly accessible storage directory was accepted")
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	lockPath := filepath.Join(dir, ".v-sftp-process.lock")
 	if err := os.WriteFile(lockPath, nil, 0666); err != nil {
 		t.Fatal(err)
