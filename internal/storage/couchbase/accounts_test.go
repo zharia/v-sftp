@@ -25,7 +25,7 @@ func testAuthorizedKey(t *testing.T) string {
 }
 
 func TestAccountStoreCreateLookupListAndMutation(t *testing.T) {
-	engine, err := Open(t.TempDir(), "account-store-create")
+	engine, err := Open(privateStorageTempDir(t), "account-store-create")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	store := engine.Accounts()
@@ -73,7 +73,7 @@ func TestAccountStoreCreateLookupListAndMutation(t *testing.T) {
 }
 
 func TestAccountStoreImportPreservesIdentityAndIsIdempotent(t *testing.T) {
-	engine, err := Open(t.TempDir(), "account-store-import")
+	engine, err := Open(privateStorageTempDir(t), "account-store-import")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	store := engine.Accounts()
@@ -112,7 +112,7 @@ func TestAccountStoreImportPreservesIdentityAndIsIdempotent(t *testing.T) {
 }
 
 func TestAccountStoreConcurrentCreatesAllocateUniqueIDs(t *testing.T) {
-	engine, err := Open(t.TempDir(), "account-store-concurrent")
+	engine, err := Open(privateStorageTempDir(t), "account-store-concurrent")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	store := engine.Accounts()
@@ -145,7 +145,7 @@ func TestAccountStoreConcurrentCreatesAllocateUniqueIDs(t *testing.T) {
 }
 
 func TestAccountStoreSharesFilesystemDatabaseAndSurvivesRestart(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateStorageTempDir(t)
 	engine, err := Open(dir, "shared-account-database")
 	if err != nil { t.Fatal(err) }
 	store := engine.Accounts()
@@ -172,7 +172,7 @@ func TestAccountStoreSharesFilesystemDatabaseAndSurvivesRestart(t *testing.T) {
 }
 
 func TestAccountStoreSparseImportedIDsUseIndexedInventory(t *testing.T) {
-	engine, err := Open(t.TempDir(), "account-store-sparse-ids")
+	engine, err := Open(privateStorageTempDir(t), "account-store-sparse-ids")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	store := engine.Accounts()
@@ -221,7 +221,7 @@ func TestAccountStoreRecoversCommittedStateAfterAbruptProcessExit(t *testing.T) 
 		os.Exit(0)
 	}
 
-	directory := t.TempDir()
+	directory := privateStorageTempDir(t)
 	command := exec.Command(os.Args[0], "-test.run=^TestAccountStoreRecoversCommittedStateAfterAbruptProcessExit$")
 	command.Env = append(os.Environ(), childFlag+"=1", directoryFlag+"="+directory)
 	if output, err := command.CombinedOutput(); err != nil {
