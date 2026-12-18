@@ -7,6 +7,13 @@
 **Systemd packaging:** `LimitNOFILE=65536`, startup RLIMIT validation; package and `systemd-analyze verify` passed #50347150214.  
 **Current repository state:** CompactFS durability and recovery, SFTP concurrency/isolation, session admission, auth/log redaction, bounded SIGTERM drain, recipient-encrypted cold backup/restore, capacity budgeting, disk-full failure semantics, Prometheus alert templates and repository-level deployment acceptance are implemented. Preceding-release rollback rehearsal is excluded from current scope and recorded solely as a potential future feature.
 
+## Latest continuation — 18 December 2026
+
+- The 32-volume resource-envelope measurement exposed a material descriptor-budget issue: each open CompactFS volume retains 256 raw-writeback shard-directory descriptors. The daemon now calculates and validates the process `RLIMIT_NOFILE` budget before accepting connections; the packaged systemd service sets `LimitNOFILE=65536`. Unit tests cover valid, insufficient and overflowing budgets. The measurement and operating guidance are in `docs/OPERATIONS_TROUBLESHOOTING.md`.
+- The latest Core, SFTP integration, Debian package, container, Kubernetes schema, live PVC restore and security workflows all passed on implementation/test commit [`b875359`](https://github.com/zharia/v-sftp/commit/b875359b5bd5ecd7cd0410bcfc401f5f7c00258f): Core #50335816779, Integration #50335817016, Package #50335817009, Container #50335816935, Kubernetes schema #50335816793, live PVC #50335823383 and Security #50335816785.
+- A subsequent container-acceptance extension attempted to compare the entire exported root filesystem across clean builds. Run [#50351183492](https://github.com/zharia/v-sftp/actions/runs/50351183492) failed that assertion. The failure was in the test's scope, not the executable reproducibility check: mutable OS package-layer contents make a whole-rootfs equality assertion stronger than the supported guarantee. The three application executable hashes remained equal. The test was corrected in [`c934c57`](https://github.com/zharia/v-sftp/commit/c934c573b8f93d26fe1968a4883cf9748ba8c96f) to verify the three deterministic application binaries and the critical service storage-directory modes/ownership only. This deliberately does not claim byte-identical OS layers or full OCI image digests. The corrected container workflow still requires a fresh passing run.
+- Product scope is unchanged: preceding-release rollback rehearsal/tooling remains a potential future feature only; it is not current work or a release blocker.
+
 ## Current validated progress — 18 December 2026
 
 Repository-owned SFTP implementation and acceptance are complete for the supported Linux amd64 scope. The consolidated evidence is:
