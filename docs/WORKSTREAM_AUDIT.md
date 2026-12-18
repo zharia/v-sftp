@@ -3,8 +3,8 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
-**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon and FUSE; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
-**Latest implementation commit:** `5d0f67c0d918acdbe2e82f7cc452999ff1956304`  
+**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon and FUSE; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
+**Latest implementation commit:** `1403d5617d5f44a093e2cdf5a34a7f528bd6ce36`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -48,7 +48,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - **KNOWN ISSUE:** The existing go-live checklist contains checked items whose evidence predates subsequent changes, as well as unchecked items that appear to describe implementation already added. It needs a final evidence-based reconciliation.
 - **IMPLEMENTED; VALIDATION PENDING:** A shared advisory lock at `STORAGE_DB_DIR/.v-sftp-process.lock` is now acquired by the daemon and standalone FUSE. Backup and restore use the same lock path through `flock`. This closes the previously missing application-side acquisition path in implementation; it does not close P0-LOCK-01 through 08 until cross-process exclusion, crash release, symlink/path canonicalisation and all entry points are validated.
 - **KNOWN ISSUE:** The CompactFS manager retains opened account volumes until shutdown; there is no idle-volume eviction. Memory, file-descriptor and open-database growth must be measured against account cardinality.
-- **KNOWN ISSUE:** Couchbase Lite account/authentication transaction durability is not yet independently established.
+- **KNOWN ISSUE:** Production Couchbase Lite connections use Full Sync; account creation and credential/permission updates are performed within a single database transaction. Clean-restart persistence and abrupt-process-exit recovery regression cases have been added; execution remains part of consolidated validation. Host power-loss guarantees remain dependent on the native library and storage device honouring sync requests.
 - **KNOWN ISSUE:** Production FUSE approval, production storage-class restore, target-host acceptance and hardware soak remain external release gates.
 
 ## 3. P0 — Data integrity, confinement and storage lifecycle
@@ -217,7 +217,7 @@ These are explicit issues/risks to resolve or formally accept. Add new entries r
 | K-02 | P0 | Final branch head has not had the requested consolidated validation pass. Historical green runs cover earlier SHAs. | Run the consolidated validation only after implementation audit closure; record exact SHA for every workflow. |
 | K-03 | P0 | Existing production go-live checkboxes mix historical CI evidence, implementation claims and outstanding acceptance. Some checked claims may not cover the latest code. | Reconcile every checkbox against this register and exact validation evidence after the final pass. |
 | K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown; idle-volume eviction is not implemented. | A configurable hard cap (`FILESYSTEM_MAX_OPEN_VOLUMES`, default 64) and per-volume raw-cache budget (`FILESYSTEM_RAW_CACHE_BYTES`, default 4 MiB) bound the configured cache budget to 256 MiB. Validate total RSS and file-descriptor use under representative account/session load; eviction remains deferred until session-scoped leases can guarantee safe close. |
-| K-05 | P0 | Couchbase Lite account/authentication transaction durability and credential-update recovery have not been independently established. | Document commit/durability boundaries and test crash/restart recovery. |
+| K-05 | P0 | Couchbase Lite production transactions use Full Sync and atomically update account, username index and sequence records. Persistence and abrupt-process-exit regression coverage has been added but not executed. | Consolidated validation must pass the account transaction, clean-restart and subprocess crash-recovery cases; host power-loss guarantees remain subject to native library and storage-device sync semantics. |
 | K-06 | P1 | Existing sessions retain permission snapshots; account disablement and permission changes do not necessarily terminate active sessions. | Keep documented or implement active-session revocation; explicitly choose and test policy. |
 
 | K-08 | P0 | Backup correctness depends on a cold/quiesced snapshot of two persistence engines and host identity. | Prove process exclusion, completeness, corruption detection and clean restore. |
@@ -279,7 +279,7 @@ These cannot be closed by repository CI alone.
 The workstream is not ready for release until all of the following are true:
 
 - [ ] All P0 checklist items are closed with evidence, or a written, explicitly approved exception exists.
-- [ ] All known P0 issues K-01, K-02, K-03, K-05, K-07 and K-08 are closed.
+- [ ] All known P0 issues K-01, K-02, K-03, K-05 and K-08 are closed.
 - [ ] The consolidated validation plan has passed against one identified final commit, with any subsequent fixes revalidated.
 - [ ] The production go-live checklist has been reconciled to this audit and exact run SHAs.
 - [ ] P1 items are closed or have named owners, due dates and approved release exceptions.
@@ -313,3 +313,6 @@ The workstream is not ready for release until all of the following are true:
 
 - Made process-lock release safe for concurrent callers with `sync.Once`, with a concurrent-release regression test.
 - Canonicalised and secured the CompactFS storage root at manager creation; readiness now rejects a missing or symlink-replaced root.
+
+- Couchbase Lite production opens use `fullSync=true`; account creation and mutations commit account records, username indexes and sequence state atomically. Added a subprocess abrupt-exit recovery regression case and extended restart coverage to include disabled/permission updates.
+- Backup/restore now opens the shared lock without truncation, applies a restrictive umask, rejects archive links/special nodes, and holds the restored storage lock across the data-directory swap. Restore rollback paths include the process ID.
