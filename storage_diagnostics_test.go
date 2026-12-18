@@ -20,7 +20,7 @@ func TestInspectStorageReportsCompactFSAndAccountStoreSeparately(t *testing.T) {
 	if report.Backend != "compactfs" || report.DatabaseStatus != "connected" {
 		t.Fatalf("unexpected storage backend/account database status: %#v", report)
 	}
-	if !strings.Contains(report.DatabaseDriver, "compactfs") || !strings.Contains(report.DatabaseDriver, "couchbase-lite") {
+	if !strings.Contains(report.DatabaseDriver, "bbolt (CompactFS filesystem)") || !strings.Contains(report.DatabaseDriver, "couchbase-lite") {
 		t.Fatalf("diagnostics do not distinguish CompactFS and Couchbase account storage: %#v", report)
 	}
 	if report.FilesystemRootStatus != "account-volumes-opened-on-demand" || report.IntegrityStatus != "account-store-connected" {
