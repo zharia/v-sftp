@@ -85,6 +85,8 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	localFile := filepath.Join(base, "upload.txt")
 	payload := []byte("OpenSSH SFTP interoperability acceptance\nsecond line\n")
 	if err := os.WriteFile(localFile, payload, 0600); err != nil { t.Fatal(err) }
+	fixedMtime := time.Unix(1700000000, 0)
+	if err := os.Chtimes(localFile, fixedMtime, fixedMtime); err != nil { t.Fatal(err) }
 	replacementFile := filepath.Join(base, "replacement.txt")
 	replacementPayload := []byte("atomic overwrite through OpenSSH SFTP\n")
 	if err := os.WriteFile(replacementFile, replacementPayload, 0600); err != nil { t.Fatal(err) }
@@ -96,7 +98,7 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	appendedDownloaded := filepath.Join(base, "appended-downloaded.txt")
 	batch := strings.Join([]string{
 		"mkdir remote-dir",
-		"put " + localFile + " remote-dir/upload.txt",
+		"put -p " + localFile + " remote-dir/upload.txt",
 		"get remote-dir/upload.txt " + downloaded,
 		"put " + replacementFile + " remote-dir/upload.txt",
 		"get remote-dir/upload.txt " + replacementDownloaded,
@@ -134,6 +136,9 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	}
 	if !strings.Contains(string(output), "-rw-r-----") && !strings.Contains(string(output), "0640") {
 		t.Fatalf("OpenSSH stat/list output did not expose chmod 0640: %s", output)
+	}
+	if !strings.Contains(string(output), "Modify:") {
+		t.Fatalf("OpenSSH stat output did not include modification time: %s", output)
 	}
 	select { case <-serverDone: case <-time.After(5*time.Second): t.Error("SFTP server did not stop after OpenSSH client exited") }
 }
