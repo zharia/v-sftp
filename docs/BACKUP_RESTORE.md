@@ -10,7 +10,7 @@ A v-sftp installation has three durable local components:
 
 The supported backup is a **cold backup of the complete data directory**. The data root must not be group/world writable; the account database and CompactFS storage roots must be private directories (`0700`); host private keys must be `0600`. Couchbase Lite C explicitly requires the database to be closed before copying its complete `.cblite2` directory; copying a live database directory or selected files is not supported. The backup scripts therefore acquire the same advisory process lock as the server and FUSE mount, and refuse to proceed while an owner holds it. <https://production.docs.couchbase.com/couchbase-lite/current/c/database.html>
 
-For the scripts to produce a complete local backup, `STORAGE_DB_DIR`, `FILESYSTEM_STORAGE_DIR` and `HOST_KEY_PATH` must resolve to paths inside `V_SFTP_DATA_DIR`. The scripts refuse to create or restore an incomplete backup when either path is outside the data directory. Production provisioning uses a fresh Couchbase Lite account store and CompactFS filesystem root. Seeded development data is disposable; this runbook does not prescribe legacy-data migration.
+For the scripts to produce a complete local backup, `V_SFTP_DATA_DIR` must be an existing real directory (not a symlink), and `STORAGE_DB_DIR`, `FILESYSTEM_STORAGE_DIR` and `HOST_KEY_PATH` must resolve to paths inside it. The scripts refuse to create or restore an incomplete backup when either path is outside the data directory. Production provisioning uses a fresh Couchbase Lite account store and CompactFS filesystem root. Seeded development data is disposable; this runbook does not prescribe legacy-data migration.
 
 ## Linux host backup
 
