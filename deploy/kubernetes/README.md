@@ -32,7 +32,7 @@ Repository CI includes a disposable kind cluster rehearsal in `.github/workflows
 
 Before production rollout, repeat the documented install on the target cluster and record its Kubernetes version, CSI/storage class, PVC binding and reclaim policy, node placement, network path, backup target, and restore result. Use an immutable image digest rather than `latest`.
 
-## Account migration
+## Fresh account provisioning
 
 Production deployment is a clean install: provision new accounts through the daemon-owned administration interface. Seeded development data is disposable; legacy account migration is not a production requirement.
 
