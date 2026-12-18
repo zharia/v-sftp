@@ -14,6 +14,17 @@
 - [ ] Release notes, checksums, approved version/tag and operator upgrade instructions published.
 - [ ] Go-live approval recorded.
 
+## External release-owner gates
+
+These obligations are deliberately not marked complete by repository CI:
+
+- [ ] Written Couchbase Lite C Community binary distribution clearance or commercial rights for the bundled runtime image.
+- [ ] Independent third-party security review and recorded release-owner/operations-owner risk acceptance.
+- [ ] Provisioned/escrowed age identity, off-host backup destination, retention/access policy and approved RPO/RTO.
+- [ ] Production CSI/storage-class restore, target network policy/secret integration and representative hardware capacity/soak acceptance.
+- [ ] Target-host systemd lifecycle/failure-restart rehearsal. The unit syntax, descriptor budget and daemon signal handling are repository-tested.
+- [ ] Release and operational owners, approved version/tag, release notes and final go-live approval recorded.
+
 ## P0 — Filesystem integrity and confinement
 
 - [x] All virtual paths are confined to the authenticated account root. Traversal, absolute-path tricks, malformed names and cross-account access are rejected; Core CI #50339307841 passed adversarial path and account-isolation tests.
@@ -190,18 +201,21 @@ Preceding-release rollback testing and rollback tooling are **deferred future wo
 
 ## Current validated baseline — 18 December 2026
 
-| Gate | Run | Result |
-|---|---|---|
-| Core CI, race checks, vet and compile | [#50339307841](https://github.com/zharia/v-sftp/actions/runs/50339307841) | Passed |
-| SFTP protocol, real-daemon SIGTERM and encrypted backup/restore | [#50339308121](https://github.com/zharia/v-sftp/actions/runs/50339308121) | Passed |
+| Validation | Run | Result |
+|---|---:|---|
+| Core CI, race tests, vet and compile | [#50339307841](https://github.com/zharia/v-sftp/actions/runs/50339307841) | Passed |
+| SFTP protocol, disk-capacity failure semantics and encrypted cold backup/restore | [#50339308121](https://github.com/zharia/v-sftp/actions/runs/50339308121) | Passed |
 | OpenSSH interoperability | [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) | Passed |
-| Ubuntu 24.04 container build, SBOM, Grype scan, provenance and non-root persistence | [#50339307941](https://github.com/zharia/v-sftp/actions/runs/50339307941) | Passed; no High/Critical findings blocked the image |
+| Kernel-mounted FUSE lifecycle | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | Passed on repository runner; writable FUSE approval separate |
+| Storage benchmarks and 32-volume resource envelope | [#50339307837](https://github.com/zharia/v-sftp/actions/runs/50339307837) | Passed |
 | Kubernetes schema/image validation | [#50339308752](https://github.com/zharia/v-sftp/actions/runs/50339308752) | Passed |
-| Live kind PVC backup/restore | [#50339307953](https://github.com/zharia/v-sftp/actions/runs/50339307953) | Passed |
-| Debian package/archive, checksums and SPDX SBOM | [#50338429057](https://github.com/zharia/v-sftp/actions/runs/50338429057) | Passed |
-| Go vulnerability scan and Go licence inventory/SBOM | [#50339307997](https://github.com/zharia/v-sftp/actions/runs/50339307997) | Passed; no reachable Go vulnerabilities |
-| Kernel-mounted FUSE | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | Passed on repository runner; target-host approval separate |
+| Live kind PVC cold backup/restore | [#50339307953](https://github.com/zharia/v-sftp/actions/runs/50339307953) | Passed |
+| Go vulnerability and dependency licence audit | [#50339307997](https://github.com/zharia/v-sftp/actions/runs/50339307997) | Passed |
+| Non-root container persistent-state/log restart | [#50339307941](https://github.com/zharia/v-sftp/actions/runs/50339307941) | Passed |
+| Debian package, systemd unit and descriptor-limit validation | [#50340523262](https://github.com/zharia/v-sftp/actions/runs/50340523262) | Pending at time of this update |
 
-Container SBOM, vulnerability report and provenance artifacts are retained in [Container acceptance #50339307941](https://github.com/zharia/v-sftp/actions/runs/50339307941). Go dependency inventory and CycloneDX SBOM are retained in [Security audit #50339307997](https://github.com/zharia/v-sftp/actions/runs/50339307997). The age-encrypted backup test exercises checksum validation, decryption, full restore and mandatory-encryption fail-closed behaviour. Disk-full ENOSPC/EDQUOT propagation, staged-upload preservation and ambiguous metadata-commit semantics are regression-tested; Prometheus alert templates are provided at `deploy/monitoring/v-sftp-alerts.yaml`.
+The CompactFS capacity artifact is [17246840097](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17246840097). It records 32 account volumes, 15.1 MiB RSS growth, 8,265 total open descriptors, 354 total goroutines and the corresponding metadata/object/raw-writeback disk footprint. The daemon validates the calculated descriptor budget before listening; default configuration requires 9,024 descriptors and the packaged systemd unit sets `LimitNOFILE=65536`.
 
-The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Disk-full behaviour is specified and regression-tested; metadata-sync failure after rename is explicitly treated as an ambiguous commit. Production approval remains withheld until the outstanding operator, legal and target-environment obligations are resolved or explicitly accepted by the release owner.
+The age-encrypted backup acceptance verifies recipient enforcement, checksum verification, decryption and full restore. Disk-capacity regressions verify ENOSPC/EDQUOT propagation, preservation of the previously published file on failed staged uploads, and explicit ambiguous-commit handling when the metadata durability barrier fails after rename. Prometheus alert templates are provided at `deploy/monitoring/v-sftp-alerts.yaml`; active-writer pressure is a proxy, not a staged-byte growth metric.
+
+The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Production approval remains **NOT APPROVED** pending the external release-owner gates above. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
