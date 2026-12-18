@@ -17,6 +17,8 @@ Verification is divided into unit and storage-contract checks, SFTP protocol int
 | Benchmarks | Storage and SFTP throughput workflows | Storage microbenchmarks and paired V-SFTP CompactFS/OpenSSH transfers | Scheduled / manual |
 | Packaging | Package / release workflows | GoReleaser, man pages, native library linking, runtime availability and distribution artifacts | Packaging changes / manual |
 
+Storage-root tests use dedicated private `0700` directories. `testing.T.TempDir()` itself is not assumed to satisfy the production storage permission contract.
+
 ## Native dependency
 
 Couchbase Lite C 4.1.3 is installed by `.github/actions/setup-couchbase-lite`. Builds require Linux CGo, a C compiler, Couchbase Lite headers and the native `libcblite` runtime. CI provisions these; developers should not need to compile Couchbase Lite themselves.
