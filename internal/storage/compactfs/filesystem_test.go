@@ -953,3 +953,38 @@ func TestCompactErrorMappingPreservesCapacityFailures(t *testing.T) {
 		}
 	}
 }
+
+
+type failingMetadataSyncAccess struct {
+	core.Access
+	syncErr error
+}
+
+func (a *failingMetadataSyncAccess) SyncMetadata(context.Context) error { return a.syncErr }
+
+func TestMetadataCommitCapacityFailureReturnsAmbiguousCommitError(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	previous := []byte("previous committed value")
+	replacement := []byte("replacement visible before failed metadata barrier")
+	writeCommitted(t, filesystem, "metadata-capacity.bin", previous)
+
+	filesystem.access = &failingMetadataSyncAccess{Access: filesystem.access, syncErr: syscall.ENOSPC}
+	writerValue, err := filesystem.BeginWrite(ctx, "metadata-capacity.bin", storage.WriteOptions{Mode: 0o640})
+	if err != nil { t.Fatal(err) }
+	writer := writerValue.(*writer)
+	if n, err := writer.WriteAt(replacement, 0); err != nil || n != len(replacement) {
+		t.Fatalf("write replacement: n=%d err=%v", n, err)
+	}
+	if err := writer.Close(); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("Close error = %v, want ENOSPC from namespace durability barrier", err)
+	}
+	if err := writer.Close(); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("repeated Close error = %v, want retained ENOSPC result", err)
+	}
+	got, reader := readAll(t, filesystem, "metadata-capacity.bin")
+	_ = reader.Close()
+	if !bytes.Equal(got, replacement) {
+		t.Fatalf("expected rename to be visible in the live namespace despite failed durability barrier: got %q", got)
+	}
+}
