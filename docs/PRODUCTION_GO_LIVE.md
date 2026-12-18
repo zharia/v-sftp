@@ -100,7 +100,7 @@
 - [x] Liveness and readiness distinguish process health from database/storage readiness.
 - [x] Zap structured logging is used; authentication/session log-redaction regression tests verify usernames, passwords and key markers are absent. Core CI #50339307841 passed.
 - [x] **IMPLEMENTED — REPOSITORY VALIDATED:** The private `/metrics` endpoint exports aggregate SSH connection, authentication, SFTP byte, active-writer, writer-publication latency/failure, storage-error, account-database-error and storage bytes/inode capacity metrics without user-controlled labels. Core CI #50252751649 and SFTP integration #50252751844 passed. Target scrape ACLs and alert thresholds remain operator gates.
-- [ ] Alerts cover service unavailability, database errors, staging growth and disk exhaustion.
+- [x] Prometheus alert templates in `deploy/monitoring/v-sftp-alerts.yaml` cover target unavailability, database/storage errors, publication failures, free-byte/inode exhaustion and sustained staged-writer pressure. Active-writer pressure is a proxy, not an exact staging-byte growth metric; thresholds require deployment tuning.
 - [ ] Operators can inspect effective configuration without exposing secrets.
 - [x] Recipient-based age encryption is implemented in the cold-backup utility; mandatory mode fails closed without a recipient. Integration #50333031399 exercises encryption, encrypted checksum verification, decryption, full restore and missing-recipient rejection.
 - [ ] Release owner provisions/escrows the age identity, off-host backup target, retention/access controls, and approves RPO/RTO. A local encrypted archive alone is not an off-host backup.
