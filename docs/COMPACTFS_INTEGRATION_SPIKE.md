@@ -945,12 +945,12 @@ Medians are calculated from the five raw samples in artifact `paired-storage-com
 
 | Operation | Couchbase Lite Full Sync | CompactFS local recoverable sync | CompactFS + `Engine.SyncBackend` |
 | --- | ---: | ---: | ---: |
-| 4 KiB write | 421.876 µs | 205.685 µs | 373.393 µs |
-| 1 MiB write | 2.196 ms | 409.257 µs | 578.593 µs |
+| 4 KiB write | 421.876 µs | 205.685 µs | 379.222 µs |
+| 1 MiB write | 2.196 ms | 409.257 µs | 593.316 µs |
 
 At the stronger CompactFS boundary, CompactFS remains faster in this run:
-- 4 KiB: **1.13x faster** than Couchbase Lite Full Sync.
-- 1 MiB: **3.80x faster** than Couchbase Lite Full Sync.
+- 4 KiB: **1.11x faster** than Couchbase Lite Full Sync.
+- 1 MiB: **3.70x faster** than Couchbase Lite Full Sync.
 
 The backend drain increases CompactFS latency relative to its local-recoverable acknowledgement path, as expected, but does not erase its measured write advantage. This is now a substantially stronger comparison than the earlier local-only numbers. It is still a comparison of the implemented acknowledgement paths rather than a formal proof of identical crash/power-loss durability guarantees: Couchbase Full Sync and CompactFS `SyncBackend` have different storage engines and persistence contracts. The result supports a real performance advantage at the stronger CompactFS boundary, subject to that distinction.
 
