@@ -215,12 +215,9 @@ func main() {
 	maxSessionsPerAccount, err := getPositiveIntEnv("MAX_SESSIONS_PER_ACCOUNT", 8)
 	if err != nil { logger.Fatalf("Invalid per-account session limit: %v", err) }
 	accountSessions := newAccountSessionLimiter(maxSessionsPerAccount)
-	// Bound the graceful-drain window so shutdown completes inside the documented 45-second supervisor deadline.
-	shutdownGraceSeconds, err := getPositiveIntEnv("SFTP_SHUTDOWN_GRACE_SECONDS", 20)
+	// Validate the drain window before binding either listener.
+	shutdownGracePeriod, err := configuredShutdownGracePeriod()
 	if err != nil { logger.Fatalf("Invalid SFTP shutdown grace period: %v", err) }
-	if shutdownGraceSeconds > 30 {
-		logger.Fatal("Invalid SFTP_SHUTDOWN_GRACE_SECONDS: maximum is 30 seconds to remain within the 45-second supervisor grace period")
-	}
 	sftpUmask, err := getFileModeEnv("SFTP_UMASK", "022")
 	if err != nil { logger.Fatalf("Invalid SFTP file-creation umask: %v", err) }
 	metrics := newRuntimeMetrics()
@@ -439,7 +436,7 @@ func main() {
 
 	// Give existing clients a bounded drain window after readiness has
 	// been withdrawn and new SSH accepts have stopped.
-	drained := waitForSessionDrain(&sessions, time.Duration(shutdownGraceSeconds)*time.Second, func() {
+	drained := waitForSessionDrain(&sessions, shutdownGracePeriod, func() {
 		logger.Warn("SFTP drain window expired; closing remaining transports")
 		activeMu.Lock()
 		defer activeMu.Unlock()
@@ -468,6 +465,18 @@ func main() {
 // grace period expires, closeRemaining must interrupt their transports; the
 // function still waits for every handler to exit before storage is closed.
 // It returns true only when the sessions drained without forced closure.
+
+// configuredShutdownGracePeriod validates the daemon's bounded drain window.
+// It is called before either network listener is opened.
+func configuredShutdownGracePeriod() (time.Duration, error) {
+	seconds, err := getPositiveIntEnv("SFTP_SHUTDOWN_GRACE_SECONDS", 20)
+	if err != nil { return 0, err }
+	if seconds > 30 {
+		return 0, fmt.Errorf("SFTP_SHUTDOWN_GRACE_SECONDS maximum is 30 seconds to remain within the 45-second supervisor grace period")
+	}
+	return time.Duration(seconds) * time.Second, nil
+}
+
 func waitForSessionDrain(sessions *sync.WaitGroup, gracePeriod time.Duration, closeRemaining func()) bool {
 	done := make(chan struct{})
 	go func() {
