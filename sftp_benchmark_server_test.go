@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 	"github.com/pkg/sftp"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/ssh"
@@ -149,16 +149,15 @@ func TestSFTPBenchmarkServerProcess(t *testing.T) {
 	_ = listenerFile.Close()
 	if err != nil { t.Fatal(err) }
 
-	var engine *cblstorage.Engine
-	if os.Getenv("V_SFTP_BENCH_FULL_SYNC") == "false" {
-		engine, err = cblstorage.OpenBenchmark(filepath.Join(root, "storage"), "sftp-benchmark", false)
-	} else {
-		engine, err = cblstorage.Open(filepath.Join(root, "storage"), "sftp-benchmark")
-	}
+	engine, err := compactstorage.Open(compactstorage.Config{BaseDir: filepath.Join(root, "storage"), AccountID: "sftp-benchmark", RawCacheBytes: 64 << 20})
 	if err != nil { _ = listener.Close(); t.Fatal(err) }
-	filesystem := engine.ForUser(1)
+	filesystem, err := compactstorage.NewFilesystem(engine)
+	if err != nil { _ = listener.Close(); _ = engine.Close(); t.Fatal(err) }
 	if err := filesystem.EnsureRoot(context.Background()); err != nil {
-		_ = listener.Close(); _ = engine.Close(); t.Fatal(err)
+		_ = listener.Close(); _ = filesystem.Close(); t.Fatal(err)
+	}
+	if err := filesystem.Recover(context.Background()); err != nil {
+		_ = listener.Close(); _ = filesystem.Close(); t.Fatal(err)
 	}
 
 	_, hostPrivate, err := ed25519.GenerateKey(rand.Reader)
@@ -220,21 +219,13 @@ func TestSFTPBenchmarkServerProcess(t *testing.T) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
 	if err := os.WriteFile(readyPath, []byte(listener.Addr().String()), 0600); err != nil {
-		_ = listener.Close(); <-stopped; sessions.Wait(); _ = engine.Close(); t.Fatal(err)
+		_ = listener.Close(); <-stopped; sessions.Wait(); _ = filesystem.Close(); t.Fatal(err)
 	}
 	<-signals
 	signal.Stop(signals)
 	_ = listener.Close()
 	<-stopped
 	sessions.Wait()
-	if statsPath := os.Getenv("V_SFTP_BENCH_SERVER_STATS"); statsPath != "" {
-		batches, writers, maxBatch := engine.BenchmarkCommitStats()
-		file, openErr := os.OpenFile(statsPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-		if openErr != nil { t.Fatal(openErr) }
-		_, writeErr := fmt.Fprintf(file, "label=%s pid=%d commit_batches=%d committed_writers=%d max_batch=%d\n", os.Getenv("V_SFTP_BENCH_SERVER_LABEL"), os.Getpid(), batches, writers, maxBatch)
-		closeErr := file.Close()
-		if writeErr != nil { t.Fatal(writeErr) }
-		if closeErr != nil { t.Fatal(closeErr) }
-	}
-	if err := engine.Close(); err != nil { t.Fatal(fmt.Errorf("close benchmark storage: %w", err)) }
+
+	if err := filesystem.Close(); err != nil { t.Fatal(fmt.Errorf("close benchmark storage: %w", err)) }
 }
