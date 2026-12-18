@@ -147,8 +147,13 @@ func TestAccountStoreSharesFilesystemDatabaseAndSurvivesRestart(t *testing.T) {
 	engine, err := Open(dir, "shared-account-database")
 	if err != nil { t.Fatal(err) }
 	store := engine.Accounts()
+	if !engine.fullSync {
+		t.Fatal("production account engine must enable Couchbase Lite Full Sync")
+	}
 	id, err := store.CreatePassword(context.Background(), "persistent", "Persistent User", "staff", "correct horse battery staple", 3)
 	if err != nil { t.Fatal(err) }
+	if err := store.SetDisabled(context.Background(), id, true); err != nil { t.Fatal(err) }
+	if err := store.SetPermissions(context.Background(), id, 11); err != nil { t.Fatal(err) }
 	if _, exists, err := engine.db.GetJSON(accountDocumentID(id)); err != nil || !exists {
 		t.Fatalf("account record is not stored in the filesystem database: exists=%t err=%v", exists, err)
 	}
@@ -159,7 +164,9 @@ func TestAccountStoreSharesFilesystemDatabaseAndSurvivesRestart(t *testing.T) {
 	defer reopened.Close()
 	account, err := reopened.Accounts().GetByUsername(context.Background(), "persistent")
 	if err != nil { t.Fatal(err) }
-	if account.ID != id || account.Username != "persistent" { t.Fatalf("account did not survive restart: %#v", account) }
+	if account.ID != id || account.Username != "persistent" || !account.Disabled || account.Perms != 11 {
+		t.Fatalf("account create/update state did not survive restart: %#v", account)
+	}
 }
 
 func TestAccountStoreSparseImportedIDsUseIndexedInventory(t *testing.T) {
