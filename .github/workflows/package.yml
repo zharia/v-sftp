@@ -86,6 +86,9 @@ jobs:
             grep -q "libcblite" /tmp/v-sftp-ldd.txt
             test -d /var/lib/v-sftp
             test -d /var/log/v-sftp
+            grep -q "FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems" /usr/lib/systemd/system/v-sftp.service
+            grep -q "TimeoutStopSec=45s" /usr/lib/systemd/system/v-sftp.service
+            grep -q "FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems" /etc/v-sftp/v-sftp.env.example
             test -f /usr/lib/v-sftp/v-sftp-backup.sh
             test -f /usr/lib/v-sftp/v-sftp-restore.sh
             test -x /usr/bin/v-sftp-migrate-accounts
