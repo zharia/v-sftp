@@ -359,3 +359,5 @@ The workstream is not ready for release until all of the following are true:
 - Backup and restore now reject group/world-writable data roots; restore also refuses a symlinked live data-root target before attempting the directory swap. Both scripts enforce mode `0600` on the shared process lock and validate the private store/host-key modes.
 
 - Admin control startup now distinguishes active sockets from stale Unix socket filesystem nodes: it refuses active listeners and non-socket paths, but removes a confirmed stale socket only after an inode identity recheck. Added stale-socket recovery and active-socket refusal regression cases.
+
+- Admin control server shutdown now retains its close/unlink errors across repeated or concurrent `Close` calls, matching the storage-engine shutdown semantics.
