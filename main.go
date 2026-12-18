@@ -433,26 +433,20 @@ func main() {
 
 	// Give existing clients a bounded drain window after readiness has
 	// been withdrawn and new SSH accepts have stopped.
-	done := make(chan struct{})
-	go func() {
-		sessions.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-		logger.Info("All SFTP sessions drained cleanly")
-	case <-time.After(20 * time.Second):
+	drained := waitForSessionDrain(&sessions, 20*time.Second, func() {
 		logger.Warn("SFTP drain window expired; closing remaining transports")
 		activeMu.Lock()
+		defer activeMu.Unlock()
 		for conn := range activeConnections {
 			_ = conn.Close()
 		}
-		activeMu.Unlock()
+	})
+	if drained {
+		logger.Info("All SFTP sessions drained cleanly")
+	} else {
 		// Do not close CompactFS or Couchbase Lite while a handler can still
-		// hold a reader, writer, or account transaction. Closing every SSH
-		// transport must unblock the protocol goroutines; wait for their actual
-		// exit rather than returning after an arbitrary second timeout.
-		<-done
+		// hold a reader, writer, or account transaction. The helper waits for
+		// actual goroutine exit after closing every SSH transport.
 		logger.Info("All SFTP sessions stopped after forced transport close")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -461,6 +455,29 @@ func main() {
 		logger.Errorf("Health endpoint shutdown failed: %v", err)
 	}
 	logger.Info("v-sftp shutdown complete")
+}
+
+
+// waitForSessionDrain waits for active SSH/SFTP handlers to finish. If the
+// grace period expires, closeRemaining must interrupt their transports; the
+// function still waits for every handler to exit before storage is closed.
+// It returns true only when the sessions drained without forced closure.
+func waitForSessionDrain(sessions *sync.WaitGroup, gracePeriod time.Duration, closeRemaining func()) bool {
+	done := make(chan struct{})
+	go func() {
+		sessions.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(gracePeriod)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		closeRemaining()
+		<-done
+		return false
+	}
 }
 
 // runFuseCommand owns the account engine and CompactFS manager for the entire
