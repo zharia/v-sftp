@@ -88,14 +88,23 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	replacementFile := filepath.Join(base, "replacement.txt")
 	replacementPayload := []byte("atomic overwrite through OpenSSH SFTP\n")
 	if err := os.WriteFile(replacementFile, replacementPayload, 0600); err != nil { t.Fatal(err) }
+	appendFile := filepath.Join(base, "append.txt")
+	appendPayload := []byte("appended through OpenSSH SFTP\n")
+	if err := os.WriteFile(appendFile, appendPayload, 0600); err != nil { t.Fatal(err) }
 	downloaded := filepath.Join(base, "downloaded.txt")
 	replacementDownloaded := filepath.Join(base, "replacement-downloaded.txt")
+	appendedDownloaded := filepath.Join(base, "appended-downloaded.txt")
 	batch := strings.Join([]string{
 		"mkdir remote-dir",
 		"put " + localFile + " remote-dir/upload.txt",
 		"get remote-dir/upload.txt " + downloaded,
 		"put " + replacementFile + " remote-dir/upload.txt",
 		"get remote-dir/upload.txt " + replacementDownloaded,
+		"put -a " + appendFile + " remote-dir/upload.txt",
+		"get remote-dir/upload.txt " + appendedDownloaded,
+		"chmod 0640 remote-dir/upload.txt",
+		"stat remote-dir/upload.txt",
+		"ls -l remote-dir",
 		"rename remote-dir/upload.txt remote-dir/renamed.txt",
 		"rm remote-dir/renamed.txt",
 		"rmdir remote-dir",
@@ -116,6 +125,15 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	if err != nil { t.Fatalf("read downloaded replacement: %v", err) }
 	if string(gotReplacement) != string(replacementPayload) {
 		t.Fatalf("OpenSSH downloaded replacement %q, want %q", gotReplacement, replacementPayload)
+	}
+	gotAppended, err := os.ReadFile(appendedDownloaded)
+	if err != nil { t.Fatalf("read downloaded appended file: %v", err) }
+	wantAppended := append(append([]byte(nil), replacementPayload...), appendPayload...)
+	if string(gotAppended) != string(wantAppended) {
+		t.Fatalf("OpenSSH append result %q, want %q", gotAppended, wantAppended)
+	}
+	if !strings.Contains(string(output), "-rw-r-----") && !strings.Contains(string(output), "0640") {
+		t.Fatalf("OpenSSH stat/list output did not expose chmod 0640: %s", output)
 	}
 	select { case <-serverDone: case <-time.After(5*time.Second): t.Error("SFTP server did not stop after OpenSSH client exited") }
 }
