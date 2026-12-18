@@ -99,3 +99,4 @@ CompactFS versus OpenSSH end-to-end SFTP benchmark trigger: 2026-12-18.
 
 Retry CompactFS SFTP benchmark after native linker dependency correction: ce4a0dc.
 CompactFS staged-create fast-path benchmark: 163141f9ae9cfd6b0cd7a981217a067a3acbc64d
+CompactFS sequential read coalescing benchmark: bc9c1a1e810129b91b50a94ac646d397bc8d3031
