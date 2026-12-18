@@ -4,23 +4,22 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-
-	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	"strings"
 	"testing"
 	"time"
 
+	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	"github.com/pkg/sftp"
-	"golang.org/x/crypto/ssh"
 	"go.uber.org/zap"
+	"golang.org/x/crypto/ssh"
 )
 
 func TestOpenSSHClientSFTPInterop(t *testing.T) {
