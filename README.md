@@ -262,7 +262,7 @@ Production deployments start with an empty Couchbase Lite account store and empt
 | STORAGE_DB_DIR | ./data/storage | Couchbase Lite account database directory |
 | STORAGE_DB_NAME | v-sftp | Couchbase Lite account database name |
 | FILESYSTEM_STORAGE_DIR | ./data/filesystems | CompactFS account-volume root |
-| FILESYSTEM_MAX_OPEN_VOLUMES | 64 | Maximum account volumes retained by one daemon |
+| FILESYSTEM_MAX_OPEN_VOLUMES | 32 | Maximum account volumes retained by one daemon |
 | FILESYSTEM_RAW_CACHE_BYTES | 4194304 | Raw writeback cache capacity per account volume (4 MiB) |
 | LOG_PATH | ./logs/sftp.log | Rotating log file |
 | LOG_LEVEL | info | info or debug |
