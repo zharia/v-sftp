@@ -19,7 +19,7 @@ import (
 )
 
 func TestFilesystemStagedWritesAndStableReaders(t *testing.T) {
-	engine, err := Open(t.TempDir(), "filesystem-test")
+	engine, err := Open(privateStorageTempDir(t), "filesystem-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	fs := engine.ForUser(42)
@@ -57,7 +57,7 @@ func TestFilesystemStagedWritesAndStableReaders(t *testing.T) {
 }
 
 func TestOpenWriterFollowsRename(t *testing.T) {
-	engine,err:=Open(t.TempDir(),"rename-test");if err!=nil{t.Fatal(err)};defer engine.Close()
+	engine,err:=Open(privateStorageTempDir(t),"rename-test");if err!=nil{t.Fatal(err)};defer engine.Close()
 	fs:=engine.ForUser(7);ctx:=context.Background()
 	if err=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
 	if err=fs.Mkdir(ctx,"before",0755);err!=nil{t.Fatal(err)}
@@ -73,7 +73,7 @@ func TestOpenWriterFollowsRename(t *testing.T) {
 }
 
 func TestRecoverPreservesUnexpiredWriterStage(t *testing.T) {
-	engine,err:=Open(t.TempDir(),"recover-active-test");if err!=nil{t.Fatal(err)};defer engine.Close()
+	engine,err:=Open(privateStorageTempDir(t),"recover-active-test");if err!=nil{t.Fatal(err)};defer engine.Close()
 	ctx:=context.Background();fs:=engine.ForUser(11);if err=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
 	w,err:=fs.BeginWrite(ctx,"active.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
 	if _,err=w.WriteAt([]byte("active"),0);err!=nil{t.Fatal(err)}
@@ -86,7 +86,7 @@ func TestRecoverPreservesUnexpiredWriterStage(t *testing.T) {
 }
 
 func TestRecoverReclaimsExpiredWriterStage(t *testing.T) {
-	dir:=t.TempDir()
+	dir:=privateStorageTempDir(t)
 	engine,err:=Open(dir,"recover-expired-test");if err!=nil{t.Fatal(err)}
 	ctx:=context.Background();fs:=engine.ForUser(12);if err=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
 	old,err:=fs.BeginWrite(ctx,"expired.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
@@ -113,7 +113,7 @@ func TestRecoverReclaimsExpiredWriterStage(t *testing.T) {
 	if err=old.Close();err!=nil{t.Fatalf("writer handle should be inert after simulated process loss: %v",err)}
 }
 func TestUnsupportedUIDGIDUpdatesFailExplicitly(t *testing.T) {
-	engine,err:=Open(t.TempDir(),"unsupported-metadata-test");if err!=nil{t.Fatal(err)};defer engine.Close()
+	engine,err:=Open(privateStorageTempDir(t),"unsupported-metadata-test");if err!=nil{t.Fatal(err)};defer engine.Close()
 	ctx:=context.Background();fs:=engine.ForUser(19);if err=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
 	w,err:=fs.BeginWrite(ctx,"file",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
 	if _,err=w.WriteAt([]byte("content"),0);err!=nil{t.Fatal(err)}
@@ -128,7 +128,7 @@ func TestUnsupportedUIDGIDUpdatesFailExplicitly(t *testing.T) {
 }
 
 func TestSparseExtensionAndTruncatePreserveZeroSemantics(t *testing.T) {
-	engine, err := Open(t.TempDir(), "sparse-truncate-test")
+	engine, err := Open(privateStorageTempDir(t), "sparse-truncate-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -162,7 +162,7 @@ func TestSparseExtensionAndTruncatePreserveZeroSemantics(t *testing.T) {
 }
 
 func TestOpenReaderSurvivesUnlink(t *testing.T) {
-	engine, err := Open(t.TempDir(), "reader-unlink-test")
+	engine, err := Open(privateStorageTempDir(t), "reader-unlink-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -183,7 +183,7 @@ func TestOpenReaderSurvivesUnlink(t *testing.T) {
 }
 
 func TestRecoverReclaimsExpiredReplacementWithoutLosingPublishedFile(t *testing.T) {
-	engine,err:=Open(t.TempDir(),"recover-replacement-test");if err!=nil{t.Fatal(err)};defer engine.Close()
+	engine,err:=Open(privateStorageTempDir(t),"recover-replacement-test");if err!=nil{t.Fatal(err)};defer engine.Close()
 	ctx:=context.Background();fs:=engine.ForUser(33);if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
 	initial,err:=fs.BeginWrite(ctx,"existing.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
 	if _,err:=initial.WriteAt([]byte("published"),0);err!=nil{t.Fatal(err)}
@@ -206,7 +206,7 @@ func TestRecoverReclaimsExpiredReplacementWithoutLosingPublishedFile(t *testing.
 	if string(got)!="unpublished"{t.Fatalf("replacement content=%q",got)}
 }
 func TestLargeSparseFileDoesNotAllocateIntermediateChunks(t *testing.T) {
-	engine, err := Open(t.TempDir(), "large-sparse-test")
+	engine, err := Open(privateStorageTempDir(t), "large-sparse-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -230,7 +230,7 @@ func TestLargeSparseFileDoesNotAllocateIntermediateChunks(t *testing.T) {
 }
 
 func TestAbortNeverPublishesStagedContent(t *testing.T) {
-	engine, err := Open(t.TempDir(), "abort-test")
+	engine, err := Open(privateStorageTempDir(t), "abort-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -263,7 +263,7 @@ func TestAbortNeverPublishesStagedContent(t *testing.T) {
 }
 
 func TestExpiredReplacementRecoveryAfterEngineRestart(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateStorageTempDir(t)
 	engine, err := Open(dir, "restart-recovery-test")
 	if err != nil { t.Fatal(err) }
 	ctx := context.Background()
@@ -308,7 +308,7 @@ func TestExpiredReplacementRecoveryAfterEngineRestart(t *testing.T) {
 }
 
 func TestTruncateRemovesReferencesFromOlderWriterSnapshots(t *testing.T) {
-	engine, err := Open(t.TempDir(), "truncate-snapshot-test")
+	engine, err := Open(privateStorageTempDir(t), "truncate-snapshot-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -339,7 +339,7 @@ func TestTruncateRemovesReferencesFromOlderWriterSnapshots(t *testing.T) {
 }
 
 func TestFailedPublicationConflictKeepsPreviousRevision(t *testing.T) {
-	engine, err := Open(t.TempDir(), "failed-publication-test")
+	engine, err := Open(privateStorageTempDir(t), "failed-publication-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -380,7 +380,7 @@ func TestFailedPublicationConflictKeepsPreviousRevision(t *testing.T) {
 }
 
 func TestWriterOwnershipIsProcessLocalUntilExplicitSync(t *testing.T) {
-	engine,err:=Open(t.TempDir(),"writer-process-ownership");if err!=nil{t.Fatal(err)};defer engine.Close()
+	engine,err:=Open(privateStorageTempDir(t),"writer-process-ownership");if err!=nil{t.Fatal(err)};defer engine.Close()
 	ctx:=context.Background();fs:=engine.ForUser(92);if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
 
 	newWriter,err:=fs.BeginWrite(ctx,"new-stage.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
@@ -409,7 +409,7 @@ func TestWriterOwnershipIsProcessLocalUntilExplicitSync(t *testing.T) {
 	if current.Writer!=nil{t.Fatal("Abort did not clear the replacement stage lease")}
 }
 func TestConcurrentAppendPublishesEveryRecordExactlyOnce(t *testing.T) {
-	engine,err:=Open(t.TempDir(),"concurrent-append")
+	engine,err:=Open(privateStorageTempDir(t),"concurrent-append")
 	if err!=nil{t.Fatal(err)}
 	defer engine.Close()
 	ctx:=context.Background()
@@ -446,7 +446,7 @@ func TestConcurrentAppendPublishesEveryRecordExactlyOnce(t *testing.T) {
 
 
 func TestEngineEnforcesSingleProcessDatabaseOwnership(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateStorageTempDir(t)
 	first, err := Open(dir, "single-owner")
 	if err != nil { t.Fatal(err) }
 	if _, err := Open(dir, "single-owner"); err == nil {
@@ -475,7 +475,7 @@ func TestProcessLockHelper(t *testing.T) {
 }
 
 func TestProcessLockExcludesSeparateProcess(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateStorageTempDir(t)
 	engine, err := Open(dir, "process-lock")
 	if err != nil { t.Fatal(err) }
 	runHelper := func(wantLocked bool) {
@@ -496,7 +496,7 @@ func TestProcessLockExcludesSeparateProcess(t *testing.T) {
 
 
 func TestFilesystemAccountIsolation(t *testing.T) {
-	engine, err := Open(t.TempDir(), "account-isolation-test")
+	engine, err := Open(privateStorageTempDir(t), "account-isolation-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 
@@ -532,7 +532,7 @@ func TestFilesystemAccountIsolation(t *testing.T) {
 }
 
 func TestFilesystemRejectsTraversalAndPreservesUnicodeNames(t *testing.T) {
-	engine, err := Open(t.TempDir(), "path-confinement-test")
+	engine, err := Open(privateStorageTempDir(t), "path-confinement-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -557,7 +557,7 @@ func TestFilesystemRejectsTraversalAndPreservesUnicodeNames(t *testing.T) {
 
 
 func TestDatabaseDirectoryBackupRestoresDocumentsAndBlobs(t *testing.T) {
-	sourceDir := t.TempDir()
+	sourceDir := privateStorageTempDir(t)
 	engine, err := Open(sourceDir, "backup-restore")
 	if err != nil { t.Fatal(err) }
 	ctx := context.Background()
@@ -625,7 +625,7 @@ func copyDatabaseDirectory(source, destination string) error {
 
 
 func TestConcurrentExclusiveCreateHasSingleWinner(t *testing.T) {
-	engine, err := Open(t.TempDir(), "concurrent-exclusive-create")
+	engine, err := Open(privateStorageTempDir(t), "concurrent-exclusive-create")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,7 +696,7 @@ func TestConcurrentExclusiveCreateHasSingleWinner(t *testing.T) {
 }
 
 func TestConcurrentMkdirHasSingleNamespaceWinner(t *testing.T) {
-	engine, err := Open(t.TempDir(), "concurrent-mkdir")
+	engine, err := Open(privateStorageTempDir(t), "concurrent-mkdir")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -745,7 +745,7 @@ func TestConcurrentMkdirHasSingleNamespaceWinner(t *testing.T) {
 }
 
 func TestConcurrentRenameHasSingleDestinationWinner(t *testing.T) {
-	engine, err := Open(t.TempDir(), "concurrent-rename")
+	engine, err := Open(privateStorageTempDir(t), "concurrent-rename")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -824,7 +824,7 @@ func TestConcurrentRenameHasSingleDestinationWinner(t *testing.T) {
 }
 
 func TestConcurrentReplacementWriterReservationHasSingleWinner(t *testing.T) {
-	engine, err := Open(t.TempDir(), "concurrent-replacement-writer")
+	engine, err := Open(privateStorageTempDir(t), "concurrent-replacement-writer")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -910,7 +910,7 @@ func TestConcurrentReplacementWriterReservationHasSingleWinner(t *testing.T) {
 
 
 func TestConcurrentReaderAccessAndClosedReaderError(t *testing.T) {
-	engine, err := Open(t.TempDir(), "concurrent-reader-test")
+	engine, err := Open(privateStorageTempDir(t), "concurrent-reader-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -957,7 +957,7 @@ func TestConcurrentReaderAccessAndClosedReaderError(t *testing.T) {
 
 
 func TestEngineCloseAbortsActiveWriterConnections(t *testing.T) {
-	dir:=t.TempDir()
+	dir:=privateStorageTempDir(t)
 	engine,err:=Open(dir,"close-active-writer-test");if err!=nil{t.Fatal(err)}
 	ctx:=context.Background();fs:=engine.ForUser(71);if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
 	writer,err:=fs.BeginWrite(ctx,"unfinished.bin",storage.WriteOptions{Mode:0600});if err!=nil{t.Fatal(err)}
@@ -972,7 +972,7 @@ func TestEngineCloseAbortsActiveWriterConnections(t *testing.T) {
 }
 
 func TestIndependentWriterConnectionsCommitConcurrently(t *testing.T) {
-	engine,err:=Open(t.TempDir(),"independent-writer-connections");if err!=nil{t.Fatal(err)};defer engine.Close()
+	engine,err:=Open(privateStorageTempDir(t),"independent-writer-connections");if err!=nil{t.Fatal(err)};defer engine.Close()
 	ctx:=context.Background();fs:=engine.ForUser(72);if err:=fs.EnsureRoot(ctx);err!=nil{t.Fatal(err)}
 	const writersCount=16
 	writers:=make([]*Writer,writersCount)
@@ -1025,7 +1025,7 @@ func TestIndependentWriterConnectionsCommitConcurrently(t *testing.T) {
 }
 
 func TestSequentialWriteCoalescesAdjacentChunksIntoOneBlob(t *testing.T) {
-	engine, err := Open(t.TempDir(), "coalesced-write-test")
+	engine, err := Open(privateStorageTempDir(t), "coalesced-write-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -1089,7 +1089,7 @@ func mustResolveID(t *testing.T, fs *Filesystem, name string) string {
 
 
 func TestConcurrentReadsDuringBatchedWriterCommits(t *testing.T) {
-	engine, err := Open(t.TempDir(), "concurrent-read-commit-test")
+	engine, err := Open(privateStorageTempDir(t), "concurrent-read-commit-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -1146,7 +1146,7 @@ func TestConcurrentReadsDuringBatchedWriterCommits(t *testing.T) {
 }
 
 func TestDirectoryEntriesMigrateAndRemainSeparate(t *testing.T) {
-    engine, err := Open(t.TempDir(), "directory-entry-index")
+    engine, err := Open(privateStorageTempDir(t), "directory-entry-index")
     if err != nil { t.Fatal(err) }
     defer engine.Close()
     fs := engine.ForUser(808)
@@ -1185,7 +1185,7 @@ func TestDirectoryEntriesMigrateAndRemainSeparate(t *testing.T) {
     if err := fs.Remove(ctx,"legacy/new.txt",false); err != nil { t.Fatal(err) }
 }
 func TestLegacyDirectoryRenamePreservesDocumentIDAcrossParents(t *testing.T) {
-	engine, err := Open(t.TempDir(), "legacy-cross-parent-rename")
+	engine, err := Open(privateStorageTempDir(t), "legacy-cross-parent-rename")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	fs := engine.ForUser(809)
@@ -1221,7 +1221,7 @@ func TestLegacyDirectoryRenamePreservesDocumentIDAcrossParents(t *testing.T) {
 }
 
 func TestRecoverOnceSerializesConcurrentSessions(t *testing.T) {
-    engine, err := Open(t.TempDir(), "recover-once")
+    engine, err := Open(privateStorageTempDir(t), "recover-once")
     if err != nil { t.Fatal(err) }
     defer engine.Close()
     fs := engine.ForUser(919)
@@ -1269,7 +1269,7 @@ func TestRecoverOnceSerializesConcurrentSessions(t *testing.T) {
 
 
 func TestDirectoryEntryCacheTracksNamespaceMutations(t *testing.T) {
-    engine, err := Open(t.TempDir(), "directory-entry-cache")
+    engine, err := Open(privateStorageTempDir(t), "directory-entry-cache")
     if err != nil { t.Fatal(err) }
     defer engine.Close()
 
@@ -1336,7 +1336,7 @@ func TestDirectoryEntryCacheRemainsBounded(t *testing.T) {
 
 
 func TestBeginWriteRequireExistingAndAtomicExclusiveSemantics(t *testing.T) {
-	engine, err := Open(t.TempDir(), "require-existing-test")
+	engine, err := Open(privateStorageTempDir(t), "require-existing-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	fs := engine.ForUser(77)
@@ -1363,7 +1363,7 @@ func TestBeginWriteRequireExistingAndAtomicExclusiveSemantics(t *testing.T) {
 
 
 func TestResolveRejectsCrossAccountNodeDocumentReference(t *testing.T) {
-	engine, err := Open(t.TempDir(), "cross-account-entry-test")
+	engine, err := Open(privateStorageTempDir(t), "cross-account-entry-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	fs := engine.ForUser(77)
@@ -1383,7 +1383,7 @@ func TestResolveRejectsCrossAccountNodeDocumentReference(t *testing.T) {
 
 
 func TestFilesystemListUsesJoinedNodeSnapshots(t *testing.T) {
-	engine, err := Open(t.TempDir(), "list-joined-nodes-test")
+	engine, err := Open(privateStorageTempDir(t), "list-joined-nodes-test")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
@@ -1406,7 +1406,7 @@ func TestFilesystemListUsesJoinedNodeSnapshots(t *testing.T) {
 
 
 func TestFilesystemListMetadataProjectionMatchesStat(t *testing.T) {
-	engine, err := Open(t.TempDir(), "directory-metadata-projection")
+	engine, err := Open(privateStorageTempDir(t), "directory-metadata-projection")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	fs := engine.ForUser(9106)
@@ -1546,7 +1546,7 @@ func TestSortedChunkIndexFindsNextSparseChunkAndBlobExtent(t *testing.T) {
 
 
 func TestConcurrentRecoverAndWriterCloseSynchronizeRegistry(t *testing.T) {
-	engine, err := Open(t.TempDir(), "recover-writer-registry-race")
+	engine, err := Open(privateStorageTempDir(t), "recover-writer-registry-race")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	ctx := context.Background()
