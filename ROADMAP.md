@@ -1,6 +1,6 @@
 # v-sftp Roadmap
 
-**Current storage decision:** CompactFS is the standard filesystem engine for SFTP and Linux FUSE. Couchbase Lite remains the account/authentication store and the source for one-time legacy filesystem migration.
+**Current storage decision:** CompactFS is the standard filesystem engine for SFTP and Linux FUSE. Couchbase Lite is retained solely for account/authentication records. Production provisioning starts with clean stores; all existing data is seeded development data and migration is not a release requirement.
 
 **Current posture: NOT APPROVED FOR PRODUCTION.** The [engineering audit and trackable acceptance register](docs/WORKSTREAM_AUDIT.md) records implementation findings and outstanding work; the production go-live checklist in [docs/PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md) remains authoritative for release approval.
 
@@ -13,28 +13,20 @@
 - [x] Add a daemon-lifetime manager that shares one CompactFS engine per account across concurrent SFTP sessions.
 - [x] Route production SFTP filesystem operations through CompactFS.
 - [x] Port Linux FUSE to the same CompactFS volumes and invalidate kernel dentries after atomic file publication.
-- [x] Add a one-time legacy Couchbase filesystem migration utility with content and metadata verification, restart-safe identical-file handling, and conflict refusal.
-- [x] Prevent daemon startup and direct FUSE mounts while legacy filesystem data remains unmigrated.
+- [x] Retain optional legacy import utilities as non-production tooling; they are not part of fresh-install provisioning or release acceptance.
 - [x] Configure persistent CompactFS storage for containers and Kubernetes.
 - [x] Update backup/restore, release packaging, manuals and operator documentation for the two-store architecture.
 - [x] Record paired end-to-end CompactFS/OpenSSH results and the remaining throughput gaps in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Remaining release work
 
-A prior repository-hosted acceptance snapshot passed and is recorded in [the production go-live evidence ledger](docs/PRODUCTION_GO_LIVE.md). Subsequent implementation hardening is now complete on commit `9d667960e1b1973c82fc0456ddab150b4d731f17`; it has not yet been deliberately validated. One consolidated validation pass is deferred until the implementation is closed.
+Core CI, SFTP integration, OpenSSH interoperability, container persistence, Kubernetes manifest/image validation and live kind PVC backup/restore have passed on implementation commit `5e05406c696fbd17ef86cc813bcfd836abb0baf7`. Debian package lifecycle acceptance is being rerun after correcting the executable mode of the maintainer scripts and adding an assertion that the generated package contains and executes its post-install account-creation hook. See [the engineering audit](docs/WORKSTREAM_AUDIT.md) for current run IDs.
 
-Repository-hosted CI is not production approval. The remaining release gates are:
-
-- Perform target-host FUSE acceptance before enabling writable FUSE operationally.
-- Complete production-hardware soak, capacity and durability verification.
-- Rehearse clean install, upgrade, backup, restore and rollback on the target deployment platform.
-- Close the remaining security, operations, packaging and SSH identity gates in [docs/PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md).
+Repository-hosted CI is not production approval. The remaining gates are external or require operator decisions: target-host writable FUSE acceptance; target CSI/storage-class restore; representative hardware capacity and soak; independent dependency/security review; defined alerting, retention, encryption, RPO/RTO and access-control policy; and target-platform installation/rollback rehearsal. Do not represent these as completed by GitHub-hosted tests.
 
 ## Data safety
 
-Existing installations may have file payloads and namespace metadata in Couchbase Lite. The new SFTP and FUSE data paths use CompactFS and do not transparently read the old filesystem. Do not upgrade an installation with existing user files until `v-sftp-migrate-filesystem` has completed. Preserve a cold backup of the original data until post-migration SFTP reads and writes have been accepted.
-
-The persistent data directory must contain the Couchbase Lite account database, all CompactFS account-volume directories, and the SSH host key. Backup and restore must treat these as one cold snapshot.
+Production starts from a fresh Couchbase Lite account store and empty CompactFS account-volume root. No production data migration is required. The persistent data directory contains the Couchbase Lite account database, all CompactFS account-volume directories, and the SSH host key; backup and restore treat these as one cold snapshot. Optional import tooling is not a prerequisite for deployment.
 
 ## Performance
 
