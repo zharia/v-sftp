@@ -27,14 +27,14 @@ sudo apt-get install ./v-sftp_VERSION_amd64.deb
 
 The package declares `libcblite-community` as a runtime dependency. The development package is required only when building from source.
 
-The package installs `/usr/bin/v-sftp`, the systemd unit, an example environment file, manual pages (including the legacy account importer), cold backup/restore utilities under `/usr/lib/v-sftp/`, and the recovery runbook under `/usr/share/doc/v-sftp/`. Invoke the utilities with `sudo bash /usr/lib/v-sftp/v-sftp-backup.sh ...` and `sudo bash /usr/lib/v-sftp/v-sftp-restore.sh ...`; they require a stopped server and a cold Couchbase Lite database. Review `/etc/v-sftp/v-sftp.env`, then:
+The package installs `/usr/bin/v-sftp`, the systemd unit, an example environment file, manual pages (including the legacy account importer (non-production tooling)), cold backup/restore utilities under `/usr/lib/v-sftp/`, and the recovery runbook under `/usr/share/doc/v-sftp/`. Invoke the utilities with `sudo bash /usr/lib/v-sftp/v-sftp-backup.sh ...` and `sudo bash /usr/lib/v-sftp/v-sftp-restore.sh ...`; they require a stopped server and a cold Couchbase Lite database. Review `/etc/v-sftp/v-sftp.env`, then:
 
 ```sh
 sudo systemctl enable --now v-sftp
 sudo systemctl status v-sftp
 ```
 
-The service stores account documents, username indexes and account identity data in Couchbase Lite under `/var/lib/v-sftp/storage`; CompactFS stores per-account filesystem metadata and file chunks under `/var/lib/v-sftp/filesystems`. The SSH host key is under `/var/lib/v-sftp`, and logs are under `/var/log/v-sftp`. The package installs `v-sftp-migrate-accounts` for one-time import from legacy SQLite or PostgreSQL account stores and `v-sftp-migrate-filesystem` for one-time migration of legacy Couchbase filesystem content into CompactFS. The daemon has no SQL account backend. Package removal stops the service but preserves configuration and data.
+The service stores account documents, username indexes and account identity data in Couchbase Lite under `/var/lib/v-sftp/storage`; CompactFS stores per-account filesystem metadata and file chunks under `/var/lib/v-sftp/filesystems`. The SSH host key is under `/var/lib/v-sftp`, and logs are under `/var/log/v-sftp`. The package installs `v-sftp-migrate-accounts` for one-time import from legacy SQLite or PostgreSQL account stores and `v-sftp-migrate-filesystem` as non-production legacy-data tooling; production uses clean account and CompactFS stores. The daemon has no SQL account backend. Package removal stops the service but preserves configuration and data.
 
 The systemd unit uses a 45-second stop timeout. Container supervisors must grant at least 45 seconds for shutdown as well; with Docker, use `docker stop --time 45 <container>`. v-sftp withdraws readiness, stops accepting new SSH sessions, allows a 20-second graceful drain, then closes remaining transports and waits for handler exit before closing storage.
 
@@ -51,6 +51,6 @@ The flake currently provides a development shell only. It does not provide a dis
 - `man v-sftp` documents the server and configuration.
 - `man v-sftp-mount-fuse` documents the Linux CompactFS-backed FUSE mount. `mount-couchbase-fuse` remains a compatibility alias.
 - `man v-sftp-migrate-accounts` documents the one-time legacy account importer.
-- `man v-sftp-migrate-filesystem` documents the one-time Couchbase filesystem to CompactFS migration.
+- `man v-sftp-migrate-filesystem` documents optional non-production legacy-data tooling.
 
 A local `.env` file is optional. Process environment variables override values loaded from `.env`; this permits systemd and containers to configure v-sftp without relying on a working-directory file.
