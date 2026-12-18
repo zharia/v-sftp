@@ -5,6 +5,7 @@ package processlock
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -73,4 +74,28 @@ func TestAcquireRejectsSymlinkAndHardLinkedLockFiles(t *testing.T) {
 			t.Fatal("hard-linked lock file was accepted")
 		}
 	})
+}
+
+func TestReleaseIsSafeForConcurrentCallers(t *testing.T) {
+	release, err := Acquire(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const callers = 32
+	var group sync.WaitGroup
+	errors := make(chan error, callers)
+	for range callers {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			errors <- release()
+		}()
+	}
+	group.Wait()
+	close(errors)
+	for err := range errors {
+		if err != nil {
+			t.Fatalf("concurrent release failed: %v", err)
+		}
+	}
 }
