@@ -224,7 +224,7 @@ func (h *SftpHandler) Filecmd(r *sftp.Request) error {
 	case SSH_FXP_SET_STAT:
 		if !h.hasPermission(PermWrite) { return os.ErrPermission }
 		return h.setMetadata(r)
-	case "Symlink", "Hardlink@openssh.com":
+	case "Symlink", "Readlink", "Hardlink@openssh.com":
 		return syscall.EOPNOTSUPP
 	default:
 		return os.ErrInvalid
