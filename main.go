@@ -34,6 +34,38 @@ import (
 
 )
 
+const (
+	maxConcurrentSSHConnections = 256
+	rawWritebackShardDescriptorsPerVolume = 256
+	otherDescriptorsPerVolume = 2
+	serviceDescriptorReserve = 512
+)
+
+func requiredProcessFileLimit(maxOpenVolumes int) (uint64, error) {
+	if maxOpenVolumes <= 0 {
+		return 0, errors.New("open-volume limit must be positive")
+	}
+	perVolume := uint64(rawWritebackShardDescriptorsPerVolume + otherDescriptorsPerVolume)
+	return uint64(maxOpenVolumes)*perVolume + maxConcurrentSSHConnections + serviceDescriptorReserve, nil
+}
+
+func validateProcessFileLimit(maxOpenVolumes int, softLimit uint64) error {
+	required, err := requiredProcessFileLimit(maxOpenVolumes)
+	if err != nil { return err }
+	if softLimit < required {
+		return fmt.Errorf("process open-file soft limit %d is below required budget %d for %d account volumes; raise RLIMIT_NOFILE (systemd LimitNOFILE/container runtime nofile) or reduce FILESYSTEM_MAX_OPEN_VOLUMES", softLimit, required, maxOpenVolumes)
+	}
+	return nil
+}
+
+func processOpenFileSoftLimit() (uint64, error) {
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limit); err != nil {
+		return 0, fmt.Errorf("read process RLIMIT_NOFILE: %w", err)
+	}
+	return limit.Cur, nil
+}
+
 func startCPUProfile(path string) (func(), error) {
 	if strings.TrimSpace(path) == "" {
 		return func() {}, nil
@@ -189,6 +221,13 @@ func main() {
 
 	maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 32)
 	if err != nil { logger.Fatalf("Invalid filesystem capacity configuration: %v", err) }
+	fileLimit, err := processOpenFileSoftLimit()
+	if err != nil { logger.Fatalf("Cannot determine open-file capacity: %v", err) }
+	if err := validateProcessFileLimit(maxOpenVolumes, fileLimit); err != nil {
+		logger.Fatalf("Insufficient open-file capacity: %v", err)
+	}
+	requiredFDs, _ := requiredProcessFileLimit(maxOpenVolumes)
+	logger.Infof("Open-file budget validated: soft_limit=%d required=%d account_volumes=%d", fileLimit, requiredFDs, maxOpenVolumes)
 	rawCacheBytes, err := getPositiveInt64Env("FILESYSTEM_RAW_CACHE_BYTES", 4 << 20)
 	if err != nil { logger.Fatalf("Invalid filesystem cache configuration: %v", err) }
 	filesystemManager, err := compactstorage.NewManager(compactstorage.ManagerConfig{
@@ -306,7 +345,7 @@ func main() {
 	}()
 	logger.Infof("Local administrative control socket listening at %s", adminSocketPath)
 	var sessions sync.WaitGroup
-	connectionSlots := make(chan struct{}, 256)
+	connectionSlots := make(chan struct{}, maxConcurrentSSHConnections)
 	stopCPUProfile, profileErr := startCPUProfile(os.Getenv("SFTP_CPU_PROFILE_PATH"))
 	if profileErr != nil {
 		logger.Fatalf("Failed to start CPU profile: %v", profileErr)
