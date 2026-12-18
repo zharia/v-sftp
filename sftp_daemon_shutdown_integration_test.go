@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -172,5 +171,4 @@ func TestSFTPDaemonSIGTERMAbortsActiveUploadBeforeStorageClose(t *testing.T) {
 	if !bytes.Contains(logBytes, []byte("All SFTP sessions stopped after forced transport close")) {
 		t.Fatalf("daemon did not record forced session drain completion; log:\n%s", logBytes)
 	}
-	_ = fmt.Sprintf("%s", listenAddr) // keep the reserved endpoint explicit in failure diagnostics
 }
