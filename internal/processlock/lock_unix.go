@@ -30,6 +30,9 @@ func Acquire(storageDir string) (func() error, error) {
 	if err != nil {
 		return nil, fmt.Errorf("canonicalise storage directory for process lock: %w", err)
 	}
+	if err := os.Chmod(canonicalDir, 0700); err != nil {
+		return nil, fmt.Errorf("secure storage directory for process lock: %w", err)
+	}
 	path := filepath.Join(canonicalDir, ".v-sftp-process.lock")
 	fd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
 	if err != nil {
