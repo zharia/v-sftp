@@ -20,7 +20,7 @@
 
 ## Remaining release work
 
-Repository-owned SFTP implementation and acceptance are complete: Core CI #50339307841, SFTP integration/encrypted backup #50347158929, OpenSSH #50339307933, FUSE repository acceptance #50339307865, 32-volume capacity benchmark #50341766531, Kubernetes schema #50346460471, live kind PVC restore #50346460467, security audit #50346460474 and package/systemd validation #50340523262 passed. Container acceptance verifies non-root persistent-state restart and SBOM/provenance/Grype scanning. Two clean no-cache amd64 builds produced identical SHA-256 hashes for all three application executables in Container #50346524402. Full OCI image config/layer digests still differ due OS/package-manager layers, so no full OCI reproducibility claim is made.
+Repository-owned SFTP implementation and acceptance are complete: Core CI #50339307841, SFTP integration/encrypted backup #50347158929, OpenSSH #50339307933, FUSE repository acceptance #50339307865, 32-volume capacity benchmark #50341766531, Kubernetes schema #50348706115, live kind PVC restore #50348706088, security audit #50348706244 and package/systemd validation #50340523262 passed. Container acceptance verifies non-root persistent-state restart and SBOM/provenance/Grype scanning. Two clean no-cache amd64 builds produced identical SHA-256 hashes for all three application executables in Container #50348706093. Full OCI image config/layer digests still differ due OS/package-manager layers, so no full OCI reproducibility claim is made.
 
 The repository now records the 32-volume RSS/FD/goroutine/disk envelope and validates the daemon's required `RLIMIT_NOFILE` at startup; the packaged systemd unit provisions `LimitNOFILE=65536`. Disk-full ENOSPC/EDQUOT semantics are regression-tested, including preservation of the prior published file and explicit ambiguous-commit handling for a failed metadata barrier. Prometheus alert templates are provided at `deploy/monitoring/v-sftp-alerts.yaml`. The CI kernel/filesystem/architecture/native dependency baseline is recorded in `BENCHMARKS.md`.
 
@@ -56,10 +56,10 @@ Repository-owned implementation and validation are complete for the supported Li
 - OpenSSH interoperability: [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) — passed.
 - Kernel-mounted FUSE lifecycle: [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) — passed on the repository runner; writable FUSE remains separately gated.
 - Storage benchmarks and 32-volume resource envelope: [#50341766531](https://github.com/zharia/v-sftp/actions/runs/50339307837) — passed.
-- Kubernetes schema validation: [#50346460471](https://github.com/zharia/v-sftp/actions/runs/50346460471) — passed.
-- Live disposable-kind PVC backup/restore: [#50346460467](https://github.com/zharia/v-sftp/actions/runs/50346460467) — passed.
-- Go vulnerability and dependency licence audit: [#50346460474](https://github.com/zharia/v-sftp/actions/runs/50346460474) — passed.
-- Container non-root persistence/log restart, SBOM, Grype scan and deterministic application executable hashes: [#50346524402](https://github.com/zharia/v-sftp/actions/runs/50346524402) — passed.
+- Kubernetes schema validation: [#50348706115](https://github.com/zharia/v-sftp/actions/runs/50346460471) — passed.
+- Live disposable-kind PVC backup/restore: [#50348706088](https://github.com/zharia/v-sftp/actions/runs/50346460467) — passed.
+- Go vulnerability and dependency licence audit: [#50348706244](https://github.com/zharia/v-sftp/actions/runs/50346460474) — passed.
+- Container non-root persistence/log restart, SBOM, Grype scan and deterministic application executable hashes: [#50348706093](https://github.com/zharia/v-sftp/actions/runs/50346524402) — passed.
 - Debian package generation, clean Bookworm install and package lifecycle: [#50347150214](https://github.com/zharia/v-sftp/actions/runs/50347150214) — passed.
 
 The three application executables reproduce byte-for-byte across clean builds. Full OCI layer/config digest reproducibility is not claimed; OS/package-manager layers still differ. Release publication and immutable tags await an approved version.
