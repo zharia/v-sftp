@@ -46,6 +46,6 @@ A passing unit-test workflow is not production acceptance.
 
 ## Progress and scope update — 18 December 2026
 
-Current repository acceptance: Core #50331211527; SFTP integration including daemon SIGTERM and encrypted backup/restore #50333031399; OpenSSH #50331211496; container build/SBOM/Grype/provenance/non-root persistence #50332669237; Kubernetes schema #50332753568; Debian package #50333031496; Go security/licence audit #50331831538; and kernel-mounted FUSE #50331211458. All passed. Live kind PVC backup/restore #50332766094 was still running at the time of this snapshot. Repository FUSE acceptance does not grant target-host FUSE approval.
+Current repository acceptance: Core #50331211527; SFTP integration including daemon SIGTERM and encrypted backup/restore #50333031399; OpenSSH #50331211496; container build/SBOM/Grype/provenance/non-root persistence #50332669237; Kubernetes schema #50332753568; Debian package #50333031496; Go security/licence audit #50331831538; and kernel-mounted FUSE #50331211458. All passed. Live kind PVC backup/restore #50332766094 passed. Repository FUSE acceptance does not grant target-host FUSE approval.
 
 Preceding-release rollback rehearsal/tooling is a potential future feature only. Backup integrity, cold restore and interrupted-restore safety remain mandatory.
