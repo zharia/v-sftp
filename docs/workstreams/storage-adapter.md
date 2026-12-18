@@ -46,6 +46,10 @@ The paired CompactFS/OpenSSH end-to-end run #7 (18 December 2026) shows large up
 
 The paired CompactFS-versus-Couchbase storage microbenchmarks show CompactFS advantages in writes and warm directory listings, while Couchbase Lite retains read advantages in some tested paths. That is not a sufficient reason to retain Couchbase as the SFTP filesystem backend. The migration decision is based on the complete storage architecture and measured end-to-end behaviour, not a claim of universal microbenchmark superiority.
 
+## Engineering audit
+
+The controlling, itemised engineering findings and acceptance checklist are maintained in [docs/WORKSTREAM_AUDIT.md](../WORKSTREAM_AUDIT.md). Close each item with evidence against the exact commit; historical CI runs do not close later changes.
+
 ## Consolidated validation
 
 The earlier repository-hosted acceptance suite passed on the exact SHAs listed below. Those results are historical and do not validate the subsequent hardening work recorded above. The latest implementation commit is `9d667960e1b1973c82fc0456ddab150b4d731f17`; no deliberate validation run has been initiated against it. Per the work order, implementation is being completed as one unit and consolidated validation is deferred until the workstream is finished.
