@@ -143,6 +143,25 @@ func TestSFTPDisconnectDoesNotPublishPartialReplacement(t *testing.T){
 	reader,err:=filesystem.Read(context.Background(),"disconnect/file.bin");if err!=nil{t.Fatal(err)};defer reader.Close()
 	got:=make([]byte,len(previous));n,err:=reader.ReadAt(got,0);if err!=nil&&err!=io.EOF{t.Fatal(err)}
 	if n!=len(previous)||!bytes.Equal(got,previous){t.Fatalf("partial replacement published: n=%d bytes=%q",n,got)}
+	// A fresh SFTP session can reconnect and complete a clean replacement
+	// after the interrupted writer has been aborted.
+	retryClient := startSFTPProtocolPair(t, handler)
+	retryPayload := []byte("complete replacement after reconnect")
+	retryWriter, err := retryClient.OpenFile("disconnect/file.bin", os.O_WRONLY|os.O_TRUNC)
+	if err != nil { t.Fatalf("reconnect and open replacement: %v", err) }
+	if n, err := retryWriter.WriteAt(retryPayload, 0); err != nil || n != len(retryPayload) {
+		t.Fatalf("reconnected replacement write=%d err=%v", n, err)
+	}
+	if err := retryWriter.Close(); err != nil { t.Fatalf("publish reconnected replacement: %v", err) }
+	retryReader, err := filesystem.Read(context.Background(), "disconnect/file.bin")
+	if err != nil { t.Fatal(err) }
+	retryGot := make([]byte, len(retryPayload))
+	n, err = retryReader.ReadAt(retryGot, 0)
+	_ = retryReader.Close()
+	if err != nil && err != io.EOF { t.Fatal(err) }
+	if n != len(retryPayload) || !bytes.Equal(retryGot, retryPayload) {
+		t.Fatalf("reconnected replacement=%q n=%d err=%v", retryGot, n, err)
+	}
 }
 
 func TestSFTPRejectsSymbolicAndHardLinks(t *testing.T) {
