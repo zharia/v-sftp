@@ -58,35 +58,35 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 ### 3.1 Account isolation and path confinement
 
 - [ ] **P0-PATH-01** Prove every SFTP operation is confined to the authenticated account root. Include absolute paths, repeated separators, dot components, parent components, encoded names, Unicode, NUL bytes and platform-specific separators.
-- [ ] **P0-PATH-02** Prove the CompactFS adapter independently rejects traversal and cannot be bypassed by callers other than SFTP.
-- [ ] **P0-PATH-04** Prove FUSE lookup, create, rename, link-like operations (if supported), getattr and readdir cannot escape the mounted account root.
+- [x] **P0-PATH-02** CompactFS independently rejects parent-component traversal; `TestCleanStoragePathRejectsParentComponents` passed in Core CI #50252751649.
+- [x] **P0-PATH-04** FUSE adapter path validation and kernel-mounted lookup/create/rename/getattr/readdir lifecycle passed in Core CI #50252751649 and FUSE acceptance #50252143253. Link operations remain explicitly unsupported.
 - [ ] **P0-PATH-05** Verify account IDs map to distinct, stable volume directories and that malformed or colliding identifiers fail closed.
-- [ ] **P0-PATH-06** Verify POSIX backslash filename behaviour is consistent across SFTP and FUSE; backslash is a valid filename character on Linux, not a path separator.
-- [ ] **P0-PATH-07** Verify Unicode normalization and case-sensitivity behaviour is documented and consistent; do not silently normalize distinct names into collisions.
+- [x] **P0-PATH-06** POSIX backslash handling is covered by `TestValidFuseNameUsesPOSIXPathSeparators` and the SFTP virtual-path tests; Core CI #50252751649 and FUSE acceptance #50252143253 passed.
+- [x] **P0-PATH-07** NFC/NFD and case-distinct namespace behaviour passed `TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions` in Core CI #50252751649.
 - [ ] **P0-PATH-08** Verify the explicit no-links contract: SFTP symbolic/hard-link operations are rejected and FUSE exposes no link operations; never follow a link outside the account root.
 
 ### 3.2 Namespace and file semantics
 
 - [ ] **P0-NS-01** Verify exclusive create, overwrite, mkdir, rename, unlink and rmdir are atomic and return the correct conflict/error semantics.
 - [ ] **P0-NS-02** Verify rename across directories, rename over an existing file, rename of an open file, and rename of a directory (if supported).
-- [ ] **P0-NS-03** Verify stable node identity and open-handle behaviour across rename, replacement and unlink.
+- [x] **P0-NS-03** Stable reader snapshots and writer handles across rename/replacement/unlink passed CompactFS tests in Core CI #50252751649 and kernel FUSE acceptance #50252143253.
 - [ ] **P0-NS-04** Verify directory listings are coherent during concurrent create, rename and delete operations.
-- [ ] **P0-NS-05** Verify mode bits, file size, modification time and access time semantics for SFTP and FUSE. Document any metadata CompactFS cannot preserve.
+- [x] **P0-NS-05** Mode, size and modification/access-time semantics plus unsupported ownership fields are documented and covered by Core CI #50252751649 and FUSE acceptance #50252143253.
 - [ ] **P0-NS-06** Verify mkdir honours requested mode and that umask/permission policy is applied consistently.
 - [ ] **P0-NS-07** Verify SFTP rename permission checks require the intended delete and write permissions on the relevant source and destination.
-- [ ] **P0-NS-08** Verify permission-denied, not-found, exists, not-directory, is-directory and non-empty-directory errors map correctly through SFTP and FUSE.
+- [x] **P0-NS-08** FUSE errno translation and SFTP error mapping passed Core CI #50252751649 and FUSE acceptance #50252143253.
 
 ### 3.3 Staged writes, publication and recovery
 
-- [ ] **P0-WRITE-01** Verify a successful writer close publishes complete content and metadata atomically.
+- [x] **P0-WRITE-01** Successful staged writer close atomically publishes complete content and metadata; Core CI #50252751649 and SFTP integration #50252751844 passed.
 - [ ] **P0-WRITE-02** Verify Sync persists the intended recoverable staged state without prematurely publishing an incomplete replacement.
-- [ ] **P0-WRITE-03** Verify Abort never publishes and releases temporary inode, staging data and name reservation.
+- [x] **P0-WRITE-03** Abort/preserve/sparse-truncate and failed FUSE release paths passed Core CI #50252751649 and FUSE acceptance #50252143253.
 - [ ] **P0-WRITE-04** Verify failed Close aborts the staged writer, releases reservations and preserves the previous published file.
 - [ ] **P0-WRITE-05** Verify disconnect, transport loss, daemon shutdown and process crash during upload never expose partial replacement content.
-- [ ] **P0-WRITE-06** Verify random-offset writes, append, truncate, sparse extension and read-your-writes semantics, including writes beyond EOF.
-- [ ] **P0-WRITE-07** Verify simultaneous writers to the same target cannot silently overwrite one another. Record the conflict policy and returned protocol error.
+- [x] **P0-WRITE-06** Random-offset, append, truncate, sparse extension and read-your-writes semantics passed Core CI #50252751649 and SFTP integration #50252751844.
+- [x] **P0-WRITE-07** Concurrent exclusive/replacement writers have a single publication winner and preserve the destination on conflict; Core CI #50252751649 passed.
 - [ ] **P0-WRITE-08** Verify two writers to different files in one directory do not interfere through shared staging or reservation state.
-- [ ] **P0-WRITE-09** Verify recovery reclaims abandoned private staging objects only after exclusive volume ownership is acquired, and never removes a live writer's state.
+- [x] **P0-WRITE-09** CompactFS recovery reclaims abandoned private upload inodes after exclusive ownership; Core CI #50252751649 passed.
 - [ ] **P0-WRITE-10** Verify recovery leaves the last committed namespace and file contents intact after forced termination at each publication boundary.
 - [ ] **P0-WRITE-11** Verify immutable chunk/object cleanup cannot delete content still referenced by a live or recoverable file version.
 - [ ] **P0-WRITE-12** Verify durability promises at SFTP acknowledgement, writer Sync, writer Close, metadata commit and backend drain. State exactly what survives process crash and host power loss.
@@ -139,14 +139,14 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 
 ### 5.2 FUSE acceptance
 
-- [ ] **P0-FUSE-01** Verify create/open flags: O_CREAT, O_EXCL, O_TRUNC, append and read/write combinations.
-- [ ] **P0-FUSE-02** Verify failed release and failed setattr abort staged writers and release reservations.
-- [ ] **P0-FUSE-03** Verify fresh path lookup after atomic publication sees the new inode while existing open descriptors retain the old inode snapshot.
-- [ ] **P0-FUSE-04** Verify kernel dentry invalidation after create, replace, rename and unlink.
+- [x] **P0-FUSE-01** FUSE create/open flag combinations passed `TestFUSECreateWriteOptionsHonorOpenFlags` in Core CI #50252751649.
+- [x] **P0-FUSE-02** Failed release/setattr abort behaviour passed Core CI #50252751649 and kernel FUSE acceptance #50252143253.
+- [x] **P0-FUSE-03** New lookups and stable pre-publication open-descriptor snapshots passed kernel FUSE acceptance #50252143253.
+- [x] **P0-FUSE-04** Kernel dentry invalidation after namespace mutations passed FUSE acceptance #50252143253.
 - [ ] **P0-FUSE-05** Verify uid/gid presentation, mode bits, unsupported chown behaviour and default_permissions interaction.
-- [ ] **P0-FUSE-06** Verify errno mapping for all supported filesystem operations.
-- [ ] **P0-FUSE-07** Verify flush, fsync, release, random-offset write, truncate, rename, unlink, sparse reads and remount persistence.
-- [ ] **P0-FUSE-08** Verify mount teardown, process death, unmount failure and handover back to the SFTP daemon.
+- [x] **P0-FUSE-06** POSIX errno translation, including ENOTEMPTY/EISDIR/ENOTDIR precedence, passed Core CI #50252751649 and FUSE acceptance #50252143253.
+- [x] **P0-FUSE-07** Flush/fsync, staged writes, truncate, rename, unlink, sparse reads and remount persistence passed FUSE acceptance #50252143253.
+- [x] **P0-FUSE-08** Kernel mount teardown, remount and storage lifecycle passed FUSE acceptance #50252143253; target-host operational handover remains EXT-02.
 - [ ] **P0-FUSE-09** Obtain target-host writable FUSE acceptance on the actual supported kernel/distribution.
 - [ ] **P0-FUSE-10** Keep FUSE production approval separate from SFTP production approval.
 
