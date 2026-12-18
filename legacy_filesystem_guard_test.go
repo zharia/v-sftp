@@ -29,7 +29,9 @@ func TestLegacyFilesystemGuardRejectsExistingFiles(t *testing.T) {
 	ctx := context.Background()
 	accountID, err := engine.Accounts().CreatePassword(ctx, "legacy-user", "Legacy User", "ops", "correct horse battery staple", 3)
 	if err != nil { t.Fatal(err) }
-	writer, err := engine.ForUser(accountID).BeginWrite(ctx, "important.bin", storage.WriteOptions{Mode: 0600})
+	legacyFS := engine.ForUser(accountID)
+	if err := legacyFS.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	writer, err := legacyFS.BeginWrite(ctx, "important.bin", storage.WriteOptions{Mode: 0600})
 	if err != nil { t.Fatal(err) }
 	if n, err := writer.WriteAt([]byte("legacy user data"), 0); err != nil || n != len("legacy user data") {
 		t.Fatalf("write legacy fixture: n=%d err=%v", n, err)
