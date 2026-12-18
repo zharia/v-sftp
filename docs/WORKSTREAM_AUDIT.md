@@ -348,3 +348,5 @@ The workstream is not ready for release until all of the following are true:
 - Added a subprocess regression case that exits without releasing the account-store lock and verifies the next process can acquire it, covering kernel release on process death.
 
 - Added a CompactFS namespace regression case for case sensitivity and NFC/NFD distinction; documentation now states that names are exact UTF-8 strings with no Unicode normalization and that Linux backslash is an ordinary filename character.
+
+- Extended namespace/path regression coverage to include backslash as an ordinary POSIX filename character in both the CompactFS adapter and SFTP virtual-path normalisation; the FUSE name validator already has an explicit backslash acceptance case.
