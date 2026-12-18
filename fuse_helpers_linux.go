@@ -28,6 +28,14 @@ func fuseErr(err error) syscall.Errno {
 		return syscall.ENOENT
 	case errors.Is(err, os.ErrPermission), errors.Is(err, syscall.EACCES):
 		return syscall.EACCES
+	// Specific POSIX namespace errors must precede os.ErrExist: on Unix,
+	// ENOTEMPTY may also satisfy errors.Is(err, os.ErrExist).
+	case errors.Is(err, syscall.ENOTEMPTY), err.Error() == "directory not empty":
+		return syscall.ENOTEMPTY
+	case errors.Is(err, syscall.EISDIR), err.Error() == "is a directory":
+		return syscall.EISDIR
+	case errors.Is(err, syscall.ENOTDIR), err.Error() == "not a directory":
+		return syscall.ENOTDIR
 	case errors.Is(err, os.ErrExist), errors.Is(err, syscall.EEXIST):
 		return syscall.EEXIST
 	case errors.Is(err, os.ErrInvalid), errors.Is(err, syscall.EINVAL):
@@ -36,12 +44,6 @@ func fuseErr(err error) syscall.Errno {
 		return syscall.EBUSY
 	case errors.Is(err, syscall.EAGAIN):
 		return syscall.EAGAIN
-	case errors.Is(err, syscall.ENOTEMPTY), err.Error() == "directory not empty":
-		return syscall.ENOTEMPTY
-	case errors.Is(err, syscall.EISDIR), err.Error() == "is a directory":
-		return syscall.EISDIR
-	case errors.Is(err, syscall.ENOTDIR), err.Error() == "not a directory":
-		return syscall.ENOTDIR
 	case errors.Is(err, storage.ErrUnsupportedMetadata):
 		return syscall.EOPNOTSUPP
 	case err.Error() == "append conflict" || strings.Contains(strings.ToLower(err.Error()), "concurrent write conflict"):
