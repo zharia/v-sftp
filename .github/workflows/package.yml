@@ -85,6 +85,8 @@ jobs:
             ldd /usr/bin/v-sftp | tee /tmp/v-sftp-ldd.txt
             grep -q "libcblite" /tmp/v-sftp-ldd.txt
             test -d /var/lib/v-sftp
+            test "$(stat -c %a /var/lib/v-sftp/storage)" = 700
+            test "$(stat -c %a /var/lib/v-sftp/filesystems)" = 700
             test -d /var/log/v-sftp
             grep -q "FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems" /usr/lib/systemd/system/v-sftp.service
             grep -q "TimeoutStopSec=45s" /usr/lib/systemd/system/v-sftp.service
