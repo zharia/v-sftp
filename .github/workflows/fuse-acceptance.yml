@@ -44,4 +44,4 @@ jobs:
       - name: Download Go modules
         run: go mod download
       - name: Exercise actual kernel-mounted filesystem operations
-        run: go test -tags=fuseacceptance -run '^TestKernelMountedCouchbaseFuse$' -count=1 -v -timeout=10m .
+        run: go test -tags=fuseacceptance -run '^TestKernelMountedCompactFSFuse$' -count=1 -v -timeout=10m .
