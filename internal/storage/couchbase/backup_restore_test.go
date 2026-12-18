@@ -306,17 +306,17 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if err != nil || !accountAfterInterrupt.Disabled {
 		t.Fatalf("interrupted restore changed the live account state: account=%#v err=%v", accountAfterInterrupt, err)
 	}
-	reader, err = engine.ForUser(73).Read(ctx, "recovery/record.bin")
+	interruptReader, err := engine.ForUser(73).Read(ctx, "recovery/record.bin")
 	if err != nil {
 		t.Fatalf("interrupted restore changed the live filesystem: %v", err)
 	}
-	got = make([]byte, len(changed))
-	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) || !bytes.Equal(got, changed) {
-		_ = reader.Close()
+	interruptPayload := make([]byte, len(changed))
+	if n, err := interruptReader.ReadAt(interruptPayload, 0); err != nil || n != len(interruptPayload) || !bytes.Equal(interruptPayload, changed) {
+		_ = interruptReader.Close()
 		_ = engine.Close()
-		t.Fatalf("interrupted restore did not preserve live payload: got=%q n=%d err=%v", got, n, err)
+		t.Fatalf("interrupted restore did not preserve live payload: got=%q n=%d err=%v", interruptPayload, n, err)
 	}
-	if err := reader.Close(); err != nil {
+	if err := interruptReader.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := engine.Close(); err != nil {
