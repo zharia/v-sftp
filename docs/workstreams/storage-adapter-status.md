@@ -141,3 +141,18 @@ Preceding-release rollback rehearsal remains explicitly deferred as a future fea
 ## Writable FUSE qualification clarification — 18 December 2026
 
 The kernel-mounted acceptance suite is a functional write-path test, not just a lifecycle smoke test. It mounts the production CompactFS adapter through Linux VFS and exercises create/write, random-offset replacement, fsync, truncate, rename, unlink and remount persistence. The test has been strengthened to assert the key publication boundary: after `fsync` but before handle release, a fresh storage-level read must still see the previous committed version; successful release then publishes the replacement. It also verifies that an already-open descriptor retains its old inode snapshot. The updated acceptance must pass on the resulting commit before repository qualification is marked complete. Target-host kernel/helper/service-account acceptance remains a distinct deployment gate.
+
+
+## Writable FUSE acceptance result — 18 December 2026
+
+The strengthened kernel-mounted writable-FUSE acceptance passed on code commit `e4470e2cb683ba6d3ca8260cbb2a28a8f467027d`:
+
+- [Kernel-mounted FUSE acceptance #50370194254](https://github.com/zharia/v-sftp/actions/runs/50370194254) — PASS. The Linux kernel FUSE lifecycle job completed successfully, including the actual mounted filesystem operations and the new fsync-before-release publication-boundary assertion.
+- [Package validation #50370194260](https://github.com/zharia/v-sftp/actions/runs/50370194260) — PASS.
+- [Kubernetes deployment validation #50370194297](https://github.com/zharia/v-sftp/actions/runs/50370194297) — PASS.
+- [Security/dependency audit #50370194304](https://github.com/zharia/v-sftp/actions/runs/50370194304) — PASS.
+- [Integration acceptance #50370194307](https://github.com/zharia/v-sftp/actions/runs/50370194307) — PASS, including storage contract/recovery, SFTP protocol/disconnect, encrypted backup and interrupted-restore preservation.
+
+At the time of this update, the remaining checks for the same code SHA were still running: [Core CI #50370194380](https://github.com/zharia/v-sftp/actions/runs/50370194380) (CompactFS race check), and [container acceptance #50370194271](https://github.com/zharia/v-sftp/actions/runs/50370194271) (clean rebuild/reproducibility and hardened runtime). [Live Kubernetes deployment and PVC backup/restore #50370194268](https://github.com/zharia/v-sftp/actions/runs/50370194268) subsequently completed successfully. These in-progress checks must be polled to completion before declaring the full validation batch green; no failure has been identified in the available results.
+
+**Qualification disposition:** repository-level writable FUSE functional qualification is now PASS. The remaining boundary is deployment-specific acceptance on the intended production host: kernel version/configuration, FUSE helper version, service identity, mount options, and host security policy. The GitHub-hosted kernel acceptance does not certify those external conditions. Writable FUSE remains separate from SFTP GA.
