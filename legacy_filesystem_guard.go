@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 
 	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 )
@@ -22,6 +24,7 @@ func rejectUnmigratedLegacyFilesystem(ctx context.Context, engine *couchbasestor
 		filesystem := engine.ForUser(account.ID)
 		entries, err := filesystem.List(ctx, ".")
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) { continue }
 			return fmt.Errorf("inspect legacy filesystem for account %d (%s): %w", account.ID, account.Username, err)
 		}
 		if len(entries) != 0 {
