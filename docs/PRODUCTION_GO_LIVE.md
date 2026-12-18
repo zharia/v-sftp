@@ -10,7 +10,7 @@
 - [ ] Every P0 gate below closed with reproducible evidence.
 - [ ] Applicable P1 gates closed or an explicit exception approved.
 - [ ] Clean installation, account provisioning, backup and restore rehearsals completed.
-- [ ] Security/dependency review completed; release notes, checksums, SBOM and rollback instructions published.
+- [ ] Security/dependency review completed; release notes, checksums, SBOM and operator upgrade instructions published.
 - [ ] Go-live approval recorded.
 
 ## P0 — Filesystem integrity and confinement
@@ -88,7 +88,7 @@
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
-- [x] Kubernetes manifests pass schema validation and a disposable kind-cluster live deploy, non-root startup, SFTP transfer and cold PVC backup/restore rehearsal (#50267858040 and #50267857286). Target-cluster CSI, upgrade and rollback remain external.
+- [x] Kubernetes manifests pass schema validation and a disposable kind-cluster live deploy, non-root startup, SFTP transfer and cold PVC backup/restore rehearsal (#50267858040 and #50267857286). Target-cluster CSI and upgrade acceptance remain external.
 - [x] Single-process/single-replica deployment remains the supported profile; the manifest uses one replica and a Recreate strategy. Shared multi-replica storage remains unsupported.
 - [x] Exclusive ownership between the SFTP daemon, standalone FUSE mount and backup/restore is enforced by the shared process lock; cross-process contention and abrupt-exit release tests passed Core #50267857547.
 
