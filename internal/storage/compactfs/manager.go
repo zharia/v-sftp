@@ -126,7 +126,7 @@ func (m *Manager) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
-		return nil
+		return m.closeErr
 	}
 	m.closed = true
 	var errs []error
@@ -136,7 +136,8 @@ func (m *Manager) Close() error {
 		}
 	}
 	m.volumes = nil
-	return errors.Join(errs...)
+	m.closeErr = errors.Join(errs...)
+	return m.closeErr
 }
 
 
