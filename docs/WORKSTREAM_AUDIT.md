@@ -2,10 +2,10 @@
 
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
-**Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
+**Audit baseline:** `5e05406c696fbd17ef86cc813bcfd836abb0baf7` (implementation and consolidated repository validation); package lifecycle hook correction: `39fddfb0f48d42b9c350c5120d4514b0620186cf`; package acceptance assertion: `5a7948d9580f2a5c20297ff41663b1f0ae5ad335`  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; Prometheus connection/authentication/transfer/writer/storage-capacity metrics and operator recovery runbook added; validation in progress.  
-**Latest implementation/test commit:** `46bbea31908e808b0f051b4fe5f31f05d2dc6267` (final added regression is cross-process lock contention; production implementation SHA remains `e3732f4130ddd83b8183c4207a5e0de231effb9a`)  
-**Status:** REPOSITORY IMPLEMENTATION AND VALIDATION CLOSED — ALL REPOSITORY-HOSTED GATES PASSED ON PRODUCTION IMPLEMENTATION SHA `e3732f4130ddd83b8183c4207a5e0de231effb9a`, FINAL TEST SHA `46bbea31908e808b0f051b4fe5f31f05d2dc6267` AND LIVE KUBERNETES ACCEPTANCE #50254727066; EXTERNAL PRODUCTION GATES REMAIN OPEN  
+**Latest implementation/test commit:** `5e05406c696fbd17ef86cc813bcfd836abb0baf7`; documentation correction `966ead62e1b0467416a911e4887a154de31bd47d`; package lifecycle executable-bit fix `39fddfb0f48d42b9c350c5120d4514b0620186cf`; latest package acceptance head `5a7948d9580f2a5c20297ff41663b1f0ae5ad335`  
+**Status:** IMPLEMENTATION AND CORE/SFTP/OPENSSH/CONTAINER/KUBERNETES ACCEPTANCE PASSED ON `5e05406c696fbd17ef86cc813bcfd836abb0baf7`. Debian package validation exposed a missing maintainer-script inclusion; lifecycle scripts are now executable and the package workflow asserts the generated `postinst` and service account. Final package rerun #50259106551 is pending. Production approval remains withheld pending the external gates below.  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
 ---
@@ -21,7 +21,7 @@ Do not mark an item complete because code or documentation appears to exist. Mar
 
 For each item, record the implementation commit, exact validation run or reproducible manual evidence, result, and date. A successful run on an earlier SHA does not close an item changed after that SHA. A documentation statement is not evidence that the described behaviour works.
 
-**Work-order constraint:** Repository implementation and acceptance are complete. Core CI (including an independent-process lock contention test), SFTP integration, OpenSSH interoperability, kernel FUSE, container persistence, Kubernetes manifest/image validation, live kind PVC backup/restore and Debian package validation all passed. The live Kubernetes workflow probes the deliberately curl-free production image from the runner through port-forwarding. The remaining open items are external production acceptance and operator-owned release decisions listed in Sections 12–13.
+**Work-order constraint:** Do not reopen completed repository implementation without evidence of a defect. Core CI, SFTP integration, OpenSSH interoperability, kernel FUSE, container persistence, Kubernetes manifest/image validation and live kind PVC backup/restore passed on the current implementation head. Debian package validation is being rerun after correcting executable permissions on the maintainer scripts; the earlier package failure was caused by the generated package omitting its post-install script, leaving the service account uncreated. The live Kubernetes workflow probes the deliberately curl-free production image from the runner through port-forwarding. External production acceptance and operator-owned release decisions remain open in Sections 12–13.
 
 **Branch policy:** Continue on workstream/storage-adapter. No new branch, pull request, merge or default-branch promotion without explicit authorisation.
 
