@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 	"codelabs.co.zm/v-sftp/internal/storage"
@@ -55,6 +57,12 @@ func TestMigrationCopiesVerifiesAndSkipsIdenticalFiles(t *testing.T) {
 	if n, err := writer.WriteAt(content, 0); err != nil || n != len(content) {
 		t.Fatalf("write source: n=%d err=%v", n, err)
 	}
+	modTime := time.Unix(1_700_000_000, 0).UTC()
+	accessTime := time.Unix(1_700_000_100, 0).UTC()
+	mode := os.FileMode(0o640)
+	if err := writer.SetMetadata(storage.MetadataUpdate{Mode: &mode, ModTime: &modTime, AccessTime: &accessTime}); err != nil {
+		t.Fatal(err)
+	}
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -87,6 +95,25 @@ func TestMigrationCopiesVerifiesAndSkipsIdenticalFiles(t *testing.T) {
 	}
 	if second.Skipped != 1 || second.Files != 0 {
 		t.Fatalf("identical destination was not skipped: %#v", second)
+	}
+
+	migrated, err := destination.Stat(ctx, "nested/payload.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if migrated.Mode.Perm() != mode.Perm() || !migrated.ModTime.Equal(modTime) || !migrated.AccessTime.Equal(accessTime) {
+		t.Fatalf("migrated metadata = mode %04o modtime %v atime %v; want mode %04o modtime %v atime %v",
+			migrated.Mode.Perm(), migrated.ModTime, migrated.AccessTime, mode.Perm(), modTime, accessTime)
+	}
+
+	// Matching bytes alone are insufficient to call a partial migration complete.
+	wrongMode := os.FileMode(0o600)
+	if err := destination.SetMetadata(ctx, "nested/payload.bin", storage.MetadataUpdate{Mode: &wrongMode}); err != nil {
+		t.Fatal(err)
+	}
+	_, skipped, _, err := migrateFile(ctx, source, destination, "nested/payload.bin", storage.Metadata{})
+	if err == nil || skipped {
+		t.Fatalf("migration accepted matching bytes with mismatched metadata: skipped=%v err=%v", skipped, err)
 	}
 }
 
