@@ -62,11 +62,11 @@ Unchecked P0/P1 items below are not to be silently treated as passed. They fall 
 ### 3.2 Namespace and file semantics
 
 - [x] **P0-NS-01** Exclusive create, publication conflict, mkdir/rmdir, rename and unlink semantics passed CompactFS and SFTP integration tests in Core CI #50254727189 and Integration #50252751844.
-- [ ] **P0-NS-02** Rename with open writers/readers and metadata replacement is covered by `TestOpenWriterFollowsRename` and `TestExistingWriterTracksRenameAndMetadataReplacementPreservesReaders`; cross-directory and directory-rename cases still need explicit acceptance.
+- [x] **P0-NS-02** Rename with open writers/readers, metadata replacement, cross-directory rename and directory-subtree rename passed `TestOpenWriterFollowsRename`, `TestExistingWriterTracksRenameAndMetadataReplacementPreservesReaders` and `TestRenameAcrossDirectoriesAndDirectorySubtrees` in Core CI #50258301718.
 - [x] **P0-NS-03** Stable reader snapshots and writer handles across rename/replacement/unlink passed CompactFS tests in Core CI #50254727189 and kernel FUSE acceptance #50252143253.
-- [ ] **P0-NS-04** Verify directory listings are coherent during concurrent create, rename and delete operations.
+- [x] **P0-NS-04** Concurrent directory listings remain coherent during create, rename and delete operations; `TestDirectoryListingsRemainCoherentDuringConcurrentMutations` passed in Core CI #50258301718.
 - [x] **P0-NS-05** Mode, size and modification/access-time semantics plus unsupported ownership fields are documented and covered by Core CI #50254727189 and FUSE acceptance #50252143253.
-- [ ] **P0-NS-06** Verify mkdir honours requested mode and that umask/permission policy is applied consistently.
+- [x] **P0-NS-06** SFTP mkdir/file creation applies requested modes and configured umask; `TestSFTPUmaskAppliesToFileAndDirectoryModes` passed in Integration #50258301598.
 - [x] **P0-NS-07** SFTP rename delete/write permission enforcement passed `TestSFTPRenameRequiresDeleteAndWritePermissions` in Integration #50252751844.
 - [x] **P0-NS-08** FUSE errno translation and SFTP error mapping passed Core CI #50254727189 and FUSE acceptance #50252143253.
 
@@ -79,7 +79,7 @@ Unchecked P0/P1 items below are not to be silently treated as passed. They fall 
 - [ ] **P0-WRITE-05** SFTP disconnect during replacement does not publish partial content and filesystem close aborts active writers (Core CI #50254727189 and Integration #50252751844). Full daemon shutdown and process crash during active upload at publication boundaries still need explicit acceptance.
 - [x] **P0-WRITE-06** Random-offset, append, truncate, sparse extension and read-your-writes semantics passed Core CI #50254727189 and SFTP integration #50252751844.
 - [x] **P0-WRITE-07** Concurrent exclusive/replacement writers have a single publication winner and preserve the destination on conflict; Core CI #50254727189 passed.
-- [ ] **P0-WRITE-08** Verify two writers to different files in one directory do not interfere through shared staging or reservation state.
+- [x] **P0-WRITE-08** Two writers to different files in one directory do not interfere; `TestConcurrentWritersToDifferentFilesDoNotInterfere` passed in Core CI #50258301718.
 - [x] **P0-WRITE-09** CompactFS recovery reclaims abandoned private upload inodes after exclusive ownership; Core CI #50254727189 passed.
 - [ ] **P0-WRITE-10** Verify recovery leaves the last committed namespace and file contents intact after forced termination at each publication boundary.
 - [ ] **P0-WRITE-11** Verify immutable chunk/object cleanup cannot delete content still referenced by a live or recoverable file version.
