@@ -10,6 +10,15 @@ import (
 	"testing"
 )
 
+func privateLockTestDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestAcquireEnforcesPrivateSingleLinkLockAndExclusion(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0755); err != nil {
@@ -65,7 +74,7 @@ func TestAcquireEnforcesPrivateSingleLinkLockAndExclusion(t *testing.T) {
 
 func TestAcquireRejectsSymlinkAndHardLinkedLockFiles(t *testing.T) {
 	t.Run("symlink", func(t *testing.T) {
-		dir := t.TempDir()
+		dir := privateLockTestDir(t)
 		target := filepath.Join(dir, "target")
 		if err := os.WriteFile(target, nil, 0600); err != nil {
 			t.Fatal(err)
@@ -79,7 +88,7 @@ func TestAcquireRejectsSymlinkAndHardLinkedLockFiles(t *testing.T) {
 	})
 
 	t.Run("hard link", func(t *testing.T) {
-		dir := t.TempDir()
+		dir := privateLockTestDir(t)
 		lockPath := filepath.Join(dir, ".v-sftp-process.lock")
 		if err := os.WriteFile(lockPath, nil, 0600); err != nil {
 			t.Fatal(err)
@@ -94,7 +103,7 @@ func TestAcquireRejectsSymlinkAndHardLinkedLockFiles(t *testing.T) {
 }
 
 func TestReleaseIsSafeForConcurrentCallers(t *testing.T) {
-	release, err := Acquire(t.TempDir())
+	release, err := Acquire(privateLockTestDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +138,7 @@ func TestAcquireReleasesAfterProcessExit(t *testing.T) {
 		os.Exit(0)
 	}
 
-	directory := t.TempDir()
+	directory := privateLockTestDir(t)
 	command := exec.Command(os.Args[0], "-test.run=^TestAcquireReleasesAfterProcessExit$")
 	command.Env = append(os.Environ(), childFlag+"=1", directoryFlag+"="+directory)
 	if output, err := command.CombinedOutput(); err != nil {
