@@ -48,7 +48,14 @@ func (w *sessionWriter) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	err := w.Writer.Close()
-	if err == nil { w.handler.untrackWriter(w) }
+	if err != nil {
+		// A failed publication must not leave a staged inode and name
+		// reservation alive after the SFTP handle has been closed.
+		if abortErr := w.Writer.Abort(); abortErr != nil {
+			return errors.Join(err, fmt.Errorf("abort failed SFTP publication: %w", abortErr))
+		}
+	}
+	w.handler.untrackWriter(w)
 	return err
 }
 
