@@ -247,35 +247,9 @@ printf '%s' "$SFTP_PASSWORD" | v-sftp users create --username bob --display-name
 
 CompactFS volumes are isolated by account ID. Do not write account documents directly; the account store maintains username indexes and monotonic IDs transactionally.
 
-### Migrating existing SQL accounts
+### Production provisioning
 
-Before upgrading an installation that still has the legacy SQLite or PostgreSQL account database, stop the v-sftp daemon and run the one-time importer against the existing database:
-
-```sh
-# SQLite
-v-sftp-migrate-accounts --source-type sqlite --source-dsn ./data/sftp.db --storage-dir ./data/storage --storage-name v-sftp
-
-# PostgreSQL
-export LEGACY_DB_DSN="$LEGACY_POSTGRES_DSN"
-v-sftp-migrate-accounts --source-type postgres --storage-dir ./data/storage --storage-name v-sftp
-```
-
-The importer preserves account IDs, usernames, display/group names, bcrypt hashes, public keys, permissions, disabled flags and creation timestamps. Re-running an identical import is safe; conflicting IDs or usernames fail closed. Verify the imported inventory with `v-sftp users list` before starting the upgraded daemon. Retain a cold backup of the legacy database until authentication and account inventory have been verified.
-
-### Migrating existing Couchbase Lite filesystem data
-
-Legacy filesystem migration is not part of the supported production workflow. Start with fresh account and CompactFS stores; development seed data may be discarded.
-
-```sh
-sudo systemctl stop v-sftp.service
-sudo /usr/bin/v-sftp-migrate-filesystem \
-  --source-db-dir /var/lib/v-sftp/storage \
-  --source-db-name v-sftp \
-  --destination-dir /var/lib/v-sftp/filesystems
-sudo systemctl start v-sftp.service
-```
-
-The importer walks every account root, copies directories and file contents, preserves file modes and file timestamps, and verifies each newly copied file with SHA-256 read-back. On restart it skips only files whose content, mode and timestamps match; conflicting files or metadata are never overwritten. Directory modes are preserved. Keep the original cold backup until representative SFTP reads and writes have been verified. Do not treat a successful process exit as a substitute for checking the migrated account inventory and sample content. The daemon itself no longer reads `DB_TYPE` or `DB_DSN`.
+Production deployments start with an empty Couchbase Lite account store and empty CompactFS filesystem root. Create accounts through the daemon-owned CLI, TUI or administrative API. All existing repository seed data is development-only and may be discarded; legacy SQL/account/filesystem migration is not a production requirement.
 
 ## Configuration reference
 
@@ -286,11 +260,13 @@ The importer walks every account root, copies directories and file contents, pre
 | STORAGE_DB_DIR | ./data/storage | Couchbase Lite account database directory |
 | STORAGE_DB_NAME | v-sftp | Couchbase Lite account database name |
 | FILESYSTEM_STORAGE_DIR | ./data/filesystems | CompactFS account-volume root |
+| FILESYSTEM_MAX_OPEN_VOLUMES | 64 | Maximum account volumes retained by one daemon |
+| FILESYSTEM_RAW_CACHE_BYTES | 4194304 | Raw writeback cache capacity per account volume (4 MiB) |
 | LOG_PATH | ./logs/sftp.log | Rotating log file |
 | LOG_LEVEL | info | info or debug |
 | ADMIN_SOCKET_PATH | ./data/admin.sock | Local administrative control socket (Unix domain socket) |
 
-The server creates required account-database, CompactFS, and log directories as needed. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
+The server creates required account-database, CompactFS, and log directories as needed. The default 64-volume limit and 4 MiB per-volume raw cache bound the configured raw-cache budget to 256 MiB; actual resident memory also includes metadata engines, object buffers and active sessions. If the configured host key does not exist, it generates one at the configured path on first run. Protect that key: changing it changes the server identity presented to SFTP clients.
 
 ## Linux FUSE mount
 
