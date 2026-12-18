@@ -50,10 +50,10 @@ jobs:
           go mod download
           go mod tidy -diff
 
-      - name: Unit tests (Couchbase Lite filesystem, account documents and legacy importer)
+      - name: Unit tests (account store, CompactFS filesystem and migration)
         run: go test -short ./...
 
-      - name: Race-check Couchbase storage contract
+      - name: Race-check Couchbase Lite account store
         run: go test -race ./internal/storage/couchbase
 
       - name: Race-check CompactFS adapter
