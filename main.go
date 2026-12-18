@@ -63,9 +63,12 @@ func getEnvOrDefault(key, defaultValue string) string {
 func initLogger() (*zap.SugaredLogger, error) {
 	logPath := getEnvOrDefault("LOG_PATH", "./logs/sftp.log")
 	logLevel := getEnvOrDefault("LOG_LEVEL", "info")
-	//Create log directory if not exists
-	if err := os.MkdirAll(strings.TrimSuffix(logPath, "/"+filepath.Base(logPath)), 0755); err != nil {
-		return nil, err
+	// Create the log parent when the configured path includes one. A bare
+	// filename is valid and should not be mistaken for a directory.
+	if logDir := filepath.Dir(logPath); logDir != "." {
+		if err := os.MkdirAll(logDir, 0755); err != nil {
+			return nil, fmt.Errorf("create log directory %q: %w", logDir, err)
+		}
 	}
 	rotator := &lumberjack.Logger{
 		Filename:   logPath,
