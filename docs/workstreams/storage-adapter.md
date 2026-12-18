@@ -79,3 +79,8 @@ Production approval remains withheld pending operator backup policy, Couchbase L
 ## Branch and release policy
 
 Work only on `workstream/storage-adapter`. Do not create a new branch or pull request. Do not promote to the default branch without explicit authorisation. CI results must be reported against the exact tested commit; queued, cancelled and superseded runs are not passes.
+
+
+## Completion record
+
+The final lifecycle correction and all nine final-SHA CI/acceptance workflows passed. The detailed test matrix, paired benchmark evidence, 32-volume capacity envelope and remaining external release approvals are maintained in [the consolidated status](storage-adapter-status.md).
