@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -74,26 +75,15 @@ func loadOrCreateHostKey(path string) (ssh.Signer, error) {
 			}
 			data := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
 
-			file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-			if errors.Is(err, os.ErrExist) {
-				continue
-			}
+			created, err := publishHostKeyAtomically(path, data)
 			if err != nil {
-				return nil, fmt.Errorf("create host key %q: %w", path, err)
+				return nil, fmt.Errorf("publish host key %q: %w", path, err)
 			}
-			if _, err := file.Write(data); err != nil {
-				_ = file.Close()
-				return nil, fmt.Errorf("write host key %q: %w", path, err)
-			}
-			if err := file.Sync(); err != nil {
-				_ = file.Close()
-				return nil, fmt.Errorf("sync host key %q: %w", path, err)
-			}
-			if err := file.Close(); err != nil {
-				return nil, fmt.Errorf("close host key %q: %w", path, err)
-			}
-			if err := syncHostKeyDirectory(path); err != nil {
-				return nil, fmt.Errorf("sync host key directory: %w", err)
+			if !created {
+				// Another process won the no-replace publication race. Re-open
+				// its complete key on the next iteration; never observe a file
+				// while its creator is still writing it.
+				continue
 			}
 			signer, err := ssh.ParsePrivateKey(data)
 			if err != nil {
@@ -105,4 +95,51 @@ func loadOrCreateHostKey(path string) (ssh.Signer, error) {
 			return nil, fmt.Errorf("inspect host key path %q: %w", path, err)
 		}
 	}
+}
+
+// publishHostKeyAtomically writes and syncs a private temporary file before
+// linking it into the final name. os.Link is an atomic no-replace operation:
+// readers see either no key or the complete key, and an existing identity is
+// never overwritten. The temporary file is in the same directory/filesystem.
+func publishHostKeyAtomically(path string, data []byte) (bool, error) {
+	dir := filepath.Dir(path)
+	file, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return false, fmt.Errorf("create temporary key: %w", err)
+	}
+	tempPath := file.Name()
+	cleanup := func() { _ = os.Remove(tempPath) }
+	if err := file.Chmod(0600); err != nil {
+		_ = file.Close()
+		cleanup()
+		return false, fmt.Errorf("set temporary key permissions: %w", err)
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		cleanup()
+		return false, fmt.Errorf("write temporary key: %w", err)
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		cleanup()
+		return false, fmt.Errorf("sync temporary key: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		cleanup()
+		return false, fmt.Errorf("close temporary key: %w", err)
+	}
+	if err := os.Link(tempPath, path); err != nil {
+		cleanup()
+		if errors.Is(err, os.ErrExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("publish without replacing an existing key: %w", err)
+	}
+	if err := os.Remove(tempPath); err != nil {
+		return true, fmt.Errorf("remove temporary key link: %w", err)
+	}
+	if err := syncHostKeyDirectory(path); err != nil {
+		return true, fmt.Errorf("sync host key directory: %w", err)
+	}
+	return true, nil
 }
