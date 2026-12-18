@@ -76,6 +76,7 @@
 ## P0 — Deployment
 
 - [ ] OCI image builds reproducibly for every claimed architecture and is published with immutable tags, provenance and an SBOM.
+- [ ] Container image, Debian post-install/upgrade and Kubernetes PVC initialisation provision Couchbase Lite and CompactFS roots with mode `0700`; the application runtime must start successfully as UID/GID 10001.
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
 - [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
 - [ ] Log-file continuity across container/Pod replacement is explicitly tested.
@@ -83,7 +84,7 @@
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
-- [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback rehearsal.
+- [ ] Kubernetes manifests pass schema validation and a live-cluster install/upgrade/rollback rehearsal, including the PVC permission init container and non-root application startup.
 - [ ] Single-process/single-replica deployment remains the supported profile until cross-process CBL coordination is proven.
 - [ ] Verify exclusive ownership between the SFTP daemon, standalone FUSE mount, backup/restore; no two processes may open the same account volumes concurrently.
 
@@ -132,7 +133,7 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 ## Evidence ledger
 
-The evidence table below records a previously passing repository-hosted acceptance snapshot; it is historical evidence, not validation of the current implementation. Since that snapshot, the workstream has added graceful session draining, atomic host-key publication, FUSE create/release/ownership corrections, explicit unsupported ownership handling, SFTP rename/mkdir permission semantics, stricter path confinement, authentication-key bounds, structured file logging, packaged storage-path fixes, bounded CompactFS volume capacity, readiness checks, storage lifecycle hardening and corresponding regression coverage. The implementation branch is still being completed; no deliberate validation pass has been run during this implementation phase. Automatic push-triggered workflow activity is not being treated as acceptance evidence. The final consolidated validation must target the final branch head.
+The evidence table below records a previously passing repository-hosted acceptance snapshot; it is historical evidence, not validation of the current implementation. Since that snapshot, the workstream has added graceful session draining, atomic host-key publication, FUSE create/release/ownership corrections, explicit unsupported ownership handling, SFTP rename/mkdir permission semantics, stricter path confinement, authentication-key bounds, structured file logging, packaged storage-path fixes, bounded CompactFS volume capacity, readiness checks, storage lifecycle hardening and corresponding regression coverage. The implementation branch is still being completed; no deliberate validation pass has been run during this implementation phase. Automatic push-triggered workflow activity is not being treated as acceptance evidence. The final consolidated validation must target the final branch head. The latest implementation also corrected storage-root permission provisioning across Docker, Debian and Kubernetes; corresponding acceptance assertions are awaiting that pass.
 
 | Gate | Tested commit | Workflow run | Environment | Result |
 |---|---|---|---|---|
