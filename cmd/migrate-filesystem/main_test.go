@@ -1,0 +1,121 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
+	"codelabs.co.zm/v-sftp/internal/storage"
+)
+
+func openTestFilesystem(t *testing.T, root, account string) *compactstorage.Filesystem {
+	t.Helper()
+	engine, err := compactstorage.Open(compactstorage.Config{BaseDir: root, AccountID: account, RawCacheBytes: 8 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	filesystem, err := compactstorage.NewFilesystem(engine)
+	if err != nil {
+		_ = engine.Close()
+		t.Fatal(err)
+	}
+	if err := filesystem.EnsureRoot(context.Background()); err != nil {
+		_ = filesystem.Close()
+		t.Fatal(err)
+	}
+	if err := filesystem.Recover(context.Background()); err != nil {
+		_ = filesystem.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := filesystem.Close(); err != nil {
+			t.Errorf("close test filesystem: %v", err)
+		}
+	})
+	return filesystem
+}
+
+func TestMigrationCopiesVerifiesAndSkipsIdenticalFiles(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	source := openTestFilesystem(t, filepath.Join(root, "source"), "source")
+	destination := openTestFilesystem(t, filepath.Join(root, "destination"), "destination")
+
+	if err := source.Mkdir(ctx, "nested", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	content := bytes.Repeat([]byte("compactfs-migration-"), 90000)
+	writer, err := source.BeginWrite(ctx, "nested/payload.bin", storage.WriteOptions{Mode: 0o640, Exclusive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := writer.WriteAt(content, 0); err != nil || n != len(content) {
+		t.Fatalf("write source: n=%d err=%v", n, err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var stats migrationStats
+	if err := migrateDirectory(ctx, source, destination, ".", &stats); err != nil {
+		t.Fatal(err)
+	}
+	if stats.Directories != 1 || stats.Files != 1 || stats.Bytes != int64(len(content)) {
+		t.Fatalf("migration stats = %#v", stats)
+	}
+	reader, err := destination.Read(ctx, "nested/payload.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(content))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) {
+		t.Fatalf("read migrated file: n=%d err=%v", n, err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, content) {
+		t.Fatal("migrated file content differs from source")
+	}
+
+	var second migrationStats
+	if err := migrateDirectory(ctx, source, destination, ".", &second); err != nil {
+		t.Fatal(err)
+	}
+	if second.Skipped != 1 || second.Files != 0 {
+		t.Fatalf("identical destination was not skipped: %#v", second)
+	}
+}
+
+func TestMigrationRefusesDifferentExistingDestination(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	source := openTestFilesystem(t, filepath.Join(root, "source"), "source")
+	destination := openTestFilesystem(t, filepath.Join(root, "destination"), "destination")
+
+	for fs, data := range map[*compactstorage.Filesystem]string{
+		source: "source-content",
+		destination: "different-content",
+	} {
+		writer, err := fs.BeginWrite(ctx, "file.bin", storage.WriteOptions{Mode: 0o600, Exclusive: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writer.WriteAt([]byte(data), 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, _, err := migrateFile(ctx, source, destination, "file.bin", storage.Metadata{})
+	if err == nil {
+		t.Fatal("migration overwrote a destination with different content")
+	}
+	if _, err := destination.Stat(ctx, "file.bin"); err != nil && !os.IsNotExist(err) {
+		t.Fatalf("inspect destination after rejected overwrite: %v", err)
+	}
+}
