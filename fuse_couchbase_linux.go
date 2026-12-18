@@ -131,7 +131,7 @@ func (n *couchbaseFuseNode) Setattr(ctx context.Context,h fs.FileHandle,in *fuse
 			update.Size=nil
 		}
 		if err:=writer.SetMetadata(update);err!=nil{
-			n.abortWriter(h,writer)
+			n.abortWriter(writer)
 			return fuseErr(err)
 		}
 		return n.Getattr(ctx,h,out)
