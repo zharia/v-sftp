@@ -18,6 +18,7 @@ type Manager struct {
 	mu            sync.Mutex
 	baseDir       string
 	rawCacheBytes int64
+	maxOpenVolumes int
 	volumes       map[int]*Filesystem
 	closed        bool
 }
@@ -25,6 +26,9 @@ type Manager struct {
 type ManagerConfig struct {
 	BaseDir       string
 	RawCacheBytes int64
+	// MaxOpenVolumes bounds retained per-account engines and their associated
+	// metadata/cache/file-descriptor footprint. Zero selects the safe default.
+	MaxOpenVolumes int
 }
 
 func NewManager(config ManagerConfig) (*Manager, error) {
@@ -37,9 +41,13 @@ func NewManager(config ManagerConfig) (*Manager, error) {
 	if config.RawCacheBytes <= 0 {
 		config.RawCacheBytes = 64 << 20
 	}
+	if config.MaxOpenVolumes <= 0 {
+		config.MaxOpenVolumes = 1024
+	}
 	return &Manager{
 		baseDir: config.BaseDir,
 		rawCacheBytes: config.RawCacheBytes,
+		maxOpenVolumes: config.MaxOpenVolumes,
 		volumes: make(map[int]*Filesystem),
 	}, nil
 }
@@ -60,6 +68,9 @@ func (m *Manager) ForUser(ctx context.Context, accountID int) (storage.Filesyste
 	}
 	if filesystem := m.volumes[accountID]; filesystem != nil {
 		return filesystem, nil
+	}
+	if len(m.volumes) >= m.maxOpenVolumes {
+		return nil, fmt.Errorf("CompactFS open-volume limit reached (%d); increase FILESYSTEM_MAX_OPEN_VOLUMES after capacity review or restart the daemon to release idle volumes", m.maxOpenVolumes)
 	}
 
 	engine, err := Open(Config{
