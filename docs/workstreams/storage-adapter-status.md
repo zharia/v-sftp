@@ -65,7 +65,7 @@ These are measured loopback results on the recorded runner, not production SLOs.
 4. **Production Kubernetes validation:** repeat restore on the actual CSI/storage class and topology; validate capacity/expansion, network policy and secret integration.
 5. **Target hardware operations:** run sustained capacity/soak testing on representative production hardware and storage; rehearse actual PID-1-managed systemd lifecycle where applicable.
 6. **Release publication:** identify release and operational owners, approve a semantic version/tag, publish immutable package/image assets, checksums, SBOM and provenance, and record go-live approval.
-7. **Writable FUSE (optional separate approval):** perform target-host mount/unmount-failure and operational handover acceptance only if writable FUSE is to be enabled. It is not an SFTP GA blocker.
+7. **Writable FUSE (separate capability qualification):** repository-hosted kernel acceptance exercises real writes, fsync-versus-release visibility, atomic publication, old-descriptor snapshots, sparse extension, truncate, rename, unlink and remount persistence. The remaining qualification is deployment-specific: repeat the acceptance on the intended host kernel/FUSE helper under the actual service account and mount/security policy, then record operational handover. Until that target-host evidence exists, writable FUSE is repository-qualified but not production-approved. It is not an SFTP GA blocker.
 
 ### Explicitly deferred, not outstanding delivery work
 
@@ -136,3 +136,8 @@ Namespace reopen measured about 5 ms at 1,000 entries, 39 ms at 10,000, and 508 
 Repository implementation and automated validation for the supported Linux amd64, single-process SFTP scope are complete. The remaining release gates are external approvals and target-environment operations: Couchbase Lite distribution rights, third-party security review and risk acceptance, off-host backup/key custody and retention/RPO/RTO approval, production CSI/storage-class restore rehearsal, target-host writable-FUSE acceptance if that optional capability is required, and release-owner sign-off. These are not represented as completed by CI.
 
 Preceding-release rollback rehearsal remains explicitly deferred as a future feature, not a current blocker. Multi-process/shared-writable-volume operation and other out-of-scope deployment modes remain excluded.
+
+
+## Writable FUSE qualification clarification — 18 December 2026
+
+The kernel-mounted acceptance suite is a functional write-path test, not just a lifecycle smoke test. It mounts the production CompactFS adapter through Linux VFS and exercises create/write, random-offset replacement, fsync, truncate, rename, unlink and remount persistence. The test has been strengthened to assert the key publication boundary: after `fsync` but before handle release, a fresh storage-level read must still see the previous committed version; successful release then publishes the replacement. It also verifies that an already-open descriptor retains its old inode snapshot. The updated acceptance must pass on the resulting commit before repository qualification is marked complete. Target-host kernel/helper/service-account acceptance remains a distinct deployment gate.
