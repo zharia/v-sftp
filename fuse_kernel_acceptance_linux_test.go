@@ -35,7 +35,8 @@ func waitForCommittedFile(t *testing.T, store storage.Filesystem, name string, e
 	t.Fatalf("file %q did not reach expected size %d (metadata=%+v, err=%v)", name, expectedSize, meta, err)
 }
 
-// TestKernelMountedCompactFSFuse validates the actual Linux VFS path against the production CompactFS adapter.\nfunc TestKernelMountedCompactFSFuse(t *testing.T) {
+// TestKernelMountedCompactFSFuse validates the actual Linux VFS path against the production CompactFS adapter.
+func TestKernelMountedCompactFSFuse(t *testing.T) {
 	if _, err := os.Stat("/dev/fuse"); err != nil {
 		t.Fatalf("kernel FUSE device is required for this acceptance test: %v", err)
 	}
