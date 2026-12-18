@@ -105,6 +105,8 @@ HEALTH_ADDR=127.0.0.1:8081
 HOST_KEY_PATH=./data/host_key
 LOG_PATH=./logs/sftp.log
 LOG_LEVEL=info
+# Maximum distinct account volumes retained by one daemon (default: 1024)
+FILESYSTEM_MAX_OPEN_VOLUMES=1024
 ```
 
 The application loads .env when present; process environment variables can be used directly and take precedence over values loaded from the file.
@@ -213,7 +215,7 @@ The default listener is 0.0.0.0:2022. Choose an address appropriate to your netw
 
 ### 3. Filesystem persistence
 
-The SFTP service uses CompactFS by default. Each account receives an isolated CompactFS volume under `FILESYSTEM_STORAGE_DIR` (default `./data/filesystems`), containing a bbolt metadata database, immutable local chunk objects and a recoverable raw-writeback cache. The daemon opens a volume lazily on the account's first session and retains it for the daemon lifetime, sharing it across that account's concurrent SFTP sessions. Capacity planning must account for the number of distinct accounts accessed during one uptime; idle-volume eviction is not yet implemented. `STORAGE_DB_DIR` and `STORAGE_DB_NAME` identify the Couchbase Lite account database; they no longer select the SFTP filesystem backend.
+The SFTP service uses CompactFS by default. Each account receives an isolated CompactFS volume under `FILESYSTEM_STORAGE_DIR` (default `./data/filesystems`), containing a bbolt metadata database, immutable local chunk objects and a recoverable raw-writeback cache. The daemon opens a volume lazily on the account's first session and retains it for the daemon lifetime, sharing it across that account's concurrent SFTP sessions. The manager retains opened volumes until shutdown and enforces `FILESYSTEM_MAX_OPEN_VOLUMES` (default `1024`). When the limit is reached, new accounts fail closed with an actionable error rather than allowing unbounded database/cache/file-descriptor growth. Increase the limit only after measuring memory and file-descriptor headroom; restart the daemon to release retained volumes. Idle-volume eviction is intentionally not implemented because safe eviction requires session-scoped volume leases. `STORAGE_DB_DIR` and `STORAGE_DB_NAME` identify the Couchbase Lite account database; they no longer select the SFTP filesystem backend.
 
 Couchbase Lite remains required for account/authentication records and as the source for one-time legacy filesystem migration. Linux FUSE and SFTP use the same CompactFS account volumes sequentially; process locks prevent simultaneous ownership. The historical `mount-couchbase-fuse` command is retained as a compatibility alias for `mount-fuse`; it no longer accesses Couchbase filesystem data. Backups must include both the account database and the complete CompactFS directory tree.
 
