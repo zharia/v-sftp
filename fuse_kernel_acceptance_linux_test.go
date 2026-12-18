@@ -83,7 +83,7 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 		t.Fatalf("kernel FUSE device is required for this acceptance test: %v", err)
 	}
 
-	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:t.TempDir()})
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:privateTestStorageDir(t)})
 	if err != nil { t.Fatal(err) }
 	defer manager.Close()
 	store, err := manager.ForUser(context.Background(), 909)
