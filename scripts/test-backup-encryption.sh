@@ -33,6 +33,20 @@ test -s "$ARCHIVE.sha256"
 sudo sha256sum --check "$ARCHIVE.sha256"
 sudo age --decrypt --identity "$WORK/identity" --output "$WORK/decrypted.tar.gz" "$ARCHIVE"
 sudo tar --list --gzip --file="$WORK/decrypted.tar.gz" >/dev/null
+
+RESTORE_DATA="$WORK/restored-data"
+mkdir -m 0700 "$RESTORE_DATA"
+sudo sha256sum "$WORK/decrypted.tar.gz" | sudo tee "$WORK/decrypted.tar.gz.sha256" >/dev/null
+sudo env \
+  V_SFTP_DATA_DIR="$RESTORE_DATA" \
+  STORAGE_DB_DIR="$RESTORE_DATA/storage" \
+  STORAGE_DB_NAME=v-sftp \
+  FILESYSTEM_STORAGE_DIR="$RESTORE_DATA/filesystems" \
+  HOST_KEY_PATH="$RESTORE_DATA/host_key" \
+  bash "$ROOT/scripts/v-sftp-restore.sh" "$WORK/decrypted.tar.gz"
+sudo test "$(cat "$RESTORE_DATA/storage/v-sftp.cblite2/account.db")" = "account fixture"
+sudo test "$(cat "$RESTORE_DATA/filesystems/volume")" = "filesystem fixture"
+
 if [[ -e "$WORK/v-sftp-test.tar.gz" ]]; then
   echo "plaintext archive unexpectedly published" >&2
   exit 1
