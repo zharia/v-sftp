@@ -40,7 +40,6 @@ type sessionWriter struct {
 	storage.Writer
 	handler *SftpHandler
 	metrics *runtimeMetrics
-	startedAt time.Time
 	tracked bool
 	mu sync.Mutex
 }
@@ -63,7 +62,7 @@ func (r *sessionReader) Close() error {
 }
 
 func (h *SftpHandler) trackWriter(writer storage.Writer) *sessionWriter {
-	tracked := &sessionWriter{Writer: writer, handler: h, metrics: h.metrics, startedAt: time.Now(), tracked: true}
+	tracked := &sessionWriter{Writer: writer, handler: h, metrics: h.metrics, tracked: true}
 	if h.metrics != nil { h.metrics.activeWriters.Add(1) }
 	h.writerMu.Lock()
 	if h.writers == nil { h.writers = make(map[*sessionWriter]struct{}) }
