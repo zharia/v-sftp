@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sync"
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,6 +38,20 @@ func TestAuthAttemptLimiterConcurrentUse(t *testing.T) {
 	}
 	wg.Wait()
 	if accepted != 10 { t.Fatalf("accepted %d concurrent attempts, want exactly 10", accepted) }
+}
+
+
+func TestAuthAttemptLimiterRejectsInvalidOrOversizedAccountKeys(t *testing.T) {
+	limiter := newAuthAttemptLimiter(10, time.Minute, 8)
+	now := time.Now()
+	for _, username := range []string{"", "../alice", "alice@example.com", strings.Repeat("a", 65), "alice\n"} {
+		if limiter.AllowAccount(username, now) {
+			t.Fatalf("invalid account name %q was accepted by the limiter", username)
+		}
+	}
+	if !limiter.AllowAccount("alice-01", now) {
+		t.Fatal("valid account name was rejected after invalid inputs")
+	}
 }
 
 func TestAuthSourceKeyIgnoresPort(t *testing.T) {
