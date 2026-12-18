@@ -121,6 +121,10 @@ func main() {
 		engine, err := couchbasestorage.Open(getEnvOrDefault("STORAGE_DB_DIR", "./data/storage"), getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 		if err != nil { log.Fatalf("Couchbase Lite account store open failed: %v", err) }
 		defer engine.Close()
+		legacyCheckCtx, legacyCheckCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		legacyCheckErr := rejectUnmigratedLegacyFilesystem(legacyCheckCtx, engine)
+		legacyCheckCancel()
+		if legacyCheckErr != nil { log.Fatalf("Refusing unsafe FUSE mount: %v", legacyCheckErr) }
 		store := NewUserStore(engine, nil)
 		if store == nil { log.Fatal("Couchbase Lite account store is unavailable") }
 		manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"), RawCacheBytes:64 << 20})
