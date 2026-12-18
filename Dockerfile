@@ -19,7 +19,7 @@ COPY . .
 RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp . \
     && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp-migrate-accounts ./cmd/migrate-accounts \
     && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/v-sftp-migrate-filesystem ./cmd/migrate-filesystem \
-    && touch -d "@${SOURCE_DATE_EPOCH}" /out/v-sftp /out/v-sftp-migrate-accounts /out/v-sftp-migrate-filesystem
+    && touch -d "@${SOURCE_DATE_EPOCH}" /out /out/v-sftp /out/v-sftp-migrate-accounts /out/v-sftp-migrate-filesystem
 
 FROM docker.io/library/ubuntu:noble@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
 ARG SOURCE_DATE_EPOCH
@@ -37,11 +37,14 @@ RUN apt-get update \
     && mkdir -p /var/lib/v-sftp/logs /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems \
     && chmod 0750 /var/lib/v-sftp /var/lib/v-sftp/logs \
     && chmod 0700 /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems \
-    && chown -R 10001:10001 /var/lib/v-sftp
+    && chown -R 10001:10001 /var/lib/v-sftp \
+    && find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run \) -prune -o -type d -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} + \
+    && find /var/lib/dpkg /var/lib/apt /var/cache -xdev -type f -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} + \
+    && for generated in /etc/passwd /etc/group /etc/shadow /etc/gshadow /etc/ld.so.cache /etc/timezone /etc/ssl/certs/ca-certificates.crt /var/cache/ldconfig/aux-cache; do \
+         if [ -e "$generated" ] || [ -L "$generated" ]; then touch -h -d "@${SOURCE_DATE_EPOCH}" "$generated"; fi; \
+       done
 WORKDIR /app
-COPY --from=build --chown=10001:10001 /out/v-sftp /usr/local/bin/v-sftp
-COPY --from=build --chown=10001:10001 /out/v-sftp-migrate-accounts /usr/local/bin/v-sftp-migrate-accounts
-COPY --from=build --chown=10001:10001 /out/v-sftp-migrate-filesystem /usr/local/bin/v-sftp-migrate-filesystem
+COPY --link --from=build --chown=10001:10001 /out/ /usr/local/bin/
 ENV LISTEN_ADDR=0.0.0.0:2022 \
     HEALTH_ADDR=0.0.0.0:8081 \
     HOST_KEY_PATH=/var/lib/v-sftp/host_key \
