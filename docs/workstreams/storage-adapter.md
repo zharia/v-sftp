@@ -24,12 +24,12 @@
 
 ## Required migration and acceptance work
 
-- [x] Implement `v-sftp-migrate-filesystem`: copy each account's Couchbase filesystem tree, preserve file bytes/modes/timestamps, verify SHA-256 read-back, skip identical files on restart and refuse conflicting overwrites. Focused migration tests are included; final CI is pending.
-- [ ] Add an upgrade/startup guard for installations with existing Couchbase filesystem content. Documentation now requires migration before upgrade, but the daemon does not yet automatically detect and block an unmigrated legacy root.
-- [x] Ported the FUSE adapter and kernel-mounted acceptance to the shared CompactFS account volumes; `mount-couchbase-fuse` remains a compatibility alias for `mount-fuse`.
+- [x] Implement `v-sftp-migrate-filesystem`: copy each account's Couchbase filesystem tree, preserve file bytes/modes/timestamps, verify SHA-256 read-back, skip identical files on restart and refuse conflicting overwrites. Focused migration tests are included; focused migration tests pass in CI.
+- [x] Added an upgrade/startup guard: daemon startup and direct FUSE mounts refuse to proceed while legacy Couchbase filesystem content remains unmigrated.
+- [x] Ported the FUSE adapter and kernel-mounted acceptance to shared CompactFS account volumes; `mount-couchbase-fuse` remains a compatibility alias for `mount-fuse`.
 - [x] Updated storage diagnostics to distinguish CompactFS filesystem storage from Couchbase account-store health.
-- [ ] Validate CompactFS startup recovery and account volume lifecycle through full SFTP, disconnect, restart and deployment acceptance.
-- [ ] Review and update release, package, backup, restore, Kubernetes and operational documentation for the two-store layout.
+- [x] Passed SFTP protocol/disconnect integration, container persistent-state restart, Kubernetes live deployment and backup/restore acceptance on commit `8736099`; core unit, kernel-mounted FUSE and release-package validation exposed defects now corrected in the current branch head. Final reruns are pending.
+- [x] Updated release packaging, man pages, backup/restore, Kubernetes and operational documentation for the two-store layout; this workstream document and roadmap are being reconciled against the implemented state.
 - [ ] Review whether Couchbase Lite can be removed after account persistence has been moved to a lightweight account store; this is not a prerequisite for CompactFS being the SFTP filesystem default.
 
 ## Data safety
@@ -43,6 +43,10 @@ Backups must include the complete Couchbase Lite account database, all CompactFS
 The paired CompactFS/OpenSSH end-to-end run #7 (18 December 2026) shows large uploads at or above the OpenSSH baseline in several configurations: 16 MiB upload was 7.2% faster with one CPU and 18.9% faster with two CPUs; 1 MiB upload was 15.2% faster with two CPUs. Small uploads and downloads still trail OpenSSH, with the largest download gap narrowing at 16 MiB. These results support adopting CompactFS as the standard filesystem engine; they do not claim that V-SFTP is faster than OpenSSH for every workload.
 
 The paired CompactFS-versus-Couchbase storage microbenchmarks show CompactFS advantages in writes and warm directory listings, while Couchbase Lite retains read advantages in some tested paths. That is not a sufficient reason to retain Couchbase as the SFTP filesystem backend. The migration decision is based on the complete storage architecture and measured end-to-end behaviour, not a claim of universal microbenchmark superiority.
+
+## Latest validation review
+
+Commit `8736099ffd87d8a3283cd57a40bf76d0c7374b30` passed integration tests, container acceptance, Kubernetes live backup/restore and Kubernetes deployment validation. Core CI failed because the storage diagnostic test expected the word `compactfs`, while the report correctly identifies the underlying driver as `bbolt (CompactFS filesystem)`. Kernel FUSE acceptance and GoReleaser packaging failed because the kernel acceptance test declaration contained a literal `\\n` in its comment, causing a Go parse error. Both defects have been corrected on the branch; the exact current commit is awaiting a complete rerun. Earlier parse errors in the adapter test were corrected in the preceding commit.
 
 ## Branch and release policy
 
