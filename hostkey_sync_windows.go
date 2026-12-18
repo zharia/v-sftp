@@ -1,4 +1,4 @@
-//go:build windows
+//go:build !unix
 
 package main
 
@@ -10,3 +10,9 @@ func syncHostKeyDirectory(string) error { return nil }
 
 // Windows does not expose portable directory fsync through os.Root.
 func syncRootDirectory(*os.Root, string) error { return nil }
+
+
+// openHostKeyNoFollow uses the platform's ordinary file open where O_NOFOLLOW
+// is unavailable. Production support is Linux; Unix builds use the kernel
+// no-follow open in hostkey_sync_unix.go.
+func openHostKeyNoFollow(path string) (*os.File, error) { return os.Open(path) }
