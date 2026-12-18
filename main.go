@@ -46,7 +46,12 @@ func requiredProcessFileLimit(maxOpenVolumes int) (uint64, error) {
 		return 0, errors.New("open-volume limit must be positive")
 	}
 	perVolume := uint64(rawWritebackShardDescriptorsPerVolume + otherDescriptorsPerVolume)
-	return uint64(maxOpenVolumes)*perVolume + maxConcurrentSSHConnections + serviceDescriptorReserve, nil
+	reserve := uint64(maxConcurrentSSHConnections + serviceDescriptorReserve)
+	maxUint := ^uint64(0)
+	if reserve > maxUint || uint64(maxOpenVolumes) > (maxUint-reserve)/perVolume {
+		return 0, errors.New("open-volume descriptor budget overflows uint64")
+	}
+	return uint64(maxOpenVolumes)*perVolume + reserve, nil
 }
 
 func validateProcessFileLimit(maxOpenVolumes int, softLimit uint64) error {
