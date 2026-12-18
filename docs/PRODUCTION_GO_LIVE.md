@@ -74,7 +74,7 @@
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
 - [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
 - [ ] Log-file continuity across container/Pod replacement is explicitly tested.
-- [ ] SIGTERM stops new sessions and gives active handlers a bounded shutdown window.
+- [x] SIGTERM withdraws readiness, stops new SSH accepts, allows a 20-second graceful drain, then closes remaining transports and waits for handler exit before storage engines are closed. systemd and Kubernetes termination grace periods exceed this application drain window.
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
