@@ -22,6 +22,7 @@ type Manager struct {
 	maxOpenVolumes int
 	volumes       map[int]*Filesystem
 	closed        bool
+	closeErr      error
 }
 
 type ManagerConfig struct {
