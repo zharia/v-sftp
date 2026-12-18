@@ -71,7 +71,7 @@ func TestManagerSharesAndRecoversAccountVolumes(t *testing.T) {
 }
 
 func TestManagerRejectsInvalidAccountAndCancelledContext(t *testing.T) {
-	manager, err := NewManager(ManagerConfig{BaseDir: t.TempDir()})
+	manager, err := NewManager(ManagerConfig{BaseDir: filepath.Join(t.TempDir(), "volumes")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestManagerRejectsInvalidAccountAndCancelledContext(t *testing.T) {
 var _ storage.Filesystem = (*Filesystem)(nil)
 
 func TestManagerEnforcesOpenVolumeLimit(t *testing.T) {
-	manager, err := NewManager(ManagerConfig{BaseDir: t.TempDir(), MaxOpenVolumes: 1})
+	manager, err := NewManager(ManagerConfig{BaseDir: filepath.Join(t.TempDir(), "volumes"), MaxOpenVolumes: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +121,10 @@ func TestManagerReadinessDetectsMissingStorageRoot(t *testing.T) {
 }
 
 func TestManagerRejectsNegativeCapacityConfiguration(t *testing.T) {
-	if _, err := NewManager(ManagerConfig{BaseDir: t.TempDir(), RawCacheBytes: -1}); err == nil {
+	if _, err := NewManager(ManagerConfig{BaseDir: filepath.Join(t.TempDir(), "volumes"), RawCacheBytes: -1}); err == nil {
 		t.Fatal("negative raw cache capacity was accepted")
 	}
-	if _, err := NewManager(ManagerConfig{BaseDir: t.TempDir(), MaxOpenVolumes: -1}); err == nil {
+	if _, err := NewManager(ManagerConfig{BaseDir: filepath.Join(t.TempDir(), "volumes"), MaxOpenVolumes: -1}); err == nil {
 		t.Fatal("negative open-volume limit was accepted")
 	}
 }
