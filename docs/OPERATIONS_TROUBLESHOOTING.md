@@ -90,6 +90,10 @@ If shutdown exceeds the supervisor grace period, inspect the active session and 
 
 A missing or invalid host key must not be replaced silently. Restore the key from the same cold backup as the account and filesystem stores, then compare its public-key fingerprint with the recorded deployment inventory. If compromise is suspected, execute a planned rotation and update client trust stores; changing file permissions does not revoke a compromised key. See [SSH host-key operations](SSH_HOST_KEY_OPERATIONS.md).
 
+## Metrics and alerting
+
+Scrape the private `GET /metrics` endpoint on the health listener. It exports low-cardinality counters for accepted/rejected/active SSH connections, authentication outcomes, SFTP read/write bytes, active staged writers, writer publication failures and cumulative close latency, plus observed storage and account-database errors. It deliberately omits usernames, addresses, account IDs, filenames and paths. Build alerts around sustained readiness failure, rising authentication failures, non-zero publication failures, storage/database errors, active-writer accumulation and host disk/inode pressure. Metrics are process-local counters and reset on restart; use the external monitoring system for retention and alert state. Do not expose port 8081 publicly.
+
 ## Capacity and support boundary
 
 The default manager limit is 32 retained account volumes, with a 4 MiB raw-writeback cache per volume (128 MiB configured aggregate raw-cache budget). These are configuration bounds, not total process-memory estimates. Couchbase Lite, metadata indexes, Go runtime, active readers/writers, kernel caches and file descriptors add overhead. The manager fails closed when the volume limit is reached; it does not evict a potentially active volume. Increase the limit only after representative measurement of resident memory, file descriptors, database handles and concurrent account activity.
