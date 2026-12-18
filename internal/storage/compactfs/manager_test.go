@@ -104,3 +104,27 @@ func TestManagerEnforcesOpenVolumeLimit(t *testing.T) {
 		t.Fatal("manager exceeded its configured open-volume limit")
 	}
 }
+
+func TestManagerReadinessDetectsMissingStorageRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "volumes")
+	manager, err := NewManager(ManagerConfig{BaseDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Check(context.Background()); err == nil {
+		t.Fatal("manager reported ready after its storage root disappeared")
+	}
+}
+
+func TestManagerRejectsNegativeCapacityConfiguration(t *testing.T) {
+	if _, err := NewManager(ManagerConfig{BaseDir: t.TempDir(), RawCacheBytes: -1}); err == nil {
+		t.Fatal("negative raw cache capacity was accepted")
+	}
+	if _, err := NewManager(ManagerConfig{BaseDir: t.TempDir(), MaxOpenVolumes: -1}); err == nil {
+		t.Fatal("negative open-volume limit was accepted")
+	}
+}
