@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `f9800185e2e6f0cba89aae2fe9d0ae409bb8941c`  
+**Latest implementation commit:** `87b3626f6a7a4b1febe3fa0fbc4ee5faf76428a4`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -344,3 +344,5 @@ The workstream is not ready for release until all of the following are true:
 
 - Hardened host-key and account-store lock opens with `O_NONBLOCK` in addition to `O_NOFOLLOW`, so a final-component race to a FIFO cannot hang startup before the regular-file check.
 - Restore archive path inspection now uses escaped tar names, preventing newline/control-character filenames from obscuring traversal checks.
+
+- Added a subprocess regression case that exits without releasing the account-store lock and verifies the next process can acquire it, covering kernel release on process death.
