@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -115,6 +116,29 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 	name := filepath.Join(dir, "payload.bin")
 	payload := []byte("kernel-mounted FUSE write")
 	if err := os.WriteFile(name, payload, 0600); err != nil { t.Fatalf("kernel create/write: %v", err) }
+	info, err := os.Stat(name)
+	if err != nil { t.Fatalf("stat kernel-created file: %v", err) }
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok { t.Fatalf("kernel stat returned %T, want *syscall.Stat_t", info.Sys()) }
+	if stat.Uid != uint32(os.Getuid()) || stat.Gid != uint32(os.Getgid()) {
+		t.Fatalf("FUSE ownership uid=%d gid=%d, want mounting identity uid=%d gid=%d", stat.Uid, stat.Gid, os.Getuid(), os.Getgid())
+	}
+	if err := os.Chown(name, int(stat.Uid)+1, int(stat.Gid)+1); err == nil {
+		t.Fatal("FUSE unexpectedly accepted chown; ownership changes must be unsupported")
+	}
+	for _, link := range []struct{name string; create func(string) error}{
+		{name:"symbolic-link", create:func(path string) error { return os.Symlink(name, path) }},
+		{name:"hard-link", create:func(path string) error { return os.Link(name, path) }},
+	} {
+		linkPath := filepath.Join(dir, link.name)
+		if err := link.create(linkPath); err == nil {
+			_ = os.Remove(linkPath)
+			t.Fatalf("FUSE unexpectedly created unsupported %s", link.name)
+		}
+		if _, err := os.Lstat(linkPath); !os.IsNotExist(err) {
+			t.Fatalf("unsupported %s unexpectedly exists after failed create: %v", link.name, err)
+		}
+	}
 	// Verify the committed database namespace independently of the kernel lookup.
 	// FUSE RELEASE has no protocol reply; the kernel may return from close(2)
 	// before the userspace release callback has committed the staged writer.

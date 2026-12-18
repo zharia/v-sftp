@@ -57,6 +57,8 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
+	originalMetadata, err := fs.Stat(ctx, "recovery/record.bin")
+	if err != nil { t.Fatalf("stat original payload before backup: %v", err) }
 
 	backupScript, err := filepath.Abs("../../../scripts/v-sftp-backup.sh")
 	if err != nil {
@@ -94,6 +96,15 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if err := engine.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// A cold backup must fail closed if the CompactFS account-volume root is
+	// absent; it must not publish an incomplete snapshot.
+	missingFilesystemRoot := filesystemDir + ".missing"
+	if err := os.Rename(filesystemDir, missingFilesystemRoot); err != nil { t.Fatal(err) }
+	missingStoreArchive := filepath.Join(filepath.Dir(dataDir), "v-sftp-missing-store.tar.gz")
+	missingStoreErr := run(backupScript, missingStoreArchive)
+	if err := os.Rename(missingFilesystemRoot, filesystemDir); err != nil { t.Fatal(err) }
+	if missingStoreErr == nil { t.Fatal("backup unexpectedly succeeded with the CompactFS store missing") }
+	if _, err := os.Stat(missingStoreArchive); !os.IsNotExist(err) { t.Fatalf("incomplete backup was published, stat err=%v", err) }
 	lockPath := filepath.Join(storageDir, ".v-sftp-process.lock")
 	if err := os.Remove(lockPath); err != nil {
 		t.Fatalf("remove released process lock to exercise backup creation: %v", err)
@@ -379,6 +390,14 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	}
 	freshEngine, err := Open(freshStorageDir, "backup-restore-test")
 	if err != nil { t.Fatalf("open fresh-root restored account store: %v", err) }
+	freshFS := freshEngine.ForUser(73)
+	freshMetadata, err := freshFS.Stat(ctx, "recovery/record.bin")
+	if err != nil { _ = freshEngine.Close(); t.Fatalf("stat fresh-root restored payload: %v", err) }
+	if freshMetadata.Size != originalMetadata.Size || freshMetadata.Mode.Perm() != originalMetadata.Mode.Perm() ||
+		!freshMetadata.ModTime.Equal(originalMetadata.ModTime) || !freshMetadata.AccessTime.Equal(originalMetadata.AccessTime) {
+		_ = freshEngine.Close()
+		t.Fatalf("fresh-root restored metadata=%#v, original=%#v", freshMetadata, originalMetadata)
+	}
 	freshAccount, err := freshEngine.Accounts().GetByUsername(ctx, "backup-user")
 	if err != nil || freshAccount.ID != accountID || freshAccount.Disabled {
 		_ = freshEngine.Close()

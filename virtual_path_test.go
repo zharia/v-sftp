@@ -14,6 +14,16 @@ func TestVirtualPathRejectsEveryParentComponent(t *testing.T) {
 	}
 }
 
+func TestVirtualPathRejectsNULAndDoesNotDecodePercentEscapes(t *testing.T) {
+	if _, err := virtualPath("nested/\x00payload"); !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("NUL path error = %v, want invalid argument", err)
+	}
+	got, err := virtualPath("%2e%2e/secret")
+	if err != nil || got != "%2e%2e/secret" {
+		t.Fatalf("percent-encoded-looking name = %q err=%v; SFTP paths are not URL-decoded", got, err)
+	}
+}
+
 func TestVirtualPathKeepsAbsolutePathsInsideVirtualRoot(t *testing.T) {
 	for input, want := range map[string]string{
 		"/": ".",
