@@ -97,7 +97,7 @@ Unchecked P0/P1 items below are not to be silently treated as passed. Remaining 
 - [x] **P0-WRITE-02** `TestFilesystemStagedPublicationAndStableReader` calls `Sync`, verifies the previous destination remains published while the staged writer is active, then verifies atomic publication on `Close`; passed Core CI #50258301718.
 - [x] **P0-WRITE-03** Abort/preserve/sparse-truncate and failed FUSE release paths passed Core CI #50254727189 and FUSE acceptance #50252143253.
 - [x] **P0-WRITE-04** Failed FUSE publication/release aborts staged writers and preserves the previous version; `TestFUSEReleaseAbortsWriterAfterPublicationFailure` passed Core CI #50254727189.
-- [ ] **P0-WRITE-05** SFTP disconnect during replacement does not publish partial content and filesystem close aborts active writers (Integration #50267857325; Core #50267857547). Publication-boundary process-crash recovery is now covered by P0-WRITE-10; full daemon SIGTERM drain with an active SFTP upload still needs explicit end-to-end acceptance.
+- [ ] **P0-WRITE-05** SFTP disconnect during replacement does not publish partial content and filesystem close aborts active writers (Integration #50267857325; Core #50267857547). The daemon implementation withdraws readiness, closes the listener, allows a bounded 20-second session drain, closes remaining transports on timeout, and waits for handler exit before deferred storage shutdown. The remaining acceptance is an end-to-end daemon SIGTERM test with an active SFTP upload; this exact lifecycle has not yet been exercised in CI.
 - [x] **P0-WRITE-06** Random-offset, append, truncate, sparse extension and read-your-writes semantics passed Core CI #50254727189 and SFTP integration #50252751844.
 - [x] **P0-WRITE-07** Concurrent exclusive/replacement writers have a single publication winner and preserve the destination on conflict; Core CI #50254727189 passed.
 - [x] **P0-WRITE-08** Two writers to different files in one directory do not interfere; `TestConcurrentWritersToDifferentFilesDoNotInterfere` passed in Core CI #50258301718.
@@ -207,10 +207,10 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P1-OCI-02** Verify non-root execution, dropped capabilities, read-only root filesystem and writable volume ownership.
 - [ ] **P1-OCI-03** Verify logs and all persistent data survive container/Pod replacement.
 - [ ] **P1-K8S-01** Verify single-replica deployment, probes, PVC access mode, capacity, expansion, network policy and secrets handling.
-- [ ] **P1-K8S-02** Verify cold PVC backup/restore and live-cluster upgrade/rollback on the actual target storage class.
+- [ ] **P1-K8S-02** Verify cold PVC backup/restore and live-cluster upgrade on the actual target storage class.
 - [ ] **P1-K8S-03** Keep multi-replica/shared-volume deployment disabled until cross-process database, filesystem and host-key coordination is proven.
 - [x] **P1-UPG-02 — CLOSED BY SCOPE DECISION.** Preceding-release rollback is not part of the current release scope; do not gate release on rollback rehearsal. Backup/restore remains the recovery mechanism.
-- [ ] **P1-UPG-03** Publish release notes, checksums, SBOM, dependency inventory and operator upgrade/rollback instructions.
+- [ ] **P1-UPG-03** Publish release notes, checksums, SBOM, dependency inventory and operator upgrade instructions.
 
 ## 9. P1/P2 — Capacity, performance and support boundaries
 
@@ -294,7 +294,7 @@ The workstream is not ready for release until all of the following are true:
 - [ ] The production go-live checklist has been reconciled to this audit and exact run SHAs.
 - [ ] P1 items are closed or have named owners, due dates and approved release exceptions.
 - [ ] External production gates are completed before production approval.
-- [ ] Documentation accurately describes supported deployment modes, limitations, fresh provisioning, recovery and rollback.
+- [ ] Documentation accurately describes supported deployment modes, limitations, fresh provisioning and recovery.
 - [ ] No unreviewed changes remain in the workstream branch.
 
 ## 14. Change log
