@@ -15,7 +15,7 @@ if [[ $EUID -ne 0 ]]; then
   echo "backup must run as root to preserve database and host-key ownership" >&2
   exit 1
 fi
-for command in flock tar sha256sum realpath stat; do
+for command in flock tar sha256sum realpath stat chown; do
   command -v "$command" >/dev/null || { echo "required command not found: $command" >&2; exit 1; }
 done
 
@@ -60,7 +60,7 @@ fi
 exec 9>>"$LOCK_FILE"
 # Validate the opened inode, not merely the pathname. This detects a symlink
 # or hard-link substitution between the pre-open check and shell redirection.
-LOCK_FD_INFO=$(stat -Lc '%F|%h|%a|%d:%i' "/proc/$/fd/9")
+LOCK_FD_INFO=$(stat -Lc '%F|%h|%a|%d:%i' "/proc/self/fd/9")
 LOCK_PATH_INFO=$(stat -c '%F|%h|%a|%d:%i' "$LOCK_FILE")
 if [[ "$LOCK_FD_INFO" != "$LOCK_PATH_INFO" || "$LOCK_FD_INFO" != "regular file|1|600|"* ]]; then
   echo "storage process lock is not a private, single-link regular file: $LOCK_FILE" >&2
@@ -70,6 +70,9 @@ if ! flock -n 9; then
   echo "v-sftp or a FUSE mount currently owns the Couchbase Lite directory; stop it before backup" >&2
   exit 1
 fi
+# A lock file created by this root-run utility must remain accessible to the
+# service account on its next startup.
+chown --reference="$STORAGE_DB_DIR" /proc/self/fd/9
 
 tmp=$(mktemp "$ARCHIVE.tmp.XXXXXX")
 sum_tmp=$(mktemp "$ARCHIVE.sha256.tmp.XXXXXX")
