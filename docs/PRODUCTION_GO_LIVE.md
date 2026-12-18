@@ -146,7 +146,7 @@ This is a target matrix, not a claim that production acceptance has passed.
 |---|---|---|
 | Linux amd64, one process, Couchbase Lite accounts + CompactFS filesystem volumes | Initial GA candidate; not production-approved | Final storage/SFTP/recovery/backup acceptance and operational sign-off |
 | Multiple server processes / replicas sharing storage | Unsupported / deferred | Cross-process database, volume-lease and host-key coordination proof |
-| Writable Linux FUSE | Experimental; separate approval required | Target-host kernel mount, lifecycle and failure acceptance |
+| Writable Linux FUSE | Repository-functional-qualified; production enablement separately gated | Kernel-mounted write-path acceptance in CI, plus target-host kernel/helper/service-account and mount-policy rehearsal |
 | OCI container, single replica | Repository-tested deployment target | Target registry, storage, network, secrets and restore acceptance |
 | Kubernetes, single replica | Repository-tested on disposable kind only | Target cluster CSI/storage-class, ingress, network policy and restore rehearsal |
 | Debian package | Linux amd64 candidate | Clean-host install/upgrade/removal and final-SHA package validation |
@@ -203,3 +203,8 @@ The CompactFS capacity artifact is [17247725477](https://github.com/zharia/v-sft
 Two clean no-cache amd64 builds produced identical SHA-256 hashes for `v-sftp`, `v-sftp-migrate-accounts` and `v-sftp-migrate-filesystem` in Container #50354818715. The four service storage directories also matched on ownership/mode/type. OCI image config/layer digests are not a current product guarantee; full OCI reproducibility is optional future work. Encrypted backup acceptance verifies recipient enforcement, checksum verification, decryption and full restore. The restore-interruption harness injects SIGTERM during the directory swap and verifies preservation of the previous live data. Disk-capacity regressions verify ENOSPC/EDQUOT propagation and ambiguous-commit handling after metadata sync failure.
 
 The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Production approval remains **NOT APPROVED** pending the external release-owner gates above. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
+
+
+## Writable FUSE qualification — 18 December 2026
+
+The repository FUSE acceptance mounts the real CompactFS adapter through the Linux kernel and exercises writes and namespace changes. It now explicitly verifies that `fsync` persists staged content without publishing it, that the previous committed version remains visible until successful handle release, and that existing open descriptors retain their original inode after atomic replacement. This is repository functional qualification; production enablement still requires execution on the intended target host with its actual kernel, FUSE helper, service identity and mount/security policy. Do not describe the feature as unimplemented or as merely lifecycle-tested.
