@@ -51,6 +51,8 @@ jobs:
           groff -man -Tutf8 man/v-sftp-mount-couchbase-fuse.1 >/dev/null
           groff -man -Tutf8 man/v-sftp-migrate-accounts.1 >/dev/null
           groff -man -Tutf8 man/v-sftp-migrate-filesystem.1 >/dev/null
+      - name: Install Syft for release SBOM generation
+        uses: anchore/sbom-action/download-syft@v0
       - name: Build release snapshot
         uses: goreleaser/goreleaser-action@v6
         with:
@@ -62,7 +64,16 @@ jobs:
           find dist -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name 'checksums.txt' \) -print
           test -n "$(find dist -name '*.deb' -print -quit)"
           test -n "$(find dist -name '*.tar.gz' -print -quit)"
+          test -n "$(find dist -name '*.deb.sbom.json' -print -quit)"
+          test -n "$(find dist -name '*.tar.gz.sbom.json' -print -quit)"
 
+      - name: Retain release packages and SBOMs
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-amd64-release-snapshot
+          path: dist/**
+          if-no-files-found: error
+          retention-days: 90
       - name: Install Debian package in a clean Bookworm container
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" mirror.gcr.io/library/debian:bookworm-slim bash -euxc '
@@ -71,6 +82,13 @@ jobs:
             curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb
             dpkg -i couchbase-release-1.0-noarch.deb
             apt-get update
+            archive="$(find /dist -maxdepth 1 -name "*.tar.gz" -print -quit)"
+            mkdir -p /tmp/v-sftp-archive
+            tar -xzf "$archive" -C /tmp/v-sftp-archive
+            archive_binary="$(find /tmp/v-sftp-archive -type f -name v-sftp -print -quit)"
+            test -n "$archive_binary"
+            ldd "$archive_binary" | grep -q libcblite
+            "$archive_binary" version
             package="$(find /dist -maxdepth 1 -name "*.deb" -print -quit)"
             test -n "$package"
             dpkg-deb --control "$package" /tmp/v-sftp-control
