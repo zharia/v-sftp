@@ -57,7 +57,7 @@
 - [ ] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths and large files.
 - [x] A second independent SFTP client is tested: the OpenSSH client acceptance workflow #50251764351 passed against the CompactFS-backed service.
 - [x] SFTP and standalone Linux FUSE use the same CompactFS account-volume layout; Couchbase Lite is account storage only.
-- [ ] Verify the process locks enforce exclusive ownership: the daemon and standalone FUSE mount cannot access the same volumes simultaneously.
+- [x] The shared process lock enforces exclusive ownership across independent processes; Core CI #50254727189 passed the cross-process contention test. Daemon and standalone FUSE both open the same Couchbase Lite engine lock. Target-host handover remains part of separate FUSE approval.
 - [x] FUSE tests cover create, read, write, flush/fsync, release, random-offset replacement, dentry invalidation after atomic publication, rename, unlink, truncate, sparse reads and restart/remount recovery against CompactFS.
 - [x] FUSE ownership presentation and unsupported operations are documented.
 - [ ] Writable FUSE receives separate approval; SFTP production readiness does not imply FUSE production readiness.
