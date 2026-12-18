@@ -78,7 +78,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" mirror.gcr.io/library/debian:bookworm-slim bash -euxc '
             apt-get update
-            apt-get install -y --no-install-recommends ca-certificates curl util-linux
+            apt-get install -y --no-install-recommends ca-certificates curl util-linux systemd
             curl -fsSLO https://packages.couchbase.com/releases/couchbase-release/couchbase-release-1.0-noarch.deb
             dpkg -i couchbase-release-1.0-noarch.deb
             apt-get update
@@ -116,6 +116,8 @@ jobs:
             test -d /var/log/v-sftp
             grep -q "FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems" /usr/lib/systemd/system/v-sftp.service
             grep -q "TimeoutStopSec=45s" /usr/lib/systemd/system/v-sftp.service
+            grep -q "^LimitNOFILE=65536$" /usr/lib/systemd/system/v-sftp.service
+            systemd-analyze verify /usr/lib/systemd/system/v-sftp.service
             grep -q "StateDirectoryMode=0750" /usr/lib/systemd/system/v-sftp.service
             grep -q "LogsDirectoryMode=0750" /usr/lib/systemd/system/v-sftp.service
             grep -q "FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems" /etc/v-sftp/v-sftp.env.example
