@@ -47,6 +47,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y groff-base
           groff -man -Tutf8 man/v-sftp.1 >/dev/null
+          groff -man -Tutf8 man/v-sftp-mount-fuse.1 >/dev/null
           groff -man -Tutf8 man/v-sftp-mount-couchbase-fuse.1 >/dev/null
           groff -man -Tutf8 man/v-sftp-migrate-accounts.1 >/dev/null
           groff -man -Tutf8 man/v-sftp-migrate-filesystem.1 >/dev/null
