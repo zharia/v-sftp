@@ -70,6 +70,8 @@ nfpms:
         type: config|noreplace
       - src: man/v-sftp.1
         dst: /usr/share/man/man1/v-sftp.1
+      - src: man/v-sftp-mount-fuse.1
+        dst: /usr/share/man/man1/v-sftp-mount-fuse.1
       - src: man/v-sftp-mount-couchbase-fuse.1
         dst: /usr/share/man/man1/v-sftp-mount-couchbase-fuse.1
       - src: man/v-sftp-migrate-accounts.1
