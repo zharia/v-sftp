@@ -107,6 +107,7 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 		"get remote-dir/upload.txt " + appendedDownloaded,
 		"put -p " + localFile + " remote-dir/timestamp.txt",
 		"stat remote-dir/timestamp.txt",
+		"rm remote-dir/timestamp.txt",
 		"chmod 0640 remote-dir/upload.txt",
 		"stat remote-dir/upload.txt",
 		"ls -l remote-dir",
