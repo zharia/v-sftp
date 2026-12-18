@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
-	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
@@ -35,17 +35,17 @@ func waitForCommittedFile(t *testing.T, store storage.Filesystem, name string, e
 	t.Fatalf("file %q did not reach expected size %d (metadata=%+v, err=%v)", name, expectedSize, meta, err)
 }
 
-func TestKernelMountedCouchbaseFuse(t *testing.T) {
+func TestKernelMountedCompactFSFuse(t *testing.T) {
 	if _, err := os.Stat("/dev/fuse"); err != nil {
 		t.Fatalf("kernel FUSE device is required for this acceptance test: %v", err)
 	}
 
-	engine, err := cblstorage.Open(t.TempDir(), "kernel-fuse-acceptance")
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:t.TempDir()})
 	if err != nil { t.Fatal(err) }
-	defer engine.Close()
-	store := engine.ForUser(909)
+	defer manager.Close()
+	store, err := manager.ForUser(context.Background(), 909)
+	if err != nil { t.Fatal(err) }
 	ctx := context.Background()
-	if err := store.EnsureRoot(ctx); err != nil { t.Fatal(err) }
 
 	mountpoint := t.TempDir()
 	root := &couchbaseFuseNode{store:store, name:"", perms:PermRead|PermList|PermWrite|PermDelete}
@@ -53,9 +53,9 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 	server, err := fs.Mount(mountpoint, root, &fs.Options{
 		EntryTimeout: &zeroTimeout,
 		AttrTimeout: &zeroTimeout,
-		MountOptions: fuse.MountOptions{FsName:"v-sftp-acceptance", Name:"v-sftp Couchbase Lite acceptance"},
+		MountOptions: fuse.MountOptions{FsName:"v-sftp-acceptance", Name:"v-sftp CompactFS acceptance"},
 	})
-	if err != nil { t.Fatalf("mount Couchbase Lite FUSE filesystem: %v", err) }
+	if err != nil { t.Fatalf("mount CompactFS FUSE filesystem: %v", err) }
 	wait := make(chan struct{})
 	go func(){ server.Wait(); close(wait) }()
 	firstServer := server
@@ -129,7 +129,7 @@ func TestKernelMountedCouchbaseFuse(t *testing.T) {
 	if err := store.Recover(ctx); err != nil { t.Fatalf("storage recovery before remount: %v", err) }
 	root = &couchbaseFuseNode{store:store, name:"", perms:PermRead|PermList|PermWrite|PermDelete}
 	server, err = fs.Mount(mountpoint, root, &fs.Options{MountOptions:fuse.MountOptions{FsName:"v-sftp-acceptance-restart"}})
-	if err != nil { t.Fatalf("remount Couchbase Lite FUSE filesystem: %v", err) }
+	if err != nil { t.Fatalf("remount CompactFS FUSE filesystem: %v", err) }
 	restarted := make(chan struct{})
 	go func(){ server.Wait(); close(restarted) }()
 	secondServer := server
