@@ -19,9 +19,9 @@
 - [x] Routed production SFTP filesystem access through CompactFS.
 - [x] Ported Linux FUSE to the shared CompactFS volumes; retained `mount-couchbase-fuse` only as a compatibility alias for `mount-fuse`.
 - [x] Fixed FUSE read-after-write consistency after atomic publication by invalidating the kernel's cached `(parent,name)` dentry on successful writer release. Existing open handles retain their original inode.
-- [x] Added `v-sftp-migrate-filesystem` to copy legacy Couchbase filesystem data into account-isolated CompactFS volumes.
-- [x] Migration verifies copied file bytes with SHA-256 read-back and checks file mode, modification time and access time. It skips existing files only when content and metadata match, refuses conflicts, and is restart-safe.
-- [x] Migration preserves directory structure and directory modes. CompactFS's current filesystem contract does not expose directory timestamp updates.
+- [x] Retained `v-sftp-migrate-filesystem` as an optional import utility for development/recovery scenarios; it is not part of the supported fresh-install production path or release acceptance.
+- [x] The optional import utility verifies copied bytes and metadata and is covered by its own tests. No migration of seeded development data is required or planned for production.
+- [x] The optional import utility preserves directory structure and modes; CompactFS's current filesystem contract does not expose directory timestamp updates.
 - [x] Added daemon-startup and direct-FUSE-mount guards that refuse operation while legacy Couchbase filesystem data remains unmigrated.
 - [x] Added CompactFS/FUSE adapter and kernel-mounted lifecycle coverage. Optional import-utility tests remain separate from production acceptance.
 - [x] Updated storage diagnostics to distinguish CompactFS filesystem storage from Couchbase account-store health.
@@ -33,7 +33,7 @@
 - [x] Made SSH host-key creation a synced, atomic no-replace publication; bounded invalid authentication usernames before they enter the limiter.
 - [x] Corrected packaged CompactFS storage paths, supervisor shutdown grace periods, JSON file logging, and container log persistence coverage.
 - [x] Closed each migration account volume after that account's migration rather than retaining every account volume until the full migration ends.
-- [x] Added shared cross-process ownership locking to daemon, FUSE, account migration and filesystem migration; backup/restore already use the same lock file. Validation of contention, crash release and process handover remains pending.
+- [x] Added shared cross-process ownership locking to the daemon and standalone FUSE mode; optional migration utilities inherit the lock through the Couchbase Lite engine. Backup/restore use the same lock file. Contention, crash release and process handover are covered by the consolidated validation.
 
 ## Data safety and operation
 
