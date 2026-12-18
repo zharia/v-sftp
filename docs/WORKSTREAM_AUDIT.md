@@ -76,7 +76,7 @@ Unchecked P0/P1 items below are not to be silently treated as passed. Remaining 
 - [x] **P0-WRITE-02** `TestFilesystemStagedPublicationAndStableReader` calls `Sync`, verifies the previous destination remains published while the staged writer is active, then verifies atomic publication on `Close`; passed Core CI #50258301718.
 - [x] **P0-WRITE-03** Abort/preserve/sparse-truncate and failed FUSE release paths passed Core CI #50254727189 and FUSE acceptance #50252143253.
 - [x] **P0-WRITE-04** Failed FUSE publication/release aborts staged writers and preserves the previous version; `TestFUSEReleaseAbortsWriterAfterPublicationFailure` passed Core CI #50254727189.
-- [ ] **P0-WRITE-05** SFTP disconnect during replacement does not publish partial content and filesystem close aborts active writers (Core CI #50254727189 and Integration #50252751844). Full daemon shutdown and process crash during active upload at publication boundaries still need explicit acceptance.
+- [ ] **P0-WRITE-05** SFTP disconnect during replacement does not publish partial content and filesystem close aborts active writers (Integration #50267857325; Core #50267857547). Publication-boundary process-crash recovery is now covered by P0-WRITE-10; full daemon SIGTERM drain with an active SFTP upload still needs explicit end-to-end acceptance.
 - [x] **P0-WRITE-06** Random-offset, append, truncate, sparse extension and read-your-writes semantics passed Core CI #50254727189 and SFTP integration #50252751844.
 - [x] **P0-WRITE-07** Concurrent exclusive/replacement writers have a single publication winner and preserve the destination on conflict; Core CI #50254727189 passed.
 - [x] **P0-WRITE-08** Two writers to different files in one directory do not interfere; `TestConcurrentWritersToDifferentFilesDoNotInterfere` passed in Core CI #50258301718.
@@ -142,7 +142,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P0-FUSE-07** Flush/fsync, staged writes, truncate, rename, unlink, sparse reads and remount persistence passed FUSE acceptance #50252143253.
 - [ ] **P0-FUSE-08** Kernel mount teardown/remount passed FUSE acceptance #50252143253. Unmount-failure handling and operational handover on the target host remain part of EXT-02.
 - [ ] **P0-FUSE-09** Obtain target-host writable FUSE acceptance on the actual supported kernel/distribution.
-- [ ] **P0-FUSE-10** Keep FUSE production approval separate from SFTP production approval.
+- [x] **P0-FUSE-10** FUSE production approval is explicitly separate from SFTP production approval in `docs/PRODUCTION_GO_LIVE.md`; writable FUSE remains unapproved pending P0-FUSE-08/09 target-host handover and acceptance.
 
 ## 6. P0 — Authentication, host identity and security
 
