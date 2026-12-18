@@ -56,18 +56,24 @@ The controlling, itemised engineering findings and acceptance checklist are main
 
 ## Consolidated validation
 
-The earlier repository-hosted acceptance suite passed on the exact SHAs listed below. Those results are historical and do not validate the subsequent hardening work recorded above. The latest implementation commit recorded in the controlling audit is `add0bee30924a5c6d10ea2e8a72f80359044e71a`; the branch head also contains subsequent audit-document updates. A consolidated validation run is being initiated only after implementation review and documentation reconciliation.
+The current implementation SHA is `e3732f4130ddd83b8183c4207a5e0de231effb9a`; subsequent commits update documentation only. The final repository-hosted validation set is running against that implementation SHA. A prior pass exposed and corrected test-fixture permission assumptions, a stale FUSE metadata test field, FUSE errno precedence, and backup lock validation that incorrectly rejected an empty regular lock file. Those failures are recorded in the controlling audit; they are not being presented as passes.
 
-- Core CI: [#50226344209](https://github.com/zharia/v-sftp/actions/runs/50226344209) — passed, including migration tests against a real Couchbase Lite filesystem source, Couchbase Lite and CompactFS race checks, vet and full compilation.
-- SFTP integration: [#50226168959](https://github.com/zharia/v-sftp/actions/runs/50226168959) — passed with the protocol fixture backed by CompactFS.
-- OpenSSH end-to-end: [#50226078069](https://github.com/zharia/v-sftp/actions/runs/50226078069) — passed with the real client fixture backed by CompactFS, including atomic overwrite.
-- Kernel-mounted FUSE: [#50226344097](https://github.com/zharia/v-sftp/actions/runs/50226344097) — passed, including dentry invalidation and old-open-descriptor snapshot semantics.
-- Container persistence: [#50226344219](https://github.com/zharia/v-sftp/actions/runs/50226344219) — passed.
-- Kubernetes schema/image validation: [#50226344144](https://github.com/zharia/v-sftp/actions/runs/50226344144) — passed.
-- Kubernetes live deployment and cold PVC backup/restore: [#50226344066](https://github.com/zharia/v-sftp/actions/runs/50226344066) — passed.
-- Debian package and manual-page validation: [#50226344136](https://github.com/zharia/v-sftp/actions/runs/50226344136) — passed.
+### Latest accepted evidence in this series
 
-Integration and OpenSSH acceptance ran on earlier commits in the same final series; subsequent commits only strengthened FUSE and migration acceptance tests. No production data-path code changed after those runs. The production go-live checklist records the exact tested SHAs and remaining external acceptance gates.
+- SFTP integration, including Couchbase cold backup/restore regression and SFTP transfer metrics: [#50251764317](https://github.com/zharia/v-sftp/actions/runs/50251764317) — passed on `c7c23dcd32bf235b351b7c004d13f65ec5929bb2`.
+- OpenSSH client interoperability: [#50251764351](https://github.com/zharia/v-sftp/actions/runs/50251764351) — passed on `c7c23dcd32bf235b351b7c004d13f65ec5929bb2`.
+- Kernel-mounted FUSE lifecycle after the errno and metadata-test corrections: [#50252143253](https://github.com/zharia/v-sftp/actions/runs/50252143253) — passed on `3c70b67e5a0aecd3e51f78befdd7e2710e7b0964`.
+
+### Final implementation-SHA validation in progress
+
+- Core CI: [#50252751649](https://github.com/zharia/v-sftp/actions/runs/50252751649) — running unit tests, race checks, vet and compilation on `e3732f4130ddd83b8183c4207a5e0de231effb9a`.
+- SFTP integration: [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) — running on the same SHA.
+- Container persistence: [#50252751686](https://github.com/zharia/v-sftp/actions/runs/50252751686) — running on the same SHA.
+- Kubernetes schema/image validation: [#50252751750](https://github.com/zharia/v-sftp/actions/runs/50252751750) — running on the same SHA.
+- Kubernetes live deployment and PVC cold backup/restore: [#50252751659](https://github.com/zharia/v-sftp/actions/runs/50252751659) — running on the same SHA.
+- Debian package/manual validation: [#50252751665](https://github.com/zharia/v-sftp/actions/runs/50252751665) — running on the same SHA.
+
+The earlier green snapshot at #50226344xxx is historical only. Do not close the audit until the current runs finish and the evidence ledger is reconciled against their exact SHAs. Repository-hosted acceptance does not replace target-host FUSE approval, production CSI/storage-class restore, production hardware capacity/soak, dependency/security review, or operator-defined backup policy.
 
 ## Branch and release policy
 
