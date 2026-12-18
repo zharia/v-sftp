@@ -3,7 +3,7 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
-**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, migration is excluded from production scope; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
+**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon and FUSE; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
 **Latest implementation commit:** `d806fab7709309eca30172b8f1f16fe95586d1dc`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
@@ -103,7 +103,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 
 **Known issue K-01:** The backup/restore scripts already used `.v-sftp-process.lock`, but the daemon and FUSE did not acquire it. A shared `internal/processlock` implementation has now been added and wired into those entry points. K-01 remains open pending the consolidated contention/crash-recovery evidence. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
 
-## 4. P0 — Migration, backup and restore
+## 4. P0 — Fresh installation, backup and restore
 
 ### 4.1 Fresh-install data model
 
@@ -301,7 +301,7 @@ The workstream is not ready for release until all of the following are true:
 
 ## Scope decision — legacy migration
 
-**18 December 2026:** The product has no production data requiring preservation. All existing data is seeded development data. Legacy account and filesystem migration (excluded), migration-only startup guards, migration regression gates and rollback to seeded legacy data are excluded from this workstream's production acceptance criteria. Fresh installation and account provisioning are the supported production path. Existing migration utilities may remain as non-production tooling unless separately removed, but they must not block or complicate the clean-install path.
+**18 December 2026:** The product has no production data requiring preservation. All existing data is seeded development data. Legacy account and filesystem migration, migration-only startup guards, migration regression gates and rollback to seeded legacy data are excluded from this workstream's production acceptance criteria. Fresh installation and account provisioning are the supported production path. Existing migration utilities may remain as non-production tooling unless separately removed, but they must not block or complicate the clean-install path.
 
 
 ## Production implementation additions — 18 December 2026
