@@ -2,44 +2,58 @@
 
 **Audit date:** 18 December 2026  
 **Audited branch:** `workstream/storage-adapter`  
-**Branch:** `workstream/storage-adapter` (no branch promotion or release tag performed). The branch includes shutdown lifecycle coverage, dependency graph/checksum repair, security workflow, Ubuntu 24.04 runtime base, recipient-encrypted cold-backup and restore acceptance, and reconciled go-live documentation. See the exact acceptance runs below.  
-**Latest implementation additions:** real-daemon SIGTERM active-upload drain and recovery test; readiness withdrawal and stopped SSH accepts; forced transport close and handler exit before storage shutdown; SIGINT restart and admin-socket cleanup; Go 1.27.5 and patched dependency upgrades; reachable Go vulnerability scan; Go licence inventory; bounded `SFTP_SHUTDOWN_GRACE_SECONDS` configuration.  
-**Current acceptance:** Core #50331211527 and package #50331211593 passed after the dependency graph/checksum reconciliation. SFTP integration #50331211509, OpenSSH #50331211496 and kernel FUSE #50331211458 passed. Security/dependency audit #50331831538 passed; licence inventory and CycloneDX SBOM artifact `17242880924` retained. Container build/SBOM/image scan/hardened-runtime test is running as #50331515590; the container base was moved to Ubuntu 24.04 to align with the Couchbase Noble repository.  
-**Status:** Repository implementation acceptance is green for Core, SFTP integration, OpenSSH, FUSE and Debian package validation. Encrypted backup script acceptance and the final container runtime lifecycle run are being completed. Production approval remains withheld pending operator-owned off-host backup/retention/RPO/RTO policy, Couchbase Lite C Community binary distribution clearance, independent third-party security/legal review, target CSI/storage-class restore and representative hardware capacity/soak. Writable FUSE remains a separately approved experimental feature. Preceding-release rollback rehearsal is a potential future feature only.  
-**Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
+**Current implementation/test SHA:** `3f45388a90ace284b955fd72544196d406a61315` (Core, integration, FUSE, OpenSSH and security acceptance); subsequent changes are documentation-only except the packaged systemd descriptor-limit correction, which passed package validation #50338429057.  
+**Current repository state:** CompactFS durability and recovery, SFTP concurrency/isolation, session admission, auth/log redaction, bounded SIGTERM drain, recipient-encrypted cold backup/restore, Linux package hardening, startup RLIMIT validation and disk-capacity failure semantics are implemented. Preceding-release rollback rehearsal has been removed from current scope and is recorded solely as a potential future feature.
+
+## Current validated progress — 18 December 2026
+
+Repository-owned implementation and regression work is complete for the current SFTP scope. The latest acceptance on implementation/test SHA `3f45388a90ace284b955fd72544196d406a61315` reports:
+
+| Validation | Run | Result |
+|---|---:|---|
+| Core CI, race tests, vet and compile | [#50339307841](https://github.com/zharia/v-sftp/actions/runs/50339307841) | Passed |
+| SFTP protocol, disconnect, disk-capacity failure semantics and encrypted backup/restore | [#50339308121](https://github.com/zharia/v-sftp/actions/runs/50339308121) | Passed |
+| OpenSSH interoperability | [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) | Passed |
+| Kernel-mounted FUSE lifecycle | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | Passed on repository runner; FUSE is not part of SFTP GA |
+| Storage benchmarks and 32-volume resource envelope | [#50339307837](https://github.com/zharia/v-sftp/actions/runs/50339307837) | Passed |
+| Kubernetes schema and image validation | [#50339308752](https://github.com/zharia/v-sftp/actions/runs/50339308752) | Passed |
+| Go vulnerability and dependency licence audit | [#50339307997](https://github.com/zharia/v-sftp/actions/runs/50339307997) | Passed |
+| Debian package lifecycle and systemd unit validation | [#50338429057](https://github.com/zharia/v-sftp/actions/runs/50338429057) | Passed |
+| Non-root container persistent-state restart | [#50339307941](https://github.com/zharia/v-sftp/actions/runs/50339307941) | In progress at this snapshot |
+| Live kind PVC cold backup/restore | [#50339307953](https://github.com/zharia/v-sftp/actions/runs/50339307953) | In progress at this snapshot |
+
+The CompactFS 32-account resource envelope passed: RSS increased 15.1 MiB; the process used 8,265 FDs total (8,256 added), 32 metadata handles, 8,224 raw-writeback directory handles and 354 goroutines total. The on-disk footprint was approximately 1 MiB metadata, 1.875 MiB immutable objects and 1.878 MiB raw writeback. Evidence is retained in [artifact 17246840097](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17246840097). The daemon now validates `RLIMIT_NOFILE` at startup against the configured volume count, 256 SSH connection slots and a service reserve; the default configuration requires 9,024 descriptors. The packaged systemd unit sets `LimitNOFILE=65536`.
+
+Disk-capacity policy is now defined and tested. ENOSPC during staged WRITE and EDQUOT during writeback Sync are propagated; failed staged uploads preserve the previously published file. Metadata-sync failure after rename is explicitly treated as an ambiguous commit, tested by `TestMetadataCommitCapacityFailureReturnsAmbiguousCommitError`; clients must inspect the destination before retrying. Backup generation does not publish a partial final archive/checksum after an injected archive failure. Full operational semantics are in `docs/OPERATIONS_TROUBLESHOOTING.md`.
+
+## Scope decisions
+
+- Preceding-release rollback rehearsal and tooling are a potential future feature only. They are not a current acceptance criterion or production blocker. Backup integrity and cold restore remain required.
+- SFTP GA does not include writable FUSE. Repository FUSE tests pass, but target-host unmount handling and writable-FUSE operational approval remain a separate feature gate.
+- Durability is bounded by fsync: WRITE acknowledgement alone is not a durability promise; successful Sync/Close establish the documented local writeback/metadata barriers. No unconditional hardware power-loss guarantee is made.
+- Clean fresh provisioning is the supported production path. Existing data is seeded development data; migration of production data is not required.
+- Supported release artifacts are Linux amd64. RPM, Nix, Windows, macOS, non-amd64 and shared-writable multi-replica deployments remain unsupported.
+- No branch promotion, release tag, pull request or merge was performed.
+
+## Remaining external release obligations
+
+These cannot be truthfully closed by repository changes alone:
+
+- **P0-BACKUP-07 / EXT-05:** release owner must provision and escrow the age recipient identity, select the off-host backup target, define access controls/retention, and approve RPO/RTO.
+- **P0-SEC-10 / EXT-06:** obtain written Couchbase Lite C Community binary distribution clearance or commercial rights before externally distributing the bundled runtime image.
+- **EXT-04:** independent third-party security review and release-owner/operations-owner sign-off.
+- **EXT-01 / P1-K8S-01 / P1-K8S-02:** production CSI/storage-class restore, capacity/expansion, target network policy and secret integration.
+- **EXT-03 / P2-SOAK-01:** representative production hardware/storage capacity and sustained-soak acceptance.
+- **EXT-02:** target-host writable-FUSE acceptance and unmount-failure handover, only if writable FUSE is to be approved.
+- **P1-OCI-01 / P1-UPG-03:** reproducible immutable release tagging, release notes and published package/image assets require an approved release version/tag.
+- **P2-PERF-04:** formal throughput/latency/concurrency/memory SLOs require a product/release-owner decision; the repository now records measured baselines but does not invent service guarantees.
+- **P2-SOAK-02:** target production kernel/filesystem/storage-class matrix must be declared by the deployment owner; CI runner environment is not a production support guarantee.
+
+**Production approval remains NOT APPROVED** until the relevant operator, legal and target-environment obligations are completed or explicitly risk-accepted by the release owner. All repository-owned SFTP engineering tasks are complete; the unchecked items below are external approvals, target-environment evidence, or explicitly deferred release/product decisions.
+
+**Authority:** This is the controlling engineering audit. `docs/PRODUCTION_GO_LIVE.md` remains the release approval checklist.
 
 ---
-
-
-
-## Current progress snapshot — 18 December 2026
-
-The storage adapter implementation has been hardened and revalidated. Latest source includes configurable bounded shutdown, daemon SIGTERM active-upload test, dependency manifest repair, Ubuntu 24.04 container runtime and recipient-encrypted cold-backup support. The latest consolidated CI is tracked below.
-
-**Completed repository engineering:** CompactFS durability barriers and crash recovery; concurrent account/session isolation; per-account session admission; authentication/log redaction; backup archive fault injection; dependency upgrades; bounded shutdown; real-daemon SIGTERM during an active replacement upload; readiness withdrawal and listener closure; forced transport close; handler exit before storage shutdown; clean restart and SIGINT shutdown; Go vulnerability scan; Go dependency licence inventory.
-
-**Current repository acceptance:**
-- Core CI #50331211527 — unit/race checks, vet and compile passed.
-- SFTP integration #50331211509 — protocol/disconnect and storage contract tests passed; real daemon SIGTERM active-upload test is included.
-- OpenSSH interoperability #50331211496 — real OpenSSH client passed.
-- Kernel-mounted FUSE #50331211458 — repository-hosted kernel acceptance passed; target-host FUSE remains a separate experimental feature approval.
-- Debian package validation #50331211593 — passed.
-- Security/dependency audit #50331831538 — reachable Go vulnerability scan and licence inventory/SBOM generation passed; artifact `17242880924`.
-- Container build and image scan #50331515590 — image build, SBOM, native/OS scan and provenance completed; hardened runtime/persistent-state lifecycle test was still running at last inspection.
-
-**Scope decisions:**
-- Preceding-release rollback rehearsal remains a potential future feature, not a release requirement. This does not waive backup integrity or restore safety.
-- SFTP GA does not include writable FUSE. FUSE target-host handover and writable-mount acceptance are separate approval gates, not SFTP release blockers.
-- The durability contract promises fsync-based persistence as documented; it does not claim survival on hardware/filesystems that acknowledge flushes without making data stable. No target-hardware power-loss guarantee is advertised.
-- RPM, Nix, Windows, macOS, non-amd64 and multi-replica shared-writable deployment remain unsupported.
-
-**Outstanding P0 release gates (two):**
-- **P0-BACKUP-07:** age recipient encryption is implemented and tested in CI, including checksum verification, decryption and complete cold restore. The release owner must still provision/escrow the recipient identity, off-host target, retention/access controls, and approve RPO/RTO. The repository cannot select those organisation-specific controls.
-- **P0-SEC-10:** Go 1.27.5 dependency graph is patched; reachable Go vulnerability scan and Go licence inventory/CycloneDX SBOM pass. Ubuntu 24.04 image acceptance passed the High-severity Grype threshold. The Couchbase Lite C Community binary's distribution terms still require written vendor/legal clearance before external distribution of the bundled image. See `docs/DEPENDENCY_SECURITY_REVIEW.md`.
-
-The internal threat-boundary review is complete and recorded in `docs/DEPENDENCY_SECURITY_REVIEW.md`; an independent third-party review remains an external sign-off item. Target CSI/storage-class restore and representative hardware capacity/soak remain external production gates. Production approval therefore remains **NOT APPROVED**.
-
-**Outstanding P1/P2 work:** target-cluster CSI/network/secrets/expansion acceptance; immutable release provenance/SBOM; target-host capacity and sustained soak; disk-full/quota policy; and operator alert thresholds. Unsupported deployment profiles are deliberately excluded rather than left as implied work.
 
 ## 1. How to use this register
 
