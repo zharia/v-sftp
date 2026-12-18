@@ -92,7 +92,8 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	if err := os.WriteFile(replacementFile, replacementPayload, 0600); err != nil { t.Fatal(err) }
 	appendFile := filepath.Join(base, "append.txt")
 	appendPayload := []byte("appended through OpenSSH SFTP\n")
-	if err := os.WriteFile(appendFile, appendPayload, 0600); err != nil { t.Fatal(err) }
+	appendSource := append(append([]byte(nil), replacementPayload...), appendPayload...)
+	if err := os.WriteFile(appendFile, appendSource, 0600); err != nil { t.Fatal(err) }
 	downloaded := filepath.Join(base, "downloaded.txt")
 	replacementDownloaded := filepath.Join(base, "replacement-downloaded.txt")
 	appendedDownloaded := filepath.Join(base, "appended-downloaded.txt")
@@ -104,6 +105,8 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 		"get remote-dir/upload.txt " + replacementDownloaded,
 		"put -a " + appendFile + " remote-dir/upload.txt",
 		"get remote-dir/upload.txt " + appendedDownloaded,
+		"put -p " + localFile + " remote-dir/timestamp.txt",
+		"stat remote-dir/timestamp.txt",
 		"chmod 0640 remote-dir/upload.txt",
 		"stat remote-dir/upload.txt",
 		"ls -l remote-dir",
@@ -139,6 +142,14 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	}
 	if !strings.Contains(string(output), "Modify:") {
 		t.Fatalf("OpenSSH stat output did not include modification time: %s", output)
+	}
+	timestampMetadata, err := filesystem.Stat(context.Background(), "remote-dir/timestamp.txt")
+	if err != nil { t.Fatalf("stat file uploaded with -p: %v", err) }
+	if !timestampMetadata.ModTime.Equal(fixedMtime) {
+		t.Fatalf("OpenSSH put -p modification time=%s, want %s", timestampMetadata.ModTime, fixedMtime)
+	}
+	if timestampMetadata.Mode.Perm() != 0600 {
+		t.Fatalf("OpenSSH put -p mode=%04o, want 0600", timestampMetadata.Mode.Perm())
 	}
 	select { case <-serverDone: case <-time.After(5*time.Second): t.Error("SFTP server did not stop after OpenSSH client exited") }
 }
