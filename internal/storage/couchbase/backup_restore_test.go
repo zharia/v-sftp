@@ -336,7 +336,6 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer engine.Close()
 	account, err := engine.Accounts().GetByUsername(ctx, "backup-user")
 	if err != nil { t.Fatalf("restored account document: %v", err) }
 	if account.ID != accountID || account.Disabled { t.Fatalf("account state was not rewound with database backup: %#v", account) }
@@ -344,9 +343,54 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reader.Close()
 	got := make([]byte, len(original))
 	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) || !bytes.Equal(got, original) {
 		t.Fatalf("restored Couchbase payload=%q n=%d err=%v want=%q", got, n, err, original)
 	}
+	if err := reader.Close(); err != nil { t.Fatal(err) }
+	if err := engine.Close(); err != nil { t.Fatal(err) }
+
+	// Restore the same cold archive into a separate, empty data root. This
+	// verifies recovery does not depend on the original host's directory tree.
+	freshParent := t.TempDir()
+	freshDataDir := filepath.Join(freshParent, "fresh-data")
+	freshStorageDir := filepath.Join(freshDataDir, "storage")
+	freshFilesystemDir := filepath.Join(freshDataDir, "filesystems")
+	for _, dir := range []string{freshDataDir, freshStorageDir, freshFilesystemDir} {
+		if err := os.Mkdir(dir, 0700); err != nil { t.Fatal(err) }
+	}
+	freshEnv := []string{
+		"V_SFTP_DATA_DIR=" + freshDataDir,
+		"STORAGE_DB_DIR=" + freshStorageDir,
+		"STORAGE_DB_NAME=backup-restore-test",
+		"FILESYSTEM_STORAGE_DIR=" + freshFilesystemDir,
+		"HOST_KEY_PATH=" + filepath.Join(freshDataDir, "host_key"),
+	}
+	freshArgs := append([]string{"env"}, freshEnv...)
+	freshArgs = append(freshArgs, "bash", restoreScript, archive)
+	freshRestore := exec.Command("sudo", freshArgs...)
+	freshRestore.Env = append(os.Environ(), freshEnv...)
+	if output, err := freshRestore.CombinedOutput(); err != nil {
+		t.Fatalf("restore into fresh data root: %v\\n%s", err, output)
+	}
+	if got, err := os.ReadFile(filepath.Join(freshDataDir, "host_key")); err != nil || !bytes.Equal(got, hostKey) {
+		t.Fatalf("fresh-root restored host key=%q err=%v", got, err)
+	}
+	freshEngine, err := Open(freshStorageDir, "backup-restore-test")
+	if err != nil { t.Fatalf("open fresh-root restored account store: %v", err) }
+	freshAccount, err := freshEngine.Accounts().GetByUsername(ctx, "backup-user")
+	if err != nil || freshAccount.ID != accountID || freshAccount.Disabled {
+		_ = freshEngine.Close()
+		t.Fatalf("fresh-root restored account=%#v err=%v", freshAccount, err)
+	}
+	freshReader, err := freshEngine.ForUser(73).Read(ctx, "recovery/record.bin")
+	if err != nil { _ = freshEngine.Close(); t.Fatalf("open fresh-root restored filesystem payload: %v", err) }
+	freshPayload := make([]byte, len(original))
+	n, readErr := freshReader.ReadAt(freshPayload, 0)
+	if closeErr := freshReader.Close(); closeErr != nil { t.Fatal(closeErr) }
+	if n != len(original) || (readErr != nil && readErr != io.EOF) || !bytes.Equal(freshPayload, original) {
+		_ = freshEngine.Close()
+		t.Fatalf("fresh-root restored payload=%q n=%d err=%v want=%q", freshPayload, n, readErr, original)
+	}
+	if err := freshEngine.Close(); err != nil { t.Fatal(err) }
 }
