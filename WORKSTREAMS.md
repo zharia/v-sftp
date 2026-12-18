@@ -4,7 +4,7 @@ Only workstreams listed here may have a dedicated branch. Keep this list short a
 
 ## Active
 
-- `workstream/storage-adapter` — Unified Couchbase Lite account, authentication and filesystem persistence, storage contract, staged writes, crash recovery and SFTP/FUSE integration.
+- `workstream/storage-adapter` — CompactFS filesystem persistence for SFTP/FUSE, Couchbase Lite account/authentication persistence, storage contract, staged publication, crash recovery, packaging and deployment acceptance.
 - `workstream/admin-tui` — Bubble Tea administrative control panel, shared operational state and user-management service APIs. Deliver an optional `v-sftp tui` command without changing headless server startup.
 
 ## Lifecycle
