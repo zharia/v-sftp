@@ -371,3 +371,6 @@ MIT — see [LICENSE](LICENSE).
 
 
 **Metadata limitations:** SFTP and FUSE preserve regular permission bits and explicit modification/access timestamps. Reads do not automatically advance access time. UID/GID changes (`chown`) and special mode bits are unsupported; FUSE presents files as owned by the mounting service account. Directory mode and timestamp updates are supported.
+
+
+**Name semantics:** names are case-sensitive and retained as supplied UTF-8 strings; no Unicode normalization is performed. Visually equivalent NFC/NFD names remain distinct. On Linux, backslash is an ordinary filename character, not a path separator.
