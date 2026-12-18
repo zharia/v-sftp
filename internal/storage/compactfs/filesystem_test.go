@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 	"sync"
 	"syscall"
 
@@ -635,5 +636,32 @@ func TestRemoveDirectoryRejectsActiveChildWriter(t *testing.T) {
 	}
 	if err := filesystem.Remove(ctx, "active-parent", true); err != nil {
 		t.Fatalf("remove empty directory after writer abort: %v", err)
+	}
+}
+
+func TestSetMetadataSupportsDirectoryModeAndTimestamps(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	if err := filesystem.Mkdir(ctx, "metadata-dir", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mode := os.FileMode(0o700)
+	modTime := time.Date(2026, 12, 18, 4, 30, 0, 0, time.UTC)
+	accessTime := time.Date(2026, 12, 17, 3, 20, 0, 0, time.UTC)
+	if err := filesystem.SetMetadata(ctx, "metadata-dir", storage.MetadataUpdate{
+		Mode: &mode, ModTime: &modTime, AccessTime: &accessTime,
+	}); err != nil {
+		t.Fatalf("set directory metadata: %v", err)
+	}
+	got, err := filesystem.Stat(ctx, "metadata-dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode.Perm() != mode.Perm() || !got.ModTime.Equal(modTime) || !got.AccessTime.Equal(accessTime) {
+		t.Fatalf("directory metadata=%#v, want mode=%04o mtime=%s atime=%s", got, mode.Perm(), modTime, accessTime)
+	}
+	size := int64(1)
+	if err := filesystem.SetMetadata(ctx, "metadata-dir", storage.MetadataUpdate{Size: &size}); !errors.Is(err, syscall.EISDIR) {
+		t.Fatalf("directory size update=%v, want EISDIR", err)
 	}
 }
