@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -115,7 +114,18 @@ func TestMigrationRefusesDifferentExistingDestination(t *testing.T) {
 	if err == nil {
 		t.Fatal("migration overwrote a destination with different content")
 	}
-	if _, err := destination.Stat(ctx, "file.bin"); err != nil && !os.IsNotExist(err) {
-		t.Fatalf("inspect destination after rejected overwrite: %v", err)
+	reader, err := destination.Read(ctx, "file.bin")
+	if err != nil {
+		t.Fatalf("destination disappeared after rejected overwrite: %v", err)
+	}
+	got := make([]byte, len("different-content"))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) {
+		t.Fatalf("read preserved destination: n=%d err=%v", n, err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "different-content" {
+		t.Fatalf("destination was changed: %q", got)
 	}
 }
