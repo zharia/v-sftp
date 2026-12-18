@@ -20,6 +20,7 @@ func TestVirtualPathKeepsAbsolutePathsInsideVirtualRoot(t *testing.T) {
 		"/nested/file.bin": "nested/file.bin",
 		"nested//file.bin": "nested/file.bin",
 		"./nested/file.bin": "nested/file.bin",
+		"nested\\file.bin": "nested\\file.bin",
 	} {
 		got, err := virtualPath(input)
 		if err != nil {
