@@ -58,9 +58,11 @@ fi
 mkdir -p "$STORAGE_DB_DIR"
 
 LOCK_FILE="$STORAGE_DB_DIR/.v-sftp-process.lock"
-if [[ -L "$LOCK_FILE" ]]; then
-  echo "storage process lock must not be a symlink: $LOCK_FILE" >&2
-  exit 1
+if [[ -e "$LOCK_FILE" || -L "$LOCK_FILE" ]]; then
+  [[ -f "$LOCK_FILE" && ! -L "$LOCK_FILE" ]] || {
+    echo "storage process lock must be a regular, non-symlink file: $LOCK_FILE" >&2
+    exit 1
+  }
 fi
 exec 9>>"$LOCK_FILE"
 # Validate the opened inode, not merely the pathname. This detects a symlink
@@ -119,9 +121,11 @@ DB_NAME=${STORAGE_DB_NAME:-v-sftp}
 # file moves with the old tree; holding the staged inode closes the ownership
 # gap after the new data directory is installed.
 STAGED_LOCK_FILE="$stage/$STORAGE_REL/.v-sftp-process.lock"
-if [[ -L "$STAGED_LOCK_FILE" ]]; then
-  echo "staged storage process lock must not be a symlink" >&2
-  exit 1
+if [[ -e "$STAGED_LOCK_FILE" || -L "$STAGED_LOCK_FILE" ]]; then
+  [[ -f "$STAGED_LOCK_FILE" && ! -L "$STAGED_LOCK_FILE" ]] || {
+    echo "staged storage process lock must be a regular, non-symlink file" >&2
+    exit 1
+  }
 fi
 exec 8>>"$STAGED_LOCK_FILE"
 STAGED_FD_INFO=$(stat -Lc '%F|%h|%a|%d:%i' /proc/self/fd/8)
