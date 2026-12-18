@@ -71,6 +71,15 @@ func getPositiveIntEnv(key string, defaultValue int) (int, error) {
 	return parsed, nil
 }
 
+func getPositiveInt64Env(key string, defaultValue int64) (int64, error) {
+	value := getEnvOrDefault(key, strconv.FormatInt(defaultValue, 10))
+	parsed, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || parsed < 1 {
+		return 0, fmt.Errorf("%s must be a positive integer, got %q", key, value)
+	}
+	return parsed, nil
+}
+
 func initLogger() (*zap.SugaredLogger, error) {
 	logPath := getEnvOrDefault("LOG_PATH", "./logs/sftp.log")
 	logLevel := getEnvOrDefault("LOG_LEVEL", "info")
@@ -145,7 +154,9 @@ func main() {
 		if store == nil { log.Fatal("Couchbase Lite account store is unavailable") }
 		maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 64)
 		if err != nil { log.Fatalf("Invalid filesystem capacity configuration: %v", err) }
-		manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"), RawCacheBytes:4 << 20, MaxOpenVolumes:maxOpenVolumes})
+		rawCacheBytes, err := getPositiveInt64Env("FILESYSTEM_RAW_CACHE_BYTES", 4 << 20)
+		if err != nil { log.Fatalf("Invalid filesystem cache configuration: %v", err) }
+		manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"), RawCacheBytes:rawCacheBytes, MaxOpenVolumes:maxOpenVolumes})
 		if err != nil { log.Fatalf("CompactFS open failed: %v", err) }
 		defer manager.Close()
 		if err := runCompactFSFuse(store, manager, os.Args[2], os.Args[3]); err != nil { log.Fatalf("FUSE mount failed: %v", err) }
@@ -180,9 +191,11 @@ func main() {
 
 	maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 64)
 	if err != nil { logger.Fatalf("Invalid filesystem capacity configuration: %v", err) }
+	rawCacheBytes, err := getPositiveInt64Env("FILESYSTEM_RAW_CACHE_BYTES", 4 << 20)
+	if err != nil { logger.Fatalf("Invalid filesystem cache configuration: %v", err) }
 	filesystemManager, err := compactstorage.NewManager(compactstorage.ManagerConfig{
 		BaseDir: getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"),
-		RawCacheBytes: 4 << 20,
+		RawCacheBytes: rawCacheBytes,
 		MaxOpenVolumes: maxOpenVolumes,
 	})
 	if err != nil { logger.Fatalf("Failed to initialise CompactFS: %v", err) }
