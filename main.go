@@ -77,10 +77,12 @@ func initLogger() (*zap.SugaredLogger, error) {
 	file := zapcore.AddSync(rotator)
 	console := zapcore.AddSync(os.Stdout)
 
-	encoderCfg := zap.NewProductionEncoderConfig()
-	encoderCfg.TimeKey = "ts"
-	encoderCfg.EncodeTime = zapcore.TimeEncoderOfLayout("2006-01-02 15:04:05.000")
-	encoderCfg.EncodeLevel = zapcore.CapitalColorLevelEncoder
+	fileEncoderCfg := zap.NewProductionEncoderConfig()
+	fileEncoderCfg.TimeKey = "ts"
+	fileEncoderCfg.EncodeTime = zapcore.TimeEncoderOfLayout("2006-01-02 15:04:05.000")
+	fileEncoderCfg.EncodeLevel = zapcore.CapitalLevelEncoder
+	consoleEncoderCfg := fileEncoderCfg
+	consoleEncoderCfg.EncodeLevel = zapcore.CapitalColorLevelEncoder
 
 	var debugLevel zapcore.Level
 	if strings.ToLower(logLevel) == "debug" {
@@ -89,14 +91,14 @@ func initLogger() (*zap.SugaredLogger, error) {
 		debugLevel = zapcore.InfoLevel
 	}
 	fileCore := zapcore.NewCore(
-		zapcore.NewConsoleEncoder(encoderCfg),
+		zapcore.NewJSONEncoder(fileEncoderCfg),
 		file,
 		debugLevel,
 	)
 	consoleCore := zapcore.NewCore(
-		zapcore.NewConsoleEncoder(encoderCfg),
+		zapcore.NewConsoleEncoder(consoleEncoderCfg),
 		console,
-		zapcore.DebugLevel,
+		debugLevel,
 	)
 	core := zapcore.NewTee(fileCore, consoleCore)
 	logger := zap.New(core, zap.AddCaller(), zap.AddCallerSkip(1)).Sugar()
