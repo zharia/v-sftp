@@ -350,3 +350,5 @@ The workstream is not ready for release until all of the following are true:
 - Added a CompactFS namespace regression case for case sensitivity and NFC/NFD distinction; documentation now states that names are exact UTF-8 strings with no Unicode normalization and that Linux backslash is an ordinary filename character.
 
 - Extended namespace/path regression coverage to include backslash as an ordinary POSIX filename character in both the CompactFS adapter and SFTP virtual-path normalisation; the FUSE name validator already has an explicit backslash acceptance case.
+
+- Hardened shutdown idempotency across Couchbase Lite Engine, CompactFS Engine, per-account Filesystem and Manager: concurrent/repeated close calls now wait for the first close operation and return its retained error instead of racing engine teardown or hiding failures.
