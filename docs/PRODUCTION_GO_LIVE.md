@@ -1,6 +1,6 @@
 # Production Go-Live Checklist
 
-**Current release posture: NOT APPROVED FOR PRODUCTION.** Current source acceptance includes Core #50331211527, SFTP integration #50331211509, OpenSSH #50331211496, kernel FUSE #50331211458, Debian package #50331211593, Go security/licence audit #50331831538 and container acceptance #50331515590. Container acceptance built the Ubuntu 24.04 runtime, generated an SBOM/provenance attestation, passed the Grype High-severity threshold and passed non-root persistent-state restart. Encrypted cold-backup/restore script acceptance is included in Integration #50333031399. Current Kubernetes schema and live kind PVC acceptance are running against the updated Dockerfile. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
+**Current release posture: NOT APPROVED FOR PRODUCTION.** Current source acceptance includes Core #50331211527, SFTP integration #50331211509, OpenSSH #50331211496, kernel FUSE #50331211458, Debian package #50331211593, Go security/licence audit #50331831538 and container acceptance #50331515590. Container acceptance built the Ubuntu 24.04 runtime, generated an SBOM/provenance attestation, passed the Grype High-severity threshold and passed non-root persistent-state restart. Encrypted cold-backup/restore script acceptance is included in Integration #50333031399. Kubernetes schema #50332753568 and live kind PVC backup/restore #50332766094 passed against the updated Dockerfile. A checkbox is complete only when implementation, regression/acceptance evidence and passing CI exist for the exact code being promoted.
 
 ## Release decision
 
@@ -9,7 +9,7 @@
 - [x] Supported deployment profile documented: Linux, one v-sftp process, Couchbase Lite account database plus CompactFS account volumes on one persistent data volume.
 - [ ] Every P0 gate below closed with reproducible evidence.
 - [ ] Applicable P1 gates closed or an explicit exception approved.
-- [ ] Clean installation, account provisioning, backup and restore rehearsals completed.
+- [x] Fresh install, account provisioning, encrypted cold backup/decryption/restore, and disposable-kind PVC cold backup/restore rehearsals passed in Integration #50333031399 and Kubernetes live acceptance #50332766094. Production-target CSI/backup policy rehearsal remains external.
 - [x] Go dependency vulnerability scan, Go licence inventory and CycloneDX module SBOM generated; container SBOM, Grype scan and provenance attestation generated in CI. Couchbase Community binary distribution clearance remains a separate legal gate.
 - [ ] Release notes, checksums, approved version/tag and operator upgrade instructions published.
 - [ ] Go-live approval recorded.
@@ -85,7 +85,7 @@
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
 - [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
 - [ ] Log-file continuity across container/Pod replacement is explicitly tested.
-- [x] Real-daemon SIGTERM acceptance passed Integration #50331211509: readiness withdrawal, stopped SSH accepts, active-upload forced transport close, handler exit before storage-engine close, preservation of the prior committed file, clean restart and SIGINT shutdown. The configurable drain is 1–30 seconds (default 20); systemd/Kubernetes supervisor grace is 45 seconds.
+- [x] Real-daemon SIGTERM acceptance passed Integration #50333031399: readiness withdrawal, stopped SSH accepts, active-upload forced transport close, handler exit before storage-engine close, preservation of the prior committed file, clean restart and SIGINT shutdown. The configurable drain is 1–30 seconds (default 20); systemd/Kubernetes supervisor grace is 45 seconds.
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
