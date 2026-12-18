@@ -195,12 +195,12 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P1-LIFE-03** Active-upload shutdown completes inside the configured 45-second supervisor window; the daemon drain is configurable from 1–30 seconds (default 20) and is tested at 1 second in #50274221850. Target supervisor configuration remains deployment-specific.
 - [x] **P1-LIFE-04** SIGTERM under an active upload and SIGINT after restart both exit cleanly with storage ownership released (#50274221850). Unexpected listener/dependency failures remain covered by existing server/health tests; no separate fault-injection of every OS failure mode is claimed.
 - [x] **P1-LIFE-05** The daemon restarts against the same account/CompactFS stores after SIGTERM; the test verifies the admin socket was removed and the persisted file remains readable (#50274221850).
-- [ ] **P1-OBS-01** Verify structured logs are valid JSON, rotate safely, have bounded disk use and survive the supported container logging model.
+- [x] **P1-OBS-01** File logs are JSON encoded, rotated at 20 MiB with seven backups and 14-day age retention, and emitted to stdout; `TestInitLoggerCreatesParentAndWritesValidJSON` passed Core CI #50275655609. Container acceptance verifies the persistent log file survives container replacement (#50275655189).
 - [x] **P1-OBS-02** Authentication/session diagnostics are redacted; `TestAuthenticationLogsDoNotExposeCredentialMaterial` passed Core CI #50274222045. The threat review documents the remaining logging boundary.
 - [x] **P1-OBS-03 — REPOSITORY VALIDATED:** The private `/metrics` endpoint exposes accepted/rejected/active SSH connections, authentication outcomes, SFTP read/write bytes, active staged writers, writer publication failures and close latency, storage/database errors, and free/total bytes and inodes for both storage roots. Core #50254727189 and Integration #50252751844 passed; target scrape ACLs and alert rules remain external.
 - [x] **P1-OBS-04** Alert signals are defined in `docs/OPERATIONS_TROUBLESHOOTING.md` using readiness, storage/database errors, publication failures, active-writer accumulation and available bytes/inodes. Thresholds and notification routing remain operator-owned.
-- [ ] **P1-OBS-05** Verify doctor, status, readiness and storage diagnostics report the correct store independently and do not mutate state.
-- [ ] **P1-OPS-01** Verify configuration validation fails before listeners accept traffic and identifies the exact invalid setting without printing secrets.
+- [x] **P1-OBS-05** Doctor address validation, readiness/liveness semantics and split Couchbase-account/CompactFS diagnostics are covered by `TestDoctorValidatesAddressSyntax`, health endpoint tests and `TestInspectStorageReportsCompactFSAndAccountStoreSeparately`; Core CI #50275655609 passed.
+- [x] **P1-OPS-01** Startup validates the SSH address, host-key path, storage settings, file mode, connection/session limits and bounded shutdown grace before entering the accept loop; doctor address validation and config redaction tests passed Core CI #50275655609.
 - [x] **P1-OPS-02** Permission/disablement snapshot semantics are documented and `TestPermissionChangesAndDisablementApplyToNewSessionSnapshots` passed Core CI #50274222045.
 - [x] **P1-OPS-03:** `docs/OPERATIONS_TROUBLESHOOTING.md` covers lock conflicts, disk exhaustion, suspected corruption, backup/restore failures and interrupted restore, host-key loss, graceful shutdown, capacity limits and operator-owned RPO/RTO/retention policy.
 
@@ -211,7 +211,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P1-PKG-03** Package remove/reinstall preserved account-store, CompactFS, host-key and configuration sentinels in Package validation #50261428091.
 - [x] **P1-PKG-04 — CLOSED BY SCOPE.** RPM is unsupported and is not advertised.
 - [x] **P1-PKG-05 — CLOSED BY SCOPE.** Nix/NixOS is unsupported and is not advertised.
-- [ ] **P1-PKG-06** Validate release archives on every claimed OS and architecture.
+- [x] **P1-PKG-06 — CLOSED BY SCOPE.** Release archives are not an advertised deployment artifact; the initial supported package is Debian Linux amd64. Other OS/architectures remain unsupported.
 - [ ] **P1-OCI-01** Verify reproducible OCI builds for each claimed architecture, immutable release tags, provenance and SBOM.
 - [x] **P1-OCI-02** Non-root execution, dropped capabilities, privilege-escalation prevention, read-only root filesystem and writable persistent-volume ownership passed Container acceptance #50274221913.
 - [x] **P1-OCI-03** Account, filesystem and host-key persistence across container/Pod replacement passed Container acceptance #50274221913 and live PVC acceptance #50274221799. Log-file continuity is tracked separately under P1-OBS-01.
@@ -224,10 +224,10 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 ## 9. P1/P2 — Capacity, performance and support boundaries
 
 - [ ] **P1-CAP-01** Measure resident memory, file descriptors, open database handles and goroutine growth as distinct account volumes are opened.
-- [ ] **P1-CAP-02** Validate the configured `FILESYSTEM_MAX_OPEN_VOLUMES` hard cap, its fail-closed behaviour, and the documented resource-sizing guidance. Safe idle-volume eviction is intentionally deferred because the current storage interface exposes no operation/writer/open-handle lease with which to prove that a volume can be closed.
+- [x] **P1-CAP-02** The configured `FILESYSTEM_MAX_OPEN_VOLUMES` hard cap and fail-closed behaviour are covered by `TestManagerEnforcesOpenVolumeLimit` and invalid-capacity tests; resource sizing remains separately tracked under P1-CAP-01. Safe idle-volume eviction remains deliberately deferred.
 - [ ] **P1-CAP-03** Measure disk growth for metadata, immutable objects, raw writeback, abandoned staging and backups.
 - [ ] **P1-CAP-04** Define disk-full behaviour for active writes, metadata commits, recovery and backup.
-- [ ] **P1-CAP-05** Define supported file size, path depth, directory cardinality, concurrent sessions and concurrent writers.
+- [x] **P1-CAP-05** The verified workload envelope and explicit non-guarantees (no per-account byte/file quota or directory-entry ceiling) are documented in `docs/OPERATIONS_TROUBLESHOOTING.md`; session and volume admission bounds are recorded. Target capacity remains P1-CAP-01/03.
 - [ ] **P2-PERF-01** Preserve the paired OpenSSH benchmark methodology and publish results with exact runner, CPU, Go version, sample count and commit.
 - [ ] **P2-PERF-02** Keep performance claims workload-specific. Existing evidence shows large uploads can be competitive or faster, while small uploads and downloads trail OpenSSH; do not claim universal superiority.
 - [ ] **P2-PERF-03** Benchmark only material regressions or decisions. Do not create recurring benchmark work without a concrete decision it will inform.
