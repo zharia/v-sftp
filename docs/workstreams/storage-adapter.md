@@ -1,6 +1,6 @@
 ## Directory metadata lifecycle hardening — 18 December 2026
 
-Directory metadata updates now share the adapter's mutation/shutdown serialization, invalidate derived directory-list snapshots around durable metadata changes, and consistently reject updates after close with `os.ErrClosed`. Regression coverage verifies the post-close contract. Implementation/test head: `95c77064c39abd03a2c4952ecb2bbff67a25dd84`. Final-SHA CI is tracked in [the consolidated status](docs/workstreams/storage-adapter-status.md); do not infer success from cancelled intermediate runs.
+Directory metadata updates now share the adapter's mutation/shutdown serialization, invalidate derived directory-list snapshots around durable metadata changes, and consistently reject updates after close with `os.ErrClosed`. Regression coverage verifies the post-close contract. Implementation/test head: `95c77064c39abd03a2c4952ecb2bbff67a25dd84`. Final-SHA CI is tracked in [the consolidated status](storage-adapter-status.md); do not infer success from cancelled intermediate runs.
 
 # Workstream: CompactFS filesystem adoption
 
