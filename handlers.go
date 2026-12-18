@@ -109,7 +109,7 @@ func (p Permission) String() string {
 }
 
 func (h *SftpHandler) filesystem() (storage.Filesystem, error) {
-	if h.fs == nil { return nil, errors.New("Couchbase Lite filesystem is not initialised") }
+	if h.fs == nil { return nil, errors.New("storage filesystem is not initialised") }
 	return h.fs, nil
 }
 
