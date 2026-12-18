@@ -386,12 +386,12 @@ func main() {
 			_ = conn.Close()
 		}
 		activeMu.Unlock()
-		select {
-		case <-done:
-			logger.Info("All SFTP sessions stopped after forced transport close")
-		case <-time.After(3 * time.Second):
-			logger.Warn("Timed out waiting for SFTP handlers after forced transport close")
-		}
+		// Do not close CompactFS or Couchbase Lite while a handler can still
+		// hold a reader, writer, or account transaction. Closing every SSH
+		// transport must unblock the protocol goroutines; wait for their actual
+		// exit rather than returning after an arbitrary second timeout.
+		<-done
+		logger.Info("All SFTP sessions stopped after forced transport close")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
