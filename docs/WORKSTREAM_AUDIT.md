@@ -3,8 +3,8 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
-**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, optional non-production migration utilities; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
-**Latest implementation commit:** `a612171072b248111a2598ced75fc8de40c4e499`  
+**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, migration is excluded from production scope; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
+**Latest implementation commit:** `d806fab7709309eca30172b8f1f16fe95586d1dc`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -110,7 +110,6 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 Legacy account/filesystem migration is not a release requirement. Existing records are seeded development data and may be discarded. Production provisioning creates new accounts in Couchbase Lite and new per-account CompactFS volumes. Do not gate release on migration commands, legacy source compatibility, migration recovery or preservation of seeded data.
 
 - [ ] **P0-FRESH-01** Verify a clean installation starts with empty account and filesystem stores, provisions a new account, and persists its authentication and filesystem state across restart.
-- [ ] **P0-FRESH-02** Verify no startup path requires a legacy Couchbase filesystem database or migration marker.
 
 ### 4.2 Backup, restore and rollback
 
@@ -121,7 +120,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P0-BACKUP-05** Verify checksums/manifests detect truncation, missing objects and archive corruption before service startup.
 - [ ] **P0-BACKUP-06** Verify restore failure leaves the service stopped and the previous data recoverable.
 - [ ] **P0-BACKUP-07** Define and demonstrate backup encryption, off-host retention, access controls, RPO and RTO.
-- [ ] **P0-BACKUP-08** Verify documented rollback from the CompactFS release to the preceding supported release. Include the fact that writes made after migration may not exist in the legacy Couchbase filesystem.
+- [ ] **P0-BACKUP-08** Verify documented rollback from a clean-install CompactFS release to the preceding supported release; rollback must not depend on retaining seeded development data.
 
 ## 5. P0 — SFTP protocol and Linux FUSE
 
@@ -191,7 +190,6 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P1-K8S-01** Verify single-replica deployment, probes, PVC access mode, capacity, expansion, network policy and secrets handling.
 - [ ] **P1-K8S-02** Verify cold PVC backup/restore and live-cluster upgrade/rollback on the actual target storage class.
 - [ ] **P1-K8S-03** Keep multi-replica/shared-volume deployment disabled until cross-process database, filesystem and host-key coordination is proven.
-- [ ] **P1-UPG-01** Verify account-store and filesystem migrations from every supported predecessor release.
 - [ ] **P1-UPG-02** Verify rollback instructions and explicitly document whether post-upgrade writes can be reversed.
 - [ ] **P1-UPG-03** Publish release notes, checksums, SBOM, dependency inventory and operator upgrade/rollback instructions.
 
@@ -218,17 +216,17 @@ These are explicit issues/risks to resolve or formally accept. Add new entries r
 | K-01 | P0 | Shared process-lock acquisition was missing from daemon, FUSE  entry points; the common advisory lock is now wired into both production application entry points and is shared with backup/restore scripts. Contention and crash behaviour remain unvalidated. | Close P0-LOCK-01 through 08 with exact evidence in the consolidated pass. |
 | K-02 | P0 | Final branch head has not had the requested consolidated validation pass. Historical green runs cover earlier SHAs. | Run the consolidated validation only after implementation audit closure; record exact SHA for every workflow. |
 | K-03 | P0 | Existing production go-live checkboxes mix historical CI evidence, implementation claims and outstanding acceptance. Some checked claims may not cover the latest code. | Reconcile every checkbox against this register and exact validation evidence after the final pass. |
-| K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown; idle-volume eviction is not implemented. | A configurable hard cap (`FILESYSTEM_MAX_OPEN_VOLUMES`, default 1024) now bounds retained engines and fails closed when reached. Validate the cap under representative resource measurements; eviction remains deferred until session-scoped leases can guarantee safe close. |
+| K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown; idle-volume eviction is not implemented. | A configurable hard cap (`FILESYSTEM_MAX_OPEN_VOLUMES`, default 64) and per-volume raw-cache budget (`FILESYSTEM_RAW_CACHE_BYTES`, default 4 MiB) bound the configured cache budget to 256 MiB. Validate total RSS and file-descriptor use under representative account/session load; eviction remains deferred until session-scoped leases can guarantee safe close. |
 | K-05 | P0 | Couchbase Lite account/authentication transaction durability and credential-update recovery have not been independently established. | Document commit/durability boundaries and test crash/restart recovery. |
 | K-06 | P1 | Existing sessions retain permission snapshots; account disablement and permission changes do not necessarily terminate active sessions. | Keep documented or implement active-session revocation; explicitly choose and test policy. |
-| K-07 | — | Legacy-data migration is not required: all existing records are seeded development data and may be discarded. | Excluded from production scope; no migration acceptance gate. |
+
 | K-08 | P0 | Backup correctness depends on a cold/quiesced snapshot of two persistence engines and host identity. | Prove process exclusion, completeness, corruption detection and clean restore. |
 | K-09 | P1 | Production FUSE acceptance is not implied by SFTP acceptance or repository-hosted kernel tests. | Obtain target-host acceptance and separate FUSE approval. |
 | K-10 | P1 | Production storage-class restore, target hardware capacity and sustained soak remain external gates. | Complete target-environment rehearsals and attach evidence. |
 | K-11 | P1 | RPM, Nix and all release archive/platform combinations are not established merely by Debian package validation. | Validate each claimed distribution/architecture or narrow published support claims. |
 | K-12 | P1 | Host-key atomicity and permissions are described as implemented, while the go-live checklist still has an unchecked host-key atomicity item. | Inspect implementation, test symlink/permissions/no-replace/race cases, then reconcile documentation. |
 | K-13 | P1 | Graceful shutdown, log persistence and packaged storage paths changed after historical acceptance. | Include all in final consolidated package/container/lifecycle validation. |
-| K-14 | P1 | Directory timestamp preservation is not supported by the current CompactFS contract. | Keep limitation explicit in migration docs and verify file timestamp preservation; do not claim directory timestamp fidelity. |
+
 | K-15 | P0 | Existing process-lock files could retain permissive mode bits, and a regular hard-linked lock file could alias an unexpected path. | Lock acquisition now enforces mode `0600` and rejects link counts other than one; close P0-LOCK-09 in the consolidated pass. |
 
 ## 11. Consolidated validation plan — execute once implementation is closed
@@ -294,13 +292,21 @@ The workstream is not ready for release until all of the following are true:
 | Date | Change | Commit |
 |---|---|---|
 | 18 Dec 2026 | Initial comprehensive engineering audit and acceptance register created. | c1f400f580c25e2cca979f67c6035ff804c1c266 |
-| 18 Dec 2026 | Added shared advisory process ownership lock to daemon, FUSE, account migration and filesystem migration; recorded validation-pending status. | see branch history |
+| 18 Dec 2026 | Added shared advisory process ownership lock to daemon and FUSE; recorded validation-pending status. | see branch history |
 | 18 Dec 2026 | Enforced restrictive permissions and single-link integrity for the shared process-lock file. | `5e395ff2899d2afa32a098784b5c63e5e40c560b` |
 | 18 Dec 2026 | Added process-lock regression coverage for exclusive ownership, release/reacquisition, mode enforcement, symlink rejection and hard-link rejection. | `15ab54db083bbd95bc054df438bf32bf3d8caf06` |
-| 18 Dec 2026 | Added configurable fail-closed maximum for retained CompactFS account volumes and documented capacity behaviour. | `46f63e50462680c3df1f26eea3655a8042d8509e`; `fe7db6b4a732c6cb2af79d66968da986f8e0f140`; `31c279147c5e846a6ff9580db0358aa77cb6b012`; `a612171072b248111a2598ced75fc8de40c4e499` |
-| 18 Dec 2026 | Added manager capacity-limit regression coverage. | `0b4e520debff8cbc2f49ca0e4a36d01db9d05962` |
+| 18 Dec 2026 | Added configurable fail-closed maximum for retained CompactFS account volumes, reduced per-volume raw-cache defaults, added readiness checks and documented capacity behaviour. | `46f63e50462680c3df1f26eea3655a8042d8509e`; `fe7db6b4a732c6cb2af79d66968da986f8e0f140`; `31c279147c5e846a6ff9580db0358aa77cb6b012`; `a612171072b248111a2598ced75fc8de40c4e499` |
+| 18 Dec 2026 | Added manager capacity-limit and readiness regression coverage. | `0b4e520debff8cbc2f49ca0e4a36d01db9d05962` |
 
 
 ## Scope decision — legacy migration
 
-**18 December 2026:** The product has no production data requiring preservation. All existing data is seeded development data. Legacy account and filesystem migration, migration-only startup guards, migration regression gates and rollback to legacy data are excluded from this workstream's production acceptance criteria. Fresh installation and account provisioning are the supported production path. Existing migration utilities may remain as non-production tooling unless separately removed, but they must not block or complicate the clean-install path.
+**18 December 2026:** The product has no production data requiring preservation. All existing data is seeded development data. Legacy account and filesystem migration (excluded), migration-only startup guards, migration regression gates and rollback to seeded legacy data are excluded from this workstream's production acceptance criteria. Fresh installation and account provisioning are the supported production path. Existing migration utilities may remain as non-production tooling unless separately removed, but they must not block or complicate the clean-install path.
+
+
+## Production implementation additions — 18 December 2026
+
+- Removed the legacy filesystem startup guard from both daemon and standalone FUSE startup. A clean production install no longer requires legacy Couchbase filesystem state or a migration marker.
+- Added CompactFS readiness checks to `/readyz`: Couchbase Lite must respond, the CompactFS manager must remain open, the configured storage root must exist as a directory, and each already-open account volume must successfully read its root metadata. The check does not open accounts or mutate storage.
+- Reduced the default per-account raw-writeback cache from 64 MiB to 4 MiB and set the default retained-volume cap to 64. Both are configurable with `FILESYSTEM_RAW_CACHE_BYTES` and `FILESYSTEM_MAX_OPEN_VOLUMES`; Kubernetes defaults to 4 MiB × 64 volumes (256 MiB configured raw-cache budget).
+- Added regression coverage for manager readiness, missing storage root, invalid capacity configuration and retained-volume limit. Tests have been added but deliberately not executed during implementation.
