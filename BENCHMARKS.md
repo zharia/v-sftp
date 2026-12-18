@@ -337,9 +337,9 @@ The 16 MiB upload benchmark did report 138.23, 53.13 and 144.71 MB/s at CPU 1, a
 Artifact: `sftp-benchmarks-2a7e2b5cb72691934570dbdd1f655309b2bd6e7a` (ID 17109874504).
 
 
-## 21. Evaluation scope: Couchbase Lite versus filesystem-backed SFTP (2026-12-17)
+## 21. Historical evaluation scope: Couchbase Lite versus filesystem-backed SFTP (2026-12-17)
 
-The current engineering decision is narrowly scoped: evaluate the Couchbase Lite-backed v-sftp implementation against a conventional SFTP server backed by the local filesystem (OpenSSH `internal-sftp`). This is not a comparison among database engines, and no alternative database backend is an active optimisation target. The filesystem-backed OpenSSH server is the reference implementation for the storage model under consideration.
+This section records the pre-CompactFS-adoption evaluation. It compared the then-Couchbase-Lite-backed v-sftp filesystem with OpenSSH `internal-sftp` on a local filesystem. It is historical evidence, not the current backend decision or current runtime performance profile. CompactFS is now the SFTP/FUSE filesystem engine; Couchbase Lite is account/authentication storage only. The CompactFS end-to-end comparison in Section 26 is the current filesystem benchmark reference.
 
 The paired benchmark must execute the same SFTP client, payloads, operation sequence, concurrency levels and loopback transport against both servers on the same runner. Keep the primary Couchbase Lite configuration on Full Sync. Report throughput, operation latency, CPU, allocations, memory/resource use and correctness/interop separately; do not collapse them into a single score. A diagnostic run with Full Sync disabled may explain durability overhead, but is not a supported result and must never replace the Full Sync comparison.
 
@@ -363,7 +363,7 @@ The benchmark remains the outstanding evidence for the current sparse-index and 
 
 The paired benchmark completed successfully in [workflow #50050610965](https://github.com/zharia/v-sftp/actions/runs/50050610965), on benchmark commit `e63f6dd8d713e29674c7b84b3a9fa368374c62d5`. It compared v-sftp/Couchbase Lite with OpenSSH `internal-sftp` backed by a local filesystem on the same Ubuntu 24.04 / AMD EPYC 7763 (4 vCPU) runner, using Go 1.25.0 and Couchbase Lite C 4.1.3. Both endpoints used the same SFTP client, loopback transport, payloads and operation sequence; three samples were taken at CPU settings 1 and 2. Raw evidence and profiles are retained in artifact [`sftp-benchmarks-e63f6dd8d713e29674c7b84b3a9fa368374c62d5`](https://github.com/zharia/v-sftp/actions/runs/50050610965), artifact ID 17117836930.
 
-This is the current decision comparison: Couchbase Lite-backed SFTP versus filesystem-backed SFTP. It is not a database-engine comparison. The primary Couchbase Lite results retain Full Sync.
+This was the pre-CompactFS decision comparison: Couchbase Lite-backed SFTP versus filesystem-backed SFTP. It is retained for historical analysis only. The primary Couchbase Lite results retain Full Sync.
 
 ### 22.1 Transfer throughput
 
