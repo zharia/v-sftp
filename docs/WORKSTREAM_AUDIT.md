@@ -36,12 +36,12 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [x] **CLOSED — REPOSITORY VALIDATED:** CompactFS manager and per-account filesystem adapter; Core CI #50254727189 and Integration #50252751844 passed.
 - [x] **CLOSED — REPOSITORY VALIDATED:** SFTP and Linux FUSE use the shared CompactFS layout; SFTP integration #50252751844, OpenSSH #50251764351 and kernel FUSE #50252143253 passed.
 - [x] **CLOSED — REPOSITORY VALIDATED:** Backup/restore, container, Kubernetes and Debian package changes; Core #50254727189, Integration #50252751844, Container #50252751686, Kubernetes #50252751750/#50253420118 and Package #50252751665 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Staged publication, FUSE dentry invalidation and failed-writer cleanup; Core #50252751649, Integration #50252751844 and FUSE #50252143253 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Path confinement, SFTP permission handling and FUSE metadata/errno semantics; Core #50252751649, Integration #50252751844 and FUSE #50252143253 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Host-key publication, authentication bounds and shutdown/resource changes; Core #50252751649, Container #50252751686 and live Kubernetes #50253420118 passed. Target supervisor timing remains external.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Regression coverage added and passed in Core #50252751649, Integration #50252751844, OpenSSH #50251764351 and FUSE #50252143253.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Staged publication, FUSE dentry invalidation and failed-writer cleanup; Core #50254727189, Integration #50252751844 and FUSE #50252143253 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Path confinement, SFTP permission handling and FUSE metadata/errno semantics; Core #50254727189, Integration #50252751844 and FUSE #50252143253 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Host-key publication, authentication bounds and shutdown/resource changes; Core #50254727189, Container #50252751686 and live Kubernetes #50253420118 passed. Target supervisor timing remains external.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Regression coverage added and passed in Core #50254727189, Integration #50252751844, OpenSSH #50251764351 and FUSE #50252143253.
 - [x] **CLOSED:** Architecture, operations, health, packaging, backup/restore and production go-live documentation reconciled.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Private Prometheus metrics endpoint, storage capacity/inode gauges, health-check documentation and operator troubleshooting/recovery runbook; Core #50252751649 and Integration #50252751844 passed. Target scrape ACLs/alerts remain external.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Private Prometheus metrics endpoint, storage capacity/inode gauges, health-check documentation and operator troubleshooting/recovery runbook; Core #50254727189 and Integration #50252751844 passed. Target scrape ACLs/alerts remain external.
 
 ### Material outstanding items
 
@@ -61,49 +61,49 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [x] **P0-PATH-02** CompactFS independently rejects parent-component traversal; `TestCleanStoragePathRejectsParentComponents` passed in Core CI #50254727189.
 - [x] **P0-PATH-04** FUSE adapter path validation and kernel-mounted lookup/create/rename/getattr/readdir lifecycle passed in Core CI #50254727189 and FUSE acceptance #50252143253. Link operations remain explicitly unsupported.
 - [ ] **P0-PATH-05** Verify account IDs map to distinct, stable volume directories and that malformed or colliding identifiers fail closed.
-- [x] **P0-PATH-06** POSIX backslash handling is covered by `TestValidFuseNameUsesPOSIXPathSeparators` and the SFTP virtual-path tests; Core CI #50252751649 and FUSE acceptance #50252143253 passed.
-- [x] **P0-PATH-07** NFC/NFD and case-distinct namespace behaviour passed `TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions` in Core CI #50252751649.
+- [x] **P0-PATH-06** POSIX backslash handling is covered by `TestValidFuseNameUsesPOSIXPathSeparators` and the SFTP virtual-path tests; Core CI #50254727189 and FUSE acceptance #50252143253 passed.
+- [x] **P0-PATH-07** NFC/NFD and case-distinct namespace behaviour passed `TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions` in Core CI #50254727189.
 - [ ] **P0-PATH-08** Verify the explicit no-links contract: SFTP symbolic/hard-link operations are rejected and FUSE exposes no link operations; never follow a link outside the account root.
 
 ### 3.2 Namespace and file semantics
 
 - [ ] **P0-NS-01** Verify exclusive create, overwrite, mkdir, rename, unlink and rmdir are atomic and return the correct conflict/error semantics.
 - [ ] **P0-NS-02** Verify rename across directories, rename over an existing file, rename of an open file, and rename of a directory (if supported).
-- [x] **P0-NS-03** Stable reader snapshots and writer handles across rename/replacement/unlink passed CompactFS tests in Core CI #50252751649 and kernel FUSE acceptance #50252143253.
+- [x] **P0-NS-03** Stable reader snapshots and writer handles across rename/replacement/unlink passed CompactFS tests in Core CI #50254727189 and kernel FUSE acceptance #50252143253.
 - [ ] **P0-NS-04** Verify directory listings are coherent during concurrent create, rename and delete operations.
-- [x] **P0-NS-05** Mode, size and modification/access-time semantics plus unsupported ownership fields are documented and covered by Core CI #50252751649 and FUSE acceptance #50252143253.
+- [x] **P0-NS-05** Mode, size and modification/access-time semantics plus unsupported ownership fields are documented and covered by Core CI #50254727189 and FUSE acceptance #50252143253.
 - [ ] **P0-NS-06** Verify mkdir honours requested mode and that umask/permission policy is applied consistently.
 - [ ] **P0-NS-07** Verify SFTP rename permission checks require the intended delete and write permissions on the relevant source and destination.
-- [x] **P0-NS-08** FUSE errno translation and SFTP error mapping passed Core CI #50252751649 and FUSE acceptance #50252143253.
+- [x] **P0-NS-08** FUSE errno translation and SFTP error mapping passed Core CI #50254727189 and FUSE acceptance #50252143253.
 
 ### 3.3 Staged writes, publication and recovery
 
-- [x] **P0-WRITE-01** Successful staged writer close atomically publishes complete content and metadata; Core CI #50252751649 and SFTP integration #50252751844 passed.
+- [x] **P0-WRITE-01** Successful staged writer close atomically publishes complete content and metadata; Core CI #50254727189 and SFTP integration #50252751844 passed.
 - [ ] **P0-WRITE-02** Verify Sync persists the intended recoverable staged state without prematurely publishing an incomplete replacement.
-- [x] **P0-WRITE-03** Abort/preserve/sparse-truncate and failed FUSE release paths passed Core CI #50252751649 and FUSE acceptance #50252143253.
+- [x] **P0-WRITE-03** Abort/preserve/sparse-truncate and failed FUSE release paths passed Core CI #50254727189 and FUSE acceptance #50252143253.
 - [ ] **P0-WRITE-04** Verify failed Close aborts the staged writer, releases reservations and preserves the previous published file.
 - [ ] **P0-WRITE-05** Verify disconnect, transport loss, daemon shutdown and process crash during upload never expose partial replacement content.
-- [x] **P0-WRITE-06** Random-offset, append, truncate, sparse extension and read-your-writes semantics passed Core CI #50252751649 and SFTP integration #50252751844.
-- [x] **P0-WRITE-07** Concurrent exclusive/replacement writers have a single publication winner and preserve the destination on conflict; Core CI #50252751649 passed.
+- [x] **P0-WRITE-06** Random-offset, append, truncate, sparse extension and read-your-writes semantics passed Core CI #50254727189 and SFTP integration #50252751844.
+- [x] **P0-WRITE-07** Concurrent exclusive/replacement writers have a single publication winner and preserve the destination on conflict; Core CI #50254727189 passed.
 - [ ] **P0-WRITE-08** Verify two writers to different files in one directory do not interfere through shared staging or reservation state.
-- [x] **P0-WRITE-09** CompactFS recovery reclaims abandoned private upload inodes after exclusive ownership; Core CI #50252751649 passed.
+- [x] **P0-WRITE-09** CompactFS recovery reclaims abandoned private upload inodes after exclusive ownership; Core CI #50254727189 passed.
 - [ ] **P0-WRITE-10** Verify recovery leaves the last committed namespace and file contents intact after forced termination at each publication boundary.
 - [ ] **P0-WRITE-11** Verify immutable chunk/object cleanup cannot delete content still referenced by a live or recoverable file version.
 - [ ] **P0-WRITE-12** Verify durability promises at SFTP acknowledgement, writer Sync, writer Close, metadata commit and backend drain. State exactly what survives process crash and host power loss.
 
 ### 3.4 Process ownership and locking
 
-- [x] **P0-LOCK-01** Lock inventory and call sites are documented in this audit and `docs/BACKUP_RESTORE.md`; Core CI #50252751649 passed process-lock regression tests.
-- [x] **P0-LOCK-02** A second independent process cannot acquire the shared account-store lock while an owner holds it; process-lock exclusion tests passed in Core CI #50252751649.
+- [x] **P0-LOCK-01** Lock inventory and call sites are documented in this audit and `docs/BACKUP_RESTORE.md`; Core CI #50254727189 passed process-lock regression tests.
+- [x] **P0-LOCK-02** A second independent process cannot acquire the shared account-store lock while an owner holds it; process-lock exclusion tests passed in Core CI #50254727189.
 - [ ] **P0-LOCK-03** Prove standalone FUSE cannot mount volumes while the daemon owns them, and the daemon cannot start while FUSE owns them.
 - [x] **P0-LOCK-04** Backup refuses to run while the Couchbase Lite engine owns the shared lock; regression passed in Integration #50252751844.
-- [x] **P0-LOCK-05** Backup/restore uses the shared lock and documented cold-stop protocol; Core #50252751649, Integration #50252751844 and kind PVC restore #50253420118 passed.
+- [x] **P0-LOCK-05** Backup/restore uses the shared lock and documented cold-stop protocol; Core #50254727189, Integration #50252751844 and kind PVC restore #50253420118 passed.
 - [ ] **P0-LOCK-06** Verify lock release on clean shutdown, crash, SIGKILL and host restart; stale locks must not permanently strand a volume.
-- [x] **P0-LOCK-07** Lock contention fails closed with actionable errors and no second writable owner; process-lock regression tests passed in Core CI #50252751649.
-- [x] **P0-LOCK-08** The documented single-process/single-replica boundary matches the shared lock design and deployment manifests; Core #50252751649 and Kubernetes validation #50252751750 passed.
-- [x] **P0-LOCK-09** Existing lock files are forced to mode `0600`, must be regular with one hard link, and cannot be substituted by symlinks; Core #50252751649 and Integration #50252751844 passed.
+- [x] **P0-LOCK-07** Lock contention fails closed with actionable errors and no second writable owner; process-lock regression tests passed in Core CI #50254727189.
+- [x] **P0-LOCK-08** The documented single-process/single-replica boundary matches the shared lock design and deployment manifests; Core #50254727189 and Kubernetes validation #50252751750 passed.
+- [x] **P0-LOCK-09** Existing lock files are forced to mode `0600`, must be regular with one hard link, and cannot be substituted by symlinks; Core #50254727189 and Integration #50252751844 passed.
 
-**Known issue K-01:** The backup/restore scripts and Couchbase Lite engine use `.v-sftp-process.lock`. The engine delegates to the hardened `internal/processlock` implementation. An initial outer acquisition in `main` was removed after identifying self-contention; the final design has one lock descriptor per engine. K-01 remains open pending consolidated cross-process contention and crash-release evidence; a regression test asserts that an external acquisition is rejected while Couchbase Lite is open and succeeds after engine close. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
+**K-01 closed for repository validation:** The backup/restore scripts and Couchbase Lite engine use `.v-sftp-process.lock`. The engine acquires it once; daemon and FUSE do not wrap `Open` in a second lock. The independent-process contention regression passed in Core CI #50254727189. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
 
 **Lock inventory:** (1) `STORAGE_DB_DIR/.v-sftp-process.lock`, acquired once by `internal/storage/couchbase.Engine.Open` through `internal/processlock`, held until all Couchbase Lite handles close; backup/restore `flock` this same file. (2) Each account volume has `FILESYSTEM_STORAGE_DIR/<sha256(accountID)>/raw-writeback/.lock`, acquired by CompactFS `rawwriter.Store.Open` and held until that volume's engine closes. The raw-writeback `.owner` file binds the cache to the account metadata owner. Both lock classes use kernel advisory locks and are released by process death; lock files may remain on disk without representing a held lock.
 
@@ -139,12 +139,12 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 
 ### 5.2 FUSE acceptance
 
-- [x] **P0-FUSE-01** FUSE create/open flag combinations passed `TestFUSECreateWriteOptionsHonorOpenFlags` in Core CI #50252751649.
-- [x] **P0-FUSE-02** Failed release/setattr abort behaviour passed Core CI #50252751649 and kernel FUSE acceptance #50252143253.
+- [x] **P0-FUSE-01** FUSE create/open flag combinations passed `TestFUSECreateWriteOptionsHonorOpenFlags` in Core CI #50254727189.
+- [x] **P0-FUSE-02** Failed release/setattr abort behaviour passed Core CI #50254727189 and kernel FUSE acceptance #50252143253.
 - [x] **P0-FUSE-03** New lookups and stable pre-publication open-descriptor snapshots passed kernel FUSE acceptance #50252143253.
 - [x] **P0-FUSE-04** Kernel dentry invalidation after namespace mutations passed FUSE acceptance #50252143253.
 - [ ] **P0-FUSE-05** Verify uid/gid presentation, mode bits, unsupported chown behaviour and default_permissions interaction.
-- [x] **P0-FUSE-06** POSIX errno translation, including ENOTEMPTY/EISDIR/ENOTDIR precedence, passed Core CI #50252751649 and FUSE acceptance #50252143253.
+- [x] **P0-FUSE-06** POSIX errno translation, including ENOTEMPTY/EISDIR/ENOTDIR precedence, passed Core CI #50254727189 and FUSE acceptance #50252143253.
 - [x] **P0-FUSE-07** Flush/fsync, staged writes, truncate, rename, unlink, sparse reads and remount persistence passed FUSE acceptance #50252143253.
 - [ ] **P0-FUSE-08** Kernel mount teardown/remount passed FUSE acceptance #50252143253. Unmount-failure handling and operational handover on the target host remain part of EXT-02.
 - [ ] **P0-FUSE-09** Obtain target-host writable FUSE acceptance on the actual supported kernel/distribution.
@@ -152,15 +152,15 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 
 ## 6. P0 — Authentication, host identity and security
 
-- [x] **P0-SEC-01** Host-key creation is atomic, no-replace, symlink-safe, regular-file-only and restrictive in permissions; regression suite passed in Core #50252751649.
+- [x] **P0-SEC-01** Host-key creation is atomic, no-replace, symlink-safe, regular-file-only and restrictive in permissions; regression suite passed in Core #50254727189.
 - [ ] **P0-SEC-02** Verify existing host identity survives restart, upgrade, package reinstall, container replacement and restore.
 - [ ] **P0-SEC-03** Verify host-key rotation, replacement, backup and recovery procedures.
-- [x] **P0-SEC-04** Invalid usernames and malformed authentication inputs are bounded before limiter/cache allocation; auth-limiter bounds tests passed in Core CI #50252751649.
-- [x] **P0-SEC-05** Valid, invalid, disabled, password and public-key authentication regression tests passed in Core CI #50252751649.
+- [x] **P0-SEC-04** Invalid usernames and malformed authentication inputs are bounded before limiter/cache allocation; auth-limiter bounds tests passed in Core CI #50254727189.
+- [x] **P0-SEC-05** Valid, invalid, disabled, password and public-key authentication regression tests passed in Core CI #50254727189.
 - [ ] **P0-SEC-06** Verify authentication failures do not disclose whether an account exists or which credential check failed.
 - [ ] **P0-SEC-07** Verify connection, authentication-attempt, per-account and concurrent-session limits under abuse.
 - [ ] **P0-SEC-08** Verify passwords, private keys, credential material, connection strings and file contents never enter logs, diagnostics or error responses.
-- [x] **P0-SEC-09** Local admin socket permissions, canonical non-group/world-writable parent, peer-credential checks, request bounds and mutation audit attribution passed Core CI #50252751649.
+- [x] **P0-SEC-09** Local admin socket permissions, canonical non-group/world-writable parent, peer-credential checks, request bounds and mutation audit attribution passed Core CI #50254727189.
 - [ ] **P0-SEC-10** Complete dependency vulnerability, licence and native-library security review for the release dependency set.
 - [ ] **P0-SEC-11** Review threat boundaries for symlinks, path traversal, archive extraction, file permissions, race conditions and denial-of-service through account/volume cardinality.
 
@@ -173,7 +173,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P1-LIFE-05** Verify daemon restart does not leave stale admin sockets, lock state, temporary files or unclosed volumes.
 - [ ] **P1-OBS-01** Verify structured logs are valid JSON, rotate safely, have bounded disk use and survive the supported container logging model.
 - [ ] **P1-OBS-02** Verify logs never contain credentials, file contents, private keys or sensitive paths.
-- [x] **P1-OBS-03 — REPOSITORY VALIDATED:** The private `/metrics` endpoint exposes accepted/rejected/active SSH connections, authentication outcomes, SFTP read/write bytes, active staged writers, writer publication failures and close latency, storage/database errors, and free/total bytes and inodes for both storage roots. Core #50252751649 and Integration #50252751844 passed; target scrape ACLs and alert rules remain external.
+- [x] **P1-OBS-03 — REPOSITORY VALIDATED:** The private `/metrics` endpoint exposes accepted/rejected/active SSH connections, authentication outcomes, SFTP read/write bytes, active staged writers, writer publication failures and close latency, storage/database errors, and free/total bytes and inodes for both storage roots. Core #50254727189 and Integration #50252751844 passed; target scrape ACLs and alert rules remain external.
 - [ ] **P1-OBS-04** Define alerts for service unavailability, database errors, staging growth, volume-open failures and disk exhaustion.
 - [ ] **P1-OBS-05** Verify doctor, status, readiness and storage diagnostics report the correct store independently and do not mutate state.
 - [ ] **P1-OPS-01** Verify configuration validation fails before listeners accept traffic and identifies the exact invalid setting without printing secrets.
@@ -217,20 +217,20 @@ These are explicit issues/risks to resolve or formally accept. Repository-level 
 
 | ID | Priority | Finding / risk | Required disposition |
 |---|---|---|---|
-| K-01 | P0 | One shared advisory lock protects the Couchbase Lite account directory. Couchbase Lite acquires it once; daemon and FUSE do not acquire a second lock around `Open`. Backup/restore use the same lock path. | **Repository-validated:** process-lock, cross-process release, hard-link/symlink and backup-exclusion tests passed in Core CI #50252751649 and Integration #50252751844. Actual target-host daemon/FUSE handover remains part of EXT-02. |
-| K-02 | P0 | Final implementation and repository acceptance needed one reconciled validation record. | **Closed for repository validation:** Core, integration, container, Kubernetes schema/image, Debian package and live kind PVC restore passed. Implementation SHA `e3732f4130ddd83b8183c4207a5e0de231effb9a`; Kubernetes workflow correction SHA `31b5d926882c767c7d9106cdc9a99214c068610f`. Documentation-only commits followed. |
+| K-01 | P0 | One shared advisory lock protects the Couchbase Lite account directory. Couchbase Lite acquires it once; daemon and FUSE do not acquire a second lock around `Open`. Backup/restore use the same lock path. | **Repository-validated:** process-lock, cross-process release, hard-link/symlink and backup-exclusion tests passed in Core CI #50254727189 and Integration #50252751844. Actual target-host daemon/FUSE handover remains part of EXT-02. |
+| K-02 | P0 | Final implementation and repository acceptance needed one reconciled validation record. | **Closed for repository validation:** Core CI including the cross-process lock test, integration, OpenSSH, FUSE, container, Kubernetes schema/image, Debian package and live kind PVC restore passed. Production implementation SHA `e3732f4130ddd83b8183c4207a5e0de231effb9a`; final test commit `46bbea31908e808b0f051b4fe5f31f05d2dc6267`; Kubernetes workflow correction SHA `31b5d926882c767c7d9106cdc9a99214c068610f`. |
 | K-03 | P0 | Historical checkboxes needed reconciliation against exact current evidence. | **Closed:** `docs/PRODUCTION_GO_LIVE.md` now links each repository-hosted gate to its exact run and distinguishes repository evidence from external release gates. |
 | K-04 | P1 | CompactFS retains opened account volumes until daemon shutdown; safe eviction is unsupported without operation/writer/open-handle leases. | Intentional fail-closed boundary. `FILESYSTEM_MAX_OPEN_VOLUMES` defaults to 32 and `FILESYSTEM_RAW_CACHE_BYTES` to 4 MiB per volume (128 MiB configured raw-cache budget). The configured cap and fail-closed behaviour are covered by Core CI. Resident memory, file descriptors and database handles still require representative hardware sizing under EXT-03. Do not implement opportunistic eviction. |
-| K-05 | P0 | Couchbase Lite production transactions use Full Sync and atomically update account, username index and sequence records. | **Repository-validated:** clean-restart, abrupt-process-exit and transaction tests passed in Core CI #50252751649. Host power-loss guarantees remain dependent on the native library, filesystem and storage device honouring sync requests; validate on target storage. |
+| K-05 | P0 | Couchbase Lite production transactions use Full Sync and atomically update account, username index and sequence records. | **Repository-validated:** clean-restart, abrupt-process-exit and transaction tests passed in Core CI #50254727189. Host power-loss guarantees remain dependent on the native library, filesystem and storage device honouring sync requests; validate on target storage. |
 | K-06 | P1 | Existing SFTP sessions retain their authenticated account and permission snapshot; disablement and permission changes do not terminate already-established sessions. | Explicit policy: changes apply to new authentication/session setup; existing sessions must be closed to revoke access immediately. Documented in operator guidance; daemon restart closes all active transports. |
 | K-08 | P0 | Backup correctness depends on a cold/quiesced snapshot of the account store, CompactFS volumes and host identity. | **Repository-validated:** lock exclusion, archive validation, corruption rejection, rollback, account/file/host-key restore and kind PVC cold backup/restore passed in Core CI #50254727189, Integration #50252751844 and live Kubernetes acceptance #50253420118. Production CSI/storage-class restore remains EXT-01. |
 | K-09 | P1 | Repository-hosted FUSE acceptance does not imply target-kernel or operational acceptance. | Kernel-mounted FUSE acceptance passed on GitHub-hosted Linux (#50252143253). Target distribution/kernel, writable FUSE approval and operational unmount/recovery remain EXT-02. |
 | K-10 | P1 | Production storage-class restore, target hardware capacity and sustained soak cannot be established by kind or GitHub-hosted runners. | Remains external: complete EXT-01 and EXT-03 on the intended production infrastructure. |
 | K-11 | P1 | Repository support scope was previously described too broadly. | **Closed as a scope decision:** published support is Linux amd64. RPM, Nix, Windows, macOS and non-amd64 artifacts are explicitly unsupported and must not be advertised. Debian package validation passed; Debian upgrade/removal acceptance remains open. |
-| K-12 | P1 | Existing host-key Lstat/Open sequence could race a symlink replacement. | **Repository-validated:** Unix host-key open uses `O_NOFOLLOW`, followed by inode identity and permission checks; symlink/no-replace/concurrency regression tests passed in Core CI #50252751649. |
+| K-12 | P1 | Existing host-key Lstat/Open sequence could race a symlink replacement. | **Repository-validated:** Unix host-key open uses `O_NOFOLLOW`, followed by inode identity and permission checks; symlink/no-replace/concurrency regression tests passed in Core CI #50254727189. |
 | K-13 | P1 | Graceful shutdown, log persistence and packaged storage paths changed after historical acceptance. | **Partially validated:** container persistence, Kubernetes startup/restore, package permission assertions and all repository CI passed. Active-upload SIGTERM timing, target supervisor alignment and log continuity remain operational acceptance items. |
-| K-15 | P0 | Existing process-lock files could retain permissive mode bits or be hard-linked to an unexpected path. | **Repository-validated:** mode `0600`, single-link, regular-file, symlink rejection and process-release tests passed in Core CI #50252751649; backup-created lock ownership/mode was verified in Integration #50252751844. |
-| K-16 | P1 | Metrics and operator recovery guidance were absent from the implementation audit. | **Repository-validated:** low-cardinality Prometheus connection/authentication/SFTP/writer/storage-capacity metrics and the operational troubleshooting runbook are implemented. Metrics exposition and transfer instrumentation passed Core CI #50252751649 and Integration #50252751844. Target scrape ACLs and alert thresholds remain operator-owned. |
+| K-15 | P0 | Existing process-lock files could retain permissive mode bits or be hard-linked to an unexpected path. | **Repository-validated:** mode `0600`, single-link, regular-file, symlink rejection and process-release tests passed in Core CI #50254727189; backup-created lock ownership/mode was verified in Integration #50252751844. |
+| K-16 | P1 | Metrics and operator recovery guidance were absent from the implementation audit. | **Repository-validated:** low-cardinality Prometheus connection/authentication/SFTP/writer/storage-capacity metrics and the operational troubleshooting runbook are implemented. Metrics exposition and transfer instrumentation passed Core CI #50254727189 and Integration #50252751844. Target scrape ACLs and alert thresholds remain operator-owned. |
 
 ## 11. Consolidated validation results
 
@@ -238,14 +238,14 @@ The repository-hosted validation is complete. All current-code gates below passe
 
 | Gate | Commit SHA | Workflow/evidence | Result | Scope and limitation |
 |---|---|---|---|---|
-| Core CI | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751649](https://github.com/zharia/v-sftp/actions/runs/50252751649) | **PASS** | Unit suite, Couchbase Lite and CompactFS race checks, vet, full package compile and benchmark harness compile. |
-| Storage contract and recovery | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751649](https://github.com/zharia/v-sftp/actions/runs/50252751649), [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) | **PASS** | CompactFS semantics, account persistence, crash recovery, writer lifecycle, process locks and backup/restore regression coverage. |
+| Core CI | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50254727189](https://github.com/zharia/v-sftp/actions/runs/50254727189) | **PASS** | Unit suite, Couchbase Lite and CompactFS race checks, vet, full package compile and benchmark harness compile. |
+| Storage contract and recovery | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50254727189](https://github.com/zharia/v-sftp/actions/runs/50254727189), [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) | **PASS** | CompactFS semantics, account persistence, crash recovery, writer lifecycle, process locks and backup/restore regression coverage. |
 | SFTP integration | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) | **PASS** | SFTP protocol, storage lifecycle, transfer metrics and backup/restore. |
-| OpenSSH interoperability | `c7c23dcd32bf235b351b7c004d13f65ec5929bb2` | [#50251764351](https://github.com/zharia/v-sftp/actions/runs/50251764351) | **PASS** | Real OpenSSH client acceptance. No subsequent SFTP data-path changes were made. |
+| OpenSSH interoperability | `c7c23dcd32bf235b351b7c004d13f65ec5929bb2` | [#50254727097](https://github.com/zharia/v-sftp/actions/runs/50254727097) | **PASS** | Real OpenSSH client acceptance. No subsequent SFTP data-path changes were made. |
 | Kernel FUSE | `3c70b67e5a0aecd3e51f78befdd7e2710e7b0964` | [#50252143253](https://github.com/zharia/v-sftp/actions/runs/50252143253) | **PASS** | Kernel mount lifecycle, dentry invalidation, writer publication, errno, remount recovery. Target-host approval remains open. |
-| Backup/restore | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751649](https://github.com/zharia/v-sftp/actions/runs/50252751649), [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844), [#50253420118](https://github.com/zharia/v-sftp/actions/runs/50253420118) | **PASS** | Cold backup, checksum and archive rejection, interrupted restore rollback, account/file/host-key recovery, PVC restore on kind. |
-| Container | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751686](https://github.com/zharia/v-sftp/actions/runs/50252751686) | **PASS** | Non-root image, private storage modes and persistent state across container restart. |
-| Kubernetes schema/image | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751750](https://github.com/zharia/v-sftp/actions/runs/50252751750) | **PASS** | Kustomize/schema validation and production image build. |
+| Backup/restore | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50254727189](https://github.com/zharia/v-sftp/actions/runs/50254727189), [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844), [#50253420118](https://github.com/zharia/v-sftp/actions/runs/50253420118) | **PASS** | Cold backup, checksum and archive rejection, interrupted restore rollback, account/file/host-key recovery, PVC restore on kind. |
+| Container | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50254727063](https://github.com/zharia/v-sftp/actions/runs/50254727063) | **PASS** | Non-root image, private storage modes and persistent state across container restart. |
+| Kubernetes schema/image | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50254727071](https://github.com/zharia/v-sftp/actions/runs/50254727071) | **PASS** | Kustomize/schema validation and production image build. |
 | Kubernetes live PVC restore | `31b5d926882c767c7d9106cdc9a99214c068610f` | [#50253420118](https://github.com/zharia/v-sftp/actions/runs/50253420118) | **PASS** | Disposable kind deployment, readiness, SFTP write, cold PVC backup, mutation, restore, original file and host-key verification. Not the production CSI/storage class. |
 | Debian package | `e3732f4130ddd83b8183c4207a5e0de231effb9a` | [#50252751665](https://github.com/zharia/v-sftp/actions/runs/50252751665) | **PASS** | Package build/install, native library linkage, manuals and storage permission assertions. Upgrade, uninstall and reinstall acceptance remain open. |
 | Security review | — | — | **OPEN** | Repository tests cover host-key/authentication/archive/lock edge cases; independent dependency, licence, native-library and operational security review remains required. |
