@@ -31,6 +31,9 @@ func TestManagerSharesAndRecoversAccountVolumes(t *testing.T) {
 	if err := first.Mkdir(ctx, "persisted", 0o750); err != nil {
 		t.Fatal(err)
 	}
+	if err := manager.Check(ctx); err != nil {
+		t.Fatalf("healthy manager readiness check: %v", err)
+	}
 
 	other, err := manager.ForUser(ctx, 42)
 	if err != nil {
@@ -44,6 +47,9 @@ func TestManagerSharesAndRecoversAccountVolumes(t *testing.T) {
 	}
 	if _, err := manager.ForUser(ctx, 41); err == nil {
 		t.Fatal("closed manager accepted a new volume request")
+	}
+	if err := manager.Check(ctx); err == nil {
+		t.Fatal("closed manager reported ready")
 	}
 
 	reopened, err := NewManager(ManagerConfig{BaseDir: root, RawCacheBytes: 8 << 20})
