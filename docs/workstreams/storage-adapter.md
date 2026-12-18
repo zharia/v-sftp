@@ -1,52 +1,47 @@
 # Workstream: CompactFS filesystem adoption
 
 **Branch:** `workstream/storage-adapter`  
-**Decision:** CompactFS is the standard SFTP filesystem engine.  
-**Transition:** Couchbase Lite remains the account/authentication store and migration source only. Both SFTP and Linux FUSE use the shared CompactFS account volumes.
+**Decision:** CompactFS is the standard filesystem engine for SFTP and Linux FUSE.  
+**Account store:** Couchbase Lite remains responsible for account and authentication records. It is also the read-only source for one-time legacy filesystem migration and the startup migration guard.
 
 ## Current architecture
 
-1. SSH/SFTP authentication and account administration continue to use the Couchbase Lite account store.
+1. SSH/SFTP authentication and account administration use the Couchbase Lite account store.
 2. SFTP filesystem operations use `internal/storage/compactfs`.
-3. A daemon-owned `compactfs.Manager` keeps one engine open per account and shares it across concurrent sessions. This is required because CompactFS takes a process lock on each account's raw writeback store.
-4. Each account's CompactFS metadata, immutable objects and raw writeback live below `FILESYSTEM_STORAGE_DIR`, isolated by a hash of the account ID.
-5. The CompactFS adapter retains V-SFTP's staged writer contract by writing to private temporary inodes and publishing by namespace rename.
+3. Linux FUSE resolves the account through Couchbase Lite, then mounts the same CompactFS account volume used by SFTP.
+4. A daemon-owned `compactfs.Manager` keeps one engine open per account and shares it across concurrent sessions. CompactFS takes a process lock on each account's raw writeback store, so independent processes must not open the same account volume.
+5. Each account's CompactFS metadata, immutable objects and raw writeback live below `FILESYSTEM_STORAGE_DIR`, isolated by a hash of the account ID.
+6. The CompactFS adapter preserves V-SFTP's staged writer contract: writes target private temporary inodes and successful close publishes by namespace rename.
 
-## Implemented in this adoption pass
+## Implemented
 
-- [x] Added a daemon-lifetime CompactFS manager with one shared engine per account.
-- [x] Routed production SFTP session filesystem access through CompactFS.
-- [x] Retained Couchbase Lite solely for account/authentication records and one-time legacy filesystem migration.
-- [x] Added manager tests for shared engine reuse, account isolation, restart persistence and closed-manager behaviour.
-- [x] Added `FILESYSTEM_STORAGE_DIR` to container, Kubernetes and example environment configuration.
-- [x] Updated backup/restore scripts to validate and archive both storage roots inside the persistent data directory.
-- [x] Updated README and backup/restore guidance to describe the split architecture.
-
-## Required migration and acceptance work
-
-- [x] Implement `v-sftp-migrate-filesystem`: copy each account's Couchbase filesystem tree, preserve file bytes/modes/timestamps, verify SHA-256 read-back, skip identical files on restart and refuse conflicting overwrites. Focused migration tests are included; focused migration tests pass in CI.
-- [x] Added an upgrade/startup guard: daemon startup and direct FUSE mounts refuse to proceed while legacy Couchbase filesystem content remains unmigrated.
-- [x] Ported the FUSE adapter and kernel-mounted acceptance to shared CompactFS account volumes; `mount-couchbase-fuse` remains a compatibility alias for `mount-fuse`.
+- [x] Added the daemon-lifetime CompactFS manager and shared per-account engine lifecycle.
+- [x] Routed production SFTP filesystem access through CompactFS.
+- [x] Ported Linux FUSE to the shared CompactFS volumes; retained `mount-couchbase-fuse` only as a compatibility alias for `mount-fuse`.
+- [x] Fixed FUSE read-after-write consistency after atomic publication by invalidating the kernel's cached `(parent,name)` dentry on successful writer release. Existing open handles retain their original inode.
+- [x] Added `v-sftp-migrate-filesystem` to copy legacy Couchbase filesystem data into account-isolated CompactFS volumes.
+- [x] Migration verifies copied file bytes with SHA-256 read-back and checks file mode, modification time and access time. It skips existing files only when content and metadata match, refuses conflicts, and is restart-safe.
+- [x] Migration preserves directory structure and directory modes. CompactFS's current filesystem contract does not expose directory timestamp updates.
+- [x] Added daemon-startup and direct-FUSE-mount guards that refuse operation while legacy Couchbase filesystem data remains unmigrated.
+- [x] Added CompactFS/FUSE adapter, migration, startup-guard and kernel-mounted lifecycle coverage.
 - [x] Updated storage diagnostics to distinguish CompactFS filesystem storage from Couchbase account-store health.
-- [x] Passed SFTP protocol/disconnect integration, container persistent-state restart, Kubernetes live deployment and backup/restore acceptance on commit `8736099`; core unit, kernel-mounted FUSE and release-package validation exposed defects now corrected in the current branch head. Final reruns are pending.
-- [x] Updated release packaging, man pages, backup/restore, Kubernetes and operational documentation for the two-store layout; this workstream document and roadmap are being reconciled against the implemented state.
-- [ ] Review whether Couchbase Lite can be removed after account persistence has been moved to a lightweight account store; this is not a prerequisite for CompactFS being the SFTP filesystem default.
+- [x] Updated backup/restore, container and Kubernetes configuration, release packaging, manuals, README and operator documentation for the two-store layout.
 
-## Data safety
+## Data safety and operation
 
-Existing installations may have user files in Couchbase Lite. The new SFTP and FUSE paths do not read those files. Do not upgrade an installation containing user data until `v-sftp-migrate-filesystem` has completed and the migrated files have been verified. Keep the original database backup until post-migration SFTP reads and writes have been accepted.
+Existing installations may have user files in Couchbase Lite. Neither the new SFTP nor FUSE data path reads those files. Stop the daemon and all mounts, take a cold backup of the complete data directory, run `v-sftp-migrate-filesystem`, then verify account inventory and representative file content before starting the upgraded service. The startup guard is a fail-closed protection, not a substitute for the migration.
 
 Backups must include the complete Couchbase Lite account database, all CompactFS account-volume directories, and the SSH host key. Both storage roots must be inside `V_SFTP_DATA_DIR` for the repository backup/restore scripts.
 
 ## Performance decision
 
-The paired CompactFS/OpenSSH end-to-end run #7 (18 December 2026) shows large uploads at or above the OpenSSH baseline in several configurations: 16 MiB upload was 7.2% faster with one CPU and 18.9% faster with two CPUs; 1 MiB upload was 15.2% faster with two CPUs. Small uploads and downloads still trail OpenSSH, with the largest download gap narrowing at 16 MiB. These results support adopting CompactFS as the standard filesystem engine; they do not claim that V-SFTP is faster than OpenSSH for every workload.
+The paired CompactFS/OpenSSH end-to-end run #7 (18 December 2026) shows large uploads at or above the OpenSSH baseline in several configurations: 16 MiB upload was 7.2% faster with one CPU and 18.9% faster with two CPUs; 1 MiB upload was 15.2% faster with two CPUs. Small uploads and downloads still trail OpenSSH. These results support adopting CompactFS as the standard filesystem engine; they do not claim that V-SFTP is faster than OpenSSH for every workload.
 
 The paired CompactFS-versus-Couchbase storage microbenchmarks show CompactFS advantages in writes and warm directory listings, while Couchbase Lite retains read advantages in some tested paths. That is not a sufficient reason to retain Couchbase as the SFTP filesystem backend. The migration decision is based on the complete storage architecture and measured end-to-end behaviour, not a claim of universal microbenchmark superiority.
 
-## Latest validation review
+## Consolidated validation
 
-Commit `8736099ffd87d8a3283cd57a40bf76d0c7374b30` passed integration tests, container acceptance, Kubernetes live backup/restore and Kubernetes deployment validation. Core CI failed because the storage diagnostic test expected the word `compactfs`, while the report correctly identifies the underlying driver as `bbolt (CompactFS filesystem)`. Kernel FUSE acceptance and GoReleaser packaging failed because the kernel acceptance test declaration contained a literal `\\n` in its comment, causing a Go parse error. Both defects have been corrected on the branch; the exact current commit is awaiting a complete rerun. Earlier parse errors in the adapter test were corrected in the preceding commit.
+The final validation suite is to be run once after implementation and documentation are complete. No workflow result from an earlier commit is represented as validation of the consolidated branch head. Record exact commit SHAs and workflow run IDs here after that final pass.
 
 ## Branch and release policy
 
