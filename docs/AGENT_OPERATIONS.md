@@ -56,7 +56,7 @@ v-sftp storage inspect
 v-sftp --json storage inspect
 ```
 
-The report identifies the unified Couchbase Lite database, connectivity, latency and account count. Account documents, username indexes, filesystem metadata and payload blobs share the same database and process ownership boundary. Inspection is read-only: it does not expose credentials or file contents, reclaim expired writer stages, delete files or repair storage.
+The report identifies Couchbase Lite account-store health and CompactFS filesystem-volume health separately, including connectivity, backend and account/volume information where available. Account documents and username indexes reside in Couchbase Lite; filesystem namespace metadata and file content reside in CompactFS. Inspection is read-only: it does not expose credentials or file contents, reclaim expired writer stages, delete files or repair storage.
 
 ### Account administration
 
