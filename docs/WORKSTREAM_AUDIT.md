@@ -448,3 +448,12 @@ The workstream is not ready for release until all of the following are true:
 
 - [ ] **FUTURE-OCI-REPRO:** Optional byte-for-byte reproducibility of complete OCI image config/layers, including pinned/snapshotted OS package repositories. Current supported guarantee is deterministic application executables and service-directory metadata plus SBOM/provenance; full OCI digest equality is not a release requirement.
 - [ ] **FUTURE-BACKUP-ROLLBACK:** Optional preceding-release rollback rehearsal and tooling. Deliberately deferred by product-scope decision on 18 December 2026; not a defect, not a current acceptance requirement, and not a production blocker.
+
+
+## Status reconciliation — 18 December 2026
+
+A concise current-state register has been added at [docs/workstreams/storage-adapter-status.md](workstreams/storage-adapter-status.md) and linked from the roadmap and workstream guide. It distinguishes repository delivery from release approval and records the measured CompactFS/OpenSSH performance profile.
+
+The latest observed branch history contains documentation reconciliation commits after the latest code/packaging hardening commit `3f578884adc303e1a75ca1f323df12c47385509d`. On that code head, Kubernetes schema validation #50346460471, live disposable-kind backup/restore #50346460467 and security audit #50346460474 passed; container run #50346460709 was cancelled. The later container acceptance #50354818715 passed its corrected non-root, persistence, SBOM/provenance, Grype High-severity and deterministic application-payload checks. The consolidated runtime, integration, OpenSSH, FUSE, storage, package and deployment evidence remains itemised in Section 11 and the current status document. Do not misrepresent the separate tested SHAs as one all-workflows-on-one-commit run.
+
+**Repository delivery disposition:** no currently identified unimplemented repository task remains for the supported Linux amd64, single-process SFTP scope. Do not reopen completed work without a concrete defect. The remaining release gates are operator backup/key policy, Couchbase Lite binary distribution clearance, independent security review, production CSI/network/secrets validation, target hardware capacity/soak, actual systemd supervisor rehearsal where applicable, and approved release ownership/version/publication. Writable FUSE is separately gated and is not an SFTP GA blocker. Preceding-release rollback rehearsal remains explicitly deferred as a potential future feature only.
