@@ -188,6 +188,13 @@ func (h *couchbaseFuseHandle) Fsync(context.Context,uint32)syscall.Errno{if h.wr
 func (h *couchbaseFuseHandle) Release(context.Context)syscall.Errno{
 	if h.writer!=nil{
 		err:=h.writer.Close()
+		if err!=nil {
+			// A failed publication must not strand its private inode or reserve
+			// the target name after the kernel releases the handle.
+			if abortErr:=h.writer.Abort();abortErr!=nil {
+				log.Printf("FUSE abort failed publication %q: %v (close error: %v)",h.node.currentPath(),abortErr,err)
+			}
+		}
 		if h.node!=nil{
 			h.node.clearPending(h.writer)
 			if err==nil {
