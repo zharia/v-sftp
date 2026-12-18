@@ -365,3 +365,6 @@ Issues and improvements are welcome. Please include reproducible steps, relevant
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+
+**Filesystem link semantics:** regular files and directories are supported. Symbolic links and hard links are deliberately unsupported: SFTP link requests are rejected, and FUSE does not expose link creation or readlink operations. No path is resolved through a filesystem symlink.
