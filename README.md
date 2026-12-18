@@ -106,7 +106,7 @@ HOST_KEY_PATH=./data/host_key
 LOG_PATH=./logs/sftp.log
 LOG_LEVEL=info
 # Maximum retained account volumes (default: 64)
-FILESYSTEM_MAX_OPEN_VOLUMES=64
+FILESYSTEM_MAX_OPEN_VOLUMES=32
 # Raw writeback cache per account volume (default: 4 MiB)
 FILESYSTEM_RAW_CACHE_BYTES=4194304
 ```
