@@ -80,7 +80,7 @@ func (n *couchbaseFuseNode) Lookup(ctx context.Context,name string,out *fuse.Ent
 	meta,err:=n.store.Stat(ctx,n.child(name));if err!=nil{return nil,fuseErr(err)}
 	child:=&couchbaseFuseNode{store:n.store,name:n.child(name),perms:n.perms}
 	inode:=n.NewInode(ctx,child,fs.StableAttr{Mode:fuseMode(storageInfo{meta})})
-	populateFuseAttr(&out.Attr,storageInfo{meta});out.Uid=meta.UID;out.Gid=meta.GID
+	populateFuseAttr(&out.Attr,storageInfo{meta})
 	return inode,0
 }
 func (n *couchbaseFuseNode) Readdir(ctx context.Context)(fs.DirStream,syscall.Errno){
@@ -99,6 +99,7 @@ func (n *couchbaseFuseNode) Getattr(ctx context.Context,h fs.FileHandle,out *fus
 		out.Mode=fuseMode(storageInfo{meta});out.Size=uint64(meta.Size);out.Uid=meta.UID;out.Gid=meta.GID
 		out.Mtime=uint64(meta.ModTime.Unix());out.Atime=uint64(meta.AccessTime.Unix())
 	}
+	out.Uid=uint32(os.Getuid());out.Gid=uint32(os.Getgid())
 	out.Nlink=1;if out.Mode&syscall.S_IFMT==syscall.S_IFDIR{out.Nlink=2};return 0
 }
 func (n *couchbaseFuseNode) Setattr(ctx context.Context,h fs.FileHandle,in *fuse.SetAttrIn,out *fuse.AttrOut)syscall.Errno{
@@ -140,7 +141,7 @@ func (n *couchbaseFuseNode) Mkdir(ctx context.Context,name string,mode uint32,ou
 	childName:=n.child(name);if err:=n.store.Mkdir(ctx,childName,os.FileMode(mode));err!=nil{return nil,fuseErr(err)}
 	meta,err:=n.store.Stat(ctx,childName);if err!=nil{return nil,fuseErr(err)}
 	child:=&couchbaseFuseNode{store:n.store,name:childName,perms:n.perms};inode:=n.NewInode(ctx,child,fs.StableAttr{Mode:fuseMode(storageInfo{meta})})
-	populateFuseAttr(&out.Attr,storageInfo{meta});out.Uid=meta.UID;out.Gid=meta.GID;return inode,0
+	populateFuseAttr(&out.Attr,storageInfo{meta});return inode,0
 }
 func (n *couchbaseFuseNode) Rename(ctx context.Context,name string,newParent fs.InodeEmbedder,newName string,flags uint32)syscall.Errno{
 	if flags!=0{return syscall.EOPNOTSUPP};if n.perms&PermDelete==0{return syscall.EACCES};if e:=n.checkMode(0300);e!=0{return e};if !validFuseName(name)||!validFuseName(newName){return syscall.EINVAL}
