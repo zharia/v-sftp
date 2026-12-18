@@ -4,7 +4,7 @@
 >
 > **Production status:** not yet approved for production. Track the release gates in the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md). See [health and liveness probes](docs/HEALTH_CHECKS.md) for service monitoring, and [agent and CLI operations](docs/AGENT_OPERATIONS.md) for automation.
 >
-> Explore [capabilities, engineering progress and benefits](docs/FEATURES_AND_BENEFITS.md), [installation and distribution](docs/PACKAGING.md), [Kubernetes deployment](deploy/kubernetes/README.md), [Couchbase Lite FUSE support](docs/COUCHBASE_FUSE.md), [health and liveness probes](docs/HEALTH_CHECKS.md), [agent and CLI operations](docs/AGENT_OPERATIONS.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap).
+> Explore [capabilities, engineering progress and benefits](docs/FEATURES_AND_BENEFITS.md), [installation and distribution](docs/PACKAGING.md), [Kubernetes deployment](deploy/kubernetes/README.md), [CompactFS FUSE support](docs/COUCHBASE_FUSE.md), [health and liveness probes](docs/HEALTH_CHECKS.md), [agent and CLI operations](docs/AGENT_OPERATIONS.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap).
 
 <p align="center">
   <strong>A practical, self-hosted SFTP service — with a database at its heart.</strong>
@@ -23,7 +23,7 @@
 
 **v-sftp is a lightweight, self-hosted SFTP server written in Go.** It gives teams and applications a straightforward way to exchange files over the established SSH File Transfer Protocol, while retaining control over identity, permissions, and data storage.
 
-It supports password and SSH public-key authentication, isolated per-user virtual roots, and an embedded CompactFS filesystem. CompactFS stores per-account namespace metadata and file chunks; Couchbase Lite remains the account/authentication store and supports the legacy FUSE path during migration.
+It supports password and SSH public-key authentication, isolated per-user virtual roots, and an embedded CompactFS filesystem. CompactFS stores per-account namespace metadata and file chunks; Couchbase Lite remains the account/authentication store; both SFTP and Linux FUSE use CompactFS for filesystem data.
 
 v-sftp is deliberately focused: a dependable SFTP boundary and a sound storage foundation, without requiring a sprawling platform or proprietary storage service.
 
@@ -41,7 +41,7 @@ File transfer is infrastructure, but infrastructure should not become a tax on e
 
 The world does not need another opaque file-transfer platform that turns a simple exchange of data into a dependency on somebody else's cloud.
 
-Useful infrastructure is infrastructure people can inspect, host, repair, and improve. By making secure file exchange easier to self-host, and by keeping file metadata and payloads together in an embedded document database, v-sftp can help organisations retain custody of their information, reduce unnecessary platform dependence, and make better use of systems they already understand.
+Useful infrastructure is infrastructure people can inspect, host, repair, and improve. By making secure file exchange easier to self-host, and by keeping file metadata and payloads together in an embedded object store, v-sftp can help organisations retain custody of their information, reduce unnecessary platform dependence, and make better use of systems they already understand.
 
 That is a modest ambition, but a consequential one: **more control over data, fewer needless dependencies, and dependable tools operated close to the people and services that need them.**
 
@@ -59,7 +59,7 @@ That is a modest ambition, but a consequential one: **more control over data, fe
 | Writes | Staged writes and atomic publication on successful close |
 | Operations | Environment-based configuration, rotating logs, liveness and readiness probes |
 | Container / Kubernetes | Non-root OCI image, Kustomize deployment, persistent state, probes and graceful shutdown |
-| Linux FUSE | Legacy Couchbase Lite-backed mount; CompactFS FUSE port pending |
+| Linux FUSE | CompactFS-backed mount sharing the SFTP account volumes |
 
 ### Storage at a glance
 
@@ -72,18 +72,15 @@ That is a modest ambition, but a consequential one: **more control over data, fe
                           |
                  Per-user virtual root
                           |
-                 Storage contract
+                 CompactFS volume manager
                           |
-                Couchbase Lite adapter
-                    /           \\
-             node documents   blob store
-                    \\           /
-                  atomic transactions
+                 Per-account CompactFS
+                 metadata + immutable chunks
 
        Couchbase Lite account documents
 ```
 
-CompactFS is the standard SFTP filesystem engine. It stores each account's namespace metadata, immutable chunk objects and recoverable raw-writeback data under `FILESYSTEM_STORAGE_DIR`. Couchbase Lite is retained for account/authentication records and the legacy Couchbase FUSE mount during the transition. The SFTP data plane does not read or write the Couchbase filesystem. Existing Couchbase filesystem content must be migrated before upgrading an installation that contains user files; switching the SFTP data plane does not implicitly copy that content.
+CompactFS is the standard SFTP filesystem engine. It stores each account's namespace metadata, immutable chunk objects and recoverable raw-writeback data under `FILESYSTEM_STORAGE_DIR`. Couchbase Lite is retained for account/authentication records. Linux FUSE and SFTP share the same CompactFS account volumes. The SFTP data plane does not read or write the Couchbase filesystem. Existing Couchbase filesystem content must be migrated before upgrading an installation that contains user files; switching the SFTP data plane does not implicitly copy that content.
 
 ## Getting started
 
