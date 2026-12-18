@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"syscall"
 	"testing"
@@ -29,6 +30,29 @@ func TestFUSECreateWriteOptionsHonorOpenFlags(t *testing.T) {
 	exclusive := fuseCreateWriteOptions(uint32(syscall.O_CREAT|syscall.O_EXCL|syscall.O_RDWR), 0600)
 	if !exclusive.Exclusive {
 		t.Fatalf("O_EXCL was not propagated: %+v", exclusive)
+	}
+}
+
+type failedReleaseWriter struct { abortCalled bool }
+
+func (w *failedReleaseWriter) WriteAt([]byte, int64) (int, error) { return 0, nil }
+func (w *failedReleaseWriter) ReadAt([]byte, int64) (int, error) { return 0, nil }
+func (w *failedReleaseWriter) Append([]byte) (int, error) { return 0, nil }
+func (w *failedReleaseWriter) Truncate(int64) error { return nil }
+func (w *failedReleaseWriter) Sync() error { return nil }
+func (w *failedReleaseWriter) SetMetadata(storage.MetadataUpdate) error { return nil }
+func (w *failedReleaseWriter) State() storage.WriterState { return storage.WriterState{Active: true} }
+func (w *failedReleaseWriter) Abort() error { w.abortCalled = true; return nil }
+func (w *failedReleaseWriter) Close() error { return errors.New("simulated publication failure") }
+
+func TestFUSEReleaseAbortsWriterAfterPublicationFailure(t *testing.T) {
+	writer := &failedReleaseWriter{}
+	handle := &couchbaseFuseHandle{writer: writer}
+	if errno := handle.Release(context.Background()); errno != syscall.EIO {
+		t.Fatalf("FUSE Release errno = %v, want EIO", errno)
+	}
+	if !writer.abortCalled {
+		t.Fatal("FUSE Release did not abort the failed staged writer")
 	}
 }
 
