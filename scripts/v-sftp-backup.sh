@@ -64,6 +64,17 @@ trap cleanup EXIT
 # and legacy FUSE owners for the entire cold archive operation.
 tar --create --gzip --file="$tmp" --directory="$DATA_DIR" --numeric-owner --acls --xattrs .
 tar --list --gzip --file="$tmp" >/dev/null
+
+# The restore contract intentionally accepts regular files and directories
+# only. Reject links and special nodes here, rather than creating an archive
+# that this product's own restore utility will refuse to install.
+if tar --list --verbose --quoting-style=escape --gzip --file="$tmp" | awk '
+  substr($0, 1, 1) != "-" && substr($0, 1, 1) != "d" { bad=1 }
+  END { exit bad ? 0 : 1 }
+'; then
+  echo "data directory contains a symlink, hard link or unsupported special file; backup aborted" >&2
+  exit 1
+fi
 mv -f "$tmp" "$ARCHIVE"
 (
   cd "$ARCHIVE_PARENT"
