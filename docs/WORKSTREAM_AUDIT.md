@@ -346,3 +346,5 @@ The workstream is not ready for release until all of the following are true:
 - Restore archive path inspection now uses escaped tar names, preventing newline/control-character filenames from obscuring traversal checks.
 
 - Added a subprocess regression case that exits without releasing the account-store lock and verifies the next process can acquire it, covering kernel release on process death.
+
+- Added a CompactFS namespace regression case for case sensitivity and NFC/NFD distinction; documentation now states that names are exact UTF-8 strings with no Unicode normalization and that Linux backslash is an ordinary filename character.
