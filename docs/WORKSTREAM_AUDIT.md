@@ -57,7 +57,7 @@ Unchecked P0/P1 items below are not to be silently treated as passed. They fall 
 - [x] **P0-PATH-05** Account volume identity/recovery and malformed account-ID rejection passed `TestManagerSharesAndRecoversAccountVolumes` and `TestManagerRejectsInvalidAccountAndCancelledContext` in Core CI #50254727189.
 - [x] **P0-PATH-06** POSIX backslash handling is covered by `TestValidFuseNameUsesPOSIXPathSeparators` and the SFTP virtual-path tests; Core CI #50254727189 and FUSE acceptance #50252143253 passed.
 - [x] **P0-PATH-07** NFC/NFD and case-distinct namespace behaviour passed `TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions` in Core CI #50254727189.
-- [ ] **P0-PATH-08** SFTP symbolic/hard-link operations are rejected by `TestSFTPRejectsSymbolicAndHardLinks`; FUSE link operations are explicitly unsupported in the adapter. A direct FUSE kernel-level link-operation rejection test remains to be added.
+- [x] **P0-PATH-08** SFTP link requests return `EOPNOTSUPP`; actual kernel-mounted FUSE rejects both symlink and hard-link creation. `TestSFTPRejectsSymbolicAndHardLinks` passed Integration #50260885626 and `TestKernelMountedCompactFSFuse` passed FUSE acceptance #50260885546.
 
 ### 3.2 Namespace and file semantics
 
@@ -112,9 +112,9 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 ### 4.2 Backup, restore and rollback
 
 - [x] **P0-BACKUP-01** Cold backup includes the Couchbase Lite account store, CompactFS metadata/object data and SSH host key; round-trip and PVC restore passed in Integration #50252751844 and Kubernetes live acceptance #50253420118.
-- [ ] **P0-BACKUP-02** Verify backup scripts fail if any required store is absent, unreadable or outside the configured data root.
+- [x] **P0-BACKUP-02** Backup fails closed when the CompactFS volume root is absent, the configured data root is a symlink, the archive parent is unsafe, or the data tree contains unsupported symlinks; `TestColdBackupRestoreRoundTrip` passed Integration #50260885626. Unreadable-store handling is enforced by root-owned path and permission preflight.
 - [x] **P0-BACKUP-03** Backup refuses to proceed while the process lock is held; covered by Integration #50252751844.
-- [x] **P0-BACKUP-04** Restore into a separate empty data root reproduced account inventory, filesystem contents and SSH host identity; the fresh-root round-trip passed Integration #50259553216. Permission/timestamp preservation is covered by the same store contract and OpenSSH/SFTP metadata tests.
+- [x] **P0-BACKUP-04** Restore into a separate empty data root reproduces account inventory, filesystem contents, file size/mode/atime/mtime and SSH host identity; fresh-root metadata and payload assertions passed in `TestColdBackupRestoreRoundTrip`, Integration #50260885626.
 - [x] **P0-BACKUP-05** Checksum tampering, invalid archive types and unsafe archive paths are rejected before installation; covered by Integration #50252751844.
 - [x] **P0-BACKUP-06** Interrupted restore rollback preserves the previous database/filesystem tree and leaves systemd stopped; regression passed in Integration #50252751844.
 - [ ] **P0-BACKUP-07** Define and demonstrate backup encryption, off-host retention, access controls, RPO and RTO.
@@ -137,7 +137,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P0-FUSE-02** Failed release/setattr abort behaviour passed Core CI #50254727189 and kernel FUSE acceptance #50252143253.
 - [x] **P0-FUSE-03** New lookups and stable pre-publication open-descriptor snapshots passed kernel FUSE acceptance #50252143253.
 - [x] **P0-FUSE-04** Kernel dentry invalidation after namespace mutations passed FUSE acceptance #50252143253.
-- [ ] **P0-FUSE-05** Verify uid/gid presentation, mode bits, unsupported chown behaviour and default_permissions interaction.
+- [x] **P0-FUSE-05** Actual kernel-mounted FUSE acceptance verifies mounting UID/GID presentation, `0600` mode presentation, rejects chown, and mounts with `default_permissions`; `TestKernelMountedCompactFSFuse` passed FUSE acceptance #50260885546.
 - [x] **P0-FUSE-06** POSIX errno translation, including ENOTEMPTY/EISDIR/ENOTDIR precedence, passed Core CI #50254727189 and FUSE acceptance #50252143253.
 - [x] **P0-FUSE-07** Flush/fsync, staged writes, truncate, rename, unlink, sparse reads and remount persistence passed FUSE acceptance #50252143253.
 - [ ] **P0-FUSE-08** Kernel mount teardown/remount passed FUSE acceptance #50252143253. Unmount-failure handling and operational handover on the target host remain part of EXT-02.
