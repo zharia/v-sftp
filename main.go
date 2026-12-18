@@ -29,6 +29,7 @@ import (
 
 	"codelabs.co.zm/v-sftp/adminui"
 	"codelabs.co.zm/v-sftp/internal/admincontrol"
+	"codelabs.co.zm/v-sftp/internal/processlock"
 	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
 	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 
@@ -124,7 +125,11 @@ func main() {
 		return
 	}
 	if len(os.Args) == 4 && (os.Args[1] == "mount-fuse" || os.Args[1] == "mount-couchbase-fuse") {
-		engine, err := couchbasestorage.Open(getEnvOrDefault("STORAGE_DB_DIR", "./data/storage"), getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
+		accountDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
+		releaseProcessLock, err := processlock.Acquire(accountDir)
+		if err != nil { log.Fatalf("Refusing FUSE mount: %v", err) }
+		defer func() { if err := releaseProcessLock(); err != nil { log.Printf("release storage process lock: %v", err) } }()
+		engine, err := couchbasestorage.Open(accountDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 		if err != nil { log.Fatalf("Couchbase Lite account store open failed: %v", err) }
 		defer engine.Close()
 		legacyCheckCtx, legacyCheckCancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -158,6 +163,9 @@ func main() {
 	// filesystem migration. All SFTP file data and namespace operations use
 	// CompactFS, with one shared engine per account.
 	accountDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
+	releaseProcessLock, err := processlock.Acquire(accountDir)
+	if err != nil { logger.Fatalf("Refusing daemon startup: %v", err) }
+	defer func() { if err := releaseProcessLock(); err != nil { logger.Errorf("release storage process lock: %v", err) } }()
 	accountEngine, err := couchbasestorage.Open(accountDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 	if err != nil { logger.Fatalf("Failed to open account database: %v", err) }
 	defer accountEngine.Close()
