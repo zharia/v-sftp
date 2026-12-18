@@ -22,7 +22,7 @@
 - [ ] Sparse files use chunk-indexed references; logical holes do not allocate dense chunk-reference arrays.
 - [ ] Unsupported UID/GID ownership changes fail explicitly.
 - [ ] Tests cover adversarial paths, Unicode names, large logical sparse files, concurrent directory operations and account isolation.
-- [ ] POSIX filename handling is consistent across SFTP, FUSE and development-data legacy-data migration (out of scope), including backslash as a valid Linux filename character.
+- [ ] POSIX filename handling is consistent across SFTP and FUSE, including backslash as a valid Linux filename character.
 - [ ] SFTP rename requires both delete and write permission; mkdir honours the requested mode.
 - [ ] FUSE create/open flags preserve existing data unless O_TRUNC is set, failed release/setattr aborts staged writes, and ownership matches the mounting service identity.
 - [ ] No filesystem payload bytes or host root paths are stored in account documents or ordinary payload files.
@@ -131,7 +131,7 @@ This is a target matrix, not a claim that production acceptance has passed.
 
 ## Evidence ledger
 
-The evidence table below records a previously passing repository-hosted acceptance snapshot; it is historical evidence, not validation of the current implementation. Since that snapshot, the workstream has added graceful session draining, atomic host-key publication, FUSE create/release/ownership corrections, explicit unsupported ownership handling, SFTP rename/mkdir permission semantics, stricter path confinement, authentication-key bounds, structured file logging, packaged storage-path fixes, migration volume lifecycle changes, and corresponding regression coverage. The latest implementation commit is `9d667960e1b1973c82fc0456ddab150b4d731f17`. No deliberate validation run has been initiated during this implementation pass. Automatic push-triggered workflow activity, if any, is not being used as an implementation checkpoint; the requested validation remains one consolidated pass after implementation closure.
+The evidence table below records a previously passing repository-hosted acceptance snapshot; it is historical evidence, not validation of the current implementation. Since that snapshot, the workstream has added graceful session draining, atomic host-key publication, FUSE create/release/ownership corrections, explicit unsupported ownership handling, SFTP rename/mkdir permission semantics, stricter path confinement, authentication-key bounds, structured file logging, packaged storage-path fixes, bounded CompactFS volume capacity, readiness checks, and corresponding regression coverage. The latest implementation commit is `9d667960e1b1973c82fc0456ddab150b4d731f17`. No deliberate validation run has been initiated during this implementation pass. Automatic push-triggered workflow activity, if any, is not being used as an implementation checkpoint; the requested validation remains one consolidated pass after implementation closure.
 
 | Gate | Tested commit | Workflow run | Environment | Result |
 |---|---|---|---|---|
@@ -142,7 +142,7 @@ The evidence table below records a previously passing repository-hosted acceptan
 | Container persistence | `9a18fe4cce1f469d338e795424069e766b91572a` | [Container acceptance #50226344219](https://github.com/zharia/v-sftp/actions/runs/50226344219) | GitHub-hosted Docker runner | Passed: hardened non-root container and persistent account/filesystem state across restart. |
 | Kubernetes manifest and image validation | `9a18fe4cce1f469d338e795424069e766b91572a` | [Kubernetes validation #50226344144](https://github.com/zharia/v-sftp/actions/runs/50226344144) | GitHub-hosted Linux; Kustomize and schema validation | Passed. |
 | Kubernetes live deployment and PVC backup/restore | `9a18fe4cce1f469d338e795424069e766b91572a` | [Live Kubernetes acceptance #50226344066](https://github.com/zharia/v-sftp/actions/runs/50226344066) | Disposable kind cluster | Passed: deploy, SFTP transfer, cold PVC backup, mutation, restore, original file verification and host-key identity preservation. |
-| Debian package and migration utility | `9a18fe4cce1f469d338e795424069e766b91572a` | [Package validation #50226344136](https://github.com/zharia/v-sftp/actions/runs/50226344136) | Clean Debian Bookworm environment | Passed: package build/install, native linkage, migration utility and manual-page validation. |
+| Debian package | `9a18fe4cce1f469d338e795424069e766b91572a` | [Package validation #50226344136](https://github.com/zharia/v-sftp/actions/runs/50226344136) | Clean Debian Bookworm environment | Passed: package build/install, native linkage and manual-page validation. |
 
 Production CSI/storage-class restore, target-host writable FUSE acceptance, and production-hardware capacity/soak testing remain external gates and must not be inferred from repository-hosted CI.
 
