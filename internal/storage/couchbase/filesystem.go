@@ -90,6 +90,7 @@ type Engine struct {
 	recoveredAccounts map[string]bool
 	recoveryLocks map[string]*sync.Mutex
 	closed bool
+	closeErr error
 	closedFlag atomic.Bool
 	writers map[string]*Writer
 }
@@ -289,8 +290,9 @@ func (e *Engine) Ping() error {
 func (e *Engine) Close() error {
 	e.mu.Lock()
 	if e.closed {
+		closeErr := e.closeErr
 		e.mu.Unlock()
-		return nil
+		return closeErr
 	}
 	e.closed = true
 	e.closedFlag.Store(true)
@@ -341,6 +343,7 @@ writerPoolDrained:
 		}
 		e.processLock = nil
 	}
+	e.closeErr = closeErr
 	e.mu.Unlock()
 	return closeErr
 }
