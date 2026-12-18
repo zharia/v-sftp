@@ -217,7 +217,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P1-OCI-02** Non-root execution, dropped capabilities, privilege-escalation prevention, read-only root filesystem and writable persistent-volume ownership passed Container acceptance #50274221913.
 - [x] **P1-OCI-03** Account, filesystem and host-key persistence across container/Pod replacement passed Container acceptance #50274221913 and live PVC acceptance #50274221799. Log-file continuity is tracked separately under P1-OBS-01.
 - [ ] **P1-K8S-01** Verify single-replica deployment, probes, PVC access mode, capacity, expansion, network policy and secrets handling.
-- [ ] **P1-K8S-02** Verify cold PVC backup/restore and live-cluster upgrade on the actual target storage class.
+- [ ] **P1-K8S-02** Repository cold PVC backup/restore passed on disposable kind #50332766094. Verify the same workflow and restore on the actual production CSI/storage class; this is target-environment acceptance.
 - [x] **P1-K8S-03 — CLOSED BY SUPPORT SCOPE.** Multi-replica/shared-writable deployment is disabled and unsupported; single-replica/Recreate is the only advertised Kubernetes profile.
 - [x] **P1-UPG-02 — CLOSED BY SCOPE DECISION.** Preceding-release rollback is not part of the current release scope; do not gate release on rollback rehearsal. Backup/restore remains the recovery mechanism.
 - [ ] **P1-UPG-03** GoReleaser now generates checksums and SPDX SBOMs for the Debian package/archive; Go dependency inventory/SBOM is retained in Security audit #50279291088 and operator upgrade instructions are documented. Release notes and published release assets await an approved version/tag.
