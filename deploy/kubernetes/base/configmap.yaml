@@ -6,6 +6,7 @@ data:
   STORAGE_DB_DIR: "/var/lib/v-sftp/storage"
   STORAGE_DB_NAME: "v-sftp"
   FILESYSTEM_STORAGE_DIR: "/var/lib/v-sftp/filesystems"
+  FILESYSTEM_MAX_OPEN_VOLUMES: "1024"
   LISTEN_ADDR: "0.0.0.0:2022"
   HEALTH_ADDR: "0.0.0.0:8081"
   HOST_KEY_PATH: "/var/lib/v-sftp/host_key"
