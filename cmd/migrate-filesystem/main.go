@@ -28,7 +28,7 @@ type migrationStats struct {
 
 func main() {
 	if err := runMigration(); err != nil {
-		fmt.Fprintf(os.Stderr, "migrate-filesystem: %v\\n", err)
+		fmt.Fprintf(os.Stderr, "migrate-filesystem: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -94,7 +94,7 @@ func runMigration() (runErr error) {
 		total.Files += stats.Files
 		total.Bytes += stats.Bytes
 		total.Skipped += stats.Skipped
-		fmt.Printf("account=%d username=%s directories=%d files=%d bytes=%d identical_existing=%d\\n",
+		fmt.Printf("account=%d username=%s directories=%d files=%d bytes=%d identical_existing=%d\n",
 			account.ID, account.Username, stats.Directories, stats.Files, stats.Bytes, stats.Skipped)
 	}
 
@@ -107,7 +107,7 @@ func runMigration() (runErr error) {
 	if err := source.Close(); err != nil {
 		return fmt.Errorf("close Couchbase Lite source: %w", err)
 	}
-	fmt.Printf("Migration complete: accounts=%d directories=%d files=%d bytes=%d identical_existing=%d\\n",
+	fmt.Printf("Migration complete: accounts=%d directories=%d files=%d bytes=%d identical_existing=%d\n",
 		len(accounts), total.Directories, total.Files, total.Bytes, total.Skipped)
 	return nil
 }
