@@ -27,7 +27,7 @@ The packaged utilities are installed at `/usr/lib/v-sftp/v-sftp-backup.sh` and `
 
 ## Linux host restore
 
-Restore is destructive to the current data directory. The script stops an active systemd service, validates the checksum and archive paths, rejects symlinks/hard links and special filesystem nodes, extracts to a staging directory, verifies the Couchbase Lite account database, CompactFS filesystem directory and host key, locks the staged storage owner file, and swaps the restored tree into place. It retains the pre-restore tree beside the restored directory for rollback. If systemd was running the service, restore stops it and deliberately leaves it stopped so the operator can verify the restored state before starting it.
+Restore is destructive to the current data directory. The script requires a regular, non-symlink archive and checksum in a non-group/world-writable directory, stops an active systemd service, validates the checksum and archive paths, rejects symlinks/hard links and special filesystem nodes, extracts to a staging directory, verifies the Couchbase Lite account database, CompactFS filesystem directory and host key, locks the staged storage owner file, and swaps the restored tree into place. It retains the pre-restore tree beside the restored directory for rollback. If systemd was running the service, restore stops it and deliberately leaves it stopped so the operator can verify the restored state before starting it.
 
 ```sh
 sudo bash /usr/lib/v-sftp/v-sftp-restore.sh /secure-backups/v-sftp-YYYYMMDDTHHMMSSZ.tar.gz
