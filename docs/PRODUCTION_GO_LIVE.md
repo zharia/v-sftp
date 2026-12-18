@@ -47,7 +47,7 @@
 - [x] The Couchbase Lite account database and the complete CompactFS account-volume tree are persisted together.
 - [x] Account documents, username indexes and the account-ID sequence share the Couchbase Lite account database; CompactFS metadata, immutable objects and raw writeback are included in cold backup/restore.
 - [x] No SQL runtime backend, filesystem backend selector or host-directory fallback remains in the live data path; the legacy filesystem migration is outside the supported production path.
-- [ ] Couchbase Lite account/authentication transaction durability and credential update recovery are verified independently from CompactFS file durability.
+- [ ] Couchbase Lite account/authentication transactions use Full Sync and atomically commit account, username index and ID sequence changes; clean-restart and abrupt-process-exit recovery checks pass on the final commit.
 - [x] Backup/restore preserves the Couchbase Lite account database, all CompactFS account volumes and the SSH host key as one cold data-directory snapshot.
 - [x] Restore is tested together with account documents and SSH host identity.
 
