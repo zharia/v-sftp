@@ -15,7 +15,7 @@ if [[ $EUID -ne 0 ]]; then
   echo "restore must run as root to preserve database and host-key ownership" >&2
   exit 1
 fi
-for command in flock tar sha256sum realpath stat; do
+for command in flock tar sha256sum realpath stat chown; do
   command -v "$command" >/dev/null || { echo "required command not found: $command" >&2; exit 1; }
 done
 [[ -f "$ARCHIVE" && ! -L "$ARCHIVE" && -f "$ARCHIVE.sha256" && ! -L "$ARCHIVE.sha256" ]] || { echo "archive and checksum sidecar must both be regular, non-symlink files" >&2; exit 1; }
@@ -65,7 +65,7 @@ fi
 exec 9>>"$LOCK_FILE"
 # Validate the opened inode, not merely the pathname. This detects a symlink
 # or hard-link substitution between the pre-open check and shell redirection.
-LOCK_FD_INFO=$(stat -Lc '%F|%h|%a|%d:%i' "/proc/$/fd/9")
+LOCK_FD_INFO=$(stat -Lc '%F|%h|%a|%d:%i' "/proc/self/fd/9")
 LOCK_PATH_INFO=$(stat -c '%F|%h|%a|%d:%i' "$LOCK_FILE")
 if [[ "$LOCK_FD_INFO" != "$LOCK_PATH_INFO" || "$LOCK_FD_INFO" != "regular file|1|600|"* ]]; then
   echo "storage process lock is not a private, single-link regular file: $LOCK_FILE" >&2
@@ -75,6 +75,7 @@ if ! flock -n 9; then
   echo "v-sftp or a FUSE mount still owns the Couchbase Lite directory; restore aborted" >&2
   exit 1
 fi
+chown --reference="$STORAGE_DB_DIR" /proc/self/fd/9
 
 # Reject path traversal and absolute paths before extraction.
 if tar --list --quoting-style=escape --gzip --file="$ARCHIVE" | awk '
@@ -118,12 +119,22 @@ DB_NAME=${STORAGE_DB_NAME:-v-sftp}
 # file moves with the old tree; holding the staged inode closes the ownership
 # gap after the new data directory is installed.
 STAGED_LOCK_FILE="$stage/$STORAGE_REL/.v-sftp-process.lock"
+if [[ -L "$STAGED_LOCK_FILE" ]]; then
+  echo "staged storage process lock must not be a symlink" >&2
+  exit 1
+fi
 exec 8>>"$STAGED_LOCK_FILE"
-chmod 0600 "$STAGED_LOCK_FILE"
+STAGED_FD_INFO=$(stat -Lc '%F|%h|%a|%d:%i' /proc/self/fd/8)
+STAGED_PATH_INFO=$(stat -c '%F|%h|%a|%d:%i' "$STAGED_LOCK_FILE")
+if [[ "$STAGED_FD_INFO" != "$STAGED_PATH_INFO" || "$STAGED_FD_INFO" != "regular file|1|600|"* ]]; then
+  echo "staged storage process lock is not a private, single-link regular file" >&2
+  exit 1
+fi
 if ! flock -n 8; then
   echo "staged backup contains a storage lock that is unexpectedly held" >&2
   exit 1
 fi
+chown --reference="$stage/$STORAGE_REL" /proc/self/fd/8
 
 # Keep the pre-restore tree for rollback; the restored tree is swapped into place.
 mv "$DATA_DIR" "$old"
