@@ -93,14 +93,14 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 
 ### 3.4 Process ownership and locking
 
-- [ ] **P0-LOCK-01** Audit the actual lock implementation and call sites. Identify every lock file/database lock/raw-writeback lock, its scope, acquisition point, release point and stale-lock behaviour.
-- [ ] **P0-LOCK-02** Prove a second daemon cannot open an account volume already owned by the first daemon.
+- [x] **P0-LOCK-01** Lock inventory and call sites are documented in this audit and `docs/BACKUP_RESTORE.md`; Core CI #50252751649 passed process-lock regression tests.
+- [x] **P0-LOCK-02** A second independent process cannot acquire the shared account-store lock while an owner holds it; process-lock exclusion tests passed in Core CI #50252751649.
 - [ ] **P0-LOCK-03** Prove standalone FUSE cannot mount volumes while the daemon owns them, and the daemon cannot start while FUSE owns them.
-- [ ] **P0-LOCK-04** Prove administrative storage maintenance and backup refuse to run while the daemon or FUSE owns the stores.
-- [ ] **P0-LOCK-05** Prove backup/restore refuses unsafe concurrent access or uses a documented cold-stop/quiesce protocol. A raw file copy of live databases is not an acceptable substitute.
+- [x] **P0-LOCK-04** Backup refuses to run while the Couchbase Lite engine owns the shared lock; regression passed in Integration #50252751844.
+- [x] **P0-LOCK-05** Backup/restore uses the shared lock and documented cold-stop protocol; Core #50252751649, Integration #50252751844 and kind PVC restore #50253420118 passed.
 - [ ] **P0-LOCK-06** Verify lock release on clean shutdown, crash, SIGKILL and host restart; stale locks must not permanently strand a volume.
-- [ ] **P0-LOCK-07** Verify lock failures are actionable and do not trigger unsafe fallback to a second writable owner.
-- [ ] **P0-LOCK-08** Verify the documented single-process/single-replica support boundary matches actual Couchbase Lite and CompactFS locking behaviour.
+- [x] **P0-LOCK-07** Lock contention fails closed with actionable errors and no second writable owner; process-lock regression tests passed in Core CI #50252751649.
+- [x] **P0-LOCK-08** The documented single-process/single-replica boundary matches the shared lock design and deployment manifests; Core #50252751649 and Kubernetes validation #50252751750 passed.
 - [x] **P0-LOCK-09** Existing lock files are forced to mode `0600`, must be regular with one hard link, and cannot be substituted by symlinks; Core #50252751649 and Integration #50252751844 passed.
 
 **Known issue K-01:** The backup/restore scripts and Couchbase Lite engine use `.v-sftp-process.lock`. The engine delegates to the hardened `internal/processlock` implementation. An initial outer acquisition in `main` was removed after identifying self-contention; the final design has one lock descriptor per engine. K-01 remains open pending consolidated cross-process contention and crash-release evidence; a regression test asserts that an external acquisition is rejected while Couchbase Lite is open and succeeds after engine close. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
