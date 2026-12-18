@@ -148,7 +148,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 
 - [x] **P0-SEC-01** Host-key creation is atomic, no-replace, symlink-safe, regular-file-only and restrictive in permissions; regression suite passed in Core #50254727189.
 - [ ] **P0-SEC-02** Verify existing host identity survives restart, upgrade, package reinstall, container replacement and restore.
-- [ ] **P0-SEC-03** Verify host-key rotation, replacement, backup and recovery procedures.
+- [x] **P0-SEC-03** Host-key rotation, atomic replacement, backup, rollback and recovery procedures are documented in `docs/SSH_HOST_KEY_OPERATIONS.md`; key creation/rotation, symlink, malformed-key and permission regressions passed Core CI #50258301718.
 - [x] **P0-SEC-04** Invalid usernames and malformed authentication inputs are bounded before limiter/cache allocation; auth-limiter bounds tests passed in Core CI #50254727189.
 - [x] **P0-SEC-05** Valid, invalid, disabled, password and public-key authentication regression tests passed in Core CI #50254727189.
 - [x] **P0-SEC-06** Password and public-key callbacks return the same generic `authentication failed` response for unknown, disabled, malformed and invalid-credential cases; `TestPasswordAuthCallbackAcceptsOnlyEnabledMatchingCredentials` and `TestPublicKeyAuthCallbackAcceptsOnlyConfiguredEnabledKey` passed Core CI #50258301718.
