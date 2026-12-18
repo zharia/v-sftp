@@ -122,7 +122,7 @@ func migrateDirectory(ctx context.Context, source, destination storage.Filesyste
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if entry.Name == "" || entry.Name == "." || entry.Name == ".." || strings.ContainsAny(entry.Name, "/\\\\") {
+		if entry.Name == "" || entry.Name == "." || entry.Name == ".." || strings.ContainsAny(entry.Name, "/\\") {
 			return fmt.Errorf("source directory %q contains an unsafe entry name %q", directory, entry.Name)
 		}
 		name := entry.Name
