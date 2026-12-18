@@ -72,14 +72,11 @@ func (n *couchbaseFuseNode) pendingWriter() storage.Writer {
 	n.pendingMu.Lock(); defer n.pendingMu.Unlock()
 	if n.pending==nil{return nil};if !n.pending.State().Active{return nil};return n.pending
 }
-func (n *couchbaseFuseNode) abortWriter(handle fs.FileHandle, writer storage.Writer) {
+func (n *couchbaseFuseNode) abortWriter(writer storage.Writer) {
 	if err := writer.Abort(); err != nil {
 		log.Printf("FUSE abort after failed setattr %q: %v", n.currentPath(), err)
 	}
 	n.clearPending(writer)
-	if h, ok := handle.(*couchbaseFuseHandle); ok && h.writer == writer {
-		h.writer = nil
-	}
 }
 
 func (n *couchbaseFuseNode) writerFor(handle fs.FileHandle) storage.Writer {
@@ -125,7 +122,7 @@ func (n *couchbaseFuseNode) Setattr(ctx context.Context,h fs.FileHandle,in *fuse
 	if writer:=n.writerFor(h);writer!=nil{
 		if update.Size!=nil{
 			if err:=writer.Truncate(*update.Size);err!=nil{
-				n.abortWriter(h,writer)
+				n.abortWriter(writer)
 				return fuseErr(err)
 			}
 			update.Size=nil
