@@ -85,6 +85,13 @@ func TestFilesystemStagedPublicationAndStableReader(t *testing.T) {
 	oldBytes := []byte("published version one")
 	newBytes := []byte("published version two")
 	writeCommitted(t, filesystem, "document.txt", oldBytes)
+	createdMetadata, err := filesystem.Stat(ctx, "document.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if createdMetadata.Mode.Perm() != 0o640 {
+		t.Fatalf("new file mode = %04o, want 0640", createdMetadata.Mode.Perm())
+	}
 
 	oldReader, err := filesystem.Read(ctx, "document.txt")
 	if err != nil {
