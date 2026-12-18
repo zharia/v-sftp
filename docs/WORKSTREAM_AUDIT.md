@@ -15,7 +15,7 @@ Do not mark an item complete because code or documentation appears to exist. Mar
 
 - [ ] **Open** — not yet implemented, not yet verified, or evidence is absent.
 - **Implemented; validation pending** — code/configuration appears to exist, but the final consolidated validation has not established correctness. Use an unchecked task box until its evidence is accepted.
-- **KNOWN ISSUE:** **Known issue / decision required** — a defect, ambiguity, or unresolved operational constraint is recorded.
+- **Known issue / decision required** — a defect, ambiguity, or unresolved operational constraint is recorded in the issue register.
 - [x] **Closed** — acceptance criteria met and evidence recorded below.
 
 For each item, record the implementation commit, exact validation run or reproducible manual evidence, result, and date. A successful run on an earlier SHA does not close an item changed after that SHA. A documentation statement is not evidence that the described behaviour works.
