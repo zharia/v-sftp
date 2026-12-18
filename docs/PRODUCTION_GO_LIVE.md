@@ -5,6 +5,7 @@
 ## Release decision
 
 - [ ] Release and operational owners identified.
+- [x] Preceding-release rollback rehearsal explicitly excluded from current release scope; optional future feature only.
 - [x] Supported deployment profile documented: Linux, one v-sftp process, Couchbase Lite account database plus CompactFS account volumes on one persistent data volume.
 - [ ] Every P0 gate below closed with reproducible evidence.
 - [ ] Applicable P1 gates closed or an explicit exception approved.
@@ -111,7 +112,7 @@
 - [ ] Release archives run on every claimed OS and architecture.
 - [x] Package ownership, permissions, service hardening, runtime library resolution and directory creation are verified; Package validation #50267034896 passed.
 - [x] Uninstall preserves user data, configuration, databases and host keys unless explicit purge is requested; package lifecycle sentinel acceptance #50267034896 passed.
-- [ ] Clean-install and rollback instructions are tested; rollback does not depend on preserving seeded development data.
+- [ ] Clean-install instructions are tested. Preceding-release rollback testing is explicitly deferred and is not a release gate.
 
 ## P2 — Performance and capacity
 
@@ -177,4 +178,9 @@ The current implementation and acceptance suite were consolidated on commit `819
 
 The Debian acceptance now verifies that the generated package contains an executable `postinst`, creates the service account, installs correct private data roots and runtime dependencies, and preserves account-store, CompactFS, host-key and configuration sentinels through upgrade, removal and reinstall. Lifecycle scripts in Git are mode `100755`; persistence sentinels are written as the service account so the test also works with restricted container capabilities.
 
-The repository-hosted gates above are green. Production approval is nevertheless **not granted** until the remaining environment- and operator-owned items are closed: target-host writable FUSE acceptance; target CSI/storage-class restore; representative hardware capacity/soak; independent dependency/security review; backup encryption/off-host retention/access controls; and approved alerting, RPO/RTO and operational rollback policy. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
+The repository-hosted gates above are green. Production approval is nevertheless **not granted** until the remaining environment- and operator-owned items are closed: full daemon SIGTERM drain with an active upload; target-host power-loss durability evidence; target-host writable FUSE and unmount handover; target CSI/storage-class restore; representative hardware capacity/soak; independent dependency/security review; backup encryption/off-host retention/access controls; and approved alerting, RPO/RTO policy. Preceding-release rollback rehearsal is not required for this release and is tracked only as a potential future feature. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
+
+
+## Scope clarification — 18 December 2026
+
+Preceding-release rollback testing and rollback tooling are **deferred future work**, not release acceptance criteria. This is an explicit scope decision, not a claim that rollback has been tested. The required backup integrity, cold restore, interrupted-restore safety and preservation of the prior data tree remain in scope and have repository-hosted acceptance evidence. No production approval is implied by this scope change.
