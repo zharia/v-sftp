@@ -9,18 +9,18 @@ import (
 	"testing"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
-	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 	"github.com/pkg/sftp"
 	"go.uber.org/zap"
 )
 
-func TestCouchbaseFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
-	engine, err := cblstorage.Open(t.TempDir(), "fuse-sftp-shared")
+func TestCompactFSFuseAdapterSharesStorageWithSFTPHandler(t *testing.T) {
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:t.TempDir()})
 	if err != nil { t.Fatal(err) }
-	defer engine.Close()
+	defer manager.Close()
 	ctx := context.Background()
-	filesystem := engine.ForUser(71)
-	if err := filesystem.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	filesystem, err := manager.ForUser(ctx, 71)
+	if err != nil { t.Fatal(err) }
 
 	user := &User{ID:71, Username:"shared-adapter", Perms:PermRead|PermList|PermWrite|PermDelete}
 	sftpHandler := &SftpHandler{user:user, fs:filesystem, logger:zap.NewNop().Sugar()}
