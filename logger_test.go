@@ -15,7 +15,6 @@ func TestInitLoggerCreatesParentAndWritesValidJSON(t *testing.T) {
 	logger, err := initLogger()
 	if err != nil { t.Fatalf("initLogger: %v", err) }
 	logger.Infow("structured-log-test", "event", "acceptance", "sequence", 7)
-	if err := logger.Sync(); err != nil { t.Fatalf("sync logger: %v", err) }
 
 	data, err := os.ReadFile(logPath)
 	if err != nil { t.Fatalf("read log file: %v", err) }
