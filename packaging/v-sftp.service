@@ -28,8 +28,7 @@ Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=45s
 # CompactFS keeps raw writeback chunk handles open per active account volume.
-# The default 32-volume / 4 MiB-per-volume envelope was measured at ~8,265 FDs.
-LimitNOFILE=16384
+# Startup requires 9,024 descriptors for the default 32-volume configuration.
 LimitNOFILE=65536
 NoNewPrivileges=true
 PrivateTmp=true
