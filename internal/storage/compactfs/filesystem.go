@@ -58,7 +58,7 @@ func NewFilesystem(engine *Engine) (*Filesystem, error) {
 }
 
 func (f *Filesystem) DurabilityPolicy() string {
-	return "bbolt SyncAlways; Writer.Sync persists to recoverable local raw writeback; Writer.Close atomically renames after local sync; Engine.SyncBackend drains immutable objects"
+	return "Writer.Sync persists data and metadata to recoverable local raw writeback; successful namespace mutations and Writer.Close sync the bbolt metadata commit before acknowledgement; Engine.SyncBackend additionally drains immutable objects"
 }
 
 func (f *Filesystem) Close() error {
@@ -129,6 +129,7 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 		return err
 	}
 	cursor := ""
+	changed := false
 	for {
 		page, err := f.access.ReadDirectory(ctx, dir.Inode, cursor, directoryPageSize)
 		if err != nil {
@@ -144,8 +145,14 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 			if err := f.access.Unlink(ctx, dir.Inode, entry.Name, meta.UnlinkNonDirectory); err != nil {
 				return mapCompactError(err)
 			}
+			changed = true
 		}
 		cursor = page[len(page)-1].Name
+	}
+	if changed {
+		if err := f.access.SyncMetadata(ctx); err != nil {
+			return fmt.Errorf("persist CompactFS recovery cleanup: %w", mapCompactError(err))
+		}
 	}
 	f.recovered = true
 	return nil
@@ -237,7 +244,10 @@ func (f *Filesystem) Mkdir(ctx context.Context, name string, mode os.FileMode) e
 	}
 	f.directoryCache.InvalidateAll()
 	_, err = f.access.Create(ctx, result.Parent, result.Name, meta.KindDirectory, uint32(mode.Perm()), 0, 0)
-	if err == nil { f.directoryCache.InvalidateAll() }
+	if err == nil {
+		f.directoryCache.InvalidateAll()
+		err = f.access.SyncMetadata(ctx)
+	}
 	return mapCompactError(err)
 }
 
@@ -273,7 +283,10 @@ func (f *Filesystem) Remove(ctx context.Context, name string, directory bool) er
 	}
 	f.directoryCache.InvalidateAll()
 	err = f.access.Unlink(ctx, result.Parent, result.Name, kind)
-	if err == nil { f.directoryCache.InvalidateAll() }
+	if err == nil {
+		f.directoryCache.InvalidateAll()
+		err = f.access.SyncMetadata(ctx)
+	}
 	return mapCompactError(err)
 }
 
@@ -311,6 +324,9 @@ func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error 
 			if err := f.access.RenameEntryFlags(ctx, source.Parent, source.Name, destination.Parent, destination.Name, 0); err != nil {
 				return mapCompactError(err)
 			}
+			if err := f.access.SyncMetadata(ctx); err != nil {
+				return mapCompactError(err)
+			}
 			f.directoryCache.InvalidateAll()
 		}
 		if source.Missing && sourceKey != destinationKey {
@@ -327,7 +343,10 @@ func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error 
 	}
 	f.directoryCache.InvalidateAll()
 	err = f.access.RenameEntryFlags(ctx, source.Parent, source.Name, destination.Parent, destination.Name, 0)
-	if err == nil { f.directoryCache.InvalidateAll() }
+	if err == nil {
+		f.directoryCache.InvalidateAll()
+		err = f.access.SyncMetadata(ctx)
+	}
 	return mapCompactError(err)
 }
 
@@ -354,6 +373,9 @@ func (f *Filesystem) SetMetadata(ctx context.Context, name string, update storag
 			attributes.Mode = &mode
 		}
 		_, err := f.access.SetAttr(ctx, target.Entry.Inode, attributes)
+		if err == nil {
+			err = f.access.SyncMetadata(ctx)
+		}
 		return mapCompactError(err)
 	}
 	if target.Entry.Kind != meta.KindFile {
@@ -676,6 +698,7 @@ type writer struct {
 	dataClosed bool
 	committed  bool
 	aborted    bool
+	publishErr error
 	metadata   storage.Metadata
 }
 
@@ -815,7 +838,10 @@ func (w *writer) Close() error {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.committed || w.aborted {
+	if w.committed {
+		return w.publishErr
+	}
+	if w.aborted {
 		return nil
 	}
 	if w.owner != nil && w.owner.closed {
@@ -861,7 +887,13 @@ func (w *writer) Close() error {
 	if w.owner != nil && w.owner.writers[w.reservationKey] == w {
 		delete(w.owner.writers, w.reservationKey)
 	}
-	return nil
+	// Namespace mutations are queued by CompactFS. Make the dentry rename
+	// durable before acknowledging Close; otherwise a process crash can roll
+	// back a successfully returned replacement to its previous inode.
+	if err := w.access.SyncMetadata(context.Background()); err != nil {
+		w.publishErr = mapCompactError(err)
+	}
+	return w.publishErr
 }
 
 var (
