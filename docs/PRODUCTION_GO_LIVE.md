@@ -22,6 +22,9 @@
 - [ ] Sparse files use chunk-indexed references; logical holes do not allocate dense chunk-reference arrays.
 - [ ] Unsupported UID/GID ownership changes fail explicitly.
 - [ ] Tests cover adversarial paths, Unicode names, large logical sparse files, concurrent directory operations and account isolation.
+- [ ] POSIX filename handling is consistent across SFTP, FUSE and legacy migration, including backslash as a valid Linux filename character.
+- [ ] SFTP rename requires both delete and write permission; mkdir honours the requested mode.
+- [ ] FUSE create/open flags preserve existing data unless O_TRUNC is set, failed release/setattr aborts staged writes, and ownership matches the mounting service identity.
 - [ ] No filesystem payload bytes or host root paths are stored in account documents or ordinary payload files.
 
 ## P0 — Staged writes, durability and recovery
@@ -30,12 +33,11 @@
 - [ ] Sync persists recoverable staged state without publishing it.
 - [ ] Abort never publishes.
 - [ ] Failed close, process crash or disconnect never exposes a partial replacement.
-- [ ] Recovery removes expired abandoned stages and reservations while preserving unexpired writers.
-- [ ] Lease ownership is checked at every stage update and publication.
-- [ ] Tests cover lease expiry for both new-file creation and replacement of an existing file.
-- [ ] Cross-process lease fencing and recovery are proven before multiple server processes or replicas are supported.
+- [ ] CompactFS recovery, after acquiring exclusive volume ownership, reclaims abandoned private staging inodes without changing the last published namespace.
+- [ ] In-process writer reservations and publication conflicts prevent two active writers from silently overwriting one another.
+- [ ] Tests cover failed close, explicit abort, disconnect, process restart and replacement of an existing file.
+- [ ] Cross-process volume ownership is rejected before a second daemon, FUSE mount, migration or backup process can open the same account volume.
 - [ ] CompactFS local recoverable writeback, metadata sync and backend-drain durability boundaries are documented and verified for the chosen SFTP acknowledgement policy.
-- [ ] The exact durability boundary of Couchbase Lite transaction commit is documented and verified.
 
 ## P0 — Native dependency and persistence
 
@@ -45,6 +47,7 @@
 - [x] The Couchbase Lite account database and the complete CompactFS account-volume tree are persisted together.
 - [x] Account documents, username indexes and the account-ID sequence share the Couchbase Lite account database; CompactFS metadata, immutable objects and raw writeback are included in cold backup/restore.
 - [x] No SQL runtime backend, filesystem backend selector or host-directory fallback remains in the live data path; the legacy Couchbase filesystem adapter is isolated to migration and startup-safety checks.
+- [ ] Couchbase Lite account/authentication transaction durability and credential update recovery are verified independently from CompactFS file durability.
 - [x] Backup/restore preserves the Couchbase Lite account database, all CompactFS account volumes and the SSH host key as one cold data-directory snapshot.
 - [x] Restore is tested together with account documents and SSH host identity.
 
@@ -53,7 +56,8 @@
 - [ ] OpenSSH SFTP client acceptance covers upload, download, overwrite, append, random-offset writes, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps.
 - [ ] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths and large files.
 - [ ] A second independent SFTP client is tested.
-- [x] SFTP and Linux FUSE use the same CompactFS account volumes; Couchbase Lite is account storage only.
+- [x] SFTP and standalone Linux FUSE use the same CompactFS account-volume layout; Couchbase Lite is account storage only.
+- [ ] Verify the process locks enforce exclusive ownership: the daemon and standalone FUSE mount cannot access the same volumes simultaneously.
 - [x] FUSE tests cover create, read, write, flush/fsync, release, random-offset replacement, dentry invalidation after atomic publication, rename, unlink, truncate, sparse reads and restart/remount recovery against CompactFS.
 - [x] FUSE ownership presentation and unsupported operations are documented.
 - [ ] Writable FUSE receives separate approval; SFTP production readiness does not imply FUSE production readiness.
