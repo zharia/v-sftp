@@ -933,3 +933,46 @@ Couchbase's measured listing path is approximately 3.08x faster in this run. The
 - **No single overall winner:** workload mix determines the raw latency outcome, and the write durability boundary remains unequal.
 
 The next benchmark change should make the CompactFS write case measure the same acknowledgement boundary as the production Couchbase Full Sync path, including backend drain where required, and should align directory cache semantics. Until then, the existing Couchbase Lite backend remains production; no migration is justified by the raw write figures alone.
+
+
+## 31. Paired write benchmark with CompactFS backend sync (18 December 2026)
+
+The repaired paired workflow passed: [storage benchmark run 50188226119](https://github.com/zharia/v-sftp/actions/runs/50188226119), commit `2259a5602edd94bac77f8a008aa5a1e554a70e78`. All five jobs passed. The paired job ran both implementations sequentially on the same Intel Xeon 6975P-C runner, Go 1.25.0, five samples per benchmark and one benchmark CPU.
+
+### Write latency at the stronger CompactFS boundary
+
+Medians are calculated from the five raw samples in artifact `paired-storage-comparison-2259a5602edd94bac77f8a008aa5a1e554a70e78`.
+
+| Operation | Couchbase Lite Full Sync | CompactFS local recoverable sync | CompactFS + `Engine.SyncBackend` |
+| --- | ---: | ---: | ---: |
+| 4 KiB write | 421.876 µs | 205.685 µs | 373.393 µs |
+| 1 MiB write | 2.196 ms | 409.257 µs | 578.593 µs |
+
+At the stronger CompactFS boundary, CompactFS remains faster in this run:
+- 4 KiB: **1.13x faster** than Couchbase Lite Full Sync.
+- 1 MiB: **3.80x faster** than Couchbase Lite Full Sync.
+
+The backend drain increases CompactFS latency relative to its local-recoverable acknowledgement path, as expected, but does not erase its measured write advantage. This is now a substantially stronger comparison than the earlier local-only numbers. It is still a comparison of the implemented acknowledgement paths rather than a formal proof of identical crash/power-loss durability guarantees: Couchbase Full Sync and CompactFS `SyncBackend` have different storage engines and persistence contracts. The result supports a real performance advantage at the stronger CompactFS boundary, subject to that distinction.
+
+### Paired read and directory results
+
+| Operation | Couchbase Lite median | CompactFS median | Faster |
+| --- | ---: | ---: | --- |
+| 4 KiB read | 1.711 µs | 3.175 µs | Couchbase, 1.86x |
+| 1 MiB read | 37.284 µs | 40.809 µs | Couchbase, 1.09x |
+| 256-entry listing | 20.494 µs | 71.621 µs | Couchbase, 3.50x |
+
+The directory comparison still uses different cache paths: Couchbase's process-local cached listing and CompactFS's public list operation. It is a useful comparison of the present adapter paths, not a cache-neutral storage-engine comparison.
+
+### Benchmark selection correction
+
+The paired workflow's first CompactFS benchmark selector also matched the `WriteBackendSync` benchmark because Go's benchmark regular expressions are applied component-wise across slash-separated benchmark names. The backend-synced measurements therefore appeared twice in the raw artifact. The explicit second invocation is the authoritative five-sample series used above. The selector has since been anchored to the exact `BenchmarkCompactFSAdapterWrite` and `BenchmarkCompactFSAdapterRead` root names, preventing the duplicate run in subsequent comparisons.
+
+### Updated performance conclusion
+
+- **Writes:** CompactFS is faster at both tested sizes, even with `Engine.SyncBackend` included.
+- **Reads:** Couchbase Lite is faster at both tested sizes, though the 1 MiB gap is modest.
+- **Directory listing:** Couchbase Lite is materially faster on the current measured adapter paths.
+- **Overall:** the measured result now favours CompactFS for write-heavy workloads and Couchbase Lite for read/list-heavy workloads. A single winner depends on the actual workload mix; the write advantage is no longer explainable solely by omitting CompactFS backend drain.
+
+No migration is made on this benchmark alone. The next useful comparison is a workload-weighted mixed-operation benchmark using the same fixture and a defined persistence boundary, rather than further isolated microbenchmarks.
