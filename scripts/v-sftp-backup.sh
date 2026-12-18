@@ -6,9 +6,11 @@ DATA_DIR=${V_SFTP_DATA_DIR:-/var/lib/v-sftp}
 STORAGE_DB_DIR=${STORAGE_DB_DIR:-$DATA_DIR/storage}
 FILESYSTEM_STORAGE_DIR=${FILESYSTEM_STORAGE_DIR:-$DATA_DIR/filesystems}
 ARCHIVE=${1:-}
+BACKUP_RECIPIENT=${V_SFTP_BACKUP_RECIPIENT:-}
+REQUIRE_ENCRYPTION=${V_SFTP_BACKUP_REQUIRE_ENCRYPTION:-0}
 
 if [[ -z "$ARCHIVE" ]]; then
-  echo "usage: v-sftp-backup.sh /secure/backup/path/v-sftp-<timestamp>.tar.gz" >&2
+  echo "usage: v-sftp-backup.sh /secure/backup/path/v-sftp-<timestamp>.tar.gz[.age]" >&2
   exit 2
 fi
 if [[ $EUID -ne 0 ]]; then
@@ -42,6 +44,18 @@ case "$HOST_KEY_PATH" in "$DATA_DIR"/*) ;; *) echo "HOST_KEY_PATH must be inside
 [[ "$(stat -c '%a' "$HOST_KEY_PATH")" == "600" ]] || { echo "SSH host key must have mode 0600: $HOST_KEY_PATH" >&2; exit 1; }
 
 
+if [[ "$REQUIRE_ENCRYPTION" != "0" && "$REQUIRE_ENCRYPTION" != "1" ]]; then
+  echo "V_SFTP_BACKUP_REQUIRE_ENCRYPTION must be 0 or 1" >&2
+  exit 2
+fi
+if [[ "$REQUIRE_ENCRYPTION" == "1" && -z "$BACKUP_RECIPIENT" ]]; then
+  echo "V_SFTP_BACKUP_RECIPIENT is required when encryption is mandatory" >&2
+  exit 1
+fi
+if [[ -n "$BACKUP_RECIPIENT" ]]; then
+  command -v age >/dev/null || { echo "age is required when V_SFTP_BACKUP_RECIPIENT is configured" >&2; exit 1; }
+  [[ "$ARCHIVE" == *.age ]] || { echo "encrypted backup destination must end in .age" >&2; exit 2; }
+fi
 ARCHIVE_PARENT=$(dirname "$ARCHIVE")
 mkdir -p "$ARCHIVE_PARENT"
 ARCHIVE_PARENT=$(realpath -e "$ARCHIVE_PARENT")
@@ -79,7 +93,8 @@ chown --reference="$STORAGE_DB_DIR" /proc/self/fd/9
 tmp=$(mktemp "$ARCHIVE.tmp.XXXXXX")
 sum_tmp=$(mktemp "$ARCHIVE.sha256.tmp.XXXXXX")
 listing_tmp=$(mktemp "$ARCHIVE.listing.tmp.XXXXXX")
-cleanup() { rm -f "$tmp" "$sum_tmp" "$listing_tmp"; }
+encrypted_tmp=""
+cleanup() { rm -f "$tmp" "$sum_tmp" "$listing_tmp" ${encrypted_tmp:+"$encrypted_tmp"}; }
 trap cleanup EXIT
 
 # The archive contains the Couchbase Lite account database, every CompactFS
@@ -102,7 +117,15 @@ if awk '
   echo "data directory contains a symlink, hard link or unsupported special file; backup aborted" >&2
   exit 1
 fi
-mv -f "$tmp" "$ARCHIVE"
+if [[ -n "$BACKUP_RECIPIENT" ]]; then
+  encrypted_tmp=$(mktemp "$ARCHIVE.encrypted.tmp.XXXXXX")
+  age --encrypt --recipient "$BACKUP_RECIPIENT" --output "$encrypted_tmp" "$tmp"
+  chmod 0600 "$encrypted_tmp"
+  mv -f "$encrypted_tmp" "$ARCHIVE"
+  encrypted_tmp=""
+else
+  mv -f "$tmp" "$ARCHIVE"
+fi
 (
   cd "$ARCHIVE_PARENT"
   sha256sum "$(basename "$ARCHIVE")"
@@ -111,3 +134,4 @@ mv -f "$sum_tmp" "$ARCHIVE.sha256"
 trap - EXIT
 echo "Backup created: $ARCHIVE"
 echo "Checksum: $ARCHIVE.sha256"
+if [[ -n "$BACKUP_RECIPIENT" ]]; then echo "Encryption: age (recipient $BACKUP_RECIPIENT)"; else echo "Encryption: none (configure V_SFTP_BACKUP_RECIPIENT for age encryption)"; fi
