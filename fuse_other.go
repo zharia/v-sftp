@@ -4,10 +4,10 @@ package main
 
 import (
 	"errors"
-	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+
+	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 )
 
-
-func runCouchbaseFuse(store *UserStore, engine *cblstorage.Engine, username, mountpoint string) error {
-	return errors.New("the Couchbase Lite FUSE adapter is available on Linux only")
+func runCompactFSFuse(store *UserStore, manager *compactstorage.Manager, username, mountpoint string) error {
+	return errors.New("the CompactFS FUSE adapter is available on Linux only")
 }
