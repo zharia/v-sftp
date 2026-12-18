@@ -14,7 +14,7 @@ For the scripts to produce a complete local backup, `V_SFTP_DATA_DIR` must be an
 
 ## Linux host backup
 
-Run as root, writing to a separate protected filesystem or backup target:
+Run as root, writing to a separate protected filesystem or backup target whose canonical parent directory is not group/world-writable (for example, mode `0700` or `0750`):
 
 ```sh
 sudo systemctl stop v-sftp.service
