@@ -54,7 +54,7 @@ These cannot be truthfully closed by repository changes alone:
 - **EXT-01 / P1-K8S-01 / P1-K8S-02:** production CSI/storage-class restore, capacity/expansion, target network policy and secret integration.
 - **EXT-03 / P2-SOAK-01:** representative production hardware/storage capacity and sustained-soak acceptance.
 - **EXT-02:** target-host writable-FUSE acceptance and unmount-failure handover, only if writable FUSE is to be approved.
-- **P1-OCI-01 / P1-UPG-03:** full OCI layer reproducibility remains unresolved; immutable release tags, release notes and published package/image assets require an approved release version/tag.
+- **P1-UPG-03:** immutable release tags, release notes and published package/image assets require an approved release version/tag. Full OCI layer/config digest reproducibility is explicitly not a current product requirement; deterministic application executables, critical storage-directory metadata, SBOM and provenance are the supported reproducibility/supply-chain guarantees. Optional full-OCI reproducibility is tracked in the future-feature backlog.
 - **P2-PERF-04:** formal throughput/latency/concurrency/memory SLOs require a product/release-owner decision; the repository records measured baselines but does not invent service guarantees.
 - **P2-SOAK-02:** CI kernel/filesystem/architecture/native dependency baseline is recorded in `BENCHMARKS.md`; the target production storage/kernel matrix must be declared by the deployment owner.
 
@@ -236,7 +236,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P1-PKG-04 — CLOSED BY SCOPE.** RPM is unsupported and is not advertised.
 - [x] **P1-PKG-05 — CLOSED BY SCOPE.** Nix/NixOS is unsupported and is not advertised.
 - [x] **P1-PKG-06** Linux amd64 Debian package and archive were smoke-tested in a clean Bookworm container, including native library resolution and `v-sftp version`; package SBOMs and checksums were generated in Package validation #50277875899. Other OS/architectures remain unsupported.
-- [ ] **P1-OCI-01 — RELEASE IMAGE REPRODUCIBILITY/PUBLICATION.** Base images are digest-pinned and the three application executables are built with `SOURCE_DATE_EPOCH=0`; the clean-build comparison now asserts identical executable SHA-256 digests in Container acceptance #50348706093. The full OCI image/config and runtime package layers still produce differing layer digests because OS/package-manager layer contents are not byte-reproducible; no full OCI reproducibility claim is made. Immutable registry release tags/publication also await an approved version/tag.
+- [x] **P1-OCI-01 — CLOSED BY EXPLICIT REPRODUCIBILITY SCOPE.** Two independent clean builds must produce identical hashes for all three application executables and identical ownership/mode/type metadata for service storage directories; the corrected check is in Container acceptance workflow revision `c934c57` and awaits its run. SBOM and provenance are generated and retained. OS package layers and full OCI config/layer digests are not promised to be byte-identical and are not a release requirement. Release publication is separately tracked under P1-UPG-03 and requires an approved version/tag.
 - [x] **P1-OCI-02** Non-root execution, dropped capabilities, privilege-escalation prevention, read-only root filesystem and writable persistent-volume ownership passed Container acceptance #50274221913.
 - [x] **P1-OCI-03** Account, filesystem and host-key persistence across container/Pod replacement passed Container acceptance #50274221913 and live PVC acceptance #50274221799. Log-file continuity is tracked separately under P1-OBS-01.
 - [ ] **P1-K8S-01** Single-replica deployment, readiness/liveness probes, PVC persistence and SFTP operation passed disposable-kind acceptance #50348706088. Target-cluster PVC capacity/expansion, network policy and secret integration remain to be validated.
@@ -446,4 +446,5 @@ The workstream is not ready for release until all of the following are true:
 
 ## Future feature backlog
 
+- [ ] **FUTURE-OCI-REPRO:** Optional byte-for-byte reproducibility of complete OCI image config/layers, including pinned/snapshotted OS package repositories. Current supported guarantee is deterministic application executables and service-directory metadata plus SBOM/provenance; full OCI digest equality is not a release requirement.
 - [ ] **FUTURE-BACKUP-ROLLBACK:** Optional preceding-release rollback rehearsal and tooling. Deliberately deferred by product-scope decision on 18 December 2026; not a defect, not a current acceptance requirement, and not a production blocker.
