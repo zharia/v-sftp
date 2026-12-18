@@ -35,7 +35,6 @@ HOST_KEY_PATH=$(realpath -m "${HOST_KEY_PATH:-$DATA_DIR/host_key}")
 case "$HOST_KEY_PATH" in "$DATA_DIR"/*) ;; *) echo "HOST_KEY_PATH must be inside V_SFTP_DATA_DIR" >&2; exit 1;; esac
 HOST_KEY_REL=${HOST_KEY_PATH#"$DATA_DIR"/}
 [[ -d "$DATA_DIR" ]] || { echo "existing data directory is required: $DATA_DIR" >&2; exit 1; }
-mkdir -p "$STORAGE_DB_DIR"
 
 # Refuse to restore over a live service. systemd is stopped before the process
 # lock is acquired; non-systemd/container operators must stop all owners first.
@@ -44,6 +43,7 @@ if command -v systemctl >/dev/null && systemctl is-active --quiet v-sftp.service
   systemd_was_active=true
   systemctl stop v-sftp.service
 fi
+mkdir -p "$STORAGE_DB_DIR"
 
 LOCK_FILE="$STORAGE_DB_DIR/.v-sftp-process.lock"
 exec 9>>"$LOCK_FILE"
@@ -86,6 +86,17 @@ tar --extract --gzip --file="$ARCHIVE" --directory="$stage" --numeric-owner --sa
 DB_NAME=${STORAGE_DB_NAME:-v-sftp}
 [[ -d "$stage/$STORAGE_REL/$DB_NAME.cblite2" ]] || { echo "archive is missing Couchbase Lite database $DB_NAME.cblite2" >&2; exit 1; }
 [[ -s "$stage/$HOST_KEY_REL" ]] || { echo "archive is missing the SSH host key: $HOST_KEY_REL" >&2; exit 1; }
+
+# Lock the restored tree itself before the directory swap. The original lock
+# file moves with the old tree; holding the staged inode closes the ownership
+# gap after the new data directory is installed.
+STAGED_LOCK_FILE="$stage/$STORAGE_REL/.v-sftp-process.lock"
+exec 8>>"$STAGED_LOCK_FILE"
+chmod 0600 "$STAGED_LOCK_FILE"
+if ! flock -n 8; then
+  echo "staged backup contains a storage lock that is unexpectedly held" >&2
+  exit 1
+fi
 
 # Keep the pre-restore tree for rollback; the restored tree is swapped into place.
 mv "$DATA_DIR" "$old"
