@@ -18,7 +18,7 @@ func (s *healthState) setReadinessCheck(check func(context.Context) error) {
 	s.check = check
 }
 
-func newHealthHandler(check func(context.Context) error) (*healthState, http.Handler) {
+func newHealthHandler(check func(context.Context) error, metrics ...*runtimeMetrics) (*healthState, http.Handler) {
 	state := &healthState{checksTimeout: 2 * time.Second, check: check}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/livez", func(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +49,7 @@ func newHealthHandler(check func(context.Context) error) (*healthState, http.Han
 	}
 	mux.HandleFunc("/readyz", readyHandler)
 	mux.HandleFunc("/healthz", readyHandler)
+	if len(metrics) > 0 && metrics[0] != nil { mux.Handle("/metrics", metrics[0]) }
 	return state, mux
 }
 
