@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	couchbasestorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 	"github.com/pkg/sftp"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/ssh"
@@ -26,12 +26,12 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	sftpBinary, err := exec.LookPath("sftp")
 	if err != nil { t.Skip("OpenSSH sftp client is not installed") }
 	base := t.TempDir()
-	engine, err := couchbasestorage.Open(filepath.Join(base, "storage"), "openssh-interop")
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir: filepath.Join(base, "filesystems")})
 	if err != nil { t.Fatal(err) }
-	defer engine.Close()
+	defer manager.Close()
 	user := &User{ID: 1, Username: "interop", Perms: PermRead | PermList | PermWrite | PermDelete}
-	filesystem := engine.ForUser(user.ID)
-	if err := filesystem.EnsureRoot(context.Background()); err != nil { t.Fatal(err) }
+	filesystem, err := manager.ForUser(context.Background(), user.ID)
+	if err != nil { t.Fatal(err) }
 	handler := &SftpHandler{user: user, logger: zap.NewNop().Sugar(), fs: filesystem}
 
 	_, clientPrivate, err := ed25519.GenerateKey(rand.Reader)
