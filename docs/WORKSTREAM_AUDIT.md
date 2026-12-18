@@ -18,11 +18,11 @@ Repository-owned SFTP implementation and acceptance are complete for the support
 | OpenSSH interoperability | [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) | Passed |
 | Kernel-mounted FUSE lifecycle | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | Passed on repository runner; writable FUSE is not part of SFTP GA |
 | Storage benchmarks and 32-volume resource envelope | [#50341766531](https://github.com/zharia/v-sftp/actions/runs/50341766531) | Passed |
-| Kubernetes schema/image validation | [#50348706115](https://github.com/zharia/v-sftp/actions/runs/50346460471) | Passed |
-| Live kind PVC cold backup/restore | [#50348706088](https://github.com/zharia/v-sftp/actions/runs/50346460467) | Passed |
-| Go vulnerability and dependency licence audit | [#50348706244](https://github.com/zharia/v-sftp/actions/runs/50346460474) | Passed |
+| Kubernetes schema/image validation | [#50348706115](https://github.com/zharia/v-sftp/actions/runs/50348706115) | Passed |
+| Live kind PVC cold backup/restore | [#50348706088](https://github.com/zharia/v-sftp/actions/runs/50348706088) | Passed |
+| Go vulnerability and dependency licence audit | [#50348706244](https://github.com/zharia/v-sftp/actions/runs/50348706244) | Passed |
 | Debian package lifecycle, generated release package and systemd descriptor-limit validation | [#50347150214](https://github.com/zharia/v-sftp/actions/runs/50347150214) | Passed |
-| Non-root container, persistent-state/log restart, SBOM, Grype and deterministic executable rebuild | [#50348706093](https://github.com/zharia/v-sftp/actions/runs/50346524402) | Passed; all three executable SHA-256 digests match across clean builds. OCI layer/config digest equality is not claimed. |
+| Non-root container, persistent-state/log restart, SBOM, Grype and deterministic executable rebuild | [#50348706093](https://github.com/zharia/v-sftp/actions/runs/50348706093) | Passed; all three executable SHA-256 digests match across clean builds. OCI layer/config digest equality is not claimed. |
 
 The CompactFS 32-account resource envelope passed: RSS increased approximately 15.1 MiB; the process used 8,265 FDs total (8,256 added), 32 metadata handles, 8,224 raw-writeback directory handles and 354 goroutines total. The on-disk footprint was approximately 1 MiB metadata, 1.875 MiB immutable objects and 1.878 MiB raw writeback. Evidence is retained in [artifact 17247725477](https://github.com/zharia/v-sftp/actions/runs/50341766531/artifacts/17247725477). The daemon validates `RLIMIT_NOFILE` at startup; the default configuration requires 9,024 descriptors and the packaged systemd unit sets `LimitNOFILE=65536`.
 
@@ -284,11 +284,11 @@ The current repository acceptance set is recorded below. Runtime/test baseline i
 | OpenSSH interoperability | runtime baseline | [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) | **PASS** |
 | Kernel-mounted FUSE lifecycle | runtime baseline | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | **PASS** — repository runner only; FUSE remains separate from SFTP GA |
 | Storage benchmarks and 32-volume resource envelope | runtime baseline | [#50341766531](https://github.com/zharia/v-sftp/actions/runs/50339307837) | **PASS** |
-| Kubernetes schema and image validation | `3f578884adc303e1a75ca1f323df12c47385509d` | [#50348706115](https://github.com/zharia/v-sftp/actions/runs/50346460471) | **PASS** |
-| Live kind deployment and PVC cold backup/restore | `3f578884adc303e1a75ca1f323df12c47385509d` | [#50348706088](https://github.com/zharia/v-sftp/actions/runs/50346460467) | **PASS** — disposable kind, not target CSI |
+| Kubernetes schema and image validation | `3f578884adc303e1a75ca1f323df12c47385509d` | [#50348706115](https://github.com/zharia/v-sftp/actions/runs/50348706115) | **PASS** |
+| Live kind deployment and PVC cold backup/restore | `3f578884adc303e1a75ca1f323df12c47385509d` | [#50348706088](https://github.com/zharia/v-sftp/actions/runs/50348706088) | **PASS** — disposable kind, not target CSI |
 | Debian package lifecycle, generated package/SBOM and clean Bookworm install | `363682614ca998271a61a7898458f81034a207be` | [#50347150214](https://github.com/zharia/v-sftp/actions/runs/50347150214) | **PASS** |
-| Go vulnerability scan and dependency licence inventory/SBOM | latest security workflow | [#50348706244](https://github.com/zharia/v-sftp/actions/runs/50346460474) | **PASS** — no reachable Go vulnerabilities; Couchbase binary distribution clearance remains external |
-| Container non-root runtime, persistent state/logs, SBOM, Grype and reproducible executable hashes | `09286508c3c03d2ee43e6275ad83b50029e58547` | [#50348706093](https://github.com/zharia/v-sftp/actions/runs/50346524402) | **PASS** — all three application binaries match; OCI layer/config digest equality is not claimed |
+| Go vulnerability scan and dependency licence inventory/SBOM | latest security workflow | [#50348706244](https://github.com/zharia/v-sftp/actions/runs/50348706244) | **PASS** — no reachable Go vulnerabilities; Couchbase binary distribution clearance remains external |
+| Container non-root runtime, persistent state/logs, SBOM, Grype and reproducible executable hashes | `09286508c3c03d2ee43e6275ad83b50029e58547` | [#50348706093](https://github.com/zharia/v-sftp/actions/runs/50348706093) | **PASS** — all three application binaries match; OCI layer/config digest equality is not claimed |
 
 The image vulnerability report is retained by Container acceptance #50348706093. Grype was configured to fail at High severity and the acceptance passed. The Go licence inventory and CycloneDX SBOM are retained by Security #50348706244. These repository scans do not replace written Couchbase distribution clearance or an independent third-party security review.
 
