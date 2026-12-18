@@ -1045,3 +1045,38 @@ This is the critical durability qualification. CompactFS's ordinary local-recove
 - **Warm 256-entry listings:** CompactFS is now faster, with fewer allocations in this measured path.
 
 The current evidence favours CompactFS for write-heavy workloads with substantial payloads and directory enumeration, while Couchbase retains advantages for reads and small writes at the stronger sync boundary. A workload-weighted mixed benchmark is now more useful than further isolated microbenchmarks. No production backend migration is made by this spike.
+
+
+## 34. Paired path-resolution benchmarks (18 December 2026)
+
+The paired path-stat benchmarks completed successfully in [storage benchmark run 50191351833](https://github.com/zharia/v-sftp/actions/runs/50191351833), commit `41a44271d6a147c12a38e7cbe6c44beb114a7820`. Both adapters were measured sequentially on the same AMD EPYC 9V74 runner with Go 1.25.0, one benchmark CPU and five samples per path depth. Each benchmark builds its namespace fixture outside the timed loop and measures repeated `Stat` calls at depths 1, 3 and 6.
+
+### Path-stat results
+
+Medians calculated from the five raw samples in artifact `paired-storage-comparison-41a44271d6a147c12a38e7cbe6c44beb114a7820`:
+
+| Path depth | Couchbase Lite | CompactFS | CompactFS advantage |
+| ---: | ---: | ---: | ---: |
+| 1 | 15.053 µs | 0.779 µs | 19.3x |
+| 3 | 16.045 µs | 1.210 µs | 13.3x |
+| 6 | 17.358 µs | 1.952 µs | 8.9x |
+
+Allocation results:
+
+| Path depth | Couchbase Lite | CompactFS |
+| ---: | ---: | ---: |
+| 1 | 2,840 B/op, 34 allocs/op | 96 B/op, 4 allocs/op |
+| 3 | 3,320 B/op, 44 allocs/op | 200 B/op, 5 allocs/op |
+| 6 | 4,024 B/op, 59 allocs/op | 384 B/op, 6 allocs/op |
+
+CompactFS's path-resolution advantage is substantial and persists as depth increases. Its latency rises with path depth, but remains below 2 µs at depth six in this fixture. Couchbase's path-stat latency and allocations also rise with depth, reaching 17.358 µs and 59 allocations at depth six.
+
+This result rules out slow path resolution as the explanation for CompactFS's slower standalone read benchmark. The measured CompactFS `Stat` path is 8.9–19.3x faster, while the separate read benchmark still favours Couchbase Lite. The read difference must lie elsewhere in the read path (for example, data-file access, chunk lookup or cache behaviour); these measurements do not isolate which component is responsible.
+
+**Decision:** do not add a CompactFS path-resolution cache. The native resolver is already substantially faster than Couchbase's measured path, and another cache would add invalidation complexity without evidence of a worthwhile gain. The next performance work should focus on the actual read path or a representative mixed workload, not further path-stat optimisation.
+
+### Validation status
+
+The corrected benchmark workflow passed all five jobs. Core CI, storage contract/recovery integration, SFTP protocol integration, FUSE, OpenSSH interoperability, container restart, Kubernetes build/schema validation and live Kubernetes deployment/backup/restore also passed for the benchmark code revision. The earlier malformed workflow revision failed before running jobs and is superseded by the corrected successful run.
+
+Couchbase Lite remains the production backend. These microbenchmarks establish a path-resolution advantage for CompactFS, not an overall backend winner or a reason to migrate without workload-weighted and durability-qualified evidence.
