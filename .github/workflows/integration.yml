@@ -7,6 +7,7 @@ on:
       - "*.go"
       - "internal/storage/**"
       - "internal/sftp/**"
+      - "scripts/**"
       - "go.mod"
       - "go.sum"
       - ".github/workflows/integration.yml"
@@ -55,3 +56,16 @@ jobs:
       - run: go mod download
       - name: Exercise SFTP protocol and interrupted transfers
         run: go test -tags=integration -run '^TestSFTP' -count=1 -timeout=10m .
+
+  encrypted-backup:
+    name: Encrypted cold-backup script acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install age
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age
+      - name: Exercise encrypted backup and fail-closed policy
+        run: bash scripts/test-backup-encryption.sh
