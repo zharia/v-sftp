@@ -21,9 +21,13 @@ func Acquire(storageDir string) (func() error, error) {
 		return nil, fmt.Errorf("create storage directory for process lock: %w", err)
 	}
 	absoluteDir, err := filepath.Abs(storageDir)
-	if err != nil { return nil, fmt.Errorf("resolve storage directory for process lock: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("resolve storage directory for process lock: %w", err)
+	}
 	canonicalDir, err := filepath.EvalSymlinks(absoluteDir)
-	if err != nil { return nil, fmt.Errorf("canonicalise storage directory for process lock: %w", err) }
+	if err != nil {
+		return nil, fmt.Errorf("canonicalise storage directory for process lock: %w", err)
+	}
 	path := filepath.Join(canonicalDir, ".v-sftp-process.lock")
 	fd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
 	if err != nil {
@@ -38,6 +42,16 @@ func Acquire(storageDir string) (func() error, error) {
 		_ = unix.Close(fd)
 		return nil, fmt.Errorf("storage process lock %q is not a regular file", path)
 	}
+	if stat.Nlink != 1 {
+		_ = unix.Close(fd)
+		return nil, fmt.Errorf("storage process lock %q has an unexpected hard-link count (%d)", path, stat.Nlink)
+	}
+	// O_CREAT's mode is ignored when the file already exists. Enforce the
+	// intended confidentiality/integrity boundary on every acquisition.
+	if err := unix.Fchmod(fd, 0600); err != nil {
+		_ = unix.Close(fd)
+		return nil, fmt.Errorf("restrict storage process lock permissions for %q: %w", path, err)
+	}
 	f := os.NewFile(uintptr(fd), path)
 	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		_ = f.Close()
@@ -45,12 +59,18 @@ func Acquire(storageDir string) (func() error, error) {
 	}
 	var released bool
 	release := func() error {
-		if released { return nil }
+		if released {
+			return nil
+		}
 		released = true
 		unlockErr := unix.Flock(int(f.Fd()), unix.LOCK_UN)
 		closeErr := f.Close()
-		if unlockErr != nil { return fmt.Errorf("unlock storage process lock: %w", unlockErr) }
-		if closeErr != nil { return fmt.Errorf("close storage process lock: %w", closeErr) }
+		if unlockErr != nil {
+			return fmt.Errorf("unlock storage process lock: %w", unlockErr)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("close storage process lock: %w", closeErr)
+		}
 		return nil
 	}
 	return release, nil
