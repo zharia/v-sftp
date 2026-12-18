@@ -116,11 +116,38 @@ func ListenWithManagement(path string, snapshot func() Snapshot, logPath string,
 	return listen(path, snapshot, logPath, service, audit)
 }
 
+func secureSocketPath(path string) (string, error) {
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve admin control socket path: %w", err)
+	}
+	parent := filepath.Dir(absolutePath)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return "", fmt.Errorf("create admin control socket directory: %w", err)
+	}
+	parent, err = filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", fmt.Errorf("canonicalise admin control socket directory: %w", err)
+	}
+	info, err := os.Lstat(parent)
+	if err != nil {
+		return "", fmt.Errorf("inspect admin control socket directory: %w", err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("admin control socket parent is not a real directory")
+	}
+	if info.Mode().Perm()&0022 != 0 {
+		return "", fmt.Errorf("admin control socket directory %q is group- or world-writable (%04o)", parent, info.Mode().Perm())
+	}
+	return filepath.Join(parent, filepath.Base(absolutePath)), nil
+}
+
 func listen(path string, snapshot func() Snapshot, logPath string, service ManagementService, audit AuditFunc) (*Server, error) {
 	if path == "" || snapshot == nil {
 		return nil, errors.New("admin control socket path and snapshot provider are required")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	path, err := secureSocketPath(path)
+	if err != nil {
 		return nil, err
 	}
 	if err := removeStaleSocket(path); err != nil {
