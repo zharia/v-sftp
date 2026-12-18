@@ -124,7 +124,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 
 ### 5.1 SFTP protocol acceptance
 
-- [ ] **P0-SFTP-01** OpenSSH client acceptance: upload, download, overwrite, append, random-offset write, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps.
+- [x] **P0-SFTP-01** Protocol and OpenSSH acceptance covers upload/download, overwrite, append, random-offset write, truncate, rename, remove, mkdir/rmdir, stat/list, permissions and timestamps. `TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations` passed Integration #50258301598; `TestOpenSSHClientSFTPInterop` passed End-to-end #50258301537.
 - [ ] **P0-SFTP-02** Interrupted upload, reconnect and retry acceptance, including disconnect during staged publication.
 - [ ] **P0-SFTP-03** Concurrent clients and concurrent sessions against the same and different accounts.
 - [ ] **P0-SFTP-04** Large files, many small files, Unicode paths, deep paths and sparse logical files.
