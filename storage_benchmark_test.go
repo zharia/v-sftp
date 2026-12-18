@@ -180,3 +180,18 @@ func BenchmarkStorageDirectoryListCached(b *testing.B) {
 		if len(entries) != 256 { b.Fatalf("got %d entries, want 256", len(entries)) }
 	}
 }
+
+func BenchmarkStoragePathStat(b *testing.B) {
+ s:=newStorageBenchmark(b); ctx:=context.Background()
+ cases:=[]struct{name string; dirs []string}{
+  {"depth-1",[]string{"d1"}},
+  {"depth-3",[]string{"d3a","d3a/d3b","d3a/d3b/d3c"}},
+  {"depth-6",[]string{"d6a","d6a/d6b","d6a/d6b/d6c","d6a/d6b/d6c/d6d","d6a/d6b/d6c/d6d/d6e","d6a/d6b/d6c/d6d/d6e/d6f"}},
+ }
+ for _,tc:=range cases {
+  for _,dir:=range tc.dirs { if err:=s.fs.Mkdir(ctx,dir,0755);err!=nil{b.Fatal(err)} }
+  leaf:=tc.dirs[len(tc.dirs)-1]+"/target"
+  if err:=s.write(leaf,[]byte("lookup"));err!=nil{b.Fatal(err)}
+  b.Run(tc.name,func(b *testing.B){ b.ReportAllocs();b.ResetTimer();for i:=0;i<b.N;i++{if _,err:=s.fs.Stat(ctx,leaf);err!=nil{b.Fatal(err)}} })
+ }
+}
