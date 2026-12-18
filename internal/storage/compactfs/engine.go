@@ -106,7 +106,6 @@ func Open(config Config) (*Engine, error) {
 		option.WithChunkSize(ChunkSize),
 		option.WithChunking(chunk.ChunkingOptions{Mode: chunk.Fixed}),
 		option.WithStaging(raw),
-		option.WithRead(core.ReadConfig{}),
 		option.WithWorkers(workers),
 		option.WithWriteQueue(queue),
 		option.WithSyncBackend(false),
