@@ -88,6 +88,7 @@ func BenchmarkSFTPTransfer(b *testing.B) {
 			for i:=0;i<b.N;i++ {
 				file,err:=client.Create(path.Join(workspace,"upload.bin")); if err!=nil { b.Fatal(err) }
 				if n,err:=io.Copy(file,bytes.NewReader(payload));err!=nil||n!=int64(len(payload)){b.Fatalf("upload bytes=%d err=%v",n,err)}
+				if err:=file.Sync();err!=nil{b.Fatalf("sync upload: %v",err)}
 				if err:=file.Close();err!=nil{b.Fatal(err)}
 			}
 		})
@@ -98,6 +99,7 @@ func BenchmarkSFTPTransfer(b *testing.B) {
 			workspace := benchmarkWorkspace(b, client)
 			file,err:=client.Create(path.Join(workspace,"download.bin"));if err!=nil{b.Fatal(err)}
 			if _,err:=io.Copy(file,bytes.NewReader(payload));err!=nil{b.Fatal(err)}
+			if err:=file.Sync();err!=nil{b.Fatalf("sync download fixture: %v",err)}
 			if err:=file.Close();err!=nil{b.Fatal(err)}
 			b.SetBytes(int64(len(payload)));b.ReportAllocs();b.ResetTimer()
 			for i:=0;i<b.N;i++{
@@ -120,6 +122,7 @@ func BenchmarkSFTPMetadata(b *testing.B) {
 		name:=path.Join(workspace,"directory",fmt.Sprintf("item-%d",i))
 		file,err:=client.Create(name);if err!=nil{b.Fatal(err)}
 		if _,err:=file.Write([]byte("metadata fixture"));err!=nil{b.Fatal(err)}
+		if err:=file.Sync();err!=nil{b.Fatalf("sync metadata fixture: %v",err)}
 		if err:=file.Close();err!=nil{b.Fatal(err)}
 		if _,err:=client.Stat(name);err!=nil{b.Fatal(err)}
 		if err:=client.Rename(name,name+".renamed");err!=nil{b.Fatal(err)}
@@ -142,6 +145,7 @@ func BenchmarkSFTPRandomOffsetWrite(b *testing.B) {
 		remote,err:=client.OpenFile(path.Join(workspace,"random.bin"),os.O_RDWR);if err!=nil{b.Fatal(err)}
 		offset:=int64((i*7919)%(len(payload)-len(patch)))
 		if n,err:=remote.WriteAt(patch,offset);err!=nil||n!=len(patch){b.Fatalf("random write n=%d err=%v",n,err)}
+		if err:=remote.Sync();err!=nil{b.Fatalf("sync random write: %v",err)}
 		if err:=remote.Close();err!=nil{b.Fatal(err)}
 	}
 }
@@ -158,6 +162,7 @@ func BenchmarkSFTPAppend(b *testing.B) {
 	for i:=0;i<b.N;i++{
 		remote,err:=client.OpenFile(path.Join(workspace,"append.log"),os.O_WRONLY|os.O_APPEND);if err!=nil{b.Fatal(err)}
 		if n,err:=remote.Write(record);err!=nil||n!=len(record){b.Fatalf("append n=%d err=%v",n,err)}
+		if err:=remote.Sync();err!=nil{b.Fatalf("sync append: %v",err)}
 		if err:=remote.Close();err!=nil{b.Fatal(err)}
 	}
 }
@@ -182,6 +187,7 @@ func BenchmarkSFTPConcurrentUpload(b *testing.B) {
 			name:=path.Join(workspace,"parallel",fmt.Sprintf("item-%d",sequence.Add(1)))
 			file,err:=client.Create(name);if err!=nil{b.Errorf("create: %v",err);return}
 			if n,err:=io.Copy(file,bytes.NewReader(payload));err!=nil||n!=int64(len(payload)){b.Errorf("upload n=%d err=%v",n,err);return}
+			if err:=file.Sync();err!=nil{b.Errorf("sync: %v",err);return}
 			if err:=file.Close();err!=nil{b.Errorf("close: %v",err);return}
 		}
 	})
@@ -220,6 +226,10 @@ func BenchmarkSFTPDirectoryList(b *testing.B) {
 		if _, err := file.Write([]byte("x")); err != nil {
 			_ = file.Close()
 			b.Fatalf("write listing fixture %q: %v", name, err)
+		}
+		if err := file.Sync(); err != nil {
+			_ = file.Close()
+			b.Fatalf("sync listing fixture %q: %v", name, err)
 		}
 		if err := file.Close(); err != nil {
 			b.Fatalf("close listing fixture %q: %v", name, err)
