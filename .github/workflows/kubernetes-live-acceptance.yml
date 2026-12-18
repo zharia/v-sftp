@@ -254,8 +254,24 @@ jobs:
             test -d /var/lib/v-sftp/storage/v-sftp.cblite2
             test "$(stat -c %a /var/lib/v-sftp/storage)" = 700
             test "$(stat -c %a /var/lib/v-sftp/filesystems)" = 700
-            curl --fail --silent http://127.0.0.1:8081/readyz | grep -q ready
           '
+          kubectl port-forward "pod/$pod" 18081:8081 >"$RUNNER_TEMP/health-port-forward.log" 2>&1 &
+          health_forward_pid=$!
+          health_ready=false
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18081/readyz | grep -q ready; then
+              health_ready=true
+              break
+            fi
+            sleep 1
+          done
+          kill "$health_forward_pid" || true
+          wait "$health_forward_pid" 2>/dev/null || true
+          if [[ "$health_ready" != true ]]; then
+            cat "$RUNNER_TEMP/health-port-forward.log" || true
+            echo "Restored Pod readiness endpoint did not become ready" >&2
+            exit 1
+          fi
           host_key_after="$(kubectl exec "$pod" -- sha256sum /var/lib/v-sftp/host_key | awk '{print $1}')"
           test "$host_key_before" = "$host_key_after"
 
