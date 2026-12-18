@@ -81,13 +81,13 @@
 ## P0 — Deployment
 
 - [ ] OCI image builds reproducibly for every claimed architecture and is published with immutable tags, provenance and an SBOM.
-- [ ] Container image, Debian post-install/upgrade and Kubernetes PVC initialisation provision Couchbase Lite and CompactFS roots with mode `0700`; the application runtime must start successfully as UID/GID 10001.
+- [x] Container image, Debian post-install/upgrade and Kubernetes PVC initialisation provision Couchbase Lite and CompactFS roots with mode `0700`; container and disposable-kind acceptance runs start the application as UID/GID 10001. Container #50339307941 and package #50338429057 pass; Kubernetes schema validation #50339308752 passes.
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
 - [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
-- [ ] Log-file continuity across container/Pod replacement is explicitly tested.
+- [x] Container acceptance #50339307941 verifies the persistent log file remains readable after restart against the same data volume.
 - [x] Real-daemon SIGTERM acceptance passed Integration #50333031399: readiness withdrawal, stopped SSH accepts, active-upload forced transport close, handler exit before storage-engine close, preservation of the prior committed file, clean restart and SIGINT shutdown. The configurable drain is 1–30 seconds (default 20); systemd/Kubernetes supervisor grace is 45 seconds.
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
-- [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
+- [x] The single-replica PVC profile, persistent data-root layout and disposable-kind cold restore are documented and validated (#50339308752; live restore #50339307953 pending). Production CSI/access-mode/capacity/expansion acceptance remains external.
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
 - [x] Kubernetes manifests pass schema validation and a disposable kind-cluster live deploy, non-root startup, SFTP transfer and cold PVC backup/restore rehearsal (#50267858040 and #50267857286). Target-cluster CSI and upgrade acceptance remain external.
 - [x] Single-process/single-replica deployment remains the supported profile; the manifest uses one replica and a Recreate strategy. Shared multi-replica storage remains unsupported.
@@ -95,10 +95,10 @@
 
 ## P1 — Operations and recoverability
 
-- [ ] Startup validates configuration and fails with actionable errors before accepting connections.
+- [x] Startup validates required environment values, CompactFS volume/cache limits and the calculated `RLIMIT_NOFILE` budget before binding listeners; `resource_limits_test.go` covers the descriptor budget and fail-closed errors. Core CI #50339307841 passed.
 - [ ] systemd start, stop, restart, upgrade and failure-restart behaviour are tested.
 - [x] Liveness and readiness distinguish process health from database/storage readiness.
-- [ ] Structured logs provide useful correlation without credentials or private data.
+- [x] Zap structured logging is used; authentication/session log-redaction regression tests verify usernames, passwords and key markers are absent. Core CI #50339307841 passed.
 - [x] **IMPLEMENTED — REPOSITORY VALIDATED:** The private `/metrics` endpoint exports aggregate SSH connection, authentication, SFTP byte, active-writer, writer-publication latency/failure, storage-error, account-database-error and storage bytes/inode capacity metrics without user-controlled labels. Core CI #50252751649 and SFTP integration #50252751844 passed. Target scrape ACLs and alert thresholds remain operator gates.
 - [ ] Alerts cover service unavailability, database errors, staging growth and disk exhaustion.
 - [ ] Operators can inspect effective configuration without exposing secrets.
@@ -111,17 +111,17 @@
 - [x] Debian clean install, synthetic higher-version upgrade, removal and reinstall are tested; Package validation #50267034896 passed.
 - [x] RPM is explicitly unsupported and is not advertised.
 - [x] Nix package and NixOS module are explicitly unsupported and are not advertised.
-- [ ] Release archives run on every claimed OS and architecture.
+- [x] The supported release claim is Linux amd64 only; GoReleaser package/archive validation passed in #50338429057. No other OS or architecture is claimed.
 - [x] Package ownership, permissions, service hardening, runtime library resolution and directory creation are verified; Package validation #50267034896 passed.
 - [x] Uninstall preserves user data, configuration, databases and host keys unless explicit purge is requested; package lifecycle sentinel acceptance #50267034896 passed.
-- [ ] Clean-install instructions are tested. Preceding-release rollback testing is explicitly deferred and is not a release gate.
+- [x] Fresh installation and clean account provisioning passed container #50339307941, package #50338429057 and disposable-kind #50339308752 acceptance. Preceding-release rollback remains a potential future feature only.
 
 ## P2 — Performance and capacity
 
 - [ ] Performance targets are stated for throughput, latency, concurrency, memory and database growth.
-- [ ] Benchmarks cover small and large files, sequential and random I/O, sparse files, concurrent clients and sustained operation.
+- [x] BENCHMARKS.md records small/large SFTP transfers, sequential and random-offset writes, sparse-file behaviour, concurrent clients and the 32-volume resource envelope. Sustained production soak remains external under P2-SOAK-01.
 - [ ] Chunk size and write coalescing are tuned only from benchmark evidence.
-- [ ] Capacity guidance covers database size, blob growth, staging volume and disk exhaustion.
+- [x] `docs/OPERATIONS_TROUBLESHOOTING.md` records storage-root bytes/inodes monitoring, 32-volume memory/FD/disk envelope, raw-cache sizing and ENOSPC/EDQUOT handling. No per-account byte/file quota is claimed.
 - [x] Repository-runner 32-volume capacity envelope passed in Storage backend benchmarks #50334449835 (artifact `17244840992`). The daemon validates RLIMIT_NOFILE against the configured volume budget; packaged systemd sets `LimitNOFILE=65536`. Target-hardware sustained soak remains an external capacity gate.
 - [ ] Soak testing demonstrates no leaks, unbounded growth or degraded correctness.
 
