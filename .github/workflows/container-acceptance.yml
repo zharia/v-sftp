@@ -18,6 +18,8 @@ on:
 
 permissions:
   contents: read
+  id-token: write
+  attestations: write
 
 concurrency:
   group: container-acceptance-${{ github.ref }}
@@ -45,6 +47,26 @@ jobs:
           tags: v-sftp:acceptance
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Generate container image SBOM
+        uses: anchore/sbom-action/download-syft@v0
+      - name: Scan built image inventory
+        run: |
+          set -euo pipefail
+          syft v-sftp:acceptance -o spdx-json=v-sftp-image.spdx.json
+          test -s v-sftp-image.spdx.json
+          docker save v-sftp:acceptance -o v-sftp-image.tar
+      - name: Attest container image build provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: v-sftp-image.tar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: v-sftp-container-sbom-and-image
+          path: |
+            v-sftp-image.spdx.json
+            v-sftp-image.tar
+          if-no-files-found: error
+          retention-days: 90
       - name: Start with hardened runtime settings and persistent state
         run: |
           set -euo pipefail
