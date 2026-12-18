@@ -20,9 +20,17 @@ builds:
     goarch: [amd64]
     flags: [-trimpath]
     ldflags: [-s, -w]
+  - id: migrate-filesystem
+    main: ./cmd/migrate-filesystem
+    binary: v-sftp-migrate-filesystem
+    env: [CGO_ENABLED=1]
+    goos: [linux]
+    goarch: [amd64]
+    flags: [-trimpath]
+    ldflags: [-s, -w]
 archives:
   - id: default
-    builds: [v-sftp, migrate-accounts]
+    builds: [v-sftp, migrate-accounts, migrate-filesystem]
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -48,7 +56,7 @@ nfpms:
     vendor: Zharia
     homepage: https://zharia.github.io/v-sftp/
     maintainer: v-sftp contributors
-    description: Self-hosted SFTP server with unified Couchbase Lite document-and-blob filesystem and account storage.
+    description: Self-hosted SFTP server with CompactFS filesystem storage and Couchbase Lite account storage.
     license: MIT
     formats: [deb]
     builds: [v-sftp, migrate-accounts]
