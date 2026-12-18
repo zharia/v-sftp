@@ -58,20 +58,6 @@ func runMigration() (runErr error) {
 		}
 	}()
 
-	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir: *targetDir})
-	if err != nil {
-		return fmt.Errorf("open CompactFS destination: %w", err)
-	}
-	managerClosed := false
-	defer func() {
-		if !managerClosed {
-			managerClosed = true
-			if err := manager.Close(); err != nil {
-				runErr = errors.Join(runErr, fmt.Errorf("close CompactFS destination: %w", err))
-			}
-		}
-	}()
-
 	accounts, err := source.Accounts().List(ctx)
 	if err != nil {
 		return fmt.Errorf("list source accounts: %w", err)
@@ -82,12 +68,8 @@ func runMigration() (runErr error) {
 			return fmt.Errorf("migration interrupted: %w", err)
 		}
 		src := source.ForUser(account.ID)
-		dst, err := manager.ForUser(ctx, account.ID)
+		stats, err := migrateAccount(ctx, *targetDir, account.ID, src)
 		if err != nil {
-			return fmt.Errorf("open destination volume for account %d (%s): %w", account.ID, account.Username, err)
-		}
-		var stats migrationStats
-		if err := migrateDirectory(ctx, src, dst, ".", &stats); err != nil {
 			return fmt.Errorf("migrate account %d (%s): %w", account.ID, account.Username, err)
 		}
 		total.Directories += stats.Directories
@@ -98,11 +80,7 @@ func runMigration() (runErr error) {
 			account.ID, account.Username, stats.Directories, stats.Files, stats.Bytes, stats.Skipped)
 	}
 
-	// Report success only after both persistence engines have closed cleanly.
-	managerClosed = true
-	if err := manager.Close(); err != nil {
-		return fmt.Errorf("close CompactFS destination: %w", err)
-	}
+	// Report success only after the source account database has closed cleanly.
 	sourceClosed = true
 	if err := source.Close(); err != nil {
 		return fmt.Errorf("close Couchbase Lite source: %w", err)
@@ -110,6 +88,26 @@ func runMigration() (runErr error) {
 	fmt.Printf("Migration complete: accounts=%d directories=%d files=%d bytes=%d identical_existing=%d\n",
 		len(accounts), total.Directories, total.Files, total.Bytes, total.Skipped)
 	return nil
+}
+
+func migrateAccount(ctx context.Context, targetDir string, accountID int, source storage.Filesystem) (stats migrationStats, runErr error) {
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir: targetDir})
+	if err != nil {
+		return stats, fmt.Errorf("open CompactFS destination: %w", err)
+	}
+	defer func() {
+		if err := manager.Close(); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("close CompactFS account %d destination: %w", accountID, err))
+		}
+	}()
+	destination, err := manager.ForUser(ctx, accountID)
+	if err != nil {
+		return stats, fmt.Errorf("open destination volume: %w", err)
+	}
+	if err := migrateDirectory(ctx, source, destination, ".", &stats); err != nil {
+		return stats, err
+	}
+	return stats, nil
 }
 
 func migrateDirectory(ctx context.Context, source, destination storage.Filesystem, directory string, stats *migrationStats) error {
