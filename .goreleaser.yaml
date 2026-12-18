@@ -50,6 +50,8 @@ archives:
 sboms:
   - id: debian-package
     artifacts: package
+  - id: linux-archive
+    artifacts: archive
 checksum:
   name_template: checksums.txt
   algorithm: sha256
