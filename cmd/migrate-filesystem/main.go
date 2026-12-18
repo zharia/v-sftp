@@ -27,6 +27,13 @@ type migrationStats struct {
 }
 
 func main() {
+	if err := runMigration(); err != nil {
+		fmt.Fprintf(os.Stderr, "migrate-filesystem: %v\\n", err)
+		os.Exit(1)
+	}
+}
+
+func runMigration() (runErr error) {
 	var (
 		sourceDir  = flag.String("source-db-dir", "./data/storage", "Couchbase Lite source database directory")
 		sourceName = flag.String("source-db-name", "v-sftp", "Couchbase Lite source database name")
@@ -39,51 +46,70 @@ func main() {
 	defer cancel()
 	source, err := couchbasestorage.Open(*sourceDir, *sourceName)
 	if err != nil {
-		fail("open Couchbase Lite source: %v", err)
+		return fmt.Errorf("open Couchbase Lite source: %w", err)
 	}
+	sourceClosed := false
 	defer func() {
-		if err := source.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "close Couchbase Lite source: %v\n", err)
+		if !sourceClosed {
+			sourceClosed = true
+			if err := source.Close(); err != nil {
+				runErr = errors.Join(runErr, fmt.Errorf("close Couchbase Lite source: %w", err))
+			}
 		}
 	}()
 
 	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir: *targetDir})
 	if err != nil {
-		fail("open CompactFS destination: %v", err)
+		return fmt.Errorf("open CompactFS destination: %w", err)
 	}
+	managerClosed := false
 	defer func() {
-		if err := manager.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "close CompactFS destination: %v\n", err)
+		if !managerClosed {
+			managerClosed = true
+			if err := manager.Close(); err != nil {
+				runErr = errors.Join(runErr, fmt.Errorf("close CompactFS destination: %w", err))
+			}
 		}
 	}()
 
 	accounts, err := source.Accounts().List(ctx)
 	if err != nil {
-		fail("list source accounts: %v", err)
+		return fmt.Errorf("list source accounts: %w", err)
 	}
 	var total migrationStats
 	for _, account := range accounts {
 		if err := ctx.Err(); err != nil {
-			fail("migration interrupted: %v", err)
+			return fmt.Errorf("migration interrupted: %w", err)
 		}
 		src := source.ForUser(account.ID)
 		dst, err := manager.ForUser(ctx, account.ID)
 		if err != nil {
-			fail("open destination volume for account %d (%s): %v", account.ID, account.Username, err)
+			return fmt.Errorf("open destination volume for account %d (%s): %w", account.ID, account.Username, err)
 		}
 		var stats migrationStats
 		if err := migrateDirectory(ctx, src, dst, ".", &stats); err != nil {
-			fail("migrate account %d (%s): %v", account.ID, account.Username, err)
+			return fmt.Errorf("migrate account %d (%s): %w", account.ID, account.Username, err)
 		}
 		total.Directories += stats.Directories
 		total.Files += stats.Files
 		total.Bytes += stats.Bytes
 		total.Skipped += stats.Skipped
-		fmt.Printf("account=%d username=%s directories=%d files=%d bytes=%d identical_existing=%d\n",
+		fmt.Printf("account=%d username=%s directories=%d files=%d bytes=%d identical_existing=%d\\n",
 			account.ID, account.Username, stats.Directories, stats.Files, stats.Bytes, stats.Skipped)
 	}
-	fmt.Printf("Migration complete: accounts=%d directories=%d files=%d bytes=%d identical_existing=%d\n",
+
+	// Report success only after both persistence engines have closed cleanly.
+	managerClosed = true
+	if err := manager.Close(); err != nil {
+		return fmt.Errorf("close CompactFS destination: %w", err)
+	}
+	sourceClosed = true
+	if err := source.Close(); err != nil {
+		return fmt.Errorf("close Couchbase Lite source: %w", err)
+	}
+	fmt.Printf("Migration complete: accounts=%d directories=%d files=%d bytes=%d identical_existing=%d\\n",
 		len(accounts), total.Directories, total.Files, total.Bytes, total.Skipped)
+	return nil
 }
 
 func migrateDirectory(ctx context.Context, source, destination storage.Filesystem, directory string, stats *migrationStats) error {
@@ -298,7 +324,3 @@ func hashReader(reader storage.Reader, size int64) (string, error) {
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
-func fail(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "migrate-filesystem: "+format+"\n", args...)
-	os.Exit(1)
-}
