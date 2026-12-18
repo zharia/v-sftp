@@ -116,8 +116,13 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 	name := filepath.Join(dir, "payload.bin")
 	payload := []byte("kernel-mounted FUSE write")
 	if err := os.WriteFile(name, payload, 0600); err != nil { t.Fatalf("kernel create/write: %v", err) }
+	// Verify the committed database namespace independently of the kernel lookup.
+	// FUSE RELEASE has no protocol reply; the kernel may return from close(2)
+	// before the userspace release callback has committed the staged writer.
+	waitForCommittedFile(t, store, "資料/payload.bin", int64(len(payload)))
 	info, err := os.Stat(name)
-	if err != nil { t.Fatalf("stat kernel-created file: %v", err) }
+	if err != nil { t.Fatalf("stat kernel-created file after release: %v", err) }
+	if info.Mode().Perm() != 0600 { t.Fatalf("FUSE mode=%04o, want 0600", info.Mode().Perm()) }
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok { t.Fatalf("kernel stat returned %T, want *syscall.Stat_t", info.Sys()) }
 	if stat.Uid != uint32(os.Getuid()) || stat.Gid != uint32(os.Getgid()) {
@@ -139,10 +144,6 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 			t.Fatalf("unsupported %s unexpectedly exists after failed create: %v", link.name, err)
 		}
 	}
-	// Verify the committed database namespace independently of the kernel lookup.
-	// FUSE RELEASE has no protocol reply; the kernel may return from close(2)
-	// before the userspace release callback has committed the staged writer.
-	waitForCommittedFile(t, store, "資料/payload.bin", int64(len(payload)))
 	entries, err := store.List(ctx, "資料")
 	if err != nil { t.Fatalf("database list after kernel create/write: %v", err) }
 	if len(entries) != 1 || entries[0].Name != "payload.bin" { t.Fatalf("database directory entries after kernel create/write: %+v", entries) }
