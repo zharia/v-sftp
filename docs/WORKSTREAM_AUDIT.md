@@ -3,7 +3,7 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
-**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, account migration and filesystem migration; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
+**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, migration utilities (non-production tooling); lock-file permissions and hard-link checks hardened; configurable retained-volume cap added and wired into Kubernetes configuration; manager cap regression coverage added; validation pending.  
 **Latest implementation commit:** `a612171072b248111a2598ced75fc8de40c4e499`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
@@ -29,13 +29,12 @@ For each item, record the implementation commit, exact validation run or reprodu
 
 ### Architecture decision
 
-CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite remains the account/authentication store and the source for one-time legacy filesystem migration. SFTP and FUSE use the same per-account CompactFS on-disk layout, but are intended to be operated as mutually exclusive process modes.
+CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite remains the account/authentication store. Production starts with freshly provisioned accounts and empty CompactFS volumes; legacy-data migration is explicitly out of scope. SFTP and FUSE use the same per-account CompactFS on-disk layout, but are intended to be operated as mutually exclusive process modes.
 
 ### Implementation recorded as present, but not yet validated on the final branch head
 
 - [ ] **IMPLEMENTED — VALIDATION PENDING:** CompactFS manager and per-account filesystem adapter.
 - [ ] **IMPLEMENTED — VALIDATION PENDING:** SFTP data path and Linux FUSE data path use CompactFS.
-- [ ] **IMPLEMENTED — VALIDATION PENDING:** Legacy Couchbase filesystem migration command and startup guard.
 - [ ] **IMPLEMENTED — VALIDATION PENDING:** Backup, restore, container, Kubernetes and Debian packaging updates.
 - [ ] **IMPLEMENTED — VALIDATION PENDING:** Staged publication, FUSE dentry invalidation and failed-writer cleanup.
 - [ ] **IMPLEMENTED — VALIDATION PENDING:** Path confinement, SFTP permission handling and FUSE metadata semantics.
@@ -47,7 +46,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 
 - **KNOWN ISSUE:** No consolidated validation has been deliberately run against the final branch head.
 - **KNOWN ISSUE:** The existing go-live checklist contains checked items whose evidence predates subsequent changes, as well as unchecked items that appear to describe implementation already added. It needs a final evidence-based reconciliation.
-- **IMPLEMENTED; VALIDATION PENDING:** A shared advisory lock at `STORAGE_DB_DIR/.v-sftp-process.lock` is now acquired by the daemon, standalone FUSE, account migration and filesystem migration. Backup and restore use the same lock path through `flock`. This closes the previously missing application-side acquisition path in implementation; it does not close P0-LOCK-01 through 08 until cross-process exclusion, crash release, symlink/path canonicalisation and all entry points are validated.
+- **IMPLEMENTED; VALIDATION PENDING:** A shared advisory lock at `STORAGE_DB_DIR/.v-sftp-process.lock` is now acquired by the daemon and standalone FUSE. Backup and restore use the same lock path through `flock`. This closes the previously missing application-side acquisition path in implementation; it does not close P0-LOCK-01 through 08 until cross-process exclusion, crash release, symlink/path canonicalisation and all entry points are validated.
 - **KNOWN ISSUE:** The CompactFS manager retains opened account volumes until shutdown; there is no idle-volume eviction. Memory, file-descriptor and open-database growth must be measured against account cardinality.
 - **KNOWN ISSUE:** Couchbase Lite account/authentication transaction durability is not yet independently established.
 - **KNOWN ISSUE:** Production FUSE approval, production storage-class restore, target-host acceptance and hardware soak remain external release gates.
@@ -58,10 +57,9 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 
 - [ ] **P0-PATH-01** Prove every SFTP operation is confined to the authenticated account root. Include absolute paths, repeated separators, dot components, parent components, encoded names, Unicode, NUL bytes and platform-specific separators.
 - [ ] **P0-PATH-02** Prove the CompactFS adapter independently rejects traversal and cannot be bypassed by callers other than SFTP.
-- [ ] **P0-PATH-03** Prove legacy migration rejects unsafe account/path entries and cannot write outside the destination account volume.
 - [ ] **P0-PATH-04** Prove FUSE lookup, create, rename, link-like operations (if supported), getattr and readdir cannot escape the mounted account root.
 - [ ] **P0-PATH-05** Verify account IDs map to distinct, stable volume directories and that malformed or colliding identifiers fail closed.
-- [ ] **P0-PATH-06** Verify POSIX backslash filename behaviour is consistent across SFTP, FUSE and migration; backslash is a valid filename character on Linux, not a path separator.
+- [ ] **P0-PATH-06** Verify POSIX backslash filename behaviour is consistent across SFTP, FUSE ; backslash is a valid filename character on Linux, not a path separator.
 - [ ] **P0-PATH-07** Verify Unicode normalization and case-sensitivity behaviour is documented and consistent; do not silently normalize distinct names into collisions.
 - [ ] **P0-PATH-08** Verify symlink handling explicitly. Either reject symlinks at the virtual filesystem boundary or define and test safe semantics; never follow a link outside the account root.
 
@@ -96,29 +94,23 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [ ] **P0-LOCK-01** Audit the actual lock implementation and call sites. Identify every lock file/database lock/raw-writeback lock, its scope, acquisition point, release point and stale-lock behaviour.
 - [ ] **P0-LOCK-02** Prove a second daemon cannot open an account volume already owned by the first daemon.
 - [ ] **P0-LOCK-03** Prove standalone FUSE cannot mount volumes while the daemon owns them, and the daemon cannot start while FUSE owns them.
-- [ ] **P0-LOCK-04** Prove migration refuses to run while the daemon or FUSE owns the source or destination stores.
+- [ ] **P0-LOCK-04** Prove administrative storage maintenance and backup refuse to run while the daemon or FUSE owns the stores.
 - [ ] **P0-LOCK-05** Prove backup/restore refuses unsafe concurrent access or uses a documented cold-stop/quiesce protocol. A raw file copy of live databases is not an acceptable substitute.
 - [ ] **P0-LOCK-06** Verify lock release on clean shutdown, crash, SIGKILL and host restart; stale locks must not permanently strand a volume.
 - [ ] **P0-LOCK-07** Verify lock failures are actionable and do not trigger unsafe fallback to a second writable owner.
 - [ ] **P0-LOCK-08** Verify the documented single-process/single-replica support boundary matches actual Couchbase Lite and CompactFS locking behaviour.
 - [ ] **P0-LOCK-09** Verify an existing lock file is forced to mode `0600`, is a regular file with exactly one hard link, and cannot be replaced through a symlink.
 
-**Known issue K-01:** The backup/restore scripts already used `.v-sftp-process.lock`, but the daemon, FUSE and migration utilities did not acquire it. A shared `internal/processlock` implementation has now been added and wired into those entry points. K-01 remains open pending the consolidated contention/crash-recovery evidence. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
+**Known issue K-01:** The backup/restore scripts already used `.v-sftp-process.lock`, but the daemon and FUSE did not acquire it. A shared `internal/processlock` implementation has now been added and wired into those entry points. K-01 remains open pending the consolidated contention/crash-recovery evidence. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
 
 ## 4. P0 — Migration, backup and restore
 
-### 4.1 Legacy filesystem migration
+### 4.1 Fresh-install data model
 
-- [ ] **P0-MIG-01** Verify migration inventories every account, including accounts with empty or absent legacy roots.
-- [ ] **P0-MIG-02** Verify file bytes by read-back hash and verify all supported metadata after migration.
-- [ ] **P0-MIG-03** Verify directory structure and modes; explicitly record unsupported directory timestamps or metadata.
-- [ ] **P0-MIG-04** Verify restart/resume skips only byte-for-byte and metadata-identical destination files.
-- [ ] **P0-MIG-05** Verify conflicting destination files, metadata mismatches, unsafe paths and partial failures stop safely without overwriting user data.
-- [ ] **P0-MIG-06** Verify source data remains unchanged and available for rollback until the operator explicitly retires the legacy backup.
-- [ ] **P0-MIG-07** Verify migration closes each account volume promptly and does not accumulate open handles/databases across a large account population.
-- [ ] **P0-MIG-08** Verify startup and direct FUSE guards reliably detect any remaining legacy filesystem content, including nested content and edge-case entries.
-- [ ] **P0-MIG-09** Verify the operator procedure is correct for package paths, service names, environment overrides and non-default database/filesystem locations.
-- [ ] **P0-MIG-10** Verify migration reports per-account progress, counts, bytes, skipped files and actionable errors without leaking file contents or credentials.
+Legacy account/filesystem migration is not a release requirement. Existing records are seeded development data and may be discarded. Production provisioning creates new accounts in Couchbase Lite and new per-account CompactFS volumes. Do not gate release on migration commands, legacy source compatibility, migration recovery or preservation of seeded data.
+
+- [ ] **P0-FRESH-01** Verify a clean installation starts with empty account and filesystem stores, provisions a new account, and persists its authentication and filesystem state across restart.
+- [ ] **P0-FRESH-02** Verify no startup path requires a legacy Couchbase filesystem database or migration marker.
 
 ### 4.2 Backup, restore and rollback
 
@@ -183,7 +175,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [ ] **P1-OBS-05** Verify doctor, status, readiness and storage diagnostics report the correct store independently and do not mutate state.
 - [ ] **P1-OPS-01** Verify configuration validation fails before listeners accept traffic and identifies the exact invalid setting without printing secrets.
 - [ ] **P1-OPS-02** Verify account disablement and permission revocation operational semantics are documented, including existing-session snapshots.
-- [ ] **P1-OPS-03** Verify operational runbooks cover lock conflicts, migration refusal, disk full, corrupt volume, failed restore, host-key loss and stuck shutdown.
+- [ ] **P1-OPS-03** Verify operational runbooks cover lock conflicts, disk full, corrupt volume, failed restore, host-key loss and stuck shutdown.
 
 ## 8. P1 — Packaging, deployment and upgrades
 
@@ -223,13 +215,13 @@ These are explicit issues/risks to resolve or formally accept. Add new entries r
 
 | ID | Priority | Finding / risk | Required disposition |
 |---|---|---|---|
-| K-01 | P0 | Shared process-lock acquisition was missing from daemon, FUSE and migration entry points; the common advisory lock is now wired into all four application entry points and is shared with backup/restore scripts. Contention and crash behaviour remain unvalidated. | Close P0-LOCK-01 through 08 with exact evidence in the consolidated pass. |
+| K-01 | P0 | Shared process-lock acquisition was missing from daemon, FUSE  entry points; the common advisory lock is now wired into both production application entry points and is shared with backup/restore scripts. Contention and crash behaviour remain unvalidated. | Close P0-LOCK-01 through 08 with exact evidence in the consolidated pass. |
 | K-02 | P0 | Final branch head has not had the requested consolidated validation pass. Historical green runs cover earlier SHAs. | Run the consolidated validation only after implementation audit closure; record exact SHA for every workflow. |
 | K-03 | P0 | Existing production go-live checkboxes mix historical CI evidence, implementation claims and outstanding acceptance. Some checked claims may not cover the latest code. | Reconcile every checkbox against this register and exact validation evidence after the final pass. |
 | K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown; idle-volume eviction is not implemented. | A configurable hard cap (`FILESYSTEM_MAX_OPEN_VOLUMES`, default 1024) now bounds retained engines and fails closed when reached. Validate the cap under representative resource measurements; eviction remains deferred until session-scoped leases can guarantee safe close. |
 | K-05 | P0 | Couchbase Lite account/authentication transaction durability and credential-update recovery have not been independently established. | Document commit/durability boundaries and test crash/restart recovery. |
 | K-06 | P1 | Existing sessions retain permission snapshots; account disablement and permission changes do not necessarily terminate active sessions. | Keep documented or implement active-session revocation; explicitly choose and test policy. |
-| K-07 | P0 | Legacy migration and startup guards are safety-critical and must be verified against real legacy databases, unusual entries and partial failures. | Complete P0-MIG-01 through 10. |
+| K-07 | — | Legacy-data migration is not required: all existing records are seeded development data and may be discarded. | Excluded from production scope; no migration acceptance gate. |
 | K-08 | P0 | Backup correctness depends on a cold/quiesced snapshot of two persistence engines and host identity. | Prove process exclusion, completeness, corruption detection and clean restore. |
 | K-09 | P1 | Production FUSE acceptance is not implied by SFTP acceptance or repository-hosted kernel tests. | Obtain target-host acceptance and separate FUSE approval. |
 | K-10 | P1 | Production storage-class restore, target hardware capacity and sustained soak remain external gates. | Complete target-environment rehearsals and attach evidence. |
@@ -243,12 +235,11 @@ These are explicit issues/risks to resolve or formally accept. Add new entries r
 
 Do not start these workflows piecemeal. First close the implementation audit, reconcile documentation, and freeze the intended validation commit.
 
-- [ ] **VAL-01 Core:** formatting, unit tests, race-sensitive tests, vet, build, static checks and migration tests.
+- [ ] **VAL-01 Core:** formatting, unit tests, race-sensitive tests, vet, build and static checks.
 - [ ] **VAL-02 Storage contract:** CompactFS adapter semantics, recovery, concurrency, sparse files, metadata and failure injection.
 - [ ] **VAL-03 SFTP integration:** protocol operations, concurrent sessions, disconnects and account isolation.
 - [ ] **VAL-04 OpenSSH interoperability:** real OpenSSH client upload/download/overwrite/append/rename/permissions/timestamps and interrupted transfers.
 - [ ] **VAL-05 FUSE kernel acceptance:** actual mount lifecycle, kernel cache invalidation, ownership, errno, failed publication and remount recovery.
-- [ ] **VAL-06 Migration:** real Couchbase Lite legacy source, resume, conflict, metadata, unsafe path and startup-guard cases.
 - [ ] **VAL-07 Backup/restore:** cold backup, clean-environment restore, integrity manifest and host identity.
 - [ ] **VAL-08 Process/lifecycle:** daemon/FUSE/migration/backup mutual exclusion, SIGTERM drain, forced close and resource shutdown ordering.
 - [ ] **VAL-09 Container:** build, non-root runtime, persistence, logging and supervisor grace period.
@@ -266,7 +257,7 @@ Do not start these workflows piecemeal. First close the implementation audit, re
 | SFTP integration | — | — | — | — | |
 | OpenSSH | — | — | — | — | |
 | FUSE | — | — | — | — | |
-| Migration | — | — | — | — | |
+
 | Backup/restore | — | — | — | — | |
 | Lifecycle/locking | — | — | — | — | |
 | Container | — | — | — | — | |
@@ -295,7 +286,7 @@ The workstream is not ready for release until all of the following are true:
 - [ ] The production go-live checklist has been reconciled to this audit and exact run SHAs.
 - [ ] P1 items are closed or have named owners, due dates and approved release exceptions.
 - [ ] External production gates are completed before production approval.
-- [ ] Documentation accurately describes supported deployment modes, limitations, migration, recovery and rollback.
+- [ ] Documentation accurately describes supported deployment modes, limitations, fresh provisioning, recovery and rollback.
 - [ ] No unreviewed changes remain in the workstream branch.
 
 ## 14. Change log
@@ -308,3 +299,8 @@ The workstream is not ready for release until all of the following are true:
 | 18 Dec 2026 | Added process-lock regression coverage for exclusive ownership, release/reacquisition, mode enforcement, symlink rejection and hard-link rejection. | `15ab54db083bbd95bc054df438bf32bf3d8caf06` |
 | 18 Dec 2026 | Added configurable fail-closed maximum for retained CompactFS account volumes and documented capacity behaviour. | `46f63e50462680c3df1f26eea3655a8042d8509e`; `fe7db6b4a732c6cb2af79d66968da986f8e0f140`; `31c279147c5e846a6ff9580db0358aa77cb6b012`; `a612171072b248111a2598ced75fc8de40c4e499` |
 | 18 Dec 2026 | Added manager capacity-limit regression coverage. | `0b4e520debff8cbc2f49ca0e4a36d01db9d05962` |
+
+
+## Scope decision — legacy migration
+
+**18 December 2026:** The product has no production data requiring preservation. All existing data is seeded development data. Legacy account and filesystem migration, migration-only startup guards, migration regression gates and rollback to legacy data are excluded from this workstream's production acceptance criteria. Fresh installation and account provisioning are the supported production path. Existing migration utilities may remain as non-production tooling unless separately removed, but they must not block or complicate the clean-install path.
