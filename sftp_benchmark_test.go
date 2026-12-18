@@ -18,8 +18,8 @@ import (
 )
 
 // These benchmarks exercise a real loopback TCP connection, SSH transport,
-// SFTP framing and the Couchbase Lite adapter. The v-sftp server runs in a
-// separate process so allocation measurements include only the client process.
+// SFTP framing and the selected V-SFTP storage adapter. The V-SFTP server runs
+// in a separate process so allocation measurements include only the client process.
 var benchmarkWorkspaceSequence atomic.Uint64
 
 type sftpBenchmarkServer struct {
