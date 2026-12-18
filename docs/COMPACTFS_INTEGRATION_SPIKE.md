@@ -994,6 +994,54 @@ Commit `8e11633cd0226be65932080282557018f79ab011` adds a bounded process-local L
 
 The cache is deliberately disposable and is not persisted. CompactFS directory listings larger than 4,096 entries bypass the cache, matching the Couchbase policy. The existing 256-entry paired directory benchmark performs a preflight listing before timing, so subsequent timed iterations exercise the warm-cache path.
 
-Focused unit tests cover copy isolation, invalidation epochs and the per-listing size bound. CI and refreshed paired benchmark results are pending for this change.
+Focused unit tests cover copy isolation, invalidation epochs and the per-listing size bound. The implementation and refreshed paired benchmark have now passed; see section 33 for the measured results.
 
 This closes the principal cache-state mismatch in the 256-entry directory comparison. It does **not** make all caching behaviour identical: Couchbase Lite retains its separate child-entry lookup cache, while CompactFS path resolution continues through `core.ResolvePath`; CompactFS decoded read caching also remains disabled. Read and directory results must therefore be interpreted according to the specific cache path measured. Do not infer that the storage engines have equivalent internal cache architectures.
+
+
+## 33. Directory-cache parity and refreshed paired results (18 December 2026)
+
+The cache implementation and its focused tests passed the complete validation matrix on commit `068b8d1519f0e1f5039d553c2aa532bb3f4e54ae`:
+
+- [Core CI run 50190119530](https://github.com/zharia/v-sftp/actions/runs/50190119530) — passed.
+- [Storage benchmark run 50190119509](https://github.com/zharia/v-sftp/actions/runs/50190119509) — all five benchmark jobs passed.
+- [Integration run 50190119670](https://github.com/zharia/v-sftp/actions/runs/50190119670) — passed.
+- [FUSE acceptance run 50190119684](https://github.com/zharia/v-sftp/actions/runs/50190119684) — passed.
+- [Container acceptance run 50190119783](https://github.com/zharia/v-sftp/actions/runs/50190119783) — passed.
+- [Live Kubernetes acceptance run 50190119717](https://github.com/zharia/v-sftp/actions/runs/50190119717) — passed.
+- [Kubernetes validation run 50190119541](https://github.com/zharia/v-sftp/actions/runs/50190119541) — passed.
+- [OpenSSH end-to-end run 50190119736](https://github.com/zharia/v-sftp/actions/runs/50190119736) — passed.
+
+The paired benchmark ran both adapters sequentially on the same AMD EPYC 9V74 runner, Go 1.25.0, one benchmark CPU and five samples per workload. Medians below are calculated from the raw output in artifact `paired-storage-comparison-068b8d1519f0e1f5039d553c2aa532bb3f4e54ae`.
+
+### Paired operation results
+
+| Operation | Couchbase Lite | CompactFS | Faster measured path |
+| --- | ---: | ---: | --- |
+| 4 KiB write, local recoverable sync | 1.256 ms | 0.724 ms | CompactFS, 1.73x |
+| 1 MiB write, local recoverable sync | 5.016 ms | 0.642 ms | CompactFS, 7.81x |
+| 4 KiB read | 4.044 µs | 8.131 µs | Couchbase, 2.01x |
+| 1 MiB read | 40.653 µs | 45.368 µs | Couchbase, 1.12x |
+| 256-entry warm directory listing | 21.468 µs | 14.358 µs | CompactFS, 1.50x |
+
+The directory listing paths now both exercise their process-local warm caches. CompactFS reports 49,465 B/op and 8 allocs/op, compared with Couchbase Lite's 51,346 B/op and 26 allocs/op. This is a measured adapter-path result with aligned warm-cache state and the same 256-entry fixture; it is not proof that the underlying cache implementations are otherwise identical.
+
+### Stronger CompactFS backend-sync boundary
+
+The separately invoked `BenchmarkCompactFSAdapterWriteBackendSync` samples produce these medians:
+
+| Operation | Couchbase Lite Full Sync | CompactFS + `Engine.SyncBackend` | Faster measured path |
+| --- | ---: | ---: | --- |
+| 4 KiB write | 1.256 ms | 2.557 ms | Couchbase, 2.04x |
+| 1 MiB write | 5.016 ms | 3.048 ms | CompactFS, 1.65x |
+
+This is the critical durability qualification. CompactFS's ordinary local-recoverable write path is markedly faster, but at the stronger backend-drained boundary it is slower for 4 KiB and faster for 1 MiB in this run. The two engines still have distinct persistence implementations; these figures compare the requested acknowledgement paths, not a proof of identical power-loss guarantees.
+
+### Current performance conclusion
+
+- **Large writes:** CompactFS is faster in both the local-recoverable and backend-synced measurements.
+- **Small writes:** CompactFS wins at local-recoverable sync; Couchbase wins when CompactFS backend drain is included.
+- **Reads:** Couchbase Lite remains faster at both tested sizes.
+- **Warm 256-entry listings:** CompactFS is now faster, with fewer allocations in this measured path.
+
+The current evidence favours CompactFS for write-heavy workloads with substantial payloads and directory enumeration, while Couchbase retains advantages for reads and small writes at the stronger sync boundary. A workload-weighted mixed benchmark is now more useful than further isolated microbenchmarks. No production backend migration is made by this spike.
