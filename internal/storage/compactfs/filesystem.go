@@ -310,6 +310,9 @@ func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error 
 // SetMetadata uses the same private-inode publication path as ordinary
 // writes. This preserves existing open readers when size or timestamps change.
 func (f *Filesystem) SetMetadata(ctx context.Context, name string, update storage.MetadataUpdate) error {
+	if update.UID != nil || update.GID != nil {
+		return storage.ErrUnsupportedMetadata
+	}
 	writer, err := f.BeginWrite(ctx, name, storage.WriteOptions{PreserveExisting: true, RequireExisting: true})
 	if err != nil {
 		return err
@@ -682,6 +685,9 @@ func (w *writer) Sync() error {
 }
 
 func (w *writer) SetMetadata(update storage.MetadataUpdate) error {
+	if update.UID != nil || update.GID != nil {
+		return storage.ErrUnsupportedMetadata
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.dataClosed || w.aborted || w.committed {
