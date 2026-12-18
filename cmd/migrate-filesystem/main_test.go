@@ -2,8 +2,8 @@ package main
 
 import (
 	"bytes"
-	"os"
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -73,6 +73,13 @@ func TestMigrationCopiesVerifiesAndSkipsIdenticalFiles(t *testing.T) {
 	}
 	if stats.Directories != 1 || stats.Files != 1 || stats.Bytes != int64(len(content)) {
 		t.Fatalf("migration stats = %#v", stats)
+	}
+	migratedDirectory, err := destination.Stat(ctx, "nested")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !migratedDirectory.Directory || migratedDirectory.Mode.Perm() != 0o750 {
+		t.Fatalf("migrated directory metadata = directory:%v mode:%04o; want directory:true mode:0750", migratedDirectory.Directory, migratedDirectory.Mode.Perm())
 	}
 	reader, err := destination.Read(ctx, "nested/payload.bin")
 	if err != nil {
