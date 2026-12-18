@@ -45,3 +45,22 @@ func TestWaitForSessionDrainClosesTransportsAndWaitsForExit(t *testing.T) {
 		t.Fatal("transport close callback was not invoked after grace period")
 	}
 }
+
+func TestConfiguredShutdownGracePeriodValidation(t *testing.T) {
+	t.Setenv("SFTP_SHUTDOWN_GRACE_SECONDS", "")
+	grace, err := configuredShutdownGracePeriod()
+	if err != nil || grace != 20*time.Second {
+		t.Fatalf("default shutdown grace = %s, err=%v; want 20s", grace, err)
+	}
+	t.Setenv("SFTP_SHUTDOWN_GRACE_SECONDS", "1")
+	grace, err = configuredShutdownGracePeriod()
+	if err != nil || grace != time.Second {
+		t.Fatalf("one-second shutdown grace = %s, err=%v; want 1s", grace, err)
+	}
+	for _, invalid := range []string{"0", "31", "not-a-number"} {
+		t.Setenv("SFTP_SHUTDOWN_GRACE_SECONDS", invalid)
+		if _, err := configuredShutdownGracePeriod(); err == nil {
+			t.Fatalf("invalid shutdown grace %q was accepted", invalid)
+		}
+	}
+}
