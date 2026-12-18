@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `a52d0cd4ce5f26d11efd787655b7b98783e710f9`  
+**Latest implementation commit:** `f36e0f858a04aac0a69c20fa100dd3b15e28d55b`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -331,3 +331,6 @@ The workstream is not ready for release until all of the following are true:
 - Corrected a self-contention defect: the daemon, FUSE and legacy maintenance commands no longer acquire a second advisory lock around `couchbasestorage.Open`. The Couchbase Lite engine acquires the hardened shared lock once, and backup/restore use that same inode. Added a regression test for external contention and release after engine close.
 
 - SFTP file and directory creation now applies a configurable octal `SFTP_UMASK` (default `022`) to requested modes. This restores conventional defaults (`0644` files, `0755` directories) rather than persisting the protocol client's unmasked `0666`/`0777` requests. Integration regression coverage has been added; it remains unexecuted pending the consolidated validation pass.
+
+- Fixed directory-removal races with in-flight child uploads: `Remove(directory)` now returns `EBUSY` while an active writer targets that directory, and a regression case verifies removal succeeds after abort.
+- Added a restore regression case proving a checksum-valid archive containing a symlink is rejected before the live data tree is replaced.
