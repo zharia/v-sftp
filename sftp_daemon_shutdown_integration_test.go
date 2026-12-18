@@ -136,6 +136,28 @@ func TestSFTPDaemonSIGTERMAbortsActiveUploadBeforeStorageClose(t *testing.T) {
 	}
 
 	if err := daemon.Process.Signal(syscall.SIGTERM); err != nil { t.Fatal(err) }
+	// Readiness must be withdrawn before the daemon stops accepting new SSH
+	// connections. The listener is closed synchronously by the signal path.
+	readinessWithdrawn := false
+	readinessDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(readinessDeadline) {
+		response, requestErr := http.Get(readyURL)
+		if requestErr != nil {
+			readinessWithdrawn = true
+			break
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			readinessWithdrawn = true
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !readinessWithdrawn { t.Fatal("readiness remained healthy after SIGTERM") }
+	if probe, probeErr := net.DialTimeout("tcp", listenAddr, 100*time.Millisecond); probeErr == nil {
+		_ = probe.Close()
+		t.Fatal("daemon accepted a new SSH connection after SIGTERM")
+	}
 	select {
 	case err := <-waited:
 		processExited = true
@@ -167,6 +189,46 @@ func TestSFTPDaemonSIGTERMAbortsActiveUploadBeforeStorageClose(t *testing.T) {
 	if err := manager.Close(); err != nil { t.Fatal(err) }
 	if !bytes.Equal(got, original) {
 		t.Fatalf("daemon shutdown published incomplete replacement: got %d bytes, expected original %d bytes", len(got), len(original))
+	}
+	if _, err := os.Lstat(filepath.Join(dataDir, "admin.sock")); !os.IsNotExist(err) {
+		t.Fatalf("daemon left a stale administrative socket after shutdown: %v", err)
+	}
+
+	// Restart against the same durable directories and exercise SIGINT. This
+	// proves that process locks and socket lifecycle were released by SIGTERM.
+	restarted := exec.Command(binary)
+	restarted.Dir, restarted.Env = workDir, env
+	restarted.Stdout, restarted.Stderr = logFile, logFile
+	if err := restarted.Start(); err != nil { t.Fatalf("restart daemon after SIGTERM: %v", err) }
+	restartedWait := make(chan error, 1)
+	go func() { restartedWait <- restarted.Wait() }()
+	restartedReady := false
+	restartDeadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(restartDeadline) {
+		select {
+		case err := <-restartedWait:
+			t.Fatalf("restarted daemon exited before readiness: %v", err)
+		default:
+		}
+		response, requestErr := http.Get(readyURL)
+		if requestErr == nil {
+			_ = response.Body.Close()
+			if response.StatusCode == http.StatusOK { restartedReady = true; break }
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !restartedReady {
+		_ = restarted.Process.Kill()
+		<-restartedWait
+		t.Fatal("daemon did not restart cleanly against the same storage")
+	}
+	if err := restarted.Process.Signal(os.Interrupt); err != nil { t.Fatal(err) }
+	select {
+	case err := <-restartedWait:
+		if err != nil { t.Fatalf("daemon SIGINT exit: %v", err) }
+	case <-time.After(10 * time.Second):
+		_ = restarted.Process.Kill()
+		t.Fatal("daemon failed to exit cleanly after SIGINT")
 	}
 	logFile.Sync()
 	logBytes, _ := os.ReadFile(logFile.Name())
