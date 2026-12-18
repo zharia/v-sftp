@@ -75,18 +75,23 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		"STORAGE_DB_NAME=backup-restore-test",
 		"FILESYSTEM_STORAGE_DIR=" + filesystemDir,
 	}
-	run := func(script string, args ...string) error {
+	runWithEnv := func(script string, extraEnv []string, args ...string) error {
 		t.Helper()
 		cmdArgs := append([]string{"env"}, env...)
+		cmdArgs = append(cmdArgs, extraEnv...)
 		cmdArgs = append(cmdArgs, "bash", script)
 		cmdArgs = append(cmdArgs, args...)
 		cmd := exec.Command("sudo", cmdArgs...)
 		cmd.Env = append(os.Environ(), env...)
+		cmd.Env = append(cmd.Env, extraEnv...)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("bash %s: %w\n%s", script, err, output)
 		}
 		return nil
+	}
+	run := func(script string, args ...string) error {
+		return runWithEnv(script, nil, args...)
 	}
 
 	// A live Couchbase Lite owner must prevent a cold backup.
@@ -109,6 +114,23 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if err := os.Remove(lockPath); err != nil {
 		t.Fatalf("remove released process lock to exercise backup creation: %v", err)
 	}
+
+	// Deterministically inject an archive-read failure. The backup command
+	// must remove its temporary archive and never publish either final file.
+	faultBin := filepath.Join(dataDir, "fault-bin")
+	if err := os.Mkdir(faultBin, 0700); err != nil { t.Fatal(err) }
+	faultTar := filepath.Join(faultBin, "tar")
+	if err := os.WriteFile(faultTar, []byte("#!/bin/sh\\nprintf '%s\\n' 'injected unreadable-store failure' >&2\\nexit 2\\n"), 0700); err != nil { t.Fatal(err) }
+	faultArchive := filepath.Join(filepath.Dir(dataDir), "v-sftp-fault-injected.tar.gz")
+	faultErr := runWithEnv(backupScript, []string{"PATH="+faultBin+":/usr/bin:/bin"}, faultArchive)
+	if faultErr == nil { t.Fatal("backup unexpectedly succeeded after injected archive-read failure") }
+	for _, path := range []string{faultArchive, faultArchive+".sha256"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("failed backup published %q, stat err=%v", path, err)
+		}
+	}
+	if err := os.RemoveAll(faultBin); err != nil { t.Fatal(err) }
+
 	if err := run(backupScript, archive); err != nil {
 		t.Fatal(err)
 	}
