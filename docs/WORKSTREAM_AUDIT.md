@@ -299,4 +299,4 @@ The workstream is not ready for release until all of the following are true:
 
 | Date | Change | Commit |
 |---|---|---|
-| 18 Dec 2026 | Initial comprehensive engineering audit and acceptance register created. | To be recorded after commit |
+| 18 Dec 2026 | Initial comprehensive engineering audit and acceptance register created. | c1f400f580c25e2cca979f67c6035ff804c1c266 |
