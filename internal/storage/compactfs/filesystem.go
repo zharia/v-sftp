@@ -791,7 +791,7 @@ func (w *writer) Close() error {
 		}
 		w.dataClosed = true
 	}
-	w.owner.directoryCache.InvalidateAll()
+	if w.owner != nil { w.owner.directoryCache.InvalidateAll() }
 	flags := meta.RenameFlags(0)
 	if w.exclusive {
 		flags = meta.RenameNoReplace
