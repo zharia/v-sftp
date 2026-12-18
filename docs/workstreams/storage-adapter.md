@@ -2,14 +2,14 @@
 
 **Branch:** `workstream/storage-adapter`  
 **Decision:** CompactFS is the standard filesystem engine for SFTP and Linux FUSE.  
-**Account store:** Couchbase Lite remains responsible for account and authentication records. It is also the read-only source for one-time legacy filesystem migration and the startup migration guard.
+**Account store:** Couchbase Lite is responsible for account and authentication records. Legacy-data migration is out of scope; seeded development data is disposable.
 
 ## Current architecture
 
 1. SSH/SFTP authentication and account administration use the Couchbase Lite account store.
 2. SFTP filesystem operations use `internal/storage/compactfs`.
 3. Linux FUSE resolves the account through Couchbase Lite, then mounts the same on-disk CompactFS account volume used by SFTP.
-4. The SFTP daemon owns one `compactfs.Manager` and shares each account engine across concurrent sessions. The standalone FUSE command creates its own manager, but it is an exclusive alternate process mode. The daemon, FUSE command, account migration and filesystem migration now acquire the same non-blocking advisory lock at `STORAGE_DB_DIR/.v-sftp-process.lock`; backup and restore scripts acquire that same lock with `flock`. The lock is opened without following symlinks and is released by the operating system on process exit. CompactFS raw-writeback locks remain an additional engine-level safeguard. Stop one owner before starting another.
+4. The SFTP daemon owns one `compactfs.Manager` and shares each account engine across concurrent sessions. The standalone FUSE command creates its own manager, but it is an exclusive alternate process mode. The daemon and standalone FUSE command acquire the same non-blocking advisory lock at `STORAGE_DB_DIR/.v-sftp-process.lock`; backup and restore scripts acquire that same lock with `flock`. Optional migration utilities are not part of the production deployment path. The lock is opened without following symlinks and is released by the operating system on process exit. CompactFS raw-writeback locks remain an additional engine-level safeguard. Stop one owner before starting another.
 5. Each account's CompactFS metadata, immutable objects and raw writeback live below `FILESYSTEM_STORAGE_DIR`, isolated by a hash of the account ID.
 6. The CompactFS adapter preserves V-SFTP's staged writer contract: writes target private temporary inodes and successful close publishes by namespace rename.
 
@@ -23,7 +23,7 @@
 - [x] Migration verifies copied file bytes with SHA-256 read-back and checks file mode, modification time and access time. It skips existing files only when content and metadata match, refuses conflicts, and is restart-safe.
 - [x] Migration preserves directory structure and directory modes. CompactFS's current filesystem contract does not expose directory timestamp updates.
 - [x] Added daemon-startup and direct-FUSE-mount guards that refuse operation while legacy Couchbase filesystem data remains unmigrated.
-- [x] Added CompactFS/FUSE adapter, migration, startup-guard and kernel-mounted lifecycle coverage.
+- [x] Added CompactFS/FUSE adapter and kernel-mounted lifecycle coverage. Optional import-utility tests remain separate from production acceptance.
 - [x] Updated storage diagnostics to distinguish CompactFS filesystem storage from Couchbase account-store health.
 - [x] Updated backup/restore, container and Kubernetes configuration, release packaging, manuals, README and operator documentation for the two-store layout.
 - [x] Hardened virtual-root confinement to reject every parent path component at both protocol and storage-adapter boundaries; aligned Linux FUSE and migration handling for valid POSIX backslash filenames.
@@ -37,7 +37,7 @@
 
 ## Data safety and operation
 
-Existing installations may have user files in Couchbase Lite. Neither the new SFTP nor FUSE data path reads those files. Stop the daemon and all mounts, take a cold backup of the complete data directory, run `v-sftp-migrate-filesystem`, then verify account inventory and representative file content before starting the upgraded service. The startup guard is a fail-closed protection, not a substitute for the migration.
+Production provisioning starts with a fresh Couchbase Lite account store and empty CompactFS filesystem root. Seeded development data is disposable. Legacy-data migration is explicitly out of scope and must not be treated as a production release prerequisite.
 
 Backups must include the complete Couchbase Lite account database, all CompactFS account-volume directories, and the SSH host key. Both storage roots must be inside `V_SFTP_DATA_DIR` for the repository backup/restore scripts.
 
@@ -53,7 +53,7 @@ The controlling, itemised engineering findings and acceptance checklist are main
 
 ## Consolidated validation
 
-The earlier repository-hosted acceptance suite passed on the exact SHAs listed below. Those results are historical and do not validate the subsequent hardening work recorded above. The latest implementation commit is `9d667960e1b1973c82fc0456ddab150b4d731f17`; no deliberate validation run has been initiated against it. Per the work order, implementation is being completed as one unit and consolidated validation is deferred until the workstream is finished.
+The earlier repository-hosted acceptance suite passed on the exact SHAs listed below. Those results are historical and do not validate the subsequent hardening work recorded above. The latest implementation commit recorded in the controlling audit is `add0bee30924a5c6d10ea2e8a72f80359044e71a`; the branch head also contains subsequent audit-document updates. A consolidated validation run is being initiated only after implementation review and documentation reconciliation.
 
 - Core CI: [#50226344209](https://github.com/zharia/v-sftp/actions/runs/50226344209) — passed, including migration tests against a real Couchbase Lite filesystem source, Couchbase Lite and CompactFS race checks, vet and full compilation.
 - SFTP integration: [#50226168959](https://github.com/zharia/v-sftp/actions/runs/50226168959) — passed with the protocol fixture backed by CompactFS.
