@@ -665,3 +665,27 @@ func TestSetMetadataSupportsDirectoryModeAndTimestamps(t *testing.T) {
 		t.Fatalf("directory size update=%v, want EISDIR", err)
 	}
 }
+
+func TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	names := []string{"é", "e\u0301", "Case", "case"}
+	entries := make(map[string]uint64, len(names))
+	for _, name := range names {
+		if err := filesystem.Mkdir(ctx, name, 0o755); err != nil {
+			t.Fatalf("create %q: %v", name, err)
+		}
+		entry, err := filesystem.Stat(ctx, name)
+		if err != nil {
+			t.Fatalf("stat %q: %v", name, err)
+		}
+		entries[name] = entry.Inode
+	}
+	for i, left := range names {
+		for _, right := range names[i+1:] {
+			if entries[left] == entries[right] {
+				t.Fatalf("distinct names %q and %q collapsed to inode %d", left, right, entries[left])
+			}
+		}
+	}
+}
