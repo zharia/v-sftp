@@ -524,6 +524,22 @@ func TestExistingWriterTracksRenameAndMetadataReplacementPreservesReaders(t *tes
 	}
 }
 
+func TestCleanStoragePathRejectsParentComponents(t *testing.T) {
+	for _, input := range []string{"../escape", "nested/../escape", "/../../etc", "nested/.."} {
+		if _, err := cleanStoragePath(input); !errors.Is(err, syscall.EPERM) {
+			t.Errorf("cleanStoragePath(%q) error = %v, want EPERM", input, err)
+		}
+	}
+	for input, want := range map[string]string{"/": "", "/nested/file": "nested/file", "nested//file": "nested/file"} {
+		got, err := cleanStoragePath(input)
+		if err != nil {
+			t.Errorf("cleanStoragePath(%q): %v", input, err)
+			continue
+		}
+		if got != want { t.Errorf("cleanStoragePath(%q) = %q, want %q", input, got, want) }
+	}
+}
+
 func TestOwnershipMetadataChangesAreRejectedWithoutPublishing(t *testing.T) {
 	_, filesystem := newTestFilesystem(t)
 	ctx := context.Background()
