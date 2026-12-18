@@ -271,6 +271,58 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatal("restore unexpectedly accepted an archive containing a symlink")
 	}
 
+	// If the restore process is terminated immediately after moving the
+	// live tree aside, its exit trap must put the original tree back.
+	interruptBin := t.TempDir()
+	mvWrapper := filepath.Join(interruptBin, "mv")
+	mvScript := "#!/bin/sh\n/bin/mv \"$@\"\nstatus=$?\nif [ \"$1\" = \"$V_SFTP_DATA_DIR\" ]; then\n  case \"$2\" in \"$V_SFTP_DATA_DIR\".pre-restore.*) kill -TERM \"$PPID\" ;; esac\nfi\nexit \"$status\"\n"
+	if err := os.WriteFile(mvWrapper, []byte(mvScript), 0700); err != nil {
+		t.Fatal(err)
+	}
+	interruptEnv := append([]string(nil), env...)
+	interruptEnv = append(interruptEnv, "PATH="+interruptBin+":/usr/sbin:/usr/bin:/sbin:/bin")
+	interruptArgs := append([]string{"env"}, interruptEnv...)
+	interruptArgs = append(interruptArgs, "bash", restoreScript, archive)
+	interruptCmd := exec.Command("sudo", interruptArgs...)
+	interruptCmd.Env = append(os.Environ(), interruptEnv...)
+	if output, err := interruptCmd.CombinedOutput(); err == nil {
+		t.Fatalf("interrupted restore unexpectedly succeeded: %s", output)
+	}
+	if info, err := os.Stat(dataDir); err != nil || !info.IsDir() {
+		t.Fatalf("interrupted restore did not reinstate the original data directory: info=%v err=%v", info, err)
+	}
+	rollbackDirs, err := filepath.Glob(dataDir + ".pre-restore.*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rollbackDirs) != 0 {
+		t.Fatalf("interrupted restore left the original tree stranded at %v", rollbackDirs)
+	}
+	engine, err = Open(storageDir, "backup-restore-test")
+	if err != nil {
+		t.Fatalf("original database was not usable after interrupted restore: %v", err)
+	}
+	account, err = engine.Accounts().GetByUsername(ctx, "backup-user")
+	if err != nil || !account.Disabled {
+		t.Fatalf("interrupted restore changed the live account state: account=%#v err=%v", account, err)
+	}
+	reader, err = engine.ForUser(73).Read(ctx, "recovery/record.bin")
+	if err != nil {
+		t.Fatalf("interrupted restore changed the live filesystem: %v", err)
+	}
+	got = make([]byte, len(changed))
+	if n, err := reader.ReadAt(got, 0); err != nil || n != len(got) || !bytes.Equal(got, changed) {
+		_ = reader.Close()
+		_ = engine.Close()
+		t.Fatalf("interrupted restore did not preserve live payload: got=%q n=%d err=%v", got, n, err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Close(); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := run(restoreScript, archive); err != nil {
 		t.Fatal(err)
 	}
