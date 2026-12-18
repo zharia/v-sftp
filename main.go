@@ -215,6 +215,7 @@ func main() {
 	maxSessionsPerAccount, err := getPositiveIntEnv("MAX_SESSIONS_PER_ACCOUNT", 8)
 	if err != nil { logger.Fatalf("Invalid per-account session limit: %v", err) }
 	accountSessions := newAccountSessionLimiter(maxSessionsPerAccount)
+	// Bound the graceful-drain window so shutdown completes inside the documented 45-second supervisor deadline.
 	shutdownGraceSeconds, err := getPositiveIntEnv("SFTP_SHUTDOWN_GRACE_SECONDS", 20)
 	if err != nil { logger.Fatalf("Invalid SFTP shutdown grace period: %v", err) }
 	if shutdownGraceSeconds > 30 {
