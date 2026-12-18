@@ -53,6 +53,27 @@ go test -run '^$' -bench '^BenchmarkStorage' -benchmem -benchtime=3s -count=5
 
 The dedicated GitHub Actions workflow runs shorter repeated samples as regression signals. Record the commit, runner, Couchbase Lite version, benchmark parameters and complete output when comparing results. CI timings are not production throughput guarantees.
 
+## CompactFS multi-account resource envelope
+
+- Workflow: [Storage backend benchmarks #50339307837](https://github.com/zharia/v-sftp/actions/runs/50339307837)
+- Commit: `3f45388a90ace284b955fd72544196d406a61315`
+- Runner: GitHub-hosted Ubuntu 24.04.5, Linux amd64
+- Workload: open 32 account-scoped volumes (the configured default cap), write and publish one 60 KiB file per account, and drain each volume's immutable backend.
+- Raw-cache configuration: 4 MiB per account × 32 = 128 MiB configured.
+
+| Metric | Measured |
+|---|---:|
+| Resident memory increase | 15.1 MiB |
+| Open descriptor increase | 8,256 (8,265 total) |
+| Metadata database handles | 32 |
+| Raw-writeback directory handles | 8,224 |
+| Goroutine increase | 352 (354 total) |
+| Metadata footprint | 1,048,576 bytes |
+| Immutable-object footprint | 1,966,080 bytes |
+| Raw-writeback footprint | 1,969,344 bytes |
+
+Raw results are retained in [capacity-envelope artifact 17246840097](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17246840097). The result exposed the need to budget file descriptors explicitly: the daemon now validates its soft `RLIMIT_NOFILE` against the configured volume count, SSH connection slots and service reserve before opening listeners. The default 32-volume configuration requires 9,024 descriptors; the Debian systemd unit sets `LimitNOFILE=65536`. Container/orchestrator deployments must supply an equivalent nofile limit. These are runner observations, not a production hardware capacity guarantee.
+
 ## Interpretation
 
 - Write benchmarks include chunk creation, staged persistence and atomic publication.
