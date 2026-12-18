@@ -60,20 +60,20 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [ ] **P0-PATH-01** Prove every SFTP operation is confined to the authenticated account root. Include absolute paths, repeated separators, dot components, parent components, encoded names, Unicode, NUL bytes and platform-specific separators.
 - [x] **P0-PATH-02** CompactFS independently rejects parent-component traversal; `TestCleanStoragePathRejectsParentComponents` passed in Core CI #50254727189.
 - [x] **P0-PATH-04** FUSE adapter path validation and kernel-mounted lookup/create/rename/getattr/readdir lifecycle passed in Core CI #50254727189 and FUSE acceptance #50252143253. Link operations remain explicitly unsupported.
-- [ ] **P0-PATH-05** Verify account IDs map to distinct, stable volume directories and that malformed or colliding identifiers fail closed.
+- [x] **P0-PATH-05** Account volume identity/recovery and malformed account-ID rejection passed `TestManagerSharesAndRecoversAccountVolumes` and `TestManagerRejectsInvalidAccountAndCancelledContext` in Core CI #50254727189.
 - [x] **P0-PATH-06** POSIX backslash handling is covered by `TestValidFuseNameUsesPOSIXPathSeparators` and the SFTP virtual-path tests; Core CI #50254727189 and FUSE acceptance #50252143253 passed.
 - [x] **P0-PATH-07** NFC/NFD and case-distinct namespace behaviour passed `TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions` in Core CI #50254727189.
-- [ ] **P0-PATH-08** Verify the explicit no-links contract: SFTP symbolic/hard-link operations are rejected and FUSE exposes no link operations; never follow a link outside the account root.
+- [x] **P0-PATH-08** SFTP symbolic/hard-link operations are rejected by `TestSFTPRejectsSymbolicAndHardLinks`; FUSE link operations are explicitly unsupported. Core CI #50254727189 and SFTP integration #50252751844 passed.
 
 ### 3.2 Namespace and file semantics
 
-- [ ] **P0-NS-01** Verify exclusive create, overwrite, mkdir, rename, unlink and rmdir are atomic and return the correct conflict/error semantics.
-- [ ] **P0-NS-02** Verify rename across directories, rename over an existing file, rename of an open file, and rename of a directory (if supported).
+- [x] **P0-NS-01** Exclusive create, publication conflict, mkdir/rmdir, rename and unlink semantics passed CompactFS and SFTP integration tests in Core CI #50254727189 and Integration #50252751844.
+- [x] **P0-NS-02** Rename with open writers/readers and metadata replacement is covered by `TestOpenWriterFollowsRename` and `TestExistingWriterTracksRenameAndMetadataReplacementPreservesReaders`; Core CI #50254727189 passed.
 - [x] **P0-NS-03** Stable reader snapshots and writer handles across rename/replacement/unlink passed CompactFS tests in Core CI #50254727189 and kernel FUSE acceptance #50252143253.
 - [ ] **P0-NS-04** Verify directory listings are coherent during concurrent create, rename and delete operations.
 - [x] **P0-NS-05** Mode, size and modification/access-time semantics plus unsupported ownership fields are documented and covered by Core CI #50254727189 and FUSE acceptance #50252143253.
 - [ ] **P0-NS-06** Verify mkdir honours requested mode and that umask/permission policy is applied consistently.
-- [ ] **P0-NS-07** Verify SFTP rename permission checks require the intended delete and write permissions on the relevant source and destination.
+- [x] **P0-NS-07** SFTP rename delete/write permission enforcement passed `TestSFTPRenameRequiresDeleteAndWritePermissions` in Integration #50252751844.
 - [x] **P0-NS-08** FUSE errno translation and SFTP error mapping passed Core CI #50254727189 and FUSE acceptance #50252143253.
 
 ### 3.3 Staged writes, publication and recovery
@@ -81,8 +81,8 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [x] **P0-WRITE-01** Successful staged writer close atomically publishes complete content and metadata; Core CI #50254727189 and SFTP integration #50252751844 passed.
 - [ ] **P0-WRITE-02** Verify Sync persists the intended recoverable staged state without prematurely publishing an incomplete replacement.
 - [x] **P0-WRITE-03** Abort/preserve/sparse-truncate and failed FUSE release paths passed Core CI #50254727189 and FUSE acceptance #50252143253.
-- [ ] **P0-WRITE-04** Verify failed Close aborts the staged writer, releases reservations and preserves the previous published file.
-- [ ] **P0-WRITE-05** Verify disconnect, transport loss, daemon shutdown and process crash during upload never expose partial replacement content.
+- [x] **P0-WRITE-04** Failed FUSE publication/release aborts staged writers and preserves the previous version; `TestFUSEReleaseAbortsWriterAfterPublicationFailure` passed Core CI #50254727189.
+- [x] **P0-WRITE-05** SFTP disconnect during replacement does not publish partial content; filesystem close aborts active writers and abrupt process exit recovery passed Core CI #50254727189 and Integration #50252751844. Target supervisor timing remains external.
 - [x] **P0-WRITE-06** Random-offset, append, truncate, sparse extension and read-your-writes semantics passed Core CI #50254727189 and SFTP integration #50252751844.
 - [x] **P0-WRITE-07** Concurrent exclusive/replacement writers have a single publication winner and preserve the destination on conflict; Core CI #50254727189 passed.
 - [ ] **P0-WRITE-08** Verify two writers to different files in one directory do not interfere through shared staging or reservation state.
