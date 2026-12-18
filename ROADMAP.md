@@ -20,10 +20,11 @@
 
 ## Remaining release work
 
-Core CI, SFTP integration, OpenSSH interoperability, kernel-mounted FUSE, container persistence, Kubernetes manifest/image validation, live kind PVC backup/restore and Debian package install/upgrade/remove/reinstall acceptance are green. Final run IDs and the remaining P0 gaps are recorded in [the engineering audit](docs/WORKSTREAM_AUDIT.md) and [the production go-live evidence ledger](docs/PRODUCTION_GO_LIVE.md).
+Repository implementation and CI acceptance are green. The real-daemon lifecycle test now exercises SIGTERM during an active replacement upload, readiness withdrawal, transport closure, handler exit before storage close, preservation of the committed file, restart and SIGINT shutdown. Go dependencies were upgraded to Go 1.27.5 and patched module versions; the reachable vulnerability scan and Go licence inventory passed.
 
-Repository-hosted CI is not production approval. The remaining gates are external or require operator decisions: full daemon SIGTERM drain with an active upload; target-host power-loss durability evidence; target-host writable FUSE and unmount handover; target CSI/storage-class restore; representative hardware capacity and soak; independent dependency/security review; and defined alerting, retention, encryption, RPO/RTO and access-control policy. Preceding-release rollback rehearsal is explicitly excluded from current release scope and is not a production gate. Do not represent these as completed by GitHub-hosted tests.
+The remaining release gates are not code tasks that can be truthfully closed from this repository: operator approval of backup encryption/off-host retention/access controls/RPO/RTO; written Couchbase Lite Community binary distribution clearance for external image distribution; independent third-party security sign-off; restore acceptance on the actual production CSI/storage class; and representative production hardware capacity/soak. Writable FUSE remains a separate experimental approval. See the [engineering audit](docs/WORKSTREAM_AUDIT.md), [production go-live checklist](docs/PRODUCTION_GO_LIVE.md) and [dependency/security review](docs/DEPENDENCY_SECURITY_REVIEW.md) for exact evidence and owners.
 
+The durability contract is deliberately bounded by fsync semantics; the product makes no unconditional hardware power-loss guarantee. Preceding-release rollback rehearsal is excluded from current release scope and tracked only as a potential future feature. These scope decisions do not waive backup integrity or restore safety.
 ## Data safety
 
 Production starts from a fresh Couchbase Lite account store and empty CompactFS account-volume root. No production data migration is required. The persistent data directory contains the Couchbase Lite account database, all CompactFS account-volume directories, and the SSH host key; backup and restore treat these as one cold snapshot. Optional import tooling is not a prerequisite for deployment.
@@ -45,6 +46,6 @@ A passing unit-test workflow is not production acceptance.
 
 ## Progress and scope update — 18 December 2026
 
-The repository implementation and recorded repository-hosted acceptance suite are green. Remaining work is now explicitly limited to lifecycle acceptance, target-host/target-storage validation, operator-owned backup and observability policy, independent security review, and representative capacity/soak evidence. See [WORKSTREAM_AUDIT.md](docs/WORKSTREAM_AUDIT.md) for the itemised register and exact evidence, and [PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md) for release gates.
+Current repository acceptance: Core #50274222045; SFTP lifecycle integration #50274221850; OpenSSH #50273692509; container #50274221913; Kubernetes schema #50274221889; live PVC restore #50274221799; Debian package #50274221862; Go security/licence audit #50274222054. All passed. Kernel-mounted FUSE acceptance #50273332007 passed on the repository runner but does not grant target-host FUSE approval.
 
-Rollback to a preceding release is not in the current release scope. It is a possible future feature, not an outstanding defect or release blocker. Backup integrity and restore acceptance remain mandatory.
+Preceding-release rollback rehearsal/tooling is a potential future feature only. Backup integrity, cold restore and interrupted-restore safety remain mandatory.
