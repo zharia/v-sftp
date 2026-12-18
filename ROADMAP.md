@@ -19,12 +19,7 @@
 
 ## Remaining implementation work
 
-1. **Filesystem migration utility:** import existing Couchbase Lite filesystem trees into CompactFS without data loss. It must be restartable, verify content, preserve directory structure and file metadata, and refuse destructive overwrite.
-2. **Upgrade guard:** existing installations must not silently start with empty CompactFS roots while their files remain in Couchbase Lite. Require migration or an explicit clean-install path.
-3. **FUSE acceptance:** complete kernel-mounted CompactFS acceptance on the current implementation and retain separate production approval for writable FUSE.
-4. **Storage health:** report CompactFS filesystem health and Couchbase account-store health separately.
-5. **Documentation and packaging:** remove stale claims that Couchbase Lite stores SFTP file payloads, update migration/restore/release instructions, and review the reduced native dependency footprint once FUSE is resolved.
-6. **Acceptance:** pass core, race, SFTP, OpenSSH, container, Kubernetes, backup/restore and package workflows on the exact final migration commit.
+1. **Final CI acceptance:** rerun core CI, kernel-mounted FUSE acceptance and release-package validation on the current branch head. The latest integration, container, Kubernetes live backup/restore and Kubernetes schema workflows passed on the preceding commit; final commit acceptance remains pending.
 
 ## Data safety
 
