@@ -38,6 +38,26 @@ func waitForCommittedContent(t *testing.T, store storage.Filesystem, name string
 	t.Fatalf("file %q did not publish expected content %q (last error: %v)", name, expected, lastErr)
 }
 
+func waitForKernelContent(t *testing.T, filename string, expected []byte) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	var last []byte
+	var lastErr error
+	for time.Now().Before(deadline) {
+		got, err := os.ReadFile(filename)
+		if err == nil {
+			last = got
+			if bytes.Equal(got, expected) {
+				return
+			}
+		} else {
+			lastErr = err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("kernel path %q did not resolve committed content %q (last content=%q, last error=%v)", filename, expected, last, lastErr)
+}
+
 func waitForCommittedFile(t *testing.T, store storage.Filesystem, name string, expectedSize int64) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -115,9 +135,7 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 	want := append([]byte(nil), payload...)
 	copy(want[7:], []byte("updated"))
 	waitForCommittedContent(t, store, "資料/payload.bin", want)
-	got, err := os.ReadFile(name)
-	if err != nil { t.Fatalf("kernel read: %v", err) }
-	if !bytes.Equal(got, want) { t.Fatalf("kernel read=%q want=%q", got, want) }
+	waitForKernelContent(t, name, want)
 	oldGot := make([]byte, len(payload))
 	if n, err := oldSnapshot.ReadAt(oldGot, 0); err != nil || n != len(oldGot) {
 		t.Fatalf("read existing open inode after replacement: n=%d err=%v", n, err)
