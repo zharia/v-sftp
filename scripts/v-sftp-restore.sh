@@ -15,7 +15,7 @@ if [[ $EUID -ne 0 ]]; then
   echo "restore must run as root to preserve database and host-key ownership" >&2
   exit 1
 fi
-for command in flock tar sha256sum realpath; do
+for command in flock tar sha256sum realpath stat; do
   command -v "$command" >/dev/null || { echo "required command not found: $command" >&2; exit 1; }
 done
 [[ -f "$ARCHIVE" && -f "$ARCHIVE.sha256" ]] || { echo "archive and checksum sidecar are both required" >&2; exit 1; }
@@ -86,6 +86,9 @@ tar --extract --gzip --file="$ARCHIVE" --directory="$stage" --numeric-owner --sa
 DB_NAME=${STORAGE_DB_NAME:-v-sftp}
 [[ -d "$stage/$STORAGE_REL/$DB_NAME.cblite2" ]] || { echo "archive is missing Couchbase Lite database $DB_NAME.cblite2" >&2; exit 1; }
 [[ -s "$stage/$HOST_KEY_REL" ]] || { echo "archive is missing the SSH host key: $HOST_KEY_REL" >&2; exit 1; }
+[[ "$(stat -c '%a' "$stage/$STORAGE_REL")" == "700" ]] || { echo "archive has insecure Couchbase Lite directory permissions" >&2; exit 1; }
+[[ "$(stat -c '%a' "$stage/$FILESYSTEM_REL")" == "700" ]] || { echo "archive has insecure CompactFS directory permissions" >&2; exit 1; }
+[[ "$(stat -c '%a' "$stage/$HOST_KEY_REL")" == "600" ]] || { echo "archive has insecure SSH host-key permissions" >&2; exit 1; }
 
 # Lock the restored tree itself before the directory swap. The original lock
 # file moves with the old tree; holding the staged inode closes the ownership
