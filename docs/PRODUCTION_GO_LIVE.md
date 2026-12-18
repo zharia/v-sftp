@@ -80,7 +80,7 @@ These obligations are deliberately not marked complete by repository CI:
 
 - [x] Host keys are created atomically, opened without following symlinks, are regular files and have restrictive permissions; account and filesystem roots reject broad directory permissions. Core CI #50339307841 passed the corresponding regression suite.
 - [x] The local admin control socket is created beneath a canonical, non-group/world-writable directory and has mode 0600; active sockets cannot be replaced and stale sockets are reclaimed only after inode revalidation. Core CI #50339307841 passed parent, socket lifecycle, protocol-bound and peer-credential regression tests.
-- [x] Existing host identity survived container/Pod replacement, cold restore and Debian upgrade/removal/reinstall sentinel acceptance; Container #50348706093, Kubernetes live #50348706088 and Package #50347150214 passed.
+- [x] Existing host identity survived container/Pod replacement, cold restore and Debian upgrade/removal/reinstall sentinel acceptance; Container #50353479691, Kubernetes live #50348706088 and Package #50347150214 passed.
 - [x] Host-key backup, restore, replacement and rotation are documented and tested; Core #50339307841 and live PVC restore #50348706088 passed.
 - [x] Password and public-key authentication cover valid, invalid, disabled and malformed credentials.
 - [x] Authentication failures do not reveal whether a username exists or which credential check failed; auth callback regression tests passed Core #50339307841.
@@ -91,9 +91,9 @@ These obligations are deliberately not marked complete by repository CI:
 
 ## P0 — Deployment
 
-- [x] OCI base images are digest-pinned; SBOM/provenance are generated; all three Linux amd64 application executables reproduce byte-for-byte across independent clean builds (Container #50348706093). Full OCI layer/config byte reproducibility is not claimed.
+- [x] OCI base images are digest-pinned; SBOM/provenance are generated; all three Linux amd64 application executables reproduce byte-for-byte across independent clean builds (Container #50353479691). Full OCI layer/config byte reproducibility is not claimed.
 - [ ] Publish the image under an approved immutable version tag; release publication awaits release-owner version approval.
-- [x] Container image, Debian post-install/upgrade and Kubernetes PVC initialisation provision Couchbase Lite and CompactFS roots with mode `0700`; container and disposable-kind acceptance runs start the application as UID/GID 10001. Container #50348706093 and package #50347150214 pass; Kubernetes schema validation #50348706115 passes.
+- [x] Container image, Debian post-install/upgrade and Kubernetes PVC initialisation provision Couchbase Lite and CompactFS roots with mode `0700`; container and disposable-kind acceptance runs start the application as UID/GID 10001. Container #50353479691 and package #50347150214 pass; Kubernetes schema validation #50348706115 passes.
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
 - [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
 - [x] Container acceptance #50348706093 verifies the persistent log file remains readable after restart against the same data volume.
@@ -107,7 +107,7 @@ These obligations are deliberately not marked complete by repository CI:
 
 ## P1 — Operations and recoverability
 
-- [x] Startup validates required environment values, CompactFS volume/cache limits and the calculated `RLIMIT_NOFILE` budget before binding listeners; `resource_limits_test.go` covers the descriptor budget and fail-closed errors. Core CI #50339307841 passed.
+- [x] Startup validates required environment values, CompactFS volume/cache limits and the calculated `RLIMIT_NOFILE` budget before binding listeners; `resource_limits_test.go` covers the descriptor budget and fail-closed errors. Core CI #50335816779 passed.
 - [ ] Actual PID-1-managed systemd start/stop/restart/failure-restart acceptance remains target-host validation. Static unit syntax and `LimitNOFILE=65536` are checked by package validation; daemon SIGTERM/SIGINT drain and restart behaviour pass SFTP integration #50347158929.
 - [x] Liveness and readiness distinguish process health from database/storage readiness.
 - [x] Zap structured logging is used; authentication/session log-redaction regression tests verify usernames, passwords and key markers are absent. Core CI #50339307841 passed.
@@ -199,6 +199,6 @@ The latest full acceptance batch on commit [`b875359`](https://github.com/zharia
 
 The CompactFS capacity artifact is [17247725477](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17247725477). It records 32 account volumes, approximately 15.1 MiB RSS growth, 8,265 total open descriptors, 354 total goroutines and the corresponding metadata/object/raw-writeback disk footprint. The daemon validates the calculated descriptor budget before listening; default configuration requires 9,024 descriptors and the packaged systemd unit sets `LimitNOFILE=65536`.
 
-Two clean no-cache amd64 builds produced identical SHA-256 hashes for `v-sftp`, `v-sftp-migrate-accounts` and `v-sftp-migrate-filesystem` in Container #50348706093. OCI image config/layer digests still differ because OS/package-manager layers are not byte-reproducible; no full OCI reproducibility claim is made. Encrypted backup acceptance verifies recipient enforcement, checksum verification, decryption and full restore. The restore-interruption harness injects SIGTERM during the directory swap and verifies preservation of the previous live data. Disk-capacity regressions verify ENOSPC/EDQUOT propagation and ambiguous-commit handling after metadata sync failure.
+Two clean no-cache amd64 builds produced identical SHA-256 hashes for `v-sftp`, `v-sftp-migrate-accounts` and `v-sftp-migrate-filesystem` in Container #50353479691. The four service storage directories also matched on ownership/mode/type. OCI image config/layer digests are not a current product guarantee; full OCI reproducibility is optional future work. Encrypted backup acceptance verifies recipient enforcement, checksum verification, decryption and full restore. The restore-interruption harness injects SIGTERM during the directory swap and verifies preservation of the previous live data. Disk-capacity regressions verify ENOSPC/EDQUOT propagation and ambiguous-commit handling after metadata sync failure.
 
 The controlling engineering audit is [WORKSTREAM_AUDIT.md](WORKSTREAM_AUDIT.md). Production approval remains **NOT APPROVED** pending the external release-owner gates above. Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
