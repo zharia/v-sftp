@@ -215,6 +215,8 @@ func main() {
 	sftpUmask, err := getFileModeEnv("SFTP_UMASK", "022")
 	if err != nil { logger.Fatalf("Invalid SFTP file-creation umask: %v", err) }
 	metrics := newRuntimeMetrics()
+	metrics.accountStorePath = accountDir
+	metrics.filesystemStorePath = getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems")
 	dummyPasswordHash, err := bcrypt.GenerateFromPassword([]byte("v-sftp-invalid-auth-placeholder"), bcrypt.DefaultCost)
 	if err != nil { logger.Fatalf("Failed to initialise authentication verifier: %v", err) }
 	sshConfig := &ssh.ServerConfig{
