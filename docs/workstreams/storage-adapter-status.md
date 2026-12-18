@@ -77,3 +77,15 @@ These are measured loopback results on the recorded runner, not production SLOs.
 
 Continue only where there is a concrete repository defect, a required acceptance gap within the supported SFTP scope, or an explicitly approved performance improvement. Keep work on `workstream/storage-adapter`; do not create another branch, PR or merge. Update this status and the detailed audit when evidence changes. Do not ask the user to test each intermediate change; complete a coherent implementation and validation batch before reporting.
 
+
+
+## Additional adapter hardening — 18 December 2026
+
+A final lifecycle review found that directory `SetMetadata` did not participate in the adapter's mutation/shutdown serialization. It could race filesystem shutdown and return a storage-layer error rather than the adapter's closed-state contract. The directory metadata path now rejects operations after shutdown, serializes its update and metadata durability barrier with namespace mutations, and invalidates derived directory-list snapshots around the update. Regression coverage extends `TestSetMetadataSupportsDirectoryModeAndTimestamps` to assert that a post-close directory metadata update returns `os.ErrClosed`.
+
+Implementation and regression-test commits:
+- `f9021351e924d03ce76c94a7f3c8b1fb259f72ae` — serialize directory metadata mutation with shutdown and cache invalidation.
+- `ea89dd00caf6466771857da132ad4372e922db03` — add post-close regression assertion.
+- `95c77064c39abd03a2c4952ecb2bbff67a25dd84` — add early closed-state rejection so the adapter contract is returned before path resolution.
+
+The final code head is `95c77064c39abd03a2c4952ecb2bbff67a25dd84`. The following workflows were triggered for that exact SHA and were still running at the time of this status update: core CI #50367216570, integration #50367216717, FUSE #50367216591, end-to-end #50367216935, storage benchmarks #50367216968, container acceptance #50367216726, Kubernetes schema/deployment #50367216930, live Kubernetes backup/restore #50367216618, and security/dependency audit #50367216679. Their completion status must be checked before treating this code head as fully validated. Earlier runs for intermediate commits were cancelled by subsequent pushes and are not evidence for this final SHA.
