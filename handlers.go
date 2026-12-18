@@ -86,6 +86,7 @@ func (w *sessionWriter) Close() error {
 		// A failed publication must not leave a staged inode and name
 		// reservation alive after the SFTP handle has been closed.
 		if abortErr := w.Writer.Abort(); abortErr != nil {
+			if w.metrics != nil { w.metrics.storageErrors.Add(1) }
 			return errors.Join(err, fmt.Errorf("abort failed SFTP publication: %w", abortErr))
 		}
 	}
@@ -94,24 +95,32 @@ func (w *sessionWriter) Close() error {
 }
 
 func (w *sessionWriter) WriteAt(p []byte, off int64) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	n, err := w.Writer.WriteAt(p, off)
 	if w.metrics != nil { if n > 0 { w.metrics.sftpWriteBytes.Add(uint64(n)) }; if err != nil { w.metrics.storageErrors.Add(1) } }
 	return n, err
 }
 
 func (w *sessionWriter) ReadAt(p []byte, off int64) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	n, err := w.Writer.ReadAt(p, off)
 	if w.metrics != nil { if n > 0 { w.metrics.sftpReadBytes.Add(uint64(n)) }; if err != nil && err != io.EOF { w.metrics.storageErrors.Add(1) } }
 	return n, err
 }
 
 func (w *sessionWriter) Append(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	n, err := w.Writer.Append(p)
 	if w.metrics != nil { if n > 0 { w.metrics.sftpWriteBytes.Add(uint64(n)) }; if err != nil { w.metrics.storageErrors.Add(1) } }
 	return n, err
 }
 
 func (w *sessionWriter) Sync() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	err := w.Writer.Sync()
 	if err != nil && w.metrics != nil { w.metrics.storageErrors.Add(1) }
 	return err
@@ -136,7 +145,11 @@ func (w *sessionWriter) Abort() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	err := w.Writer.Abort()
-	if err == nil { w.handler.untrackWriter(w) }
+	if err == nil {
+		w.handler.untrackWriter(w)
+	} else if w.metrics != nil {
+		w.metrics.storageErrors.Add(1)
+	}
 	return err
 }
 
