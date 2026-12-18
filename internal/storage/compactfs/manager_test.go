@@ -81,3 +81,20 @@ func TestManagerRejectsInvalidAccountAndCancelledContext(t *testing.T) {
 }
 
 var _ storage.Filesystem = (*Filesystem)(nil)
+
+func TestManagerEnforcesOpenVolumeLimit(t *testing.T) {
+	manager, err := NewManager(ManagerConfig{BaseDir: t.TempDir(), MaxOpenVolumes: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	if _, err := manager.ForUser(context.Background(), 101); err != nil {
+		t.Fatalf("open first account volume: %v", err)
+	}
+	if _, err := manager.ForUser(context.Background(), 101); err != nil {
+		t.Fatalf("reusing an open account volume must not consume another slot: %v", err)
+	}
+	if _, err := manager.ForUser(context.Background(), 102); err == nil {
+		t.Fatal("manager exceeded its configured open-volume limit")
+	}
+}
