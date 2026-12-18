@@ -35,7 +35,7 @@ func TestDirectoryListingCacheRejectsStaleFillAndCopiesValues(t *testing.T) {
 
 func TestFilesystemListCacheInvalidatesOnMutation(t *testing.T) {
 	ctx := context.Background()
-	engine, err := Open(t.TempDir(), "directory-list-cache")
+	engine, err := Open(privateStorageTempDir(t), "directory-list-cache")
 	if err != nil {
 		t.Fatal(err)
 	}
