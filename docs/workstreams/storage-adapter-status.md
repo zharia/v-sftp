@@ -89,3 +89,50 @@ Implementation and regression-test commits:
 - `95c77064c39abd03a2c4952ecb2bbff67a25dd84` — add early closed-state rejection so the adapter contract is returned before path resolution.
 
 The final code head is `95c77064c39abd03a2c4952ecb2bbff67a25dd84`. The following workflows were triggered for that exact SHA and were still running at the time of this status update: core CI #50367216570, integration #50367216717, FUSE #50367216591, end-to-end #50367216935, storage benchmarks #50367216968, container acceptance #50367216726, Kubernetes schema/deployment #50367216930, live Kubernetes backup/restore #50367216618, and security/dependency audit #50367216679. Their completion status must be checked before treating this code head as fully validated. Earlier runs for intermediate commits were cancelled by subsequent pushes and are not evidence for this final SHA.
+
+
+## Final implementation and validation — 18 December 2026
+
+### Lifecycle correction
+
+Directory `SetMetadata` now checks the closed-state contract, serializes directory attribute persistence against namespace mutations and shutdown, and invalidates derived directory-list snapshots around the durable update. `TestSetMetadataSupportsDirectoryModeAndTimestamps` now asserts post-close updates return `os.ErrClosed`. The final implementation SHA is `95c77064c39abd03a2c4952ecb2bbff67a25dd84`.
+
+### Final-SHA CI — all workflows passed
+
+Every workflow below completed successfully against the same implementation SHA `95c77064c39abd03a2c4952ecb2bbff67a25dd84`; there are no cancelled or pending runs in this final validation set.
+
+| Validation | Run | Result |
+|---|---:|---|
+| Core CI: unit tests, race checks, vet, compile and benchmark harness | [50367216570](https://github.com/zharia/v-sftp/actions/runs/50367216570) | PASS |
+| Integration: storage contract, SFTP protocol/disconnect, encrypted backup, interrupted restore | [50367216717](https://github.com/zharia/v-sftp/actions/runs/50367216717) | PASS |
+| Kernel-mounted FUSE lifecycle | [50367216591](https://github.com/zharia/v-sftp/actions/runs/50367216591) | PASS |
+| End-to-end acceptance | [50367216935](https://github.com/zharia/v-sftp/actions/runs/50367216935) | PASS |
+| Kubernetes schema/deployment validation | [50367216930](https://github.com/zharia/v-sftp/actions/runs/50367216930) | PASS |
+| Live Kubernetes deployment, PVC and cold backup/restore | [50367216618](https://github.com/zharia/v-sftp/actions/runs/50367216618) | PASS |
+| Storage benchmarks and capacity envelope | [50367216968](https://github.com/zharia/v-sftp/actions/runs/50367216968) | PASS |
+| Go vulnerability scan and dependency licence/SBOM inventory | [50367216679](https://github.com/zharia/v-sftp/actions/runs/50367216679) | PASS |
+| Container reproducibility, SBOM, Grype high-severity gate, provenance, hardened non-root runtime and persistent restart | [50367216726](https://github.com/zharia/v-sftp/actions/runs/50367216726) | PASS |
+
+The reachable Go vulnerability scan reported **no vulnerabilities found**. Container acceptance completed both clean builds, deterministic application-payload comparison, image SBOM generation, vulnerability scan, provenance attestation, non-root/read-only runtime acceptance, persistent-state verification and restart.
+
+### Performance and capacity findings
+
+Paired backend measurements ran on the same AMD EPYC 7763 runner, Linux amd64, one CPU, five repetitions. These are microbenchmarks of warmed/local adapter paths, not production SFTP throughput or disk guarantees.
+
+- 4 KiB writes: CompactFS approximately 5.67–5.70 MB/s; Couchbase approximately 5.0–5.4 MB/s.
+- 1 MiB writes: CompactFS approximately 1.17–1.29 GB/s; Couchbase approximately 358–365 MB/s.
+- Warm 4 KiB reads: CompactFS approximately 489–509 MB/s; Couchbase approximately 865–995 MB/s.
+- Warm 1 MiB reads: CompactFS approximately 20.9–22.6 GB/s; Couchbase approximately 23.3–25.0 GB/s.
+- Cached path stat: CompactFS approximately 0.95 μs at depth 1, 1.43 μs at depth 3 and 2.33 μs at depth 6; Couchbase approximately 17–22 μs across those depths.
+- Cached 256-entry directory listing: CompactFS approximately 21.2 μs; Couchbase approximately 42–45 μs.
+- CompactFS backend-synced writes: approximately 3.6 MB/s for 4 KiB and 0.79–0.86 GB/s for 1 MiB.
+
+The 32-volume capacity test measured approximately 15.8 MB additional RSS, 8,256 additional file descriptors, and 352 additional goroutines. This matches the CompactFS raw-writeback design's 256 open shard-directory handles per volume; the packaged systemd unit already sets `LimitNOFILE=65536` and documents the 9,024-descriptor startup requirement for 32 volumes. Metadata, immutable-object and raw-writeback footprints were approximately 1.0 MiB, 1.875 MiB and 1.878 MiB respectively in this test. The default 32-volume limit and host descriptor requirement remain explicit capacity constraints, not a newly discovered leak.
+
+Namespace reopen measured about 5 ms at 1,000 entries, 39 ms at 10,000, and 508 ms at 100,000 entries. This is recorded as a scaling baseline, not a release blocker.
+
+### Release disposition
+
+Repository implementation and automated validation for the supported Linux amd64, single-process SFTP scope are complete. The remaining release gates are external approvals and target-environment operations: Couchbase Lite distribution rights, third-party security review and risk acceptance, off-host backup/key custody and retention/RPO/RTO approval, production CSI/storage-class restore rehearsal, target-host writable-FUSE acceptance if that optional capability is required, and release-owner sign-off. These are not represented as completed by CI.
+
+Preceding-release rollback rehearsal remains explicitly deferred as a future feature, not a current blocker. Multi-process/shared-writable-volume operation and other out-of-scope deployment modes remain excluded.
