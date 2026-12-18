@@ -3,6 +3,7 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
+**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, account migration and filesystem migration; validation pending.  
 **Latest implementation commit recorded in the workstream notes:** 9d667960e1b1973c82fc0456ddab150b4d731f17  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
@@ -46,7 +47,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 
 - **KNOWN ISSUE:** No consolidated validation has been deliberately run against the final branch head.
 - **KNOWN ISSUE:** The existing go-live checklist contains checked items whose evidence predates subsequent changes, as well as unchecked items that appear to describe implementation already added. It needs a final evidence-based reconciliation.
-- **KNOWN ISSUE:** Cross-process exclusivity is a critical data-integrity invariant. The actual lock coverage and failure behaviour must be demonstrated for daemon, FUSE, migration and backup/restore processes.
+- **IMPLEMENTED; VALIDATION PENDING:** A shared advisory lock at `STORAGE_DB_DIR/.v-sftp-process.lock` is now acquired by the daemon, standalone FUSE, account migration and filesystem migration. Backup and restore use the same lock path through `flock`. This closes the previously missing application-side acquisition path in implementation; it does not close P0-LOCK-01 through 08 until cross-process exclusion, crash release, symlink/path canonicalisation and all entry points are validated.
 - **KNOWN ISSUE:** The CompactFS manager retains opened account volumes until shutdown; there is no idle-volume eviction. Memory, file-descriptor and open-database growth must be measured against account cardinality.
 - **KNOWN ISSUE:** Couchbase Lite account/authentication transaction durability is not yet independently established.
 - **KNOWN ISSUE:** Production FUSE approval, production storage-class restore, target-host acceptance and hardware soak remain external release gates.
@@ -101,7 +102,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [ ] **P0-LOCK-07** Verify lock failures are actionable and do not trigger unsafe fallback to a second writable owner.
 - [ ] **P0-LOCK-08** Verify the documented single-process/single-replica support boundary matches actual Couchbase Lite and CompactFS locking behaviour.
 
-**Known issue K-01:** Documentation currently describes Couchbase Lite and CompactFS process locks as enforcing exclusive ownership. This is a critical claim that must be verified against the actual lock coverage and all process entry points, not accepted from documentation alone.
+**Known issue K-01:** The backup/restore scripts already used `.v-sftp-process.lock`, but the daemon, FUSE and migration utilities did not acquire it. A shared `internal/processlock` implementation has now been added and wired into those entry points. K-01 remains open pending the consolidated contention/crash-recovery evidence. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
 
 ## 4. P0 — Migration, backup and restore
 
@@ -221,7 +222,7 @@ These are explicit issues/risks to resolve or formally accept. Add new entries r
 
 | ID | Priority | Finding / risk | Required disposition |
 |---|---|---|---|
-| K-01 | P0 | Exclusive ownership is asserted in documentation, but lock coverage across daemon, FUSE, migration and backup/restore must be verified from implementation and exercised. | Close P0-LOCK-01 through 08 with exact evidence. |
+| K-01 | P0 | Shared process-lock acquisition was missing from daemon, FUSE and migration entry points; the common advisory lock is now wired into all four application entry points and is shared with backup/restore scripts. Contention and crash behaviour remain unvalidated. | Close P0-LOCK-01 through 08 with exact evidence in the consolidated pass. |
 | K-02 | P0 | Final branch head has not had the requested consolidated validation pass. Historical green runs cover earlier SHAs. | Run the consolidated validation only after implementation audit closure; record exact SHA for every workflow. |
 | K-03 | P0 | Existing production go-live checkboxes mix historical CI evidence, implementation claims and outstanding acceptance. Some checked claims may not cover the latest code. | Reconcile every checkbox against this register and exact validation evidence after the final pass. |
 | K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown; no idle-volume eviction exists. | Measure resource growth; define a cardinality limit or implement eviction with safe lifecycle semantics. |
@@ -300,3 +301,4 @@ The workstream is not ready for release until all of the following are true:
 | Date | Change | Commit |
 |---|---|---|
 | 18 Dec 2026 | Initial comprehensive engineering audit and acceptance register created. | c1f400f580c25e2cca979f67c6035ff804c1c266 |
+| 18 Dec 2026 | Added shared advisory process ownership lock to daemon, FUSE, account migration and filesystem migration; recorded validation-pending status. | pending |
