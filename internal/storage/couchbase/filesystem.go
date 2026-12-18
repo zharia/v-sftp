@@ -91,6 +91,7 @@ type Engine struct {
 	recoveryLocks map[string]*sync.Mutex
 	closed bool
 	closeErr error
+	closeDone chan struct{}
 	closedFlag atomic.Bool
 	writers map[string]*Writer
 }
@@ -274,7 +275,7 @@ func open(directory, databaseName string, fullSync bool) (*Engine, error) {
 		}
 		pool<-writerDB
 	}
-	e:=&Engine{db:db,commitDB:commitDB,commitQueue:make(chan *writerCommitRequest,128),commitDone:make(chan struct{}),writerPool:pool,processLock:release,writers:make(map[string]*Writer),recoveredAccounts:make(map[string]bool),recoveryLocks:make(map[string]*sync.Mutex),fullSync:fullSync,directoryCache:newDirectoryListingCache()}
+	e:=&Engine{db:db,commitDB:commitDB,commitQueue:make(chan *writerCommitRequest,128),commitDone:make(chan struct{}),writerPool:pool,processLock:release,closeDone:make(chan struct{}),writers:make(map[string]*Writer),recoveredAccounts:make(map[string]bool),recoveryLocks:make(map[string]*sync.Mutex),fullSync:fullSync,directoryCache:newDirectoryListingCache()}
 	go e.runWriterCommitter()
 	return e,nil
 }
@@ -290,6 +291,12 @@ func (e *Engine) Ping() error {
 func (e *Engine) Close() error {
 	e.mu.Lock()
 	if e.closed {
+		done := e.closeDone
+		e.mu.Unlock()
+		if done != nil {
+			<-done
+		}
+		e.mu.Lock()
 		closeErr := e.closeErr
 		e.mu.Unlock()
 		return closeErr
@@ -344,6 +351,9 @@ writerPoolDrained:
 		e.processLock = nil
 	}
 	e.closeErr = closeErr
+	if e.closeDone != nil {
+		close(e.closeDone)
+	}
 	e.mu.Unlock()
 	return closeErr
 }
