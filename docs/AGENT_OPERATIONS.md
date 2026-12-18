@@ -185,3 +185,8 @@ Every MCP mutation requires `confirm: true`. Mutation tools accept an optional `
 - Storage inspection is non-destructive and does not perform remediation.
 
 See [the management protocol specification](ADMIN_CONTROL_PROTOCOL.md) for the wire contract and [the production go-live checklist](PRODUCTION_GO_LIVE.md) for release acceptance gates.
+
+
+## Account revocation semantics
+
+Account disablement and permission updates are persisted immediately in Couchbase Lite and apply to subsequent authentication/session setup. Existing SFTP sessions retain the account and permission snapshot established for that session; they are not asynchronously revoked. If access must be revoked immediately, terminate the affected transport through the host's operational controls or restart the daemon to close all active transports. Do not treat account disablement alone as a mechanism for interrupting an already-running transfer.
