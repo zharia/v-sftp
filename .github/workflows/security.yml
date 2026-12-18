@@ -1,0 +1,60 @@
+name: Security and dependency audit
+
+on:
+  push:
+    branches: [main, workstream/storage-adapter]
+    paths:
+      - "**/*.go"
+      - "go.mod"
+      - "go.sum"
+      - "Dockerfile"
+      - ".github/workflows/security.yml"
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "31 4 * * 3"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-vulnerability:
+    name: Reachable Go vulnerability scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Scan reachable Go vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
+
+  license-inventory:
+    name: Generate Go dependency licence inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Generate dependency licence report
+        run: |
+          go run github.com/google/go-licenses@v1.6.0 report ./... > go-licenses.csv
+          test -s go-licenses.csv
+      - uses: actions/upload-artifact@v7
+        with:
+          name: go-dependency-licence-inventory
+          path: go-licenses.csv
+          if-no-files-found: error
+          retention-days: 90
