@@ -48,7 +48,7 @@ The paired CompactFS-versus-Couchbase storage microbenchmarks show CompactFS adv
 
 ## Consolidated validation
 
-The earlier repository-hosted acceptance suite passed on the exact SHAs listed below. Those results are historical and do not validate the subsequent hardening work recorded above. The latest implementation commit is `e70c80615376b87a5be69448bca3e0a5d92c6d68`; no tests or CI workflows have been run against it. Per the work order, implementation is being completed as one unit and consolidated validation is deferred until the workstream is finished.
+The earlier repository-hosted acceptance suite passed on the exact SHAs listed below. Those results are historical and do not validate the subsequent hardening work recorded above. The latest implementation commit is `e70c80615376b87a5be69448bca3e0a5d92c6d68`; no deliberate validation run has been initiated against it. Per the work order, implementation is being completed as one unit and consolidated validation is deferred until the workstream is finished.
 
 - Core CI: [#50226344209](https://github.com/zharia/v-sftp/actions/runs/50226344209) — passed, including migration tests against a real Couchbase Lite filesystem source, Couchbase Lite and CompactFS race checks, vet and full compilation.
 - SFTP integration: [#50226168959](https://github.com/zharia/v-sftp/actions/runs/50226168959) — passed with the protocol fixture backed by CompactFS.
