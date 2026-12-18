@@ -49,6 +49,7 @@ jobs:
           groff -man -Tutf8 man/v-sftp.1 >/dev/null
           groff -man -Tutf8 man/v-sftp-mount-couchbase-fuse.1 >/dev/null
           groff -man -Tutf8 man/v-sftp-migrate-accounts.1 >/dev/null
+          groff -man -Tutf8 man/v-sftp-migrate-filesystem.1 >/dev/null
       - name: Build release snapshot
         uses: goreleaser/goreleaser-action@v6
         with:
@@ -76,6 +77,9 @@ jobs:
             LEGACY_DB_DSN="postgres://migration:topsecret@127.0.0.1/db" /usr/bin/v-sftp-migrate-accounts --help >/tmp/v-sftp-migrate-help.txt 2>&1
             ! grep -q "topsecret" /tmp/v-sftp-migrate-help.txt
             grep -q "source-type" /tmp/v-sftp-migrate-help.txt
+            /usr/bin/v-sftp-migrate-filesystem --help >/tmp/v-sftp-migrate-filesystem-help.txt 2>&1
+            grep -q "destination-dir" /tmp/v-sftp-migrate-filesystem-help.txt
+            ldd /usr/bin/v-sftp-migrate-filesystem | grep -q "libcblite"
             ldd /usr/bin/v-sftp-migrate-accounts | grep -q "libcblite"
             ldd /usr/bin/v-sftp | tee /tmp/v-sftp-ldd.txt
             grep -q "libcblite" /tmp/v-sftp-ldd.txt
@@ -84,6 +88,7 @@ jobs:
             test -f /usr/lib/v-sftp/v-sftp-backup.sh
             test -f /usr/lib/v-sftp/v-sftp-restore.sh
             test -x /usr/bin/v-sftp-migrate-accounts
+            test -x /usr/bin/v-sftp-migrate-filesystem
             bash -n /usr/lib/v-sftp/v-sftp-backup.sh
             bash -n /usr/lib/v-sftp/v-sftp-restore.sh
             dpkg -L v-sftp | grep -Eq "/BACKUP_RESTORE[.]md([.]gz)?$"
