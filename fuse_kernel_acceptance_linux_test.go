@@ -156,6 +156,17 @@ func TestKernelMountedCompactFSFuse(t *testing.T) {
 	if err != nil { _ = oldSnapshot.Close(); t.Fatalf("kernel open: %v", err) }
 	if _, err := file.WriteAt([]byte("updated"), 7); err != nil { t.Fatalf("kernel random-offset write: %v", err) }
 	if err := file.Sync(); err != nil { t.Fatalf("kernel fsync: %v", err) }
+	// fsync persists the private staged inode, not the namespace publication.
+	// A fresh storage-level lookup must continue to observe the old committed
+	// version until RELEASE successfully commits the replacement.
+	beforeRelease, err := store.Read(ctx, "資料/payload.bin")
+	if err != nil { t.Fatalf("read committed version before FUSE release: %v", err) }
+	beforeReleaseBytes := make([]byte, len(payload))
+	beforeReleaseN, beforeReleaseErr := beforeRelease.ReadAt(beforeReleaseBytes, 0)
+	beforeReleaseCloseErr := beforeRelease.Close()
+	if beforeReleaseErr != nil || beforeReleaseCloseErr != nil || beforeReleaseN != len(payload) || !bytes.Equal(beforeReleaseBytes, payload) {
+		t.Fatalf("FUSE fsync published staged replacement before release: bytes=%q n=%d readErr=%v closeErr=%v want prior committed bytes=%q", beforeReleaseBytes, beforeReleaseN, beforeReleaseErr, beforeReleaseCloseErr, payload)
+	}
 	if err := file.Close(); err != nil { t.Fatalf("kernel close/release: %v", err) }
 	want := append([]byte(nil), payload...)
 	copy(want[7:], []byte("updated"))
