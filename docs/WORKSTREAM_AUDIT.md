@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; Prometheus connection/authentication/transfer/writer/storage-capacity metrics and operator recovery runbook added; validation in progress.  
-**Latest implementation commit:** `e3732f4130ddd83b8183c4207a5e0de231effb9a`  
+**Latest implementation/test commit:** `46bbea31908e808b0f051b4fe5f31f05d2dc6267` (final added regression is cross-process lock contention; production implementation SHA remains `e3732f4130ddd83b8183c4207a5e0de231effb9a`)  
 **Status:** REPOSITORY IMPLEMENTATION AND VALIDATION CLOSED — ALL REPOSITORY-HOSTED GATES PASSED ON IMPLEMENTATION SHA `e3732f4130ddd83b8183c4207a5e0de231effb9a` AND LIVE KUBERNETES WORKFLOW SHA `31b5d926882c767c7d9106cdc9a99214c068610f`; EXTERNAL PRODUCTION GATES REMAIN OPEN  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -21,7 +21,7 @@ Do not mark an item complete because code or documentation appears to exist. Mar
 
 For each item, record the implementation commit, exact validation run or reproducible manual evidence, result, and date. A successful run on an earlier SHA does not close an item changed after that SHA. A documentation statement is not evidence that the described behaviour works.
 
-**Work-order constraint:** Repository implementation and acceptance are complete. Core CI, SFTP integration, OpenSSH interoperability, kernel FUSE, container persistence, Kubernetes manifest/image validation, live kind PVC backup/restore and Debian package validation all passed. The live Kubernetes workflow probes the deliberately curl-free production image from the runner through port-forwarding. The remaining open items are external production acceptance and operator-owned release decisions listed in Sections 12–13.
+**Work-order constraint:** Repository implementation and acceptance are complete. Core CI (including an independent-process lock contention test), SFTP integration, OpenSSH interoperability, kernel FUSE, container persistence, Kubernetes manifest/image validation, live kind PVC backup/restore and Debian package validation all passed. The live Kubernetes workflow probes the deliberately curl-free production image from the runner through port-forwarding. The remaining open items are external production acceptance and operator-owned release decisions listed in Sections 12–13.
 
 **Branch policy:** Continue on workstream/storage-adapter. No new branch, pull request, merge or default-branch promotion without explicit authorisation.
 
@@ -33,9 +33,9 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 
 ### Implementation and repository validation disposition
 
-- [x] **CLOSED — REPOSITORY VALIDATED:** CompactFS manager and per-account filesystem adapter; Core CI #50252751649 and Integration #50252751844 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** CompactFS manager and per-account filesystem adapter; Core CI #50254727189 and Integration #50252751844 passed.
 - [x] **CLOSED — REPOSITORY VALIDATED:** SFTP and Linux FUSE use the shared CompactFS layout; SFTP integration #50252751844, OpenSSH #50251764351 and kernel FUSE #50252143253 passed.
-- [x] **CLOSED — REPOSITORY VALIDATED:** Backup/restore, container, Kubernetes and Debian package changes; Core #50252751649, Integration #50252751844, Container #50252751686, Kubernetes #50252751750/#50253420118 and Package #50252751665 passed.
+- [x] **CLOSED — REPOSITORY VALIDATED:** Backup/restore, container, Kubernetes and Debian package changes; Core #50254727189, Integration #50252751844, Container #50252751686, Kubernetes #50252751750/#50253420118 and Package #50252751665 passed.
 - [x] **CLOSED — REPOSITORY VALIDATED:** Staged publication, FUSE dentry invalidation and failed-writer cleanup; Core #50252751649, Integration #50252751844 and FUSE #50252143253 passed.
 - [x] **CLOSED — REPOSITORY VALIDATED:** Path confinement, SFTP permission handling and FUSE metadata/errno semantics; Core #50252751649, Integration #50252751844 and FUSE #50252143253 passed.
 - [x] **CLOSED — REPOSITORY VALIDATED:** Host-key publication, authentication bounds and shutdown/resource changes; Core #50252751649, Container #50252751686 and live Kubernetes #50253420118 passed. Target supervisor timing remains external.
@@ -58,8 +58,8 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 ### 3.1 Account isolation and path confinement
 
 - [ ] **P0-PATH-01** Prove every SFTP operation is confined to the authenticated account root. Include absolute paths, repeated separators, dot components, parent components, encoded names, Unicode, NUL bytes and platform-specific separators.
-- [x] **P0-PATH-02** CompactFS independently rejects parent-component traversal; `TestCleanStoragePathRejectsParentComponents` passed in Core CI #50252751649.
-- [x] **P0-PATH-04** FUSE adapter path validation and kernel-mounted lookup/create/rename/getattr/readdir lifecycle passed in Core CI #50252751649 and FUSE acceptance #50252143253. Link operations remain explicitly unsupported.
+- [x] **P0-PATH-02** CompactFS independently rejects parent-component traversal; `TestCleanStoragePathRejectsParentComponents` passed in Core CI #50254727189.
+- [x] **P0-PATH-04** FUSE adapter path validation and kernel-mounted lookup/create/rename/getattr/readdir lifecycle passed in Core CI #50254727189 and FUSE acceptance #50252143253. Link operations remain explicitly unsupported.
 - [ ] **P0-PATH-05** Verify account IDs map to distinct, stable volume directories and that malformed or colliding identifiers fail closed.
 - [x] **P0-PATH-06** POSIX backslash handling is covered by `TestValidFuseNameUsesPOSIXPathSeparators` and the SFTP virtual-path tests; Core CI #50252751649 and FUSE acceptance #50252143253 passed.
 - [x] **P0-PATH-07** NFC/NFD and case-distinct namespace behaviour passed `TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions` in Core CI #50252751649.
@@ -223,7 +223,7 @@ These are explicit issues/risks to resolve or formally accept. Repository-level 
 | K-04 | P1 | CompactFS retains opened account volumes until daemon shutdown; safe eviction is unsupported without operation/writer/open-handle leases. | Intentional fail-closed boundary. `FILESYSTEM_MAX_OPEN_VOLUMES` defaults to 32 and `FILESYSTEM_RAW_CACHE_BYTES` to 4 MiB per volume (128 MiB configured raw-cache budget). The configured cap and fail-closed behaviour are covered by Core CI. Resident memory, file descriptors and database handles still require representative hardware sizing under EXT-03. Do not implement opportunistic eviction. |
 | K-05 | P0 | Couchbase Lite production transactions use Full Sync and atomically update account, username index and sequence records. | **Repository-validated:** clean-restart, abrupt-process-exit and transaction tests passed in Core CI #50252751649. Host power-loss guarantees remain dependent on the native library, filesystem and storage device honouring sync requests; validate on target storage. |
 | K-06 | P1 | Existing SFTP sessions retain their authenticated account and permission snapshot; disablement and permission changes do not terminate already-established sessions. | Explicit policy: changes apply to new authentication/session setup; existing sessions must be closed to revoke access immediately. Documented in operator guidance; daemon restart closes all active transports. |
-| K-08 | P0 | Backup correctness depends on a cold/quiesced snapshot of the account store, CompactFS volumes and host identity. | **Repository-validated:** lock exclusion, archive validation, corruption rejection, rollback, account/file/host-key restore and kind PVC cold backup/restore passed in Core CI #50252751649, Integration #50252751844 and live Kubernetes acceptance #50253420118. Production CSI/storage-class restore remains EXT-01. |
+| K-08 | P0 | Backup correctness depends on a cold/quiesced snapshot of the account store, CompactFS volumes and host identity. | **Repository-validated:** lock exclusion, archive validation, corruption rejection, rollback, account/file/host-key restore and kind PVC cold backup/restore passed in Core CI #50254727189, Integration #50252751844 and live Kubernetes acceptance #50253420118. Production CSI/storage-class restore remains EXT-01. |
 | K-09 | P1 | Repository-hosted FUSE acceptance does not imply target-kernel or operational acceptance. | Kernel-mounted FUSE acceptance passed on GitHub-hosted Linux (#50252143253). Target distribution/kernel, writable FUSE approval and operational unmount/recovery remain EXT-02. |
 | K-10 | P1 | Production storage-class restore, target hardware capacity and sustained soak cannot be established by kind or GitHub-hosted runners. | Remains external: complete EXT-01 and EXT-03 on the intended production infrastructure. |
 | K-11 | P1 | Repository support scope was previously described too broadly. | **Closed as a scope decision:** published support is Linux amd64. RPM, Nix, Windows, macOS and non-amd64 artifacts are explicitly unsupported and must not be advertised. Debian package validation passed; Debian upgrade/removal acceptance remains open. |
