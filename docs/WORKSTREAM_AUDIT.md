@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `1b17975421765d629456eeb964ebdc1e87c49efa`  
+**Latest implementation commit:** `f9800185e2e6f0cba89aae2fe9d0ae409bb8941c`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -102,6 +102,8 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [ ] **P0-LOCK-09** Verify an existing lock file is forced to mode `0600`, is a regular file with exactly one hard link, and cannot be replaced through a symlink.
 
 **Known issue K-01:** The backup/restore scripts and Couchbase Lite engine use `.v-sftp-process.lock`. The engine delegates to the hardened `internal/processlock` implementation. An initial outer acquisition in `main` was removed after identifying self-contention; the final design has one lock descriptor per engine. K-01 remains open pending consolidated cross-process contention and crash-release evidence; a regression test asserts that an external acquisition is rejected while Couchbase Lite is open and succeeds after engine close. The CompactFS raw-writeback lock remains an additional engine-level safeguard, not a substitute for the shared process lock.
+
+**Lock inventory:** (1) `STORAGE_DB_DIR/.v-sftp-process.lock`, acquired once by `internal/storage/couchbase.Engine.Open` through `internal/processlock`, held until all Couchbase Lite handles close; backup/restore `flock` this same file. (2) Each account volume has `FILESYSTEM_STORAGE_DIR/<sha256(accountID)>/raw-writeback/.lock`, acquired by CompactFS `rawwriter.Store.Open` and held until that volume's engine closes. The raw-writeback `.owner` file binds the cache to the account metadata owner. Both lock classes use kernel advisory locks and are released by process death; lock files may remain on disk without representing a held lock.
 
 ## 4. P0 — Fresh installation, backup and restore
 
@@ -339,3 +341,6 @@ The workstream is not ready for release until all of the following are true:
 
 - Directory `SETSTAT`/FUSE `Setattr` previously failed because the adapter routed every metadata change through a regular-file writer. Directory metadata now uses CompactFS `Access.SetAttr` directly; mode, modification time and access time are supported, while directory size changes return `EISDIR`. Added adapter and SFTP integration regression cases.
 - Metadata contract documented: reads do not automatically advance access time; UID/GID changes and special mode bits are unsupported; FUSE reports the mounting service UID/GID.
+
+- Hardened host-key and account-store lock opens with `O_NONBLOCK` in addition to `O_NOFOLLOW`, so a final-component race to a FIFO cannot hang startup before the regular-file check.
+- Restore archive path inspection now uses escaped tar names, preventing newline/control-character filenames from obscuring traversal checks.
