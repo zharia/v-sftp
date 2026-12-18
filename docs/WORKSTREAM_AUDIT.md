@@ -73,7 +73,7 @@ Unchecked P0/P1 items below are not to be silently treated as passed. They fall 
 ### 3.3 Staged writes, publication and recovery
 
 - [x] **P0-WRITE-01** Successful staged writer close atomically publishes complete content and metadata; Core CI #50254727189 and SFTP integration #50252751844 passed.
-- [ ] **P0-WRITE-02** Verify Sync persists the intended recoverable staged state without prematurely publishing an incomplete replacement.
+- [x] **P0-WRITE-02** `TestFilesystemStagedPublicationAndStableReader` calls `Sync`, verifies the previous destination remains published while the staged writer is active, then verifies atomic publication on `Close`; passed Core CI #50258301718.
 - [x] **P0-WRITE-03** Abort/preserve/sparse-truncate and failed FUSE release paths passed Core CI #50254727189 and FUSE acceptance #50252143253.
 - [x] **P0-WRITE-04** Failed FUSE publication/release aborts staged writers and preserves the previous version; `TestFUSEReleaseAbortsWriterAfterPublicationFailure` passed Core CI #50254727189.
 - [ ] **P0-WRITE-05** SFTP disconnect during replacement does not publish partial content and filesystem close aborts active writers (Core CI #50254727189 and Integration #50252751844). Full daemon shutdown and process crash during active upload at publication boundaries still need explicit acceptance.
