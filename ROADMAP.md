@@ -20,7 +20,7 @@
 
 ## Remaining release work
 
-Core CI, SFTP integration, OpenSSH interoperability, container persistence, Kubernetes manifest/image validation and live kind PVC backup/restore have passed on implementation commit `5e05406c696fbd17ef86cc813bcfd836abb0baf7`. Debian package lifecycle acceptance is being rerun after correcting the executable mode of the maintainer scripts and adding an assertion that the generated package contains and executes its post-install account-creation hook. See [the engineering audit](docs/WORKSTREAM_AUDIT.md) for current run IDs.
+Core CI, SFTP integration, OpenSSH interoperability, kernel-mounted FUSE, container persistence, Kubernetes manifest/image validation, live kind PVC backup/restore and Debian package install/upgrade/remove/reinstall acceptance are green. Final run IDs and the remaining P0 gaps are recorded in [the engineering audit](docs/WORKSTREAM_AUDIT.md) and [the production go-live evidence ledger](docs/PRODUCTION_GO_LIVE.md).
 
 Repository-hosted CI is not production approval. The remaining gates are external or require operator decisions: target-host writable FUSE acceptance; target CSI/storage-class restore; representative hardware capacity and soak; independent dependency/security review; defined alerting, retention, encryption, RPO/RTO and access-control policy; and target-platform installation/rollback rehearsal. Do not represent these as completed by GitHub-hosted tests.
 
