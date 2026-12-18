@@ -80,7 +80,7 @@ That is a modest ambition, but a consequential one: **more control over data, fe
        Couchbase Lite account documents
 ```
 
-CompactFS is the standard SFTP filesystem engine. It stores each account's namespace metadata, immutable chunk objects and recoverable raw-writeback data under `FILESYSTEM_STORAGE_DIR`. Couchbase Lite is retained for account/authentication records. Linux FUSE and SFTP share the same CompactFS account volumes. The SFTP data plane does not read or write the Couchbase filesystem. Production is provisioned from a clean account store and empty filesystem volumes; seeded development data is disposable and no legacy-data migration is part of the supported production workflow.
+CompactFS is the standard SFTP filesystem engine. It stores each account's namespace metadata, immutable chunk objects and recoverable raw-writeback data under `FILESYSTEM_STORAGE_DIR`. Couchbase Lite is retained for account/authentication records. Production opens use Full Sync, and account creation/updates commit the account document, username index and ID sequence in one transaction. Linux FUSE and SFTP share the same CompactFS account volumes. The SFTP data plane does not read or write the Couchbase filesystem. Production is provisioned from a clean account store and empty filesystem volumes; seeded development data is disposable and no legacy-data migration is part of the supported production workflow.
 
 ## Getting started
 
