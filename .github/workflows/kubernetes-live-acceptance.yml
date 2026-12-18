@@ -10,6 +10,7 @@ on:
       - "*.go"
       - "go.mod"
       - "go.sum"
+      - "Dockerfile"
       - ".github/workflows/kubernetes-live-acceptance.yml"
       - ".github/actions/**"
 
