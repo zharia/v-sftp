@@ -43,7 +43,17 @@ func openTestFilesystem(t *testing.T, root, account string) *compactstorage.File
 func TestMigrationCopiesVerifiesAndSkipsIdenticalFiles(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	source := openTestFilesystem(t, filepath.Join(root, "source"), "source")
+	sourceEngine, err := couchbasestorage.Open(filepath.Join(root, "source"), "legacy-source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := sourceEngine.Close(); err != nil { t.Errorf("close legacy source: %v", err) }
+	})
+	accountID, err := sourceEngine.Accounts().CreatePassword(ctx, "legacy-user", "Legacy User", "ops", "correct horse battery staple", 3)
+	if err != nil { t.Fatal(err) }
+	source := sourceEngine.ForUser(accountID)
+	if err := source.EnsureRoot(ctx); err != nil { t.Fatal(err) }
 	destination := openTestFilesystem(t, filepath.Join(root, "destination"), "destination")
 
 	if err := source.Mkdir(ctx, "nested", 0o750); err != nil {
