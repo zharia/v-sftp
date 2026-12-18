@@ -151,7 +151,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P0-SEC-03** Verify host-key rotation, replacement, backup and recovery procedures.
 - [x] **P0-SEC-04** Invalid usernames and malformed authentication inputs are bounded before limiter/cache allocation; auth-limiter bounds tests passed in Core CI #50254727189.
 - [x] **P0-SEC-05** Valid, invalid, disabled, password and public-key authentication regression tests passed in Core CI #50254727189.
-- [ ] **P0-SEC-06** Verify authentication failures do not disclose whether an account exists or which credential check failed.
+- [x] **P0-SEC-06** Password and public-key callbacks return the same generic `authentication failed` response for unknown, disabled, malformed and invalid-credential cases; `TestPasswordAuthCallbackAcceptsOnlyEnabledMatchingCredentials` and `TestPublicKeyAuthCallbackAcceptsOnlyConfiguredEnabledKey` passed Core CI #50258301718.
 - [ ] **P0-SEC-07** Verify connection, authentication-attempt, per-account and concurrent-session limits under abuse.
 - [ ] **P0-SEC-08** Verify passwords, private keys, credential material, connection strings and file contents never enter logs, diagnostics or error responses.
 - [x] **P0-SEC-09** Local admin socket permissions, canonical non-group/world-writable parent, peer-credential checks, request bounds and mutation audit attribution passed Core CI #50254727189.
