@@ -146,7 +146,7 @@ func TestSFTPRejectsSymbolicAndHardLinks(t *testing.T) {
 		logger: zap.NewNop().Sugar(),
 		fs: testSFTPFilesystem(t),
 	}
-	for _, method := range []string{"Symlink", "Readlink", "Hardlink@openssh.com"} {
+	for _, method := range []string{"Symlink", "Readlink", "Link", "Hardlink@openssh.com"} {
 		err := handler.Filecmd(&sftp.Request{Method: method, Filepath: "target", Target: "link"})
 		if !errors.Is(err, syscall.EOPNOTSUPP) {
 			t.Errorf("%s returned %v, want operation-not-supported", method, err)
