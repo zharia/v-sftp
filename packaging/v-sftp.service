@@ -15,6 +15,7 @@ Environment=HOST_KEY_PATH=/var/lib/v-sftp/host_key
 Environment=ADMIN_SOCKET_PATH=/var/lib/v-sftp/admin.sock
 Environment=STORAGE_DB_DIR=/var/lib/v-sftp/storage
 Environment=STORAGE_DB_NAME=v-sftp
+Environment=FILESYSTEM_STORAGE_DIR=/var/lib/v-sftp/filesystems
 Environment=LOG_PATH=/var/log/v-sftp/sftp.log
 Environment=LOG_LEVEL=info
 StateDirectory=v-sftp
