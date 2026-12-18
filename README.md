@@ -4,7 +4,7 @@
 >
 > **Production status:** not yet approved for production. Track the release gates in the [production go-live checklist](docs/PRODUCTION_GO_LIVE.md). See [health and liveness probes](docs/HEALTH_CHECKS.md) for service monitoring, the [operations troubleshooting runbook](docs/OPERATIONS_TROUBLESHOOTING.md) for recovery procedures, and [agent and CLI operations](docs/AGENT_OPERATIONS.md) for automation.
 >
-> Explore [capabilities, engineering progress and benefits](docs/FEATURES_AND_BENEFITS.md), [installation and distribution](docs/PACKAGING.md), [operations and recovery](docs/OPERATIONS_TROUBLESHOOTING.md), [Kubernetes deployment](deploy/kubernetes/README.md), [CompactFS FUSE support](docs/COUCHBASE_FUSE.md), [health and liveness probes](docs/HEALTH_CHECKS.md), [agent and CLI operations](docs/AGENT_OPERATIONS.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap).
+> Explore [capabilities, engineering progress and benefits](docs/FEATURES_AND_BENEFITS.md), [installation and distribution](docs/PACKAGING.md), [operations and recovery](docs/OPERATIONS_TROUBLESHOOTING.md), [Kubernetes deployment](deploy/kubernetes/README.md), [CompactFS FUSE support](docs/COUCHBASE_FUSE.md), [health and liveness probes](docs/HEALTH_CHECKS.md), [agent and CLI operations](docs/AGENT_OPERATIONS.md), [architecture](https://zharia.github.io/v-sftp/#architecture), [capabilities](https://zharia.github.io/v-sftp/#capabilities), [storage model](https://zharia.github.io/v-sftp/#storage), [operations guide](https://zharia.github.io/v-sftp/#operations), and [engineering roadmap](https://zharia.github.io/v-sftp/#roadmap). Read the current [unreleased release notes](docs/RELEASE_NOTES.md) for the supported profile, acceptance evidence and remaining release gates.
 
 <p align="center">
   <strong>A practical, self-hosted SFTP service — with a database at its heart.</strong>
@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/zharia/v-sftp/actions/workflows/ci.yml"><img alt="Core CI" src="https://github.com/zharia/v-sftp/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml"><img alt="Storage benchmarks" src="https://github.com/zharia/v-sftp/actions/workflows/benchmarks.yml/badge.svg?branch=main"></a>
-  <img alt="Go 1.25.0+" src="https://img.shields.io/badge/Go-1.25.0%2B-00ADD8?logo=go&logoColor=white">
+  <img alt="Go 1.25.0+" src="https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&logoColor=white">
   <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-blue.svg">
 </p>
 
