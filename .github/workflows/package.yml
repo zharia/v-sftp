@@ -75,13 +75,13 @@ jobs:
             test -n "$package"
             dpkg-deb --control "$package" /tmp/v-sftp-control
             test -s /tmp/v-sftp-control/postinst
-            stat -c '%a %n' /tmp/v-sftp-control/postinst
+            stat -c "%a %n" /tmp/v-sftp-control/postinst
             test -x /tmp/v-sftp-control/postinst
             grep -q "useradd --system" /tmp/v-sftp-control/postinst
             apt-get install -y "$package"
             getent group v-sftp
             getent passwd v-sftp
-            service_ids="$(getent passwd v-sftp | awk -F: '{print $3 ":" $4}')"
+            service_ids="$(getent passwd v-sftp | cut -d: -f3,4)"
             test -n "$service_ids"
             /usr/bin/v-sftp version
             LEGACY_DB_DSN="postgres://migration:topsecret@127.0.0.1/db" /usr/bin/v-sftp-migrate-accounts --help >/tmp/v-sftp-migrate-help.txt 2>&1
@@ -116,12 +116,12 @@ jobs:
             mkdir -p /var/lib/v-sftp/storage/lifecycle-sentinel
             chown "$service_ids" /var/lib/v-sftp/storage/lifecycle-sentinel
             chmod 0700 /var/lib/v-sftp/storage/lifecycle-sentinel
-            printf 'persistent-account-store-sentinel\\n' > /var/lib/v-sftp/storage/lifecycle-sentinel/account
-            printf 'persistent-filesystem-store-sentinel\\n' > /var/lib/v-sftp/filesystems/lifecycle-sentinel
-            printf 'persistent-host-key-sentinel\\n' > /var/lib/v-sftp/host_key
+            printf "%s\\n" "persistent-account-store-sentinel" > /var/lib/v-sftp/storage/lifecycle-sentinel/account
+            printf "%s\\n" "persistent-filesystem-store-sentinel" > /var/lib/v-sftp/filesystems/lifecycle-sentinel
+            printf "%s\\n" "persistent-host-key-sentinel" > /var/lib/v-sftp/host_key
             chown "$service_ids" /var/lib/v-sftp/host_key
             chmod 0600 /var/lib/v-sftp/host_key
-            printf 'persistent-config-sentinel\\n' >> /etc/v-sftp/v-sftp.env
+            printf "%s\\n" "persistent-config-sentinel" >> /etc/v-sftp/v-sftp.env
             upgrade_root=/tmp/v-sftp-upgrade-root
             mkdir -p "$upgrade_root"
             dpkg-deb --extract "$package" "$upgrade_root"
