@@ -174,7 +174,7 @@ A bounded per-reader read-ahead cache was prototyped and tested against the pair
 
 The earlier paired SFTP benchmark did not align durability boundaries: V-SFTP's successful `CLOSE` is a durable staged publication, whereas OpenSSH's ordinary `CLOSE` does not request `fsync`. The benchmark now invokes OpenSSH's `fsync@openssh.com` extension for the external OpenSSH baseline before close. V-SFTP continues to use its own durable `CLOSE` boundary; it does not advertise the OpenSSH fsync extension. This makes the comparison materially fairer for file-data durability while retaining the documented distinction that V-SFTP also durably commits its namespace publication.
 
-Benchmark harness change: `5ee4e6580a1a6eaf9665cef9b8f0856f55a391aa`. The corresponding paired run is [SFTP throughput #50385654210](https://github.com/zharia/v-sftp/actions/runs/50385654210); its result must be recorded after completion.
+Benchmark harness change: `5ee4e6580a1a6eaf9665cef9b8f0856f55a391aa`. The corresponding paired run is [SFTP throughput #50385654210](https://github.com/zharia/v-sftp/actions/runs/50385654210); it completed successfully. The sample was materially noisy and is not treated as a performance acceptance result; see [BENCHMARKS.md](../../BENCHMARKS.md), section 27, for the durability boundary and interpretation.
 
 ### Writable FUSE
 
