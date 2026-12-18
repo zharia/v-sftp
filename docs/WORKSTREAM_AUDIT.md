@@ -3,8 +3,8 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
-**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, account migration and filesystem migration; lock-file permissions and hard-link checks hardened; validation pending.  
-**Latest implementation commit recorded in the workstream notes:** 9d667960e1b1973c82fc0456ddab150b4d731f17  
+**Implementation additions since baseline:** shared cross-process storage ownership lock added to daemon, FUSE, account migration and filesystem migration; lock-file permissions and hard-link checks hardened; configurable retained-volume cap added; validation pending.  
+**Latest implementation commit:** `31c279147c5e846a6ff9580db0358aa77cb6b012`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -206,7 +206,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 ## 9. P1/P2 — Capacity, performance and support boundaries
 
 - [ ] **P1-CAP-01** Measure resident memory, file descriptors, open database handles and goroutine growth as distinct account volumes are opened.
-- [ ] **P1-CAP-02** Define a supported account-volume cardinality or implement idle-volume eviction before claiming unbounded account scale.
+- [ ] **P1-CAP-02** Validate the configured `FILESYSTEM_MAX_OPEN_VOLUMES` hard cap, its fail-closed behaviour, and the documented resource-sizing guidance; idle-volume eviction is not implemented.
 - [ ] **P1-CAP-03** Measure disk growth for metadata, immutable objects, raw writeback, abandoned staging and backups.
 - [ ] **P1-CAP-04** Define disk-full behaviour for active writes, metadata commits, recovery and backup.
 - [ ] **P1-CAP-05** Define supported file size, path depth, directory cardinality, concurrent sessions and concurrent writers.
@@ -226,7 +226,7 @@ These are explicit issues/risks to resolve or formally accept. Add new entries r
 | K-01 | P0 | Shared process-lock acquisition was missing from daemon, FUSE and migration entry points; the common advisory lock is now wired into all four application entry points and is shared with backup/restore scripts. Contention and crash behaviour remain unvalidated. | Close P0-LOCK-01 through 08 with exact evidence in the consolidated pass. |
 | K-02 | P0 | Final branch head has not had the requested consolidated validation pass. Historical green runs cover earlier SHAs. | Run the consolidated validation only after implementation audit closure; record exact SHA for every workflow. |
 | K-03 | P0 | Existing production go-live checkboxes mix historical CI evidence, implementation claims and outstanding acceptance. Some checked claims may not cover the latest code. | Reconcile every checkbox against this register and exact validation evidence after the final pass. |
-| K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown; no idle-volume eviction exists. | Measure resource growth; define a cardinality limit or implement eviction with safe lifecycle semantics. |
+| K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown; idle-volume eviction is not implemented. | A configurable hard cap (`FILESYSTEM_MAX_OPEN_VOLUMES`, default 1024) now bounds retained engines and fails closed when reached. Validate the cap under representative resource measurements; eviction remains deferred until session-scoped leases can guarantee safe close. |
 | K-05 | P0 | Couchbase Lite account/authentication transaction durability and credential-update recovery have not been independently established. | Document commit/durability boundaries and test crash/restart recovery. |
 | K-06 | P1 | Existing sessions retain permission snapshots; account disablement and permission changes do not necessarily terminate active sessions. | Keep documented or implement active-session revocation; explicitly choose and test policy. |
 | K-07 | P0 | Legacy migration and startup guards are safety-critical and must be verified against real legacy databases, unusual entries and partial failures. | Complete P0-MIG-01 through 10. |
@@ -306,3 +306,4 @@ The workstream is not ready for release until all of the following are true:
 | 18 Dec 2026 | Added shared advisory process ownership lock to daemon, FUSE, account migration and filesystem migration; recorded validation-pending status. | see branch history |
 | 18 Dec 2026 | Enforced restrictive permissions and single-link integrity for the shared process-lock file. | `5e395ff2899d2afa32a098784b5c63e5e40c560b` |
 | 18 Dec 2026 | Added process-lock regression coverage for exclusive ownership, release/reacquisition, mode enforcement, symlink rejection and hard-link rejection. | `15ab54db083bbd95bc054df438bf32bf3d8caf06` |
+| 18 Dec 2026 | Added configurable fail-closed maximum for retained CompactFS account volumes and documented capacity behaviour. | `46f63e50462680c3df1f26eea3655a8042d8509e`; `fe7db6b4a732c6cb2af79d66968da986f8e0f140`; `31c279147c5e846a6ff9580db0358aa77cb6b012` |
