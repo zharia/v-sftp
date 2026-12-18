@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+trap 'sudo rm -rf "$WORK"' EXIT
 DATA="$WORK/data"
 mkdir -p "$DATA/storage/v-sftp.cblite2" "$DATA/filesystems"
 chmod 0700 "$DATA" "$DATA/storage" "$DATA/storage/v-sftp.cblite2" "$DATA/filesystems"
