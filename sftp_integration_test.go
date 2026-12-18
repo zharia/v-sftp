@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -93,6 +94,49 @@ func TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations(t *testing.T)
 	if _,err:=client.Stat("protocol/renamed.bin");err!=nil{t.Fatal(err)}
 	if err:=client.Remove("protocol/renamed.bin");err!=nil{t.Fatal(err)}
 	if err:=client.RemoveDirectory("protocol");err!=nil{t.Fatal(err)}
+}
+
+func TestSFTPSetstatAppliesMetadataToOpenStagedWriter(t *testing.T) {
+	filesystem := testSFTPFilesystem(t)
+	handler := &SftpHandler{
+		user: &User{Username: "fsetstat-user", Perms: PermRead | PermList | PermWrite | PermDelete},
+		logger: zap.NewNop().Sugar(),
+		fs: filesystem,
+	}
+	writer, err := handler.openWriter(&sftp.Request{Filepath: "staged.bin"}, sftp.FileOpenFlags{Write: true, Creat: true})
+	if err != nil { t.Fatal(err) }
+	payload := []byte("staged upload")
+	if n, err := writer.WriteAt(payload, 0); err != nil || n != len(payload) {
+		_ = writer.Abort()
+		t.Fatalf("write staged upload=%d err=%v", n, err)
+	}
+
+	atime := time.Date(2026, 12, 17, 3, 20, 0, 0, time.UTC)
+	mtime := time.Date(2026, 12, 18, 4, 30, 0, 0, time.UTC)
+	attrs := make([]byte, 12)
+	binary.BigEndian.PutUint32(attrs[0:4], uint32(0o600))
+	binary.BigEndian.PutUint32(attrs[4:8], uint32(atime.Unix()))
+	binary.BigEndian.PutUint32(attrs[8:12], uint32(mtime.Unix()))
+	request := &sftp.Request{
+		Method: SSH_FXP_SET_STAT,
+		Filepath: "/staged.bin",
+		Flags: 0x00000004 | 0x00000008,
+		Attrs: attrs,
+	}
+	if err := handler.Filecmd(request); err != nil {
+		_ = writer.Abort()
+		t.Fatalf("FSETSTAT against open staged writer: %v", err)
+	}
+	if _, err := filesystem.Stat(context.Background(), "staged.bin"); !errors.Is(err, os.ErrNotExist) {
+		_ = writer.Abort()
+		t.Fatalf("FSETSTAT prematurely published staged file: %v", err)
+	}
+	if err := writer.Close(); err != nil { t.Fatalf("publish after FSETSTAT: %v", err) }
+	metadata, err := filesystem.Stat(context.Background(), "staged.bin")
+	if err != nil { t.Fatal(err) }
+	if metadata.Mode.Perm() != 0o600 || !metadata.ModTime.Equal(mtime) || !metadata.AccessTime.Equal(atime) {
+		t.Fatalf("published metadata=%#v, want mode=0600 mtime=%s atime=%s", metadata, mtime, atime)
+	}
 }
 
 func TestSFTPUmaskAppliesToFileAndDirectoryModes(t *testing.T) {
