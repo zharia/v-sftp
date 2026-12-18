@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
+	"github.com/lfhy/compactfs/fs/core"
 )
 
 func newTestFilesystem(t *testing.T) (*Engine, *Filesystem) {
@@ -890,5 +891,65 @@ func TestCompactFSAdapterProcessCrashPublicationBoundaries(t *testing.T) {
 			}
 			if err := reopenedFS.Close(); err != nil { t.Fatal(err) }
 		})
+	}
+}
+
+
+type injectedDataFileError struct {
+	core.DataFile
+	writeErr error
+	syncErr error
+}
+
+func (f *injectedDataFileError) WriteAt(ctx context.Context, p []byte, off int64) (int, error) {
+	if f.writeErr != nil { return 0, f.writeErr }
+	return f.DataFile.WriteAt(ctx, p, off)
+}
+
+func (f *injectedDataFileError) Sync(ctx context.Context, dataOnly bool) error {
+	if f.syncErr != nil { return f.syncErr }
+	return f.DataFile.Sync(ctx, dataOnly)
+}
+
+func TestDiskCapacityErrorsPropagateAndNeverPublishFailedUpload(t *testing.T) {
+	_, filesystem := newTestFilesystem(t)
+	ctx := context.Background()
+	previous := []byte("last committed version")
+	writeCommitted(t, filesystem, "capacity.bin", previous)
+
+	cases := []struct {
+		name string
+		writeErr error
+		syncErr error
+	}{
+		{name: "filesystem full during write", writeErr: syscall.ENOSPC},
+		{name: "filesystem quota exhausted during sync", syncErr: syscall.EDQUOT},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			writerValue, err := filesystem.BeginWrite(ctx, "capacity.bin", storage.WriteOptions{Mode: 0o640})
+			if err != nil { t.Fatal(err) }
+			writer := writerValue.(*writer)
+			writer.file = &injectedDataFileError{DataFile: writer.file, writeErr: testCase.writeErr, syncErr: testCase.syncErr}
+			payload := []byte("replacement must not be published")
+			if n, err := writer.WriteAt(payload, 0); err != nil {
+				if !errors.Is(err, testCase.writeErr) || n != 0 { t.Fatalf("write result n=%d err=%v, want %v", n, err, testCase.writeErr) }
+			} else {
+				if n != len(payload) { t.Fatalf("short staged write: %d", n) }
+				if err := writer.Sync(); !errors.Is(err, testCase.syncErr) { t.Fatalf("sync error = %v, want %v", err, testCase.syncErr) }
+			}
+			if err := writer.Abort(); err != nil { t.Fatalf("abort failed staged upload: %v", err) }
+			got, reader := readAll(t, filesystem, "capacity.bin")
+			_ = reader.Close()
+			if !bytes.Equal(got, previous) { t.Fatalf("failed capacity operation changed published file: got %q want %q", got, previous) }
+		})
+	}
+}
+
+func TestCompactErrorMappingPreservesCapacityFailures(t *testing.T) {
+	for _, capacityErr := range []error{syscall.ENOSPC, syscall.EDQUOT} {
+		if got := mapCompactError(capacityErr); !errors.Is(got, capacityErr) {
+			t.Errorf("mapCompactError(%v) = %v; capacity failure must remain observable", capacityErr, got)
+		}
 	}
 }
