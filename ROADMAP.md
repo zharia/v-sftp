@@ -75,3 +75,8 @@ An unreleased release-note draft is now prepared in `docs/RELEASE_NOTES.md` and 
 The remaining release gates are external rather than unimplemented repository tasks: operator provisioning/escrow of the age identity and approval of off-host retention/access controls/RPO/RTO; written Couchbase Lite Community binary distribution clearance; independent third-party security review; target CSI/storage-class restore, network policy and secrets integration; target-host systemd/FUSE handover where applicable; and representative production hardware capacity/soak. See the [engineering audit](docs/WORKSTREAM_AUDIT.md), [production go-live checklist](docs/PRODUCTION_GO_LIVE.md) and [dependency/security review](docs/DEPENDENCY_SECURITY_REVIEW.md).
 
 Preceding-release rollback rehearsal/tooling is a potential future feature only. Backup integrity, cold restore and interrupted-restore safety remain mandatory. The durability contract remains bounded by fsync semantics. Clean fresh provisioning is supported; all existing data is seeded development data and no production data migration is required.
+
+
+## Final validation
+
+The final storage-adapter implementation SHA `95c77064c39abd03a2c4952ecb2bbff67a25dd84` passed all nine CI and acceptance workflows. The consolidated record includes the lifecycle fix, test run links, benchmark findings, capacity envelope and external release gates: [storage adapter status](docs/workstreams/storage-adapter-status.md).
