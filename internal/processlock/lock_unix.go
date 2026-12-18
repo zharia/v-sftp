@@ -20,7 +20,11 @@ func Acquire(storageDir string) (func() error, error) {
 	if err := os.MkdirAll(storageDir, 0700); err != nil {
 		return nil, fmt.Errorf("create storage directory for process lock: %w", err)
 	}
-	path := filepath.Join(storageDir, ".v-sftp-process.lock")
+	absoluteDir, err := filepath.Abs(storageDir)
+	if err != nil { return nil, fmt.Errorf("resolve storage directory for process lock: %w", err) }
+	canonicalDir, err := filepath.EvalSymlinks(absoluteDir)
+	if err != nil { return nil, fmt.Errorf("canonicalise storage directory for process lock: %w", err) }
+	path := filepath.Join(canonicalDir, ".v-sftp-process.lock")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("open storage process lock %q: %w", path, err)
