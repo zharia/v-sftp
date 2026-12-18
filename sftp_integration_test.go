@@ -426,3 +426,55 @@ func TestSFTPLargeUnicodeDeepAndSparseFiles(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(entries) != 302 { t.Fatalf("deep directory entries=%d, want 302", len(entries)) }
 }
+
+
+func TestSFTPShutdownDrainAbortsActiveUploadBeforeStorageClose(t *testing.T) {
+	filesystem := testSFTPFilesystem(t)
+	if err := filesystem.Mkdir(context.Background(), "shutdown", 0755); err != nil {
+		t.Fatal(err)
+	}
+	previous := []byte("previous committed content")
+	initial, err := filesystem.BeginWrite(context.Background(), "shutdown/file.bin", storage.WriteOptions{Mode: 0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := initial.WriteAt(previous, 0); err != nil { t.Fatal(err) }
+	if err := initial.Close(); err != nil { t.Fatal(err) }
+
+	handler := &SftpHandler{
+		user: &User{Username: "shutdown-user", Perms: PermRead | PermList | PermWrite | PermDelete},
+		logger: zap.NewNop().Sugar(),
+		fs: filesystem,
+	}
+	client, transport, serverDone := startAbruptSFTPProtocolPair(t, handler)
+	upload, err := client.OpenFile("shutdown/file.bin", os.O_WRONLY)
+	if err != nil { t.Fatal(err) }
+	partial := []byte("uncommitted replacement bytes")
+	if n, err := upload.WriteAt(partial, 0); err != nil || n != len(partial) {
+		t.Fatalf("stage active upload=%d err=%v", n, err)
+	}
+
+	// Model the daemon's active-session accounting: the protocol handler is
+	// outstanding until its server loop has observed transport closure.
+	var sessions sync.WaitGroup
+	sessions.Add(1)
+	go func() {
+		<-serverDone
+		sessions.Done()
+	}()
+	gracefullyDrained := waitForSessionDrain(&sessions, 20*time.Millisecond, func() {
+		_ = transport.Close()
+	})
+	if gracefullyDrained {
+		t.Fatal("active upload unexpectedly drained before its transport was closed")
+	}
+	_ = client.Close()
+
+	reader, err := filesystem.Read(context.Background(), "shutdown/file.bin")
+	if err != nil { t.Fatal(err) }
+	got := make([]byte, len(previous))
+	n, readErr := reader.ReadAt(got, 0)
+	_ = reader.Close()
+	if readErr != nil && readErr != io.EOF { t.Fatal(readErr) }
+	if n != len(previous) || !bytes.Equal(got, previous) {
+		t.Fatalf("shutdown published partial upload: n=%d content=%q", n, got)
+	}
+}
