@@ -15,7 +15,13 @@ import (
 func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	dataDir := t.TempDir()
 	storageDir := filepath.Join(dataDir, "storage")
+	filesystemDir := filepath.Join(dataDir, "filesystems")
 	if err := os.MkdirAll(storageDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// The production cold-backup contract includes the CompactFS volume root,
+	// even in this Couchbase account-store regression test.
+	if err := os.MkdirAll(filesystemDir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	hostKey := []byte("test-ssh-host-private-key")
@@ -63,6 +69,7 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		"V_SFTP_DATA_DIR=" + dataDir,
 		"STORAGE_DB_DIR=" + storageDir,
 		"STORAGE_DB_NAME=backup-restore-test",
+		"FILESYSTEM_STORAGE_DIR=" + filesystemDir,
 	}
 	run := func(script string, args ...string) error {
 		t.Helper()
