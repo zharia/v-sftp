@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -72,6 +73,30 @@ func TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations(t *testing.T)
 	if _,err:=client.Stat("protocol/renamed.bin");err!=nil{t.Fatal(err)}
 	if err:=client.Remove("protocol/renamed.bin");err!=nil{t.Fatal(err)}
 	if err:=client.RemoveDirectory("protocol");err!=nil{t.Fatal(err)}
+}
+
+func TestSFTPRenameRequiresDeleteAndWritePermissions(t *testing.T) {
+	filesystem := testSFTPFilesystem(t)
+	writer, err := filesystem.BeginWrite(context.Background(), "source.bin", storage.WriteOptions{Mode: 0600})
+	if err != nil { t.Fatal(err) }
+	if _, err := writer.WriteAt([]byte("source"), 0); err != nil { t.Fatal(err) }
+	if err := writer.Close(); err != nil { t.Fatal(err) }
+
+	handler := &SftpHandler{
+		user: &User{Username: "write-only-user", Perms: PermRead | PermList | PermWrite},
+		logger: zap.NewNop().Sugar(),
+		fs: filesystem,
+	}
+	err = handler.Filecmd(&sftp.Request{Method: SSH_FXP_RENAME, Filepath: "source.bin", Target: "destination.bin"})
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("rename without delete permission = %v, want permission denied", err)
+	}
+	if _, err := filesystem.Stat(context.Background(), "source.bin"); err != nil {
+		t.Fatalf("source disappeared after denied rename: %v", err)
+	}
+	if _, err := filesystem.Stat(context.Background(), "destination.bin"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("destination after denied rename error = %v, want not-exist", err)
+	}
 }
 
 func startAbruptSFTPProtocolPair(t *testing.T,handler *SftpHandler)(*sftp.Client,net.Conn,<-chan error){
