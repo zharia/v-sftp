@@ -193,7 +193,7 @@ func (h *SftpHandler) abortOpenWriters() {
 	h.writerMu.Unlock()
 	for _, writer := range writers {
 		if err := writer.Abort(); err != nil && h.logger != nil {
-			h.logger.Errorf("Failed to abort disconnected SFTP writer: %v", err)
+			h.logger.Errorf("Failed to abort disconnected SFTP writer (error type %T)", err)
 		}
 	}
 }
@@ -214,7 +214,7 @@ func (c *abortOnDisconnectConn) Read(p []byte) (int, error) {
 
 func (h *SftpHandler) hasPermission(perm Permission) bool {
 	has := h.user.Perms&perm != 0
-	h.logger.Debugf("Checking permission [%s] for user %s: %v", perm, h.user.Username, has)
+	h.logger.Debugf("SFTP permission check [%s]: %t", perm, has)
 	return has
 }
 

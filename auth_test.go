@@ -6,10 +6,12 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/crypto/ssh"
 
@@ -108,5 +110,34 @@ func TestPasswordProvisioningAuthenticatesThroughSSHCallback(t *testing.T) {
 	_, err = callback(authMeta("provisioned", "192.0.2.78"), []byte("incorrect password"))
 	if err == nil || err.Error() != "authentication failed" {
 		t.Fatalf("incorrect password result = %v, want generic authentication failure", err)
+	}
+}
+
+
+func TestAuthenticationLogsDoNotExposeCredentialMaterial(t *testing.T) {
+	store, dummy, _ := newAuthTestStore(t)
+	core, observed := observer.New(zap.WarnLevel)
+	logger := zap.New(core).Sugar()
+
+	passwordCallback := passwordAuthCallback(store, logger, newAuthAttemptLimiter(10, time.Minute, 64), dummy)
+	_, err := passwordCallback(authMeta("username-secret-marker", "192.0.2.90"), []byte("password-secret-marker"))
+	if err == nil || err.Error() != "authentication failed" {
+		t.Fatalf("unknown-user authentication result = %v, want generic failure", err)
+	}
+	publicKeyCallback := publicKeyAuthCallback(store, logger, newAuthAttemptLimiter(10, time.Minute, 64))
+	_, err = publicKeyCallback(authMeta("malformed", "192.0.2.91"), nil)
+	if err == nil || err.Error() != "authentication failed" {
+		t.Fatalf("malformed-key authentication result = %v, want generic failure", err)
+	}
+
+	for _, entry := range observed.All() {
+		for _, secret := range []string{"username-secret-marker", "password-secret-marker", "not-an-authorized-key"} {
+			if strings.Contains(entry.Message, secret) {
+				t.Fatalf("authentication log exposed credential material %q in %q", secret, entry.Message)
+			}
+		}
+		if strings.Contains(entry.Message, "malformed") {
+			t.Fatalf("authentication log exposed username: %q", entry.Message)
+		}
 	}
 }

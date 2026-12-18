@@ -129,7 +129,6 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 		return err
 	}
 	cursor := ""
-	changed := false
 	for {
 		page, err := f.access.ReadDirectory(ctx, dir.Inode, cursor, directoryPageSize)
 		if err != nil {
@@ -145,14 +144,15 @@ func (f *Filesystem) Recover(ctx context.Context) error {
 			if err := f.access.Unlink(ctx, dir.Inode, entry.Name, meta.UnlinkNonDirectory); err != nil {
 				return mapCompactError(err)
 			}
-			changed = true
 		}
 		cursor = page[len(page)-1].Name
 	}
-	if changed {
-		if err := f.access.SyncMetadata(ctx); err != nil {
-			return fmt.Errorf("persist CompactFS recovery cleanup: %w", mapCompactError(err))
-		}
+	// Always establish the metadata barrier. A previous recovery attempt may
+	// have removed entries in memory but failed before confirming the bbolt
+	// fsync; retrying must not mistake an empty in-memory directory for proof
+	// that the cleanup reached stable storage.
+	if err := f.access.SyncMetadata(ctx); err != nil {
+		return fmt.Errorf("persist CompactFS recovery cleanup: %w", mapCompactError(err))
 	}
 	f.recovered = true
 	return nil
@@ -226,6 +226,7 @@ func (f *Filesystem) List(ctx context.Context, name string) ([]storage.Entry, er
 	return entries, nil
 }
 
+// Mkdir confirms the namespace transaction is durable before acknowledging success.
 func (f *Filesystem) Mkdir(ctx context.Context, name string, mode os.FileMode) error {
 	f.writerMu.Lock()
 	defer f.writerMu.Unlock()
@@ -251,6 +252,7 @@ func (f *Filesystem) Mkdir(ctx context.Context, name string, mode os.FileMode) e
 	return mapCompactError(err)
 }
 
+// Remove confirms the namespace transaction is durable before acknowledging success.
 func (f *Filesystem) Remove(ctx context.Context, name string, directory bool) error {
 	f.writerMu.Lock()
 	defer f.writerMu.Unlock()
@@ -290,6 +292,7 @@ func (f *Filesystem) Remove(ctx context.Context, name string, directory bool) er
 	return mapCompactError(err)
 }
 
+// Rename confirms the namespace transaction is durable before acknowledging success.
 func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error {
 	f.writerMu.Lock()
 	defer f.writerMu.Unlock()
