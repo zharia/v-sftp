@@ -22,17 +22,32 @@ func validFuseName(name string) bool {
 
 func fuseErr(err error) syscall.Errno {
 	switch {
-	case err == nil: return 0
-	case errors.Is(err, os.ErrNotExist): return syscall.ENOENT
-	case errors.Is(err, os.ErrPermission): return syscall.EACCES
-	case errors.Is(err, os.ErrExist): return syscall.EEXIST
-	case errors.Is(err, os.ErrInvalid): return syscall.EINVAL
-	case errors.Is(err, storage.ErrUnsupportedMetadata): return syscall.EOPNOTSUPP
-	case err.Error() == "directory not empty": return syscall.ENOTEMPTY
-	case err.Error() == "is a directory": return syscall.EISDIR
-	case err.Error() == "not a directory": return syscall.ENOTDIR
-	case err.Error() == "append conflict" || strings.Contains(strings.ToLower(err.Error()), "concurrent write conflict"): return syscall.EAGAIN
-	default: return syscall.EIO
+	case err == nil:
+		return 0
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOENT):
+		return syscall.ENOENT
+	case errors.Is(err, os.ErrPermission), errors.Is(err, syscall.EACCES):
+		return syscall.EACCES
+	case errors.Is(err, os.ErrExist), errors.Is(err, syscall.EEXIST):
+		return syscall.EEXIST
+	case errors.Is(err, os.ErrInvalid), errors.Is(err, syscall.EINVAL):
+		return syscall.EINVAL
+	case errors.Is(err, syscall.EBUSY):
+		return syscall.EBUSY
+	case errors.Is(err, syscall.EAGAIN):
+		return syscall.EAGAIN
+	case errors.Is(err, syscall.ENOTEMPTY), err.Error() == "directory not empty":
+		return syscall.ENOTEMPTY
+	case errors.Is(err, syscall.EISDIR), err.Error() == "is a directory":
+		return syscall.EISDIR
+	case errors.Is(err, syscall.ENOTDIR), err.Error() == "not a directory":
+		return syscall.ENOTDIR
+	case errors.Is(err, storage.ErrUnsupportedMetadata):
+		return syscall.EOPNOTSUPP
+	case err.Error() == "append conflict" || strings.Contains(strings.ToLower(err.Error()), "concurrent write conflict"):
+		return syscall.EAGAIN
+	default:
+		return syscall.EIO
 	}
 }
 
