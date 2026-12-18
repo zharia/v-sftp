@@ -18,7 +18,7 @@ The Go toolchain and affected modules were upgraded after the reachable-vulnerab
 
 The pinned `govulncheck v1.7.0 ./...` job passed Security audit #50348706244 with the patched module graph. The scan is source-reachability analysis, not a substitute for native-library or container-image scanning.
 
-A Go dependency licence inventory and CycloneDX module SBOM were generated successfully in Security audit #50348706244 (artifact `17249342212`). `modernc.org/mathutil` is excluded from automated detection and manually recorded as BSD-3-Clause based on published package metadata. The reported Go dependencies use MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and MPL-2.0 licences. The repository's own licence is MIT. This inventory covers Go modules only; it does not include the separately installed native Couchbase Lite C binary.
+A Go dependency licence inventory and CycloneDX module SBOM were generated successfully in Security audit #50348706244 (artifact `17249648017`). `modernc.org/mathutil` is excluded from automated detection and manually recorded as BSD-3-Clause based on published package metadata. The reported Go dependencies use MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause and MPL-2.0 licences. The repository's own licence is MIT. This inventory covers Go modules only; it does not include the separately installed native Couchbase Lite C binary.
 
 ## Native Couchbase Lite C distribution condition
 
