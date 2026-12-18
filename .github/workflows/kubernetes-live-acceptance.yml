@@ -89,6 +89,8 @@ jobs:
             test "$(id -u)" = 10001
             test -s /var/lib/v-sftp/host_key
             test -d /var/lib/v-sftp/storage/v-sftp.cblite2
+            test "$(stat -c %a /var/lib/v-sftp/storage)" = 700
+            test "$(stat -c %a /var/lib/v-sftp/filesystems)" = 700
             curl --fail --silent http://127.0.0.1:8081/readyz | grep -q ready
           '
           host_key_before="$(kubectl exec "$pod" -- sha256sum /var/lib/v-sftp/host_key | awk '{print $1}')"
@@ -130,7 +132,6 @@ jobs:
               runAsNonRoot: true
               runAsUser: 10001
               runAsGroup: 10001
-              fsGroup: 10001
               seccompProfile:
                 type: RuntimeDefault
             containers:
@@ -193,7 +194,6 @@ jobs:
               runAsNonRoot: true
               runAsUser: 10001
               runAsGroup: 10001
-              fsGroup: 10001
               seccompProfile:
                 type: RuntimeDefault
             containers:
