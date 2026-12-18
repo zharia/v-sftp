@@ -212,7 +212,7 @@ Preceding-release rollback testing and rollback tooling are **deferred future wo
 | Live kind PVC cold backup/restore | [#50339307953](https://github.com/zharia/v-sftp/actions/runs/50339307953) | Passed |
 | Go vulnerability and dependency licence audit | [#50339307997](https://github.com/zharia/v-sftp/actions/runs/50339307997) | Passed |
 | Non-root container persistent-state/log restart | [#50339307941](https://github.com/zharia/v-sftp/actions/runs/50339307941) | Passed |
-| Debian package, systemd unit and descriptor-limit validation | [#50340523262](https://github.com/zharia/v-sftp/actions/runs/50340523262) | Pending at time of this update |
+| Debian package, systemd unit syntax and descriptor-limit validation | [#50340523262](https://github.com/zharia/v-sftp/actions/runs/50340523262) | Passed |
 
 The CompactFS capacity artifact is [17246840097](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17246840097). It records 32 account volumes, 15.1 MiB RSS growth, 8,265 total open descriptors, 354 total goroutines and the corresponding metadata/object/raw-writeback disk footprint. The daemon validates the calculated descriptor budget before listening; default configuration requires 9,024 descriptors and the packaged systemd unit sets `LimitNOFILE=65536`.
 
