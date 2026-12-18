@@ -218,6 +218,7 @@ func (f *Filesystem) Mkdir(ctx context.Context, name string, mode os.FileMode) e
 	if _, exists := f.writers[writerKey(result)]; exists {
 		return syscall.EBUSY
 	}
+	f.directoryCache.InvalidateAll()
 	_, err = f.access.Create(ctx, result.Parent, result.Name, meta.KindDirectory, uint32(mode.Perm()), 0, 0)
 	if err == nil { f.directoryCache.InvalidateAll() }
 	return mapCompactError(err)
@@ -246,6 +247,7 @@ func (f *Filesystem) Remove(ctx context.Context, name string, directory bool) er
 	if directory {
 		kind = meta.UnlinkDirectory
 	}
+	f.directoryCache.InvalidateAll()
 	err = f.access.Unlink(ctx, result.Parent, result.Name, kind)
 	if err == nil { f.directoryCache.InvalidateAll() }
 	return mapCompactError(err)
@@ -281,6 +283,7 @@ func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error 
 			return syscall.EBUSY
 		}
 		if !source.Missing {
+			f.directoryCache.InvalidateAll()
 			if err := f.access.RenameEntryFlags(ctx, source.Parent, source.Name, destination.Parent, destination.Name, 0); err != nil {
 				return mapCompactError(err)
 			}
@@ -298,6 +301,7 @@ func (f *Filesystem) Rename(ctx context.Context, oldName, newName string) error 
 	if source.Missing {
 		return os.ErrNotExist
 	}
+	f.directoryCache.InvalidateAll()
 	err = f.access.RenameEntryFlags(ctx, source.Parent, source.Name, destination.Parent, destination.Name, 0)
 	if err == nil { f.directoryCache.InvalidateAll() }
 	return mapCompactError(err)
@@ -787,6 +791,7 @@ func (w *writer) Close() error {
 		}
 		w.dataClosed = true
 	}
+	w.owner.directoryCache.InvalidateAll()
 	flags := meta.RenameFlags(0)
 	if w.exclusive {
 		flags = meta.RenameNoReplace
