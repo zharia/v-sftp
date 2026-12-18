@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `b11dc1f82c18dc6f5ec8e1915fc0dae81931c115`  
+**Latest implementation commit:** `a52d0cd4ce5f26d11efd787655b7b98783e710f9`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -29,7 +29,7 @@ For each item, record the implementation commit, exact validation run or reprodu
 
 ### Architecture decision
 
-CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite remains the account/authentication store. Production starts with freshly provisioned accounts and empty CompactFS volumes; legacy-data migration is explicitly out of scope. SFTP and FUSE use the same per-account CompactFS on-disk layout, but are intended to be operated as mutually exclusive process modes.
+CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite remains the account/authentication store. Production starts with freshly provisioned accounts and empty CompactFS volumes; legacy-data migration is explicitly out of scope. SFTP and FUSE use the same per-account CompactFS on-disk layout, but are intended to be operated as mutually exclusive process modes. SFTP file and directory creation applies configurable `SFTP_UMASK` (default `022`) to requested modes.
 
 ### Implementation recorded as present, but not yet validated on the final branch head
 
@@ -329,3 +329,5 @@ The workstream is not ready for release until all of the following are true:
 - Account disablement and permission updates affect subsequent authentication/session setup. Existing SFTP sessions retain their established account snapshot; operators requiring immediate revocation must terminate the active session or restart the daemon. This is an explicit operational boundary, not an implicit live-revocation guarantee.
 
 - Corrected a self-contention defect: the daemon, FUSE and legacy maintenance commands no longer acquire a second advisory lock around `couchbasestorage.Open`. The Couchbase Lite engine acquires the hardened shared lock once, and backup/restore use that same inode. Added a regression test for external contention and release after engine close.
+
+- SFTP file and directory creation now applies a configurable octal `SFTP_UMASK` (default `022`) to requested modes. This restores conventional defaults (`0644` files, `0755` directories) rather than persisting the protocol client's unmasked `0666`/`0777` requests. Integration regression coverage has been added; it remains unexecuted pending the consolidated validation pass.
