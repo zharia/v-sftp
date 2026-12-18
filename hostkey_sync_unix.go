@@ -29,7 +29,7 @@ func syncRootDirectory(root *os.Root, directory string) error {
 // openHostKeyNoFollow closes the Lstat/Open race: the final component must
 // still be a regular file, not a symlink, at the instant the kernel opens it.
 func openHostKeyNoFollow(path string) (*os.File, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
