@@ -45,7 +45,8 @@ func startSFTPProtocolPair(t *testing.T, handler *SftpHandler) *sftp.Client {
 
 func TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations(t *testing.T) {
 	filesystem:=testSFTPFilesystem(t)
-	handler:=&SftpHandler{user:&User{Username:"protocol-user",Perms:PermRead|PermList|PermWrite|PermDelete},logger:zap.NewNop().Sugar(),fs:filesystem}
+	metrics:=newRuntimeMetrics()
+	handler:=&SftpHandler{user:&User{Username:"protocol-user",Perms:PermRead|PermList|PermWrite|PermDelete},logger:zap.NewNop().Sugar(),fs:filesystem,metrics:metrics}
 	client:=startSFTPProtocolPair(t,handler)
 	if err:=client.Mkdir("protocol");err!=nil{t.Fatal(err)}
 	directoryInfo, err := client.Stat("protocol")
@@ -64,6 +65,9 @@ func TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations(t *testing.T)
 	remote,err:=client.Create("protocol/upload.bin");if err!=nil{t.Fatal(err)}
 	if n,err:=remote.Write(payload);err!=nil||n!=len(payload){t.Fatalf("upload write=%d err=%v",n,err)}
 	if err:=remote.Close();err!=nil{t.Fatal(err)}
+	if got:=metrics.sftpWriteBytes.Load();got!=uint64(len(payload)){t.Fatalf("SFTP write-byte metric=%d, want %d",got,len(payload))}
+	if got:=metrics.activeWriters.Load();got!=0{t.Fatalf("active-writer metric after close=%d, want 0",got)}
+	if got:=metrics.writerPublishCount.Load();got!=1{t.Fatalf("writer publication count=%d, want 1",got)}
 	info,err:=client.Stat("protocol/upload.bin");if err!=nil||info.Size()!=int64(len(payload)){t.Fatalf("stat uploaded file: info=%v err=%v",info,err)}
 	if info.Mode().Perm() != 0644 {
 		t.Fatalf("default SFTP file mode=%04o, want 0644 after default umask 022", info.Mode().Perm())
@@ -71,6 +75,7 @@ func TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations(t *testing.T)
 	remote,err=client.Open("protocol/upload.bin");if err!=nil{t.Fatal(err)}
 	got,err:=io.ReadAll(remote);if err!=nil{t.Fatal(err)};if err:=remote.Close();err!=nil{t.Fatal(err)}
 	if !bytes.Equal(got,payload){t.Fatal("downloaded payload differs")}
+	if got:=metrics.sftpReadBytes.Load();got<uint64(len(payload)){t.Fatalf("SFTP read-byte metric=%d, want at least %d",got,len(payload))}
 
 	rw,err:=client.OpenFile("protocol/upload.bin",os.O_RDWR);if err!=nil{t.Fatal(err)}
 	patch:=[]byte("PATCH");if n,err:=rw.WriteAt(patch,7);err!=nil||n!=len(patch){t.Fatalf("random write=%d err=%v",n,err)}
