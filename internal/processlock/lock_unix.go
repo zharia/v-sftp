@@ -12,9 +12,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Acquire takes the repository-wide exclusive storage-owner lock. The lock
-// file is deliberately outside either engine's internal lock namespace and
-// is shared by the daemon, FUSE, backup and restore utilities.
+// Acquire takes the shared Couchbase Lite/application storage-owner lock.
+// The Couchbase Lite engine acquires it exactly once; daemon and FUSE callers
+// must not wrap Open in another acquisition. Backup and restore use this file
+// directly, while CompactFS additionally owns per-account raw-writeback locks.
 func Acquire(storageDir string) (func() error, error) {
 	if storageDir == "" {
 		return nil, fmt.Errorf("storage directory is required for process lock")
