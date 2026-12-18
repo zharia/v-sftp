@@ -113,6 +113,9 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 	if lockStat.Uid != storageStat.Uid || lockStat.Gid != storageStat.Gid || lockInfo.Mode().Perm() != 0600 {
 		t.Fatalf("backup-created process lock ownership/mode mismatch: lock uid=%d gid=%d mode=%o storage uid=%d gid=%d", lockStat.Uid, lockStat.Gid, lockInfo.Mode().Perm(), storageStat.Uid, storageStat.Gid)
 	}
+	if lockInfo.Size() != 0 {
+		t.Fatalf("new process lock should be an empty regular file, got %d bytes", lockInfo.Size())
+	}
 	if _, err := os.Stat(archive + ".sha256"); err != nil {
 		t.Fatalf("backup checksum missing: %v", err)
 	}
