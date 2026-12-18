@@ -668,6 +668,12 @@ func TestSetMetadataSupportsDirectoryModeAndTimestamps(t *testing.T) {
 	if err := filesystem.SetMetadata(ctx, "metadata-dir", storage.MetadataUpdate{Size: &size}); !errors.Is(err, syscall.EISDIR) {
 		t.Fatalf("directory size update=%v, want EISDIR", err)
 	}
+	if err := filesystem.Close(); err != nil {
+		t.Fatalf("close filesystem: %v", err)
+	}
+	if err := filesystem.SetMetadata(ctx, "metadata-dir", storage.MetadataUpdate{Mode: &mode}); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("directory metadata update after close=%v, want os.ErrClosed", err)
+	}
 }
 
 func TestNamespacePreservesUnicodeNormalizationAndCaseDistinctions(t *testing.T) {
