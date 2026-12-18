@@ -4,7 +4,7 @@
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
 **Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `01c3a323ea686832a9a9ba3cac86f5f72f1721dc`  
+**Latest implementation commit:** `aaa0fd17165aecb9595f2e83defcebb27142e2f2`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -198,7 +198,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 ## 9. P1/P2 — Capacity, performance and support boundaries
 
 - [ ] **P1-CAP-01** Measure resident memory, file descriptors, open database handles and goroutine growth as distinct account volumes are opened.
-- [ ] **P1-CAP-02** Validate the configured `FILESYSTEM_MAX_OPEN_VOLUMES` hard cap, its fail-closed behaviour, and the documented resource-sizing guidance; idle-volume eviction is not implemented.
+- [ ] **P1-CAP-02** Validate the configured `FILESYSTEM_MAX_OPEN_VOLUMES` hard cap, its fail-closed behaviour, and the documented resource-sizing guidance. Safe idle-volume eviction is intentionally deferred because the current storage interface exposes no operation/writer/open-handle lease with which to prove that a volume can be closed.
 - [ ] **P1-CAP-03** Measure disk growth for metadata, immutable objects, raw writeback, abandoned staging and backups.
 - [ ] **P1-CAP-04** Define disk-full behaviour for active writes, metadata commits, recovery and backup.
 - [ ] **P1-CAP-05** Define supported file size, path depth, directory cardinality, concurrent sessions and concurrent writers.
@@ -218,7 +218,7 @@ These are explicit issues/risks to resolve or formally accept. Add new entries r
 | K-01 | P0 | One shared advisory lock now protects the Couchbase Lite account directory. The Couchbase Lite engine acquires it once; daemon and FUSE must not acquire it again around `Open`. Backup/restore use the same lock file. | Close P0-LOCK-01 through 08 with exact cross-process contention, crash-release and backup/restore evidence in the consolidated pass. |
 | K-02 | P0 | Final branch head has not had the requested consolidated validation pass. Historical green runs cover earlier SHAs. | Run the consolidated validation only after implementation audit closure; record exact SHA for every workflow. |
 | K-03 | P0 | Existing production go-live checkboxes mix historical CI evidence, implementation claims and outstanding acceptance. Some checked claims may not cover the latest code. | Reconcile every checkbox against this register and exact validation evidence after the final pass. |
-| K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown; idle-volume eviction is not implemented. | A configurable hard cap (`FILESYSTEM_MAX_OPEN_VOLUMES`, default 32) and per-volume raw-cache budget (`FILESYSTEM_RAW_CACHE_BYTES`, default 4 MiB) bound the configured cache budget to 128 MiB. Validate total RSS and file-descriptor use under representative account/session load; eviction remains deferred until session-scoped leases can guarantee safe close. |
+| K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown. Safe idle-volume eviction is not supported by the current storage interface because active operations, writers and open handles are not represented by a close-safe lease. | This is an explicit fail-closed capacity boundary, not a silent eviction bug. The configurable hard cap (`FILESYSTEM_MAX_OPEN_VOLUMES`, default 32) and per-volume raw-cache budget (`FILESYSTEM_RAW_CACHE_BYTES`, default 4 MiB) bound the configured raw-cache budget to 128 MiB. Validate total RSS and file-descriptor use under representative load. A future lease-aware lifecycle is required before enabling eviction. |
 | K-05 | P0 | Couchbase Lite production transactions use Full Sync and atomically update account, username index and sequence records. Persistence and abrupt-process-exit regression coverage has been added but not executed. | Consolidated validation must pass the account transaction, clean-restart and subprocess crash-recovery cases; host power-loss guarantees remain subject to native library and storage-device sync semantics. |
 | K-06 | P1 | Existing SFTP sessions retain the authenticated account and permission snapshot; disablement and permission changes do not terminate already-established sessions. | Explicit policy: changes apply to new authentication/session setup; existing sessions must be closed to revoke access immediately. Documented in operator guidance; a daemon restart closes all active transports. |
 
