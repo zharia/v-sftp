@@ -44,8 +44,8 @@ sudo env \
   FILESYSTEM_STORAGE_DIR="$RESTORE_DATA/filesystems" \
   HOST_KEY_PATH="$RESTORE_DATA/host_key" \
   bash "$ROOT/scripts/v-sftp-restore.sh" "$WORK/decrypted.tar.gz"
-sudo test "$(cat "$RESTORE_DATA/storage/v-sftp.cblite2/account.db")" = "account fixture"
-sudo test "$(cat "$RESTORE_DATA/filesystems/volume")" = "filesystem fixture"
+test "$(sudo cat "$RESTORE_DATA/storage/v-sftp.cblite2/account.db")" = "account fixture"
+test "$(sudo cat "$RESTORE_DATA/filesystems/volume")" = "filesystem fixture"
 
 if [[ -e "$WORK/v-sftp-test.tar.gz" ]]; then
   echo "plaintext archive unexpectedly published" >&2
