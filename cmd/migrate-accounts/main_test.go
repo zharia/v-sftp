@@ -55,7 +55,11 @@ func TestImportLegacyAccountsPreservesCredentialsAndIdentity(t *testing.T) {
 		(19, 'Legacy Zed', 'ops', 'zed', NULL, ?, 15, 0, '2024-06-07 08:09:10')`, hash, publicKey)
 	if err != nil { t.Fatal(err) }
 
-	engine, err := couchbasestorage.Open(t.TempDir(), "legacy-import-target")
+	storageDir := filepath.Join(t.TempDir(), "storage")
+	if err := os.Mkdir(storageDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	engine, err := couchbasestorage.Open(storageDir, "legacy-import-target")
 	if err != nil { t.Fatal(err) }
 	defer engine.Close()
 	store := engine.Accounts()
