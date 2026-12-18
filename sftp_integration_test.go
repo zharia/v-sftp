@@ -12,19 +12,21 @@ import (
 	"time"
 
 	"codelabs.co.zm/v-sftp/internal/storage"
-	cblstorage "codelabs.co.zm/v-sftp/internal/storage/couchbase"
+	compactstorage "codelabs.co.zm/v-sftp/internal/storage/compactfs"
 	"github.com/pkg/sftp"
 	"go.uber.org/zap"
 )
 
 func testSFTPFilesystem(t *testing.T) storage.Filesystem {
 	t.Helper()
-	engine,err:=cblstorage.Open(t.TempDir(),"sftp-integration")
-	if err!=nil{t.Fatal(err)}
-	fs:=engine.ForUser(1)
-	if err:=fs.EnsureRoot(context.Background());err!=nil{_ = engine.Close();t.Fatal(err)}
-	t.Cleanup(func(){_ = engine.Close()})
-	return fs
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir: t.TempDir()})
+	if err != nil { t.Fatal(err) }
+	filesystem, err := manager.ForUser(context.Background(), 1)
+	if err != nil { _ = manager.Close(); t.Fatal(err) }
+	t.Cleanup(func() {
+		if err := manager.Close(); err != nil { t.Errorf("close CompactFS test manager: %v", err) }
+	})
+	return filesystem
 }
 
 func startSFTPProtocolPair(t *testing.T, handler *SftpHandler) *sftp.Client {
@@ -39,7 +41,7 @@ func startSFTPProtocolPair(t *testing.T, handler *SftpHandler) *sftp.Client {
 	return client
 }
 
-func TestSFTPProtocolCouchbaseUploadDownloadAndNamespaceOperations(t *testing.T) {
+func TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations(t *testing.T) {
 	filesystem:=testSFTPFilesystem(t)
 	handler:=&SftpHandler{user:&User{Username:"protocol-user",Perms:PermRead|PermList|PermWrite|PermDelete},logger:zap.NewNop().Sugar(),fs:filesystem}
 	client:=startSFTPProtocolPair(t,handler)
