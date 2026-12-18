@@ -213,14 +213,14 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P1-PKG-04 — CLOSED BY SCOPE.** RPM is unsupported and is not advertised.
 - [x] **P1-PKG-05 — CLOSED BY SCOPE.** Nix/NixOS is unsupported and is not advertised.
 - [x] **P1-PKG-06** Linux amd64 Debian package and archive were smoke-tested in a clean Bookworm container, including native library resolution and `v-sftp version`; package SBOMs and checksums were generated in Package validation #50277875899. Other OS/architectures remain unsupported.
-- [ ] **P1-OCI-01** SPDX image SBOM and build-provenance attestation are generated and retained in Container acceptance #50332669237. Reproducible rebuild comparison and immutable registry release tags remain unverified; only Linux amd64 is claimed.
+- [ ] **P1-OCI-01** SPDX image SBOM and build-provenance attestation are generated and retained in Container acceptance #50332669237. Image build and runtime acceptance passed for Linux amd64. Reproducible rebuild comparison and immutable registry release tags remain unverified pending an approved release version/tag; no multi-architecture claim is made.
 - [x] **P1-OCI-02** Non-root execution, dropped capabilities, privilege-escalation prevention, read-only root filesystem and writable persistent-volume ownership passed Container acceptance #50274221913.
 - [x] **P1-OCI-03** Account, filesystem and host-key persistence across container/Pod replacement passed Container acceptance #50274221913 and live PVC acceptance #50274221799. Log-file continuity is tracked separately under P1-OBS-01.
-- [ ] **P1-K8S-01** Verify single-replica deployment, probes, PVC access mode, capacity, expansion, network policy and secrets handling.
+- [ ] **P1-K8S-01** Single-replica deployment, readiness/liveness probes, PVC persistence and SFTP operation passed disposable-kind acceptance #50332766094. Target-cluster PVC capacity/expansion, network policy and secret integration remain to be validated.
 - [ ] **P1-K8S-02** Repository cold PVC backup/restore passed on disposable kind #50332766094. Verify the same workflow and restore on the actual production CSI/storage class; this is target-environment acceptance.
 - [x] **P1-K8S-03 — CLOSED BY SUPPORT SCOPE.** Multi-replica/shared-writable deployment is disabled and unsupported; single-replica/Recreate is the only advertised Kubernetes profile.
 - [x] **P1-UPG-02 — CLOSED BY SCOPE DECISION.** Preceding-release rollback is not part of the current release scope; do not gate release on rollback rehearsal. Backup/restore remains the recovery mechanism.
-- [ ] **P1-UPG-03** GoReleaser now generates checksums and SPDX SBOMs for the Debian package/archive; Go dependency inventory/SBOM is retained in Security audit #50279291088 and operator upgrade instructions are documented. Release notes and published release assets await an approved version/tag.
+- [ ] **P1-UPG-03** GoReleaser generates checksums and SPDX SBOMs for the Debian package/archive; Go dependency inventory/SBOM is retained in Security audit #50331831538 and operator upgrade instructions are documented. Release notes and published release assets await an approved version/tag.
 
 ## 9. P1/P2 — Capacity, performance and support boundaries
 
@@ -229,9 +229,9 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P1-CAP-03** Measure disk growth for metadata, immutable objects, raw writeback, abandoned staging and backups.
 - [ ] **P1-CAP-04** Define disk-full behaviour for active writes, metadata commits, recovery and backup.
 - [x] **P1-CAP-05** The verified workload envelope and explicit non-guarantees (no per-account byte/file quota or directory-entry ceiling) are documented in `docs/OPERATIONS_TROUBLESHOOTING.md`; session and volume admission bounds are recorded. Target capacity remains P1-CAP-01/03.
-- [ ] **P2-PERF-01** Preserve the paired OpenSSH benchmark methodology and publish results with exact runner, CPU, Go version, sample count and commit.
-- [ ] **P2-PERF-02** Keep performance claims workload-specific. Existing evidence shows large uploads can be competitive or faster, while small uploads and downloads trail OpenSSH; do not claim universal superiority.
-- [ ] **P2-PERF-03** Benchmark only material regressions or decisions. Do not create recurring benchmark work without a concrete decision it will inform.
+- [x] **P2-PERF-01** Paired OpenSSH/CompactFS benchmark methodology and exact runner, CPU, Go version, sample count and commit are recorded in `BENCHMARKS.md` (CompactFS/OpenSSH throughput run #7).
+- [x] **P2-PERF-02** Performance claims in `BENCHMARKS.md` are workload-specific: large uploads are competitive or faster in selected configurations, while small uploads and downloads trail OpenSSH. No universal superiority claim is made.
+- [x] **P2-PERF-03** Benchmarking is decision-driven; no recurring benchmark schedule is added without a concrete engineering decision to inform.
 - [ ] **P2-PERF-04** Establish throughput, latency, concurrency and memory targets before further optimisation.
 - [ ] **P2-SOAK-01** Run a sustained workload on representative hardware and storage to expose leaks, unbounded growth, fragmentation and long-run correctness failures.
 - [ ] **P2-SOAK-02** Record supported kernel, filesystem, storage class, CPU architecture and native dependency versions.
