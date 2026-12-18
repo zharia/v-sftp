@@ -9,7 +9,7 @@ import (
 )
 
 func TestAcquireProcessLockEnforcesSingleOwner(t *testing.T) {
-	directory := t.TempDir()
+	directory := privateStorageTempDir(t)
 	release, err := acquireProcessLock(directory)
 	if err != nil {
 		t.Fatalf("acquire initial process lock: %v", err)
@@ -30,7 +30,7 @@ func TestAcquireProcessLockEnforcesSingleOwner(t *testing.T) {
 }
 
 func TestCouchbaseOpenAndExternalOwnerUseOneSharedLock(t *testing.T) {
-	directory := t.TempDir()
+	directory := privateStorageTempDir(t)
 	engine, err := Open(directory, "shared-owner-test")
 	if err != nil {
 		t.Fatalf("open Couchbase Lite with shared process lock: %v", err)
