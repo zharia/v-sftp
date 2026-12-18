@@ -30,9 +30,9 @@ sudo env \
 
 test -s "$ARCHIVE"
 test -s "$ARCHIVE.sha256"
-sha256sum --check "$ARCHIVE.sha256"
-age --decrypt --identity "$WORK/identity" --output "$WORK/decrypted.tar.gz" "$ARCHIVE"
-tar --list --gzip --file="$WORK/decrypted.tar.gz" >/dev/null
+sudo sha256sum --check "$ARCHIVE.sha256"
+sudo age --decrypt --identity "$WORK/identity" --output "$WORK/decrypted.tar.gz" "$ARCHIVE"
+sudo tar --list --gzip --file="$WORK/decrypted.tar.gz" >/dev/null
 if [[ -e "$WORK/v-sftp-test.tar.gz" ]]; then
   echo "plaintext archive unexpectedly published" >&2
   exit 1
