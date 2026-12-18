@@ -217,6 +217,9 @@ func main() {
 	accountSessions := newAccountSessionLimiter(maxSessionsPerAccount)
 	shutdownGraceSeconds, err := getPositiveIntEnv("SFTP_SHUTDOWN_GRACE_SECONDS", 20)
 	if err != nil { logger.Fatalf("Invalid SFTP shutdown grace period: %v", err) }
+	if shutdownGraceSeconds > 30 {
+		logger.Fatal("Invalid SFTP_SHUTDOWN_GRACE_SECONDS: maximum is 30 seconds to remain within the 45-second supervisor grace period")
+	}
 	sftpUmask, err := getFileModeEnv("SFTP_UMASK", "022")
 	if err != nil { logger.Fatalf("Invalid SFTP file-creation umask: %v", err) }
 	metrics := newRuntimeMetrics()
