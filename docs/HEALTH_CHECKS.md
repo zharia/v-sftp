@@ -37,7 +37,7 @@ For Kubernetes, set `HEALTH_ADDR=0.0.0.0:8081` and use separate liveness and rea
 ## Semantics and limitations
 
 - The listener starts after SSH bind, configuration validation, host-key loading and both persistence engines initialise.
-- Readiness performs one bounded connectivity check against the Couchbase Lite account database. CompactFS is opened during startup, but the readiness probe does not perform a per-request CompactFS volume integrity check.
+- Readiness performs one bounded connectivity check against the Couchbase Lite account database. CompactFS account volumes are opened lazily on the first session for each account and recovered before that account is served; the readiness probe does not eagerly open every account volume or perform per-request filesystem integrity checks.
 - A successful readiness response does not prove every account or filesystem operation is writable; CompactFS volume integrity, file durability and recovery correctness belong in acceptance tests.
 - Liveness does not prove that an SSH client can authenticate or complete an SFTP transfer. Use protocol-level synthetic checks for that.
 - The probe server is not a metrics endpoint and does not reveal connection counts or user information.
