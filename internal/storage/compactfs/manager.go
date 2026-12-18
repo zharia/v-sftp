@@ -18,7 +18,7 @@ type Manager struct {
 	mu            sync.Mutex
 	baseDir       string
 	rawCacheBytes int64
-	maxOpenVolumes int
+	maxOpenVolumes  int
 	volumes       map[int]*Filesystem
 	closed        bool
 }
@@ -42,7 +42,7 @@ func NewManager(config ManagerConfig) (*Manager, error) {
 		config.RawCacheBytes = 64 << 20
 	}
 	if config.MaxOpenVolumes <= 0 {
-		config.MaxOpenVolumes = 1024
+		config.MaxOpenVolumes = 64
 	}
 	return &Manager{
 		baseDir: config.BaseDir,
@@ -115,4 +115,25 @@ func (m *Manager) Close() error {
 	}
 	m.volumes = nil
 	return errors.Join(errs...)
+}
+
+
+// Check verifies that the manager is open and that every retained account
+// volume can still read its root metadata. It deliberately does not open new
+// volumes or mutate filesystem state.
+func (m *Manager) Check(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return os.ErrClosed
+	}
+	for accountID, filesystem := range m.volumes {
+		if err := filesystem.EnsureRoot(ctx); err != nil {
+			return fmt.Errorf("check CompactFS account %d: %w", accountID, err)
+		}
+	}
+	return nil
 }
