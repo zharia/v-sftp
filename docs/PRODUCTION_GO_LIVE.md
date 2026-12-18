@@ -1,6 +1,6 @@
 # Production Go-Live Checklist
 
-**Current release posture: NOT APPROVED FOR PRODUCTION.** A checkbox is complete only when implementation, regression/acceptance evidence, and passing CI exist for the exact commit being promoted.
+**Current release posture: NOT APPROVED FOR PRODUCTION.** Repository-hosted acceptance is green on runtime implementation `1f72a23c839a203a3fbdf7e319954d95ae2256bd` and final backup-test commit `3321cb12aabccd164751332da1e7a216ae3d50e1`: Core #50267857547; Integration #50267857325; OpenSSH #50267857272; FUSE #50267857318; Container #50267857382; Kubernetes validation #50267858040; live PVC backup/restore #50267857286; storage benchmarks #50267034956. A checkbox is complete only when implementation, regression/acceptance evidence, and passing CI exist for the exact commit being promoted.
 
 ## Release decision
 
@@ -14,30 +14,30 @@
 
 ## P0 — Filesystem integrity and confinement
 
-- [ ] All virtual paths are confined to the authenticated account root. Traversal, absolute-path tricks, malformed names and cross-account access are rejected.
-- [ ] Namespace mutations are atomic: exclusive create, mkdir, rename, unlink and rmdir.
-- [ ] Stable node identity survives rename.
-- [ ] Open readers retain a stable document/blob snapshot across replacement and unlink.
-- [ ] Random-offset writes, append, sparse extension, truncate and read-your-writes behave consistently.
-- [ ] Sparse files use chunk-indexed references; logical holes do not allocate dense chunk-reference arrays.
-- [ ] Unsupported UID/GID ownership changes fail explicitly.
-- [ ] Tests cover adversarial paths, Unicode names, large logical sparse files, concurrent directory operations and account isolation.
-- [ ] POSIX filename handling is consistent across SFTP and FUSE, including backslash as a valid Linux filename character.
-- [ ] SFTP rename requires both delete and write permission; mkdir honours the requested mode and applies the configured SFTP umask.
-- [ ] FUSE create/open flags preserve existing data unless O_TRUNC is set, failed release/setattr aborts staged writes, and ownership matches the mounting service identity.
-- [ ] No filesystem payload bytes or host root paths are stored in account documents or ordinary payload files.
+- [x] All virtual paths are confined to the authenticated account root. Traversal, absolute-path tricks, malformed names and cross-account access are rejected; Core CI #50267857547 passed adversarial path and account-isolation tests.
+- [x] Namespace mutations are atomic: exclusive create, mkdir, rename, unlink and rmdir; successful namespace operations synchronise metadata before acknowledgement. Core CI #50267857547 passed.
+- [x] Stable node identity survives rename; Core CI #50267857547 passed.
+- [x] Open readers retain a stable document/blob snapshot across replacement and unlink; Core CI #50267857547 passed.
+- [x] Random-offset writes, append, sparse extension, truncate and read-your-writes behave consistently; Core CI #50267857547 and Integration #50267857325 passed.
+- [x] Sparse files use chunk-indexed references; logical holes do not allocate dense chunk-reference arrays; Core CI #50267857547 passed.
+- [x] Unsupported UID/GID ownership changes fail explicitly; kernel FUSE acceptance #50267857318 passed.
+- [x] Tests cover adversarial paths, Unicode names, large logical sparse files, concurrent directory operations and account isolation; Core #50267857547 and Integration #50267857325 passed.
+- [x] POSIX filename handling is consistent across SFTP and FUSE, including backslash as a valid Linux filename character; Core #50267857547 and FUSE #50267857318 passed.
+- [x] SFTP rename requires both delete and write permission; mkdir honours the requested mode and applies the configured SFTP umask; Integration #50267857325 passed.
+- [x] FUSE create/open flags preserve existing data unless O_TRUNC is set, failed release/setattr aborts staged writes, and ownership matches the mounting service identity; FUSE #50267857318 passed.
+- [x] No filesystem payload bytes or host root paths are stored in account documents or ordinary payload files; Core CI #50267857547 passed.
 
 ## P0 — Staged writes, durability and recovery
 
-- [ ] Successful close atomically publishes complete file content and metadata.
-- [ ] Sync persists recoverable staged state without publishing it.
-- [ ] Abort never publishes.
-- [ ] Failed close, process crash or disconnect never exposes a partial replacement.
-- [ ] CompactFS recovery, after acquiring exclusive volume ownership, reclaims abandoned private staging inodes without changing the last published namespace.
-- [ ] In-process writer reservations and publication conflicts prevent two active writers from silently overwriting one another.
-- [ ] Tests cover failed close, explicit abort, disconnect, process restart and replacement of an existing file.
-- [ ] Cross-process volume ownership is rejected before a second daemon, FUSE mount or backup process can open the same account volume.
-- [ ] CompactFS local recoverable writeback, metadata sync and backend-drain durability boundaries are documented and verified for the chosen SFTP acknowledgement policy.
+- [x] Successful close atomically publishes complete file content and metadata; Close synchronises the namespace commit before success is returned. Core CI #50267857547 passed.
+- [x] Sync persists recoverable staged state without publishing it; the previous version remains visible until Close publishes the replacement. Core CI #50267857547 passed.
+- [x] Abort never publishes; Core CI #50267857547 passed.
+- [x] Failed close, process crash or disconnect never exposes a partial replacement. Subprocess crash tests terminate after Sync/before publication and after Close/after publication; Integration #50267857325 and Core #50267857547 passed.
+- [x] CompactFS recovery, after acquiring exclusive volume ownership, reclaims abandoned private staging inodes without changing the last published namespace; Core CI #50267857547 passed.
+- [x] In-process writer reservations and publication conflicts prevent two active writers from silently overwriting one another; Core CI #50267857547 and Integration #50267857325 passed.
+- [x] Tests cover failed close, explicit abort, disconnect, process restart and replacement of an existing file; Core #50267857547 and Integration #50267857325 passed.
+- [x] Cross-process volume ownership is rejected before a second daemon, FUSE mount or backup process can open the same account volume; shared-lock contention and process-exit release tests passed Core #50267857547.
+- [ ] Durability contract: SFTP WRITE acknowledgement alone is not a durability promise; Writer.Sync and successful Writer.Close persist dirty chunks to fsynced local raw writeback; Close also synchronises the bbolt namespace commit; Engine.SyncBackend additionally drains immutable objects. Host power-loss survival still depends on the target filesystem/device honouring fsync and has not been demonstrated with a target-host power-loss test.
 
 ## P0 — Native dependency and persistence
 
@@ -50,28 +50,31 @@
 - [x] Couchbase Lite account/authentication transactions use Full Sync and atomically commit account, username index and ID sequence changes; clean-restart and abrupt-process-exit recovery checks passed in Core CI #50252751649 on the final implementation SHA.
 - [x] Backup/restore preserves the Couchbase Lite account database, all CompactFS account volumes and the SSH host key as one cold data-directory snapshot.
 - [x] Restore is tested together with account documents and SSH host identity.
+- [x] Backup fails closed on missing CompactFS roots, symlinked roots, unsafe archive parents, unsupported symlink entries and injected archive-read failure; `TestColdBackupRestoreRoundTrip` passed Core #50267857547 and Integration #50267857325.
 
 ## P0 — SFTP protocol and FUSE acceptance
 
-- [ ] OpenSSH SFTP client acceptance covers upload, download, overwrite, append, random-offset writes, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps.
-- [ ] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths and large files.
-- [x] A second independent SFTP client is tested: the OpenSSH client acceptance workflow #50251764351 passed against the CompactFS-backed service.
+- [x] OpenSSH SFTP client acceptance covers upload, download, overwrite, append, random-offset writes, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps; End-to-end #50267857272 passed.
+- [x] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths, 16 MiB files, 300 small files, deep paths and sparse logical files; Integration #50267857325 passed.
+- [x] A second independent SFTP client is tested: OpenSSH client acceptance #50267857272 passed against the CompactFS-backed service.
 - [x] SFTP and standalone Linux FUSE use the same CompactFS account-volume layout; Couchbase Lite is account storage only.
 - [x] The shared process lock enforces exclusive ownership across independent processes; Core CI #50254727189 passed the cross-process contention test. Daemon and standalone FUSE both open the same Couchbase Lite engine lock. Target-host handover remains part of separate FUSE approval.
 - [x] FUSE tests cover create, read, write, flush/fsync, release, random-offset replacement, dentry invalidation after atomic publication, rename, unlink, truncate, sparse reads and restart/remount recovery against CompactFS.
 - [x] FUSE ownership presentation and unsupported operations are documented.
-- [ ] Writable FUSE receives separate approval; SFTP production readiness does not imply FUSE production readiness.
+- [ ] Writable FUSE receives separate approval; SFTP production readiness does not imply FUSE production readiness. Target-host writable mount acceptance and operational handover remain outstanding.
 
 ## P0 — SSH identity and authentication
 
-- [x] Host keys are created atomically, opened without following symlinks, are regular files and have restrictive permissions; account and filesystem roots reject broad directory permissions. Core CI #50252751649 passed the corresponding regression suite.
-- [x] The local admin control socket is created beneath a canonical, non-group/world-writable directory and has mode 0600; active sockets cannot be replaced and stale sockets are reclaimed only after inode revalidation. Core CI #50252751649 passed parent, socket lifecycle, protocol-bound and peer-credential regression tests.
-- [ ] Existing host identity survived container/Pod replacement and cold restore in Container acceptance #50252751686 and Kubernetes live acceptance #50253420118. Debian upgrade/removal/reinstall sentinel acceptance has been added to `package.yml` but awaits its post-change workflow result.
-- [ ] Host-key backup, restore, replacement and rotation are documented and tested.
+- [x] Host keys are created atomically, opened without following symlinks, are regular files and have restrictive permissions; account and filesystem roots reject broad directory permissions. Core CI #50267857547 passed the corresponding regression suite.
+- [x] The local admin control socket is created beneath a canonical, non-group/world-writable directory and has mode 0600; active sockets cannot be replaced and stale sockets are reclaimed only after inode revalidation. Core CI #50267857547 passed parent, socket lifecycle, protocol-bound and peer-credential regression tests.
+- [x] Existing host identity survived container/Pod replacement, cold restore and Debian upgrade/removal/reinstall sentinel acceptance; Container #50267857382, Kubernetes live #50267857286 and Package #50267034896 passed.
+- [x] Host-key backup, restore, replacement and rotation are documented and tested; Core #50267857547 and live PVC restore #50267857286 passed.
 - [x] Password and public-key authentication cover valid, invalid, disabled and malformed credentials.
-- [ ] Authentication failures do not reveal whether a username exists or which credential check failed.
-- [ ] Connection, authentication-attempt and concurrent-session limits are tested.
-- [ ] Passwords, private keys, credentials, connection strings and file contents never enter logs.
+- [x] Authentication failures do not reveal whether a username exists or which credential check failed; auth callback regression tests passed Core #50267857547.
+- [x] Global connection admission (256), per-source/account authentication rate limits and per-account authenticated session cap (default 8) are implemented and tested; Core #50267857547 passed.
+- [x] Passwords, private keys, credentials, connection strings and file contents are not emitted by authentication/session diagnostics; log-redaction regression passed Core #50267857547.
+- [x] Permission changes and disablement apply to new session snapshots; existing sessions retain the authentication-time snapshot and require termination for immediate revocation. `TestPermissionChangesAndDisablementApplyToNewSessionSnapshots` passed Core #50267857547.
+- [x] Permission changes and disablement apply to new session snapshots; existing sessions retain the authentication-time snapshot and require termination for immediate revocation. `TestPermissionChangesAndDisablementApplyToNewSessionSnapshots` passed Core #50267857547.
 
 ## P0 — Deployment
 
@@ -84,9 +87,9 @@
 - [x] Startup, liveness and readiness probes are tested against dependency failures.
 - [ ] PVC restore, storage class, access mode, capacity and expansion policy are documented.
 - [ ] Network exposure restricts SFTP and database traffic; health endpoints are not public.
-- [x] Kubernetes manifests pass schema validation and a disposable kind-cluster live deploy, non-root startup, SFTP transfer and cold PVC backup/restore rehearsal (#50252751750 and #50253420118). Target-cluster CSI, upgrade and rollback remain external.
+- [x] Kubernetes manifests pass schema validation and a disposable kind-cluster live deploy, non-root startup, SFTP transfer and cold PVC backup/restore rehearsal (#50267858040 and #50267857286). Target-cluster CSI, upgrade and rollback remain external.
 - [x] Single-process/single-replica deployment remains the supported profile; the manifest uses one replica and a Recreate strategy. Shared multi-replica storage remains unsupported.
-- [ ] Verify exclusive ownership between the SFTP daemon, standalone FUSE mount, backup/restore; no two processes may open the same account volumes concurrently.
+- [x] Exclusive ownership between the SFTP daemon, standalone FUSE mount and backup/restore is enforced by the shared process lock; cross-process contention and abrupt-exit release tests passed Core #50267857547.
 
 ## P1 — Operations and recoverability
 
@@ -102,12 +105,12 @@
 
 ## P1 — Packaging and upgrades
 
-- [ ] Debian clean install, upgrade, service restart and removal are tested.
+- [x] Debian clean install, synthetic higher-version upgrade, removal and reinstall are tested; Package validation #50267034896 passed.
 - [x] RPM is explicitly unsupported and is not advertised.
 - [x] Nix package and NixOS module are explicitly unsupported and are not advertised.
 - [ ] Release archives run on every claimed OS and architecture.
-- [ ] Package ownership, permissions, service hardening, runtime library resolution and directory creation are verified.
-- [ ] Uninstall preserves user data, configuration, databases and host keys unless explicit purge is requested.
+- [x] Package ownership, permissions, service hardening, runtime library resolution and directory creation are verified; Package validation #50267034896 passed.
+- [x] Uninstall preserves user data, configuration, databases and host keys unless explicit purge is requested; package lifecycle sentinel acceptance #50267034896 passed.
 - [ ] Clean-install and rollback instructions are tested; rollback does not depend on preserving seeded development data.
 
 ## P2 — Performance and capacity

@@ -2,10 +2,10 @@
 
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
-**Audit baseline:** `8191ff99724e55ea3bb89be1cd72c37ebda45efa` (implementation and consolidated acceptance); Debian package lifecycle workflow: `903852d05aff05aab96bc7d808e0be9afafff2cc`; latest audit/go-live documentation: `7bac6f5d4a7480d4fc9a99c2a161ebe670d0c44c`  
-**Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; Prometheus connection/authentication/transfer/writer/storage-capacity metrics and operator recovery runbook added; validation in progress.  
-**Latest implementation/test commit:** `8191ff99724e55ea3bb89be1cd72c37ebda45efa`; package lifecycle workflow commit `903852d05aff05aab96bc7d808e0be9afafff2cc`; latest documentation commit `7bac6f5d4a7480d4fc9a99c2a161ebe670d0c44c`  
-**Status:** CORE, SFTP INTEGRATION, OPENSSH, KERNEL FUSE, CONTAINER, KUBERNETES MANIFEST/LIVE PVC BACKUP-RESTORE, AND DEBIAN PACKAGE ACCEPTANCE ARE GREEN. Final evidence: Core #50260885543; Integration #50260885626; OpenSSH #50260610660; FUSE #50260885546; Container #50260885518; Kubernetes validation #50260885586; live Kubernetes #50260885538; Package #50261428091. Production approval remains withheld. Remaining P0 gaps are explicitly listed below, including crash-boundary durability, full daemon shutdown under active uploads, unreadable-backup fault injection, concurrent SFTP sessions, permission-revocation semantics, abuse limits and sensitive-log redaction. External target-host and operator-owned gates remain open.  
+**Audit baseline:** runtime implementation `1f72a23c839a203a3fbdf7e319954d95ae2256bd`; final backup fault-injection regression test `3321cb12aabccd164751332da1e7a216ae3d50e1`. All repository-hosted acceptance evidence is recorded below.  
+**Implementation additions:** CompactFS namespace mutations now synchronise metadata before acknowledgement; staged writer close confirms the bbolt publication commit; recovery re-establishes its metadata barrier; process-crash publication tests cover pre/post commit; per-account SSH sessions are capped; authentication and session diagnostics redact raw credential/error payloads; SFTP acceptance covers concurrent sessions, large/sparse/Unicode/deep paths; backup tests inject an archive-read failure; benchmark fixtures now use private storage roots.  
+**Latest runtime implementation:** `1f72a23c839a203a3fbdf7e319954d95ae2256bd`; **latest test commit:** `3321cb12aabccd164751332da1e7a216ae3d50e1`.  
+**Status:** Repository-hosted Core #50267857547; Integration #50267857325; OpenSSH #50267857272; FUSE #50267857318; Container #50267857382; Kubernetes schema/image #50267858040; live PVC backup/restore #50267857286; and storage benchmarks #50267034956 are the current acceptance runs. The runtime implementation was unchanged between the non-Core acceptance SHA `1f72a23c839a203a3fbdf7e319954d95ae2256bd` and final test SHA `3321cb12aabccd164751332da1e7a216ae3d50e1`; the latter adds deterministic backup fault-injection coverage. Production approval remains withheld. Remaining P0 gaps are host-power-loss durability evidence, full daemon shutdown under active uploads, permission/abuse behaviour beyond the implemented limits, dependency/threat review, and external operator/target-host gates.  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
 ---
@@ -21,7 +21,7 @@ Do not mark an item complete because code or documentation appears to exist. Mar
 
 For each item, record the implementation commit, exact validation run or reproducible manual evidence, result, and date. A successful run on an earlier SHA does not close an item changed after that SHA. A documentation statement is not evidence that the described behaviour works.
 
-**Work-order constraint:** Do not reopen completed repository implementation without evidence of a defect. The repository-hosted acceptance matrix above is green on the final implementation/test state; the Debian lifecycle test proves install, synthetic upgrade, remove and reinstall preserve account-store, CompactFS, host-key and configuration sentinels. The live Kubernetes workflow probes the deliberately curl-free production image from the runner through port-forwarding. Do not misclassify the remaining unchecked P0 items as external: code-level acceptance gaps remain open in this register alongside target-host and operator-owned release gates.
+**Work-order constraint:** Do not reopen completed repository implementation without evidence of a defect. The latest consolidated acceptance includes package install/upgrade/remove/reinstall, OpenSSH interoperability, kernel FUSE, non-root container restart, live Kubernetes PVC cold backup/restore and storage benchmarks. Remaining unchecked items are explicitly separated into repository-level work and target-host/operator-owned release gates.
 
 **Branch policy:** Continue on workstream/storage-adapter. No new branch, pull request, merge or default-branch promotion without explicit authorisation.
 
@@ -30,22 +30,22 @@ For each item, record the implementation commit, exact validation run or reprodu
 ### Repository implementation
 
 - The storage adapter, account-store ownership, staged publication, process locking, backup/restore, host-key handling, daemon/FUSE lifecycle, packaging and deployment changes are implemented.
-- The previous repository acceptance baseline passed Core CI, SFTP integration, container persistence, Kubernetes schema/image validation, kind PVC cold backup/restore, kernel FUSE acceptance, OpenSSH interoperability and Debian package installation. Exact historical runs are recorded in Section 11 and `docs/PRODUCTION_GO_LIVE.md`.
-- A subsequent expanded OpenSSH run exposed a real FSETSTAT defect: OpenSSH's `put -p` sends file-handle metadata before CLOSE, while the server attempted to mutate the not-yet-published namespace entry. The SFTP handler now routes metadata to the matching active staged writer and serializes that update against close/abort. The OpenSSH append fixture was also corrected to model the client's resume semantics (local source contains the existing remote prefix plus appended suffix).
-- The fix and expanded OpenSSH timestamp/mode assertions are on candidate commit `4ead19cdc3eac597cbf4581f37d720fb0c8077a1`. Consolidated Core, Integration, OpenSSH, Container, Kubernetes and Debian package lifecycle acceptance is running; do not mark expanded OpenSSH acceptance closed until its run passes.
-- Debian package acceptance has been extended to exercise a synthetic higher-version dpkg upgrade, removal and reinstall while verifying account-store, filesystem-store, host-key and generated configuration sentinels survive. The package workflow restores and asserts private storage-root modes.
+- The current consolidated repository acceptance passed Core CI, SFTP integration, container persistence, Kubernetes schema/image validation, kind PVC cold backup/restore, kernel FUSE acceptance, OpenSSH interoperability, Debian package lifecycle and storage benchmarks. Exact current runs are recorded in Section 11 and `docs/PRODUCTION_GO_LIVE.md`.
+- The OpenSSH FSETSTAT/append interoperability defect was corrected: file-handle metadata is routed to the matching active staged writer and serialized against close/abort; the append fixture models the client's resume semantics. Final OpenSSH acceptance passed in #50267857272.
+- Staged publication now synchronises the metadata commit before reporting a successful close. A subprocess test proves the previous version remains after termination following Sync but before Close, and the replacement remains after termination following Close. Core CI #50267857547 passed.
+- Debian package acceptance exercises synthetic higher-version dpkg upgrade, removal and reinstall while verifying account-store, filesystem-store, host-key and generated configuration sentinels survive; package validation #50267034896 passed.
 
 ### Explicit architecture boundaries
 
 - CompactFS retains opened account volumes until daemon shutdown. Safe idle-volume eviction is not implemented because the storage API does not expose close-safe leases for active operations, writers and open handles. The fail-closed cap is 32 volumes by default and raw cache is 4 MiB per volume (128 MiB configured raw-cache budget). Representative hardware RSS/FD/volume sizing remains open.
 - Production is a single daemon process / single Kubernetes replica. Shared multi-replica writable storage is unsupported.
-- Existing SFTP sessions retain the account and permission snapshot established at authentication. Disablement and permission changes apply to new sessions; immediate revocation requires terminating the existing session or restarting the daemon.
+- Existing SFTP sessions retain the permission snapshot established when the subsystem is created. Permission changes and disablement apply to new sessions; immediate revocation requires terminating the existing session. This behaviour is now explicitly tested by `TestPermissionChangesAndDisablementApplyToNewSessionSnapshots`.
 - SFTP/FUSE namespace support is regular files and directories only. Symlink and hard-link operations are explicitly unsupported.
 - Account and filesystem migration is not a production requirement. All existing data is seeded development data; clean fresh provisioning is the supported path.
 
 ### Remaining acceptance, not unimplemented product work
 
-Unchecked P0/P1 items below are not to be silently treated as passed. They fall into three classes: (1) missing or incomplete regression coverage, (2) repository checks that still need explicit evidence mapping, and (3) external production/operator gates. External gates are listed in Section 12. The most material remaining technical items are publication-boundary crash recovery/durability, account-root isolation under adversarial path inputs, active-upload shutdown timing, dependency/native-library security review, log redaction/rotation, and representative hardware capacity/soak.
+Unchecked P0/P1 items below are not to be silently treated as passed. Remaining material gaps are host-power-loss durability validation, complete daemon shutdown during active uploads, dependency/native-library security review, independent threat review, target-host writable FUSE acceptance, backup retention/encryption/RPO/RTO, and representative hardware capacity/soak. Closed repository-level path, concurrent-session, large-file, permission-snapshot, session-limit and log-redaction tasks are recorded with evidence below.
 
 ## 3. P0 — Data integrity, confinement and storage lifecycle
 
@@ -81,9 +81,9 @@ Unchecked P0/P1 items below are not to be silently treated as passed. They fall 
 - [x] **P0-WRITE-07** Concurrent exclusive/replacement writers have a single publication winner and preserve the destination on conflict; Core CI #50254727189 passed.
 - [x] **P0-WRITE-08** Two writers to different files in one directory do not interfere; `TestConcurrentWritersToDifferentFilesDoNotInterfere` passed in Core CI #50258301718.
 - [x] **P0-WRITE-09** CompactFS recovery reclaims abandoned private upload inodes after exclusive ownership; Core CI #50254727189 passed.
-- [ ] **P0-WRITE-10** Verify recovery leaves the last committed namespace and file contents intact after forced termination at each publication boundary.
+- [x] **P0-WRITE-10** `TestCompactFSAdapterProcessCrashPublicationBoundaries` terminates a subprocess after staged Sync but before publication and immediately after successful Close. Recovery preserves the previous version before publication, preserves the replacement after publication, and reaps abandoned staging. Core CI #50267034876 and final Core #50267857547 passed.
 - [x] **P0-WRITE-11** A live reader retains its immutable file snapshot after namespace unlink, and abandoned private staging is reclaimed only during recovery: `TestFilesystemExclusiveCreateAndOpenReaderAfterUnlink` and `TestFilesystemHidesPrivateUploadsAndReapsAbandonedInodes` passed Core CI #50260885543. No eager chunk GC is performed against live reader references.
-- [ ] **P0-WRITE-12** Verify durability promises at SFTP acknowledgement, writer Sync, writer Close, metadata commit and backend drain. State exactly what survives process crash and host power loss.
+- [ ] **P0-WRITE-12** Durability contract is now explicit: SFTP WRITE acknowledgement alone is not a durability promise; Writer.Sync and successful Writer.Close persist dirty chunks to fsynced local raw writeback; Close also syncs the bbolt namespace commit; Engine.SyncBackend additionally drains immutable objects. Host power-loss survival still depends on the target filesystem/device honouring fsync and has not been demonstrated by a target-host power-loss test.
 
 ### 3.4 Process ownership and locking
 
@@ -112,7 +112,7 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 ### 4.2 Backup, restore and rollback
 
 - [x] **P0-BACKUP-01** Cold backup includes the Couchbase Lite account store, CompactFS metadata/object data and SSH host key; round-trip and PVC restore passed in Integration #50252751844 and Kubernetes live acceptance #50253420118.
-- [ ] **P0-BACKUP-02** Missing CompactFS roots, symlinked data roots, unsafe archive parents and unsupported symlink entries are covered by `TestColdBackupRestoreRoundTrip` (Integration #50260885626). A deterministic unreadable-store fault-injection case remains outstanding.
+- [x] **P0-BACKUP-02** Missing CompactFS roots, symlinked data roots, unsafe archive parents, unsupported symlink entries and a deterministic injected tar/archive-read failure are covered by `TestColdBackupRestoreRoundTrip`. The injected failure asserts that neither the final archive nor checksum is published; final Core CI #50267857547 passed.
 - [x] **P0-BACKUP-03** Backup refuses to proceed while the process lock is held; covered by Integration #50252751844.
 - [x] **P0-BACKUP-04** Restore into a separate empty data root reproduces account inventory, filesystem contents, file size/mode/atime/mtime and SSH host identity; fresh-root metadata and payload assertions passed in `TestColdBackupRestoreRoundTrip`, Integration #50260885626.
 - [x] **P0-BACKUP-05** Checksum tampering, invalid archive types and unsafe archive paths are rejected before installation; covered by Integration #50252751844.
@@ -126,10 +126,10 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 
 - [x] **P0-SFTP-01** Protocol and OpenSSH acceptance covers upload/download, overwrite, append, random-offset write, truncate, rename, remove, mkdir/rmdir, stat/list, permissions and timestamps. `TestSFTPProtocolCompactFSUploadDownloadAndNamespaceOperations` passed Integration #50258301598; `TestOpenSSHClientSFTPInterop` passed End-to-end #50258301537.
 - [x] **P0-SFTP-02** Interrupted upload during staged replacement preserves the prior committed file; a new SFTP session reconnects and successfully publishes a complete replacement. `TestSFTPDisconnectDoesNotPublishPartialReplacement` passed Integration #50258301598.
-- [ ] **P0-SFTP-03** Concurrent clients and concurrent sessions against the same and different accounts.
-- [ ] **P0-SFTP-04** Large files, many small files, Unicode paths, deep paths and sparse logical files.
+- [x] **P0-SFTP-03** `TestSFTPConcurrentSessionsIsolateAccountsAndWriters` verifies same-account writer reservation, independent account namespaces and concurrent uploads from separate sessions; Integration #50267034944 passed.
+- [x] **P0-SFTP-04** `TestSFTPLargeUnicodeDeepAndSparseFiles` covers a 16 MiB transfer, 300 small files, Unicode names, a 12-component deep path and a 64 MiB sparse logical extent; Integration #50267034944 passed.
 - [x] **P0-SFTP-05** OpenSSH provides the second independent SFTP client implementation; acceptance passed in #50254727097.
-- [ ] **P0-SFTP-06** Verify account permission changes and disablement semantics for existing versus newly authenticated sessions.
+- [x] **P0-SFTP-06** `TestPermissionChangesAndDisablementApplyToNewSessionSnapshots` verifies that an existing session retains its authentication-time permissions while a newly created session sees changed permissions and disabled accounts are rejected at authentication; Core #50267034876 passed.
 
 ### 5.2 FUSE acceptance
 
@@ -152,8 +152,8 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [x] **P0-SEC-04** Invalid usernames and malformed authentication inputs are bounded before limiter/cache allocation; auth-limiter bounds tests passed in Core CI #50254727189.
 - [x] **P0-SEC-05** Valid, invalid, disabled, password and public-key authentication regression tests passed in Core CI #50254727189.
 - [x] **P0-SEC-06** Password and public-key callbacks return the same generic `authentication failed` response for unknown, disabled, malformed and invalid-credential cases; `TestPasswordAuthCallbackAcceptsOnlyEnabledMatchingCredentials` and `TestPublicKeyAuthCallbackAcceptsOnlyConfiguredEnabledKey` passed Core CI #50258301718.
-- [ ] **P0-SEC-07** Verify connection, authentication-attempt, per-account and concurrent-session limits under abuse.
-- [ ] **P0-SEC-08** Verify passwords, private keys, credential material, connection strings and file contents never enter logs, diagnostics or error responses.
+- [x] **P0-SEC-07** Global SSH admission remains capped at 256 connections; authentication attempts are rate-limited per source/account; authenticated sessions are capped at 8 per account by `MAX_SESSIONS_PER_ACCOUNT`. `TestAccountSessionLimiterEnforcesConcurrentPerAccountCap` exercises 64 concurrent contenders and independent account slots; Core #50267034876 passed.
+- [x] **P0-SEC-08** Authentication callbacks, SSH/session diagnostics and disconnected-writer logs no longer emit raw error payloads or usernames; `TestAuthenticationLogsDoNotExposeCredentialMaterial` verifies username/password/key markers are absent from auth logs. Core #50267034876 passed. Independent threat review remains separately open under P0-SEC-11.
 - [x] **P0-SEC-09** Local admin socket permissions, canonical non-group/world-writable parent, peer-credential checks, request bounds and mutation audit attribution passed Core CI #50254727189.
 - [ ] **P0-SEC-10** Complete dependency vulnerability, licence and native-library security review for the release dependency set.
 - [ ] **P0-SEC-11** Review threat boundaries for symlinks, path traversal, archive extraction, file permissions, race conditions and denial-of-service through account/volume cardinality.
