@@ -4,6 +4,7 @@ package processlock
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -113,5 +114,32 @@ func TestReleaseIsSafeForConcurrentCallers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("concurrent release failed: %v", err)
 		}
+	}
+}
+
+func TestAcquireReleasesAfterProcessExit(t *testing.T) {
+	const childFlag = "V_SFTP_PROCESS_LOCK_CHILD"
+	const directoryFlag = "V_SFTP_PROCESS_LOCK_DIRECTORY"
+	if os.Getenv(childFlag) == "1" {
+		release, err := Acquire(os.Getenv(directoryFlag))
+		if err != nil {
+			t.Fatalf("child acquire: %v", err)
+		}
+		_ = release // os.Exit deliberately bypasses release to model SIGKILL/process death.
+		os.Exit(0)
+	}
+
+	directory := t.TempDir()
+	command := exec.Command(os.Args[0], "-test.run=^TestAcquireReleasesAfterProcessExit$")
+	command.Env = append(os.Environ(), childFlag+"=1", directoryFlag+"="+directory)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("lock-holder child failed: %v\n%s", err, output)
+	}
+	release, err := Acquire(directory)
+	if err != nil {
+		t.Fatalf("kernel lock remained held after process exit: %v", err)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
 	}
 }
