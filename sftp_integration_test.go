@@ -21,7 +21,7 @@ import (
 
 func testSFTPFilesystem(t *testing.T) storage.Filesystem {
 	t.Helper()
-	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir: t.TempDir()})
+	manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir: privateTestStorageDir(t)})
 	if err != nil { t.Fatal(err) }
 	filesystem, err := manager.ForUser(context.Background(), 1)
 	if err != nil { _ = manager.Close(); t.Fatal(err) }
