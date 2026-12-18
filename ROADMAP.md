@@ -2,7 +2,7 @@
 
 **Current storage decision:** CompactFS is the standard filesystem engine for SFTP and Linux FUSE. Couchbase Lite is retained solely for account/authentication records. Production provisioning starts with clean stores; all existing data is seeded development data and migration is not a release requirement.
 
-**Current posture: NOT APPROVED FOR PRODUCTION.** The [engineering audit and trackable acceptance register](docs/WORKSTREAM_AUDIT.md) records implementation findings and outstanding work; the production go-live checklist in [docs/PRODUCTION_GO_LIVE.md](docs/PRODUCTION_GO_LIVE.md) remains authoritative for release approval.
+**Current posture: NOT APPROVED FOR PRODUCTION.** Repository-owned implementation for the supported Linux amd64 SFTP scope is complete; remaining open items are release-owner, legal and target-environment gates. See the [current workstream status](docs/workstreams/storage-adapter-status.md), [engineering audit and acceptance register](docs/WORKSTREAM_AUDIT.md), and authoritative [production go-live checklist](docs/PRODUCTION_GO_LIVE.md).
 
 ## Completed in the CompactFS adoption
 
