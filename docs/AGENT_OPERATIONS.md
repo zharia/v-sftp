@@ -175,7 +175,7 @@ Every MCP mutation requires `confirm: true`. Mutation tools accept an optional `
 
 ## Security model and operational boundaries
 
-- The management socket is local-only, mode `0600`; a newly created parent directory is mode `0700`.
+- The management socket is local-only and mode `0600`. Its canonical parent directory is created with mode `0700` when absent and must not be group/world-writable when it already exists. Active sockets and non-socket paths are never replaced; confirmed stale sockets are reclaimed only after inode identity is rechecked.
 - Linux mutation attribution uses `SO_PEERCRED`; callers cannot nominate their own audit actor.
 - Platforms without supported peer credentials fail closed for mutations.
 - Request and response sizes and processing deadlines are bounded.
