@@ -53,9 +53,11 @@ fi
 ARCHIVE="$ARCHIVE_PARENT/$(basename "$ARCHIVE")"
 case "$ARCHIVE/" in "$DATA_DIR/"*) echo "backup archive must be outside the live data directory" >&2; exit 1;; esac
 LOCK_FILE="$STORAGE_DB_DIR/.v-sftp-process.lock"
-if [[ -L "$LOCK_FILE" ]]; then
-  echo "storage process lock must not be a symlink: $LOCK_FILE" >&2
-  exit 1
+if [[ -e "$LOCK_FILE" || -L "$LOCK_FILE" ]]; then
+  [[ -f "$LOCK_FILE" && ! -L "$LOCK_FILE" ]] || {
+    echo "storage process lock must be a regular, non-symlink file: $LOCK_FILE" >&2
+    exit 1
+  }
 fi
 exec 9>>"$LOCK_FILE"
 # Validate the opened inode, not merely the pathname. This detects a symlink
