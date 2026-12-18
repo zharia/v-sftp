@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 DATA_DIR=${V_SFTP_DATA_DIR:-/var/lib/v-sftp}
 STORAGE_DB_DIR=${STORAGE_DB_DIR:-$DATA_DIR/storage}
+FILESYSTEM_STORAGE_DIR=${FILESYSTEM_STORAGE_DIR:-$DATA_DIR/filesystems}
 ARCHIVE=${1:-}
 
 if [[ -z "$ARCHIVE" ]]; then
@@ -19,7 +20,10 @@ done
 
 DATA_DIR=$(realpath -e "$DATA_DIR")
 STORAGE_DB_DIR=$(realpath -m "$STORAGE_DB_DIR")
+FILESYSTEM_STORAGE_DIR=$(realpath -m "$FILESYSTEM_STORAGE_DIR")
 case "$STORAGE_DB_DIR/" in "$DATA_DIR/"*) ;; *) echo "Couchbase Lite directory must be inside V_SFTP_DATA_DIR for a complete backup" >&2; exit 1;; esac
+case "$FILESYSTEM_STORAGE_DIR/" in "$DATA_DIR/"*) ;; *) echo "CompactFS directory must be inside V_SFTP_DATA_DIR for a complete backup" >&2; exit 1;; esac
+[[ -d "$FILESYSTEM_STORAGE_DIR" ]] || { echo "CompactFS directory does not exist: $FILESYSTEM_STORAGE_DIR" >&2; exit 1; }
 DB_NAME=${STORAGE_DB_NAME:-v-sftp}
 [[ -d "$STORAGE_DB_DIR/$DB_NAME.cblite2" ]] || { echo "Couchbase Lite database does not exist: $STORAGE_DB_DIR/$DB_NAME.cblite2" >&2; exit 1; }
 
@@ -45,8 +49,9 @@ sum_tmp=$(mktemp "$ARCHIVE.sha256.tmp.XXXXXX")
 cleanup() { rm -f "$tmp" "$sum_tmp"; }
 trap cleanup EXIT
 
-# Couchbase Lite C requires a cold copy of the complete .cblite2 directory.
-# The process lock fences server and FUSE owners for the entire archive operation.
+# The archive contains the Couchbase Lite account database, every CompactFS
+# account volume, and the SSH host key. The process lock fences active daemon
+# and legacy FUSE owners for the entire cold archive operation.
 tar --create --gzip --file="$tmp" --directory="$DATA_DIR" --numeric-owner --acls --xattrs .
 tar --list --gzip --file="$tmp" >/dev/null
 mv -f "$tmp" "$ARCHIVE"
