@@ -179,6 +179,20 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatal("restore unexpectedly accepted an archive with an invalid checksum")
 	}
 
+	// Privileged restore must not follow a caller-supplied archive or checksum
+	// symlink, even when both resolve to an otherwise valid backup.
+	archiveAliasDir := t.TempDir()
+	archiveAlias := filepath.Join(archiveAliasDir, "backup.tar.gz")
+	if err := os.Symlink(archive, archiveAlias); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	if err := os.Symlink(archive+".sha256", archiveAlias+".sha256"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(restoreScript, archiveAlias); err == nil {
+		t.Fatal("restore unexpectedly accepted symlinked archive inputs")
+	}
+
 	// An archive containing a symlink must be rejected before the live tree
 	// can be replaced, even when its checksum is internally consistent.
 	unsafeDir := t.TempDir()
