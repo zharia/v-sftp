@@ -56,24 +56,24 @@ The controlling, itemised engineering findings and acceptance checklist are main
 
 ## Consolidated validation
 
-The current implementation SHA is `e3732f4130ddd83b8183c4207a5e0de231effb9a`; subsequent commits update documentation only. The final repository-hosted validation set is running against that implementation SHA. A prior pass exposed and corrected test-fixture permission assumptions, a stale FUSE metadata test field, FUSE errno precedence, and backup lock validation that incorrectly rejected an empty regular lock file. Those failures are recorded in the controlling audit; they are not being presented as passes.
+Repository-hosted implementation and acceptance are complete. The implementation SHA is `e3732f4130ddd83b8183c4207a5e0de231effb9a`; the final live Kubernetes workflow correction is `31b5d926882c767c7d9106cdc9a99214c068610f`. Later commits update documentation only.
 
-### Latest accepted evidence in this series
+### Passed repository evidence
 
-- SFTP integration, including Couchbase cold backup/restore regression and SFTP transfer metrics: [#50251764317](https://github.com/zharia/v-sftp/actions/runs/50251764317) — passed on `c7c23dcd32bf235b351b7c004d13f65ec5929bb2`.
-- OpenSSH client interoperability: [#50251764351](https://github.com/zharia/v-sftp/actions/runs/50251764351) — passed on `c7c23dcd32bf235b351b7c004d13f65ec5929bb2`.
-- Kernel-mounted FUSE lifecycle after the errno and metadata-test corrections: [#50252143253](https://github.com/zharia/v-sftp/actions/runs/50252143253) — passed on `3c70b67e5a0aecd3e51f78befdd7e2710e7b0964`.
+- Core CI: [#50252751649](https://github.com/zharia/v-sftp/actions/runs/50252751649) — unit tests, Couchbase Lite and CompactFS race checks, vet and full compilation passed.
+- SFTP integration and storage recovery: [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) — passed, including backup/restore regression and transfer metrics.
+- OpenSSH client interoperability: [#50251764351](https://github.com/zharia/v-sftp/actions/runs/50251764351) — passed.
+- Kernel-mounted FUSE lifecycle: [#50252143253](https://github.com/zharia/v-sftp/actions/runs/50252143253) — passed.
+- Container persistence and non-root runtime: [#50252751686](https://github.com/zharia/v-sftp/actions/runs/50252751686) — passed.
+- Kubernetes schema and image validation: [#50252751750](https://github.com/zharia/v-sftp/actions/runs/50252751750) — passed.
+- Kubernetes live deployment and cold PVC backup/restore: [#50253420118](https://github.com/zharia/v-sftp/actions/runs/50253420118) — passed on disposable kind. The workflow probes readiness from the runner because the production image intentionally has no curl/wget.
+- Debian package validation: [#50252751665](https://github.com/zharia/v-sftp/actions/runs/50252751665) — passed.
 
-### Final implementation-SHA validation in progress
+The prior failed attempts and their corrections are recorded in the controlling audit. The initial Kubernetes acceptance failure was a workflow assumption that `curl` existed inside the minimal production image; both readiness checks now use runner-side port-forwarding. The image was not enlarged to accommodate the test harness.
 
-- Core CI: [#50252751649](https://github.com/zharia/v-sftp/actions/runs/50252751649) — running unit tests, race checks, vet and compilation on `e3732f4130ddd83b8183c4207a5e0de231effb9a`.
-- SFTP integration: [#50252751844](https://github.com/zharia/v-sftp/actions/runs/50252751844) — running on the same SHA.
-- Container persistence: [#50252751686](https://github.com/zharia/v-sftp/actions/runs/50252751686) — running on the same SHA.
-- Kubernetes schema/image validation: [#50252751750](https://github.com/zharia/v-sftp/actions/runs/50252751750) — running on the same SHA.
-- Kubernetes live deployment and PVC cold backup/restore: [#50252751659](https://github.com/zharia/v-sftp/actions/runs/50252751659) — running on the same SHA.
-- Debian package/manual validation: [#50252751665](https://github.com/zharia/v-sftp/actions/runs/50252751665) — running on the same SHA.
+### Remaining production gates
 
-The earlier green snapshot at #50226344xxx is historical only. Do not close the audit until the current runs finish and the evidence ledger is reconciled against their exact SHAs. Repository-hosted acceptance does not replace target-host FUSE approval, production CSI/storage-class restore, production hardware capacity/soak, dependency/security review, or operator-defined backup policy.
+Passing repository CI does not approve production. The target CSI/storage class, target-host FUSE kernel/distribution, representative hardware capacity and sustained soak, independent dependency/security review, Debian upgrade/removal, target monitoring access controls/alerts, and operator-approved RPO/RTO/encryption/retention remain external or release-owner decisions. See `docs/WORKSTREAM_AUDIT.md` and `docs/PRODUCTION_GO_LIVE.md` for the controlling registers.
 
 ## Branch and release policy
 
