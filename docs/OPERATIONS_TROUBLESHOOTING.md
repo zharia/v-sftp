@@ -76,7 +76,7 @@ The directory swap is not power-fail atomic. Keep the service stopped and preven
 
 ## Graceful shutdown or stuck sessions
 
-The daemon withdraws readiness and stops accepting new SSH connections, allows a 20-second drain, then closes remaining transports and waits for handler exit before closing storage. systemd and documented container/Kubernetes profiles allow 45 seconds.
+The daemon withdraws readiness and stops accepting new SSH connections, allows a bounded drain, then closes remaining transports and waits for handler exit before closing storage. `SFTP_SHUTDOWN_GRACE_SECONDS` defaults to 20 seconds and accepts 1–30 seconds; values above 30 are rejected so shutdown remains inside the documented 45-second supervisor deadline. systemd and documented container/Kubernetes profiles allow 45 seconds.
 
 ```sh
 systemctl stop v-sftp.service
