@@ -305,3 +305,4 @@ The workstream is not ready for release until all of the following are true:
 | 18 Dec 2026 | Initial comprehensive engineering audit and acceptance register created. | c1f400f580c25e2cca979f67c6035ff804c1c266 |
 | 18 Dec 2026 | Added shared advisory process ownership lock to daemon, FUSE, account migration and filesystem migration; recorded validation-pending status. | see branch history |
 | 18 Dec 2026 | Enforced restrictive permissions and single-link integrity for the shared process-lock file. | `5e395ff2899d2afa32a098784b5c63e5e40c560b` |
+| 18 Dec 2026 | Added process-lock regression coverage for exclusive ownership, release/reacquisition, mode enforcement, symlink rejection and hard-link rejection. | `15ab54db083bbd95bc054df438bf32bf3d8caf06` |
