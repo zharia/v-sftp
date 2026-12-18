@@ -107,10 +107,7 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 		"put -a " + appendFile + " remote-dir/upload.txt",
 		"get remote-dir/upload.txt " + appendedDownloaded,
 		"put -p " + localFile + " remote-dir/timestamp.txt",
-		"stat remote-dir/timestamp.txt",
-		"rm remote-dir/timestamp.txt",
 		"chmod 0640 remote-dir/upload.txt",
-		"stat remote-dir/upload.txt",
 		"ls -l remote-dir",
 		"rename remote-dir/upload.txt remote-dir/renamed.txt",
 		"rm remote-dir/renamed.txt",
@@ -142,14 +139,16 @@ func TestOpenSSHClientSFTPInterop(t *testing.T) {
 	if !strings.Contains(string(output), "-rw-r-----") && !strings.Contains(string(output), "0640") {
 		t.Fatalf("OpenSSH stat/list output did not expose chmod 0640: %s", output)
 	}
-	if !strings.Contains(string(output), "Modify:") {
-		t.Fatalf("OpenSSH stat output did not include modification time: %s", output)
+	metadata, err := filesystem.Stat(context.Background(), "remote-dir/timestamp.txt")
+	if err != nil { t.Fatalf("stat timestamp fixture after OpenSSH put -p: %v", err) }
+	if !metadata.ModTime.Equal(fixedMtime) {
+		t.Fatalf("OpenSSH put -p modification time = %s, want %s", metadata.ModTime, fixedMtime)
 	}
-	if !strings.Contains(string(output), fixedMtime.Format("2006-01-02 15:04:05")) {
-		t.Fatalf("OpenSSH put -p did not preserve the source modification time %s: %s", fixedMtime.Format("2006-01-02 15:04:05"), output)
+	if metadata.Mode.Perm() != 0o600 {
+		t.Fatalf("OpenSSH put -p mode = %04o, want 0600", metadata.Mode.Perm())
 	}
-	if !strings.Contains(string(output), "Permissions: 0600") {
-		t.Fatalf("OpenSSH put -p did not preserve source mode 0600: %s", output)
+	if err := filesystem.Remove(context.Background(), "remote-dir/timestamp.txt", false); err != nil {
+		t.Fatalf("remove timestamp fixture: %v", err)
 	}
 	select { case <-serverDone: case <-time.After(5*time.Second): t.Error("SFTP server did not stop after OpenSSH client exited") }
 }
