@@ -56,7 +56,8 @@ fi
 
 tmp=$(mktemp "$ARCHIVE.tmp.XXXXXX")
 sum_tmp=$(mktemp "$ARCHIVE.sha256.tmp.XXXXXX")
-cleanup() { rm -f "$tmp" "$sum_tmp"; }
+listing_tmp=$(mktemp "$ARCHIVE.listing.tmp.XXXXXX")
+cleanup() { rm -f "$tmp" "$sum_tmp" "$listing_tmp"; }
 trap cleanup EXIT
 
 # The archive contains the Couchbase Lite account database, every CompactFS
@@ -68,10 +69,14 @@ tar --list --gzip --file="$tmp" >/dev/null
 # The restore contract intentionally accepts regular files and directories
 # only. Reject links and special nodes here, rather than creating an archive
 # that this product's own restore utility will refuse to install.
-if tar --list --verbose --quoting-style=escape --gzip --file="$tmp" | awk '
+if ! tar --list --verbose --quoting-style=escape --gzip --file="$tmp" > "$listing_tmp"; then
+  echo "could not validate the completed backup archive; backup aborted" >&2
+  exit 1
+fi
+if awk '
   substr($0, 1, 1) != "-" && substr($0, 1, 1) != "d" { bad=1 }
   END { exit bad ? 0 : 1 }
-'; then
+' "$listing_tmp"; then
   echo "data directory contains a symlink, hard link or unsupported special file; backup aborted" >&2
   exit 1
 fi
