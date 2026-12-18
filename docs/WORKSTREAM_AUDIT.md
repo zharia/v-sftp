@@ -3,8 +3,8 @@
 **Audit date:** 18 December 2026  
 **Audited branch:** workstream/storage-adapter  
 **Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
-**Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; validation pending.  
-**Latest implementation commit:** `add0bee30924a5c6d10ea2e8a72f80359044e71a`  
+**Implementation additions since baseline:** single hardened process-ownership lock now acquired exactly once by Couchbase Lite and shared with daemon, FUSE, backup and restore; lock-file permissions, hard-link checks and concurrent release hardened; bounded CompactFS volume/cache capacity; CompactFS readiness integrated; clean-install startup no longer checks legacy filesystem state; backup/restore lock and archive validation hardened; account crash-recovery coverage added; Prometheus connection/authentication/transfer/writer/storage-capacity metrics and operator recovery runbook added; validation in progress.  
+**Latest implementation commit:** `e3732f4130ddd83b8183c4207a5e0de231effb9a`  
 **Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
 **Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
 
@@ -172,12 +172,12 @@ Legacy account/filesystem migration is not a release requirement. Existing recor
 - [ ] **P1-LIFE-05** Verify daemon restart does not leave stale admin sockets, lock state, temporary files or unclosed volumes.
 - [ ] **P1-OBS-01** Verify structured logs are valid JSON, rotate safely, have bounded disk use and survive the supported container logging model.
 - [ ] **P1-OBS-02** Verify logs never contain credentials, file contents, private keys or sensitive paths.
-- [ ] **P1-OBS-03** Provide useful metrics for active sessions, authentication failures, transfer bytes/errors, active writers, abandoned stages, publish latency, storage errors and disk pressure.
+- [ ] **IMPLEMENTED — VALIDATION PENDING (P1-OBS-03):** The private `/metrics` endpoint exposes accepted/rejected/active SSH connections, authentication outcomes, SFTP read/write bytes, active staged writers, writer publication failures and close latency, storage/database errors, and free/total bytes and inodes for the account and filesystem roots. Validate the exposition and scrape access controls in the final CI and target monitoring system.
 - [ ] **P1-OBS-04** Define alerts for service unavailability, database errors, staging growth, volume-open failures and disk exhaustion.
 - [ ] **P1-OBS-05** Verify doctor, status, readiness and storage diagnostics report the correct store independently and do not mutate state.
 - [ ] **P1-OPS-01** Verify configuration validation fails before listeners accept traffic and identifies the exact invalid setting without printing secrets.
 - [ ] **P1-OPS-02** Verify account disablement and permission revocation operational semantics are documented, including existing-session snapshots.
-- [ ] **P1-OPS-03** Verify operational runbooks cover lock conflicts, disk full, corrupt volume, failed restore, host-key loss and stuck shutdown.
+- [ ] **IMPLEMENTED — VALIDATION PENDING (P1-OPS-03):** `docs/OPERATIONS_TROUBLESHOOTING.md` covers lock conflicts, disk exhaustion, suspected corruption, backup/restore failures and interrupted restore, host-key loss, graceful shutdown, capacity limits and operator-owned RPO/RTO/retention policy.
 
 ## 8. P1 — Packaging, deployment and upgrades
 
@@ -226,11 +226,12 @@ These are explicit issues/risks to resolve or formally accept. Add new entries r
 | K-08 | P0 | Backup correctness depends on a cold/quiesced snapshot of two persistence engines and host identity. | Prove process exclusion, completeness, corruption detection and clean restore. |
 | K-09 | P1 | Production FUSE acceptance is not implied by SFTP acceptance or repository-hosted kernel tests. | Obtain target-host acceptance and separate FUSE approval. |
 | K-10 | P1 | Production storage-class restore, target hardware capacity and sustained soak remain external gates. | Complete target-environment rehearsals and attach evidence. |
-| K-11 | P1 | RPM, Nix and all release archive/platform combinations are not established merely by Debian package validation. | Validate each claimed distribution/architecture or narrow published support claims. |
+| K-11 | P1 | Repository support scope was previously described too broadly. | Narrowed the published support target to Linux amd64; RPM, Nix, Windows, macOS and non-amd64 artifacts are explicitly unsupported and must not be advertised. Debian and Linux archive clean-host acceptance remains a release gate. |
 | K-12 | P1 | Host-key publication was atomic and restrictive, but the existing-key Lstat/Open sequence could race a symlink replacement. | Existing keys now use a kernel `O_NOFOLLOW` open on Unix, followed by inode identity and permission checks; retain symlink/no-replace/concurrency regression coverage. |
 | K-13 | P1 | Graceful shutdown, log persistence and packaged storage paths changed after historical acceptance. | Include all in final consolidated package/container/lifecycle validation. |
 
 | K-15 | P0 | Existing process-lock files could retain permissive mode bits, and a regular hard-linked lock file could alias an unexpected path. | Lock acquisition now enforces mode `0600` and rejects link counts other than one; close P0-LOCK-09 in the consolidated pass. |
+| K-16 | P1 | Metrics and operational guidance were absent from the implementation audit. | A low-cardinality Prometheus endpoint now exports connection/authentication/SFTP/writer/storage metrics and disk/inode capacity for both stores. A recovery runbook now records first-response procedures and operator-owned backup policy. Final CI and target scrape/alert acceptance remain pending. |
 
 ## 11. Consolidated validation plan — execute once implementation is closed
 
@@ -388,3 +389,16 @@ The workstream is not ready for release until all of the following are true:
 - Restore installation now records its rollback state before the first directory rename and handles HUP, INT and TERM by attempting to reinstate the original live tree if the staged tree has not been installed. A regression case injects TERM immediately after the original-tree rename and verifies that the database, account state and live payload remain available. This does not make the two-rename swap power-fail atomic: SIGKILL, kernel failure or power loss in the interval can still leave the data root absent, with the original tree retained under its `.pre-restore.*` name; the runbook now documents the recovery procedure. The regression case is added but has not been executed.
 
 | 18 Dec 2026 | Added signal-safe rollback for interrupted restore installation, regression coverage for termination in the rename window, and recovery documentation for uncatchable termination. | `c0495fb9b7a76e22db3a43a06bf7bbe5ee7ebf79`; `4a90c55a2ac68b51a46075300eebd2e9408d6354`; `8b8b1420516eea16a0fcc2754fb25c04ca8bb417`; `add0bee30924a5c6d10ea2e8a72f80359044e71a` |
+
+
+### Implementation and review additions — 18 December 2026
+
+- Corrected the FUSE writer abort call that prevented the Linux FUSE package from compiling; failed setattr/truncate paths now invoke the node's staged-writer abort method.
+- Corrected the FUSE errno precedence so `ENOTEMPTY`, `EISDIR` and `ENOTDIR` are preserved before generic `os.ErrExist` matching. Corrected a CompactFS namespace test to compare the actual stable `Metadata.ID` field rather than a removed `Inode` field.
+- Updated Couchbase Lite, CompactFS manager, FUSE, SFTP integration and process-lock test fixtures to use private `0700` storage roots. The tests had been failing on GitHub-hosted Linux because `testing.T.TempDir()` itself is not guaranteed to meet the production storage-root mode contract. The process-lock symlink/hard-link tests now use private parent directories so they exercise the intended lock-path condition rather than failing early on parent permissions.
+- Corrected backup/restore descriptor validation to accept both GNU `stat` descriptions for regular files: `regular file` and `regular empty file`. New process-lock files are legitimately empty; the prior string comparison rejected them. Regression coverage now asserts the newly created lock remains empty, single-link, service-owned and mode `0600`.
+- Made the restore rollback directory name process-unique with the shell PID suffix. Signal-triggered rollback remains best-effort for HUP/INT/TERM; SIGKILL, kernel failure and power loss remain explicitly documented as uncatchable.
+- Added low-cardinality Prometheus metrics for SSH connection counts, authentication successes/failures, SFTP bytes, active staged writers, publication failures and cumulative close latency, storage/database errors, and total/available bytes and inodes for both storage roots. Only fixed `store=account|filesystem` labels are emitted. Added endpoint/exposition and SFTP integration assertions.
+- Added `docs/OPERATIONS_TROUBLESHOOTING.md` with lock, disk-full, corruption, backup/restore, interruption, host-key, shutdown and capacity procedures, plus an operator-owned RPO/RTO, encryption and retention policy record. Updated health, testing, packaging, workstream and production go-live documentation.
+
+| 18 Dec 2026 | FUSE compilation/errno and test-fixture corrections; backup lock empty-file handling; restore PID-unique rollback; Prometheus transfer/connection/storage capacity metrics; operational runbook and scope reconciliation. | `1fe3bd01d24ad807f12477f7c99cdace8de71c98`; `b83e5d5d975c9ab2e23270bcbcf29bee2609ee9b`; `4d686cba601bb2ff675d45e31cc8a95c05017014`; `3c70b67e5a0aecd3e51f78befdd7e2710e7b0964`; `4bff1cee7795c0ead6551ab3af6db6fdb8418dbb`; `16b15e954aa42ea50911fb2e44370f9fe77b5b40`; `e3732f4130ddd83b8183c4207a5e0de231effb9a` |
