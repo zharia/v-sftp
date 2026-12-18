@@ -261,7 +261,22 @@ export LEGACY_DB_DSN="$LEGACY_POSTGRES_DSN"
 v-sftp-migrate-accounts --source-type postgres --storage-dir ./data/storage --storage-name v-sftp
 ```
 
-The importer preserves account IDs, usernames, display/group names, bcrypt hashes, public keys, permissions, disabled flags and creation timestamps. Re-running an identical import is safe; conflicting IDs or usernames fail closed. Verify the imported inventory with `v-sftp users list` before starting the upgraded daemon. Retain a cold backup of the legacy database until authentication and account inventory have been verified. The daemon itself no longer reads `DB_TYPE` or `DB_DSN`.
+The importer preserves account IDs, usernames, display/group names, bcrypt hashes, public keys, permissions, disabled flags and creation timestamps. Re-running an identical import is safe; conflicting IDs or usernames fail closed. Verify the imported inventory with `v-sftp users list` before starting the upgraded daemon. Retain a cold backup of the legacy database until authentication and account inventory have been verified.
+
+### Migrating existing Couchbase Lite filesystem data
+
+Existing installations may still contain user files in the legacy Couchbase Lite filesystem. Stop the daemon and every FUSE mount, take a cold backup of the complete data directory, then run the one-time importer:
+
+```sh
+sudo systemctl stop v-sftp.service
+sudo /usr/bin/v-sftp-migrate-filesystem \
+  --source-db-dir /var/lib/v-sftp/storage \
+  --source-db-name v-sftp \
+  --destination-dir /var/lib/v-sftp/filesystems
+sudo systemctl start v-sftp.service
+```
+
+The importer walks every account root, copies directories and file contents, preserves file modes and timestamps, and verifies each newly copied file with SHA-256 read-back. It is restartable: identical existing destination files are skipped; conflicting files are never overwritten. Keep the original cold backup until representative SFTP reads and writes have been verified. Do not treat a successful process exit as a substitute for checking the migrated account inventory and sample content. The daemon itself no longer reads `DB_TYPE` or `DB_DSN`.
 
 ## Configuration reference
 
