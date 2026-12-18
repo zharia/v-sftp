@@ -41,6 +41,7 @@ CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite 
 - [ ] **IMPLEMENTED — VALIDATION PENDING:** Host-key publication, authentication input bounds, shutdown handling and structured logging changes.
 - [ ] **IMPLEMENTED — VALIDATION PENDING:** Regression coverage added for the above changes.
 - [ ] **IMPLEMENTED — VALIDATION PENDING:** Documentation updated to describe the two-store architecture and operational boundaries.
+- [ ] **IMPLEMENTED — VALIDATION PENDING:** Private Prometheus metrics endpoint, storage capacity/inode gauges, health-check documentation and operator troubleshooting/recovery runbook.
 
 ### Material outstanding items
 
