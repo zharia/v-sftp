@@ -26,6 +26,13 @@
 - [x] Added CompactFS/FUSE adapter, migration, startup-guard and kernel-mounted lifecycle coverage.
 - [x] Updated storage diagnostics to distinguish CompactFS filesystem storage from Couchbase account-store health.
 - [x] Updated backup/restore, container and Kubernetes configuration, release packaging, manuals, README and operator documentation for the two-store layout.
+- [x] Hardened virtual-root confinement to reject every parent path component at both protocol and storage-adapter boundaries; aligned Linux FUSE and migration handling for valid POSIX backslash filenames.
+- [x] Aligned SFTP rename authorization with delete+write permissions and honoured client-supplied mkdir modes.
+- [x] Made failed SFTP/FUSE writer publication abort its staged inode and release its name reservation; added regression coverage.
+- [x] Made FUSE ownership presentation consistent with the mounting service identity, explicitly rejected unsupported UID/GID changes, and corrected FUSE create flag handling.
+- [x] Made SSH host-key creation a synced, atomic no-replace publication; bounded invalid authentication usernames before they enter the limiter.
+- [x] Corrected packaged CompactFS storage paths, supervisor shutdown grace periods, JSON file logging, and container log persistence coverage.
+- [x] Closed each migration account volume after that account's migration rather than retaining every account volume until the full migration ends.
 
 ## Data safety and operation
 
