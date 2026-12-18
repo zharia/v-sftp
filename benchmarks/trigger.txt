@@ -94,3 +94,5 @@ directory-list-timing-2026-12-17
 Focused same-runner SFTP throughput workflow validation after workflow separation: execute V-SFTP and OpenSSH identical client workload on the same Ubuntu runner; capture raw output and process resource usage: 2026-12-17.
 Focused transfer-only benchmark selector validation: run upload/download size matrix against V-SFTP and OpenSSH on one runner; exclude metadata, random-write, append, concurrency and directory-list cases: 2026-12-17.
 Retry transfer-only paired benchmark after repairing malformed workflow selector: 2026-12-17.
+
+CompactFS versus OpenSSH end-to-end SFTP benchmark trigger: 2026-12-18.
