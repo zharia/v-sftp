@@ -47,6 +47,9 @@ archives:
       - scripts/v-sftp-restore.sh
       - man/*.1
       - packaging/v-sftp.env.example
+sboms:
+  - id: debian-package
+    artifacts: package
 checksum:
   name_template: checksums.txt
   algorithm: sha256
