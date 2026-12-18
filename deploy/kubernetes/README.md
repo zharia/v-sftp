@@ -45,7 +45,7 @@ Production deployment is a clean install: provision new accounts through the dae
 
 ## Security posture
 
-- The container runs as UID/GID 10001, with a read-only root filesystem, no Linux capabilities, no privilege escalation and the RuntimeDefault seccomp profile.
+- The container runs as UID/GID 10001, with a read-only root filesystem, no Linux capabilities, no privilege escalation and the RuntimeDefault seccomp profile. The application creates account and filesystem store directories with private `0700` permissions and refuses insecure pre-existing store roots.
 - Only TCP 2022 is exposed through the included Service.
 - Keep the health listener cluster-internal; do not publish port 8081.
 - Persist and back up the Couchbase Lite database directory and the SSH host key.
