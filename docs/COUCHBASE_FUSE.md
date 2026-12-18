@@ -65,6 +65,7 @@ The FUSE and SFTP adapters share one CompactFS volume manager per daemon process
 - `flush` and `fsync` persist staged chunks but do not publish the final namespace entry.
 - A process crash or forced unmount may leave staged data. CompactFS recovery reclaims abandoned staging while retaining the last published file.
 - A stale writer, expired lease, or conflicting concurrent update returns an error. Applications must handle failed writeback and retry the complete operation when appropriate.
+- Atomic file replacement invalidates the kernel's cached `(parent,name)` entry after successful publication. Existing open descriptors continue to reference the old inode; a fresh path lookup resolves the newly published inode.
 - SFTP and FUSE access the same CompactFS account volume. Concurrent modifications are subject to the same storage-level conflict rules.
 
 ## Acceptance boundary
