@@ -45,10 +45,10 @@ These obligations are deliberately not marked complete by repository CI:
 - [x] Successful close atomically publishes complete file content and metadata; Close synchronises the namespace commit before success is returned. Core CI #50339307841 passed.
 - [x] Sync persists recoverable staged state without publishing it; the previous version remains visible until Close publishes the replacement. Core CI #50339307841 passed.
 - [x] Abort never publishes; Core CI #50339307841 passed.
-- [x] Failed close, process crash or disconnect never exposes a partial replacement. Subprocess crash tests terminate after Sync/before publication and after Close/after publication; Integration #50339308121 and Core #50339307841 passed.
+- [x] Failed close, process crash or disconnect never exposes a partial replacement. Subprocess crash tests terminate after Sync/before publication and after Close/after publication; Integration #50347158929 and Core #50339307841 passed.
 - [x] CompactFS recovery, after acquiring exclusive volume ownership, reclaims abandoned private staging inodes without changing the last published namespace; Core CI #50339307841 passed.
-- [x] In-process writer reservations and publication conflicts prevent two active writers from silently overwriting one another; Core CI #50339307841 and Integration #50339308121 passed.
-- [x] Tests cover failed close, explicit abort, disconnect, process restart and replacement of an existing file; Core #50339307841 and Integration #50339308121 passed.
+- [x] In-process writer reservations and publication conflicts prevent two active writers from silently overwriting one another; Core CI #50339307841 and Integration #50347158929 passed.
+- [x] Tests cover failed close, explicit abort, disconnect, process restart and replacement of an existing file; Core #50339307841 and Integration #50347158929 passed.
 - [x] Cross-process volume ownership is rejected before a second daemon, FUSE mount or backup process can open the same account volume; shared-lock contention and process-exit release tests passed Core #50339307841.
 - [x] Durability contract is explicitly bounded: SFTP WRITE acknowledgement alone is not a durability promise; Writer.Sync and successful Writer.Close persist dirty chunks to fsynced local raw writeback; Close also synchronises the bbolt namespace commit; Engine.SyncBackend additionally drains immutable objects. The product makes no unconditional hardware power-loss promise; the filesystem/device must honour fsync. This is a support boundary, not a claim that a target-host power-cut test was performed.
 
@@ -63,12 +63,12 @@ These obligations are deliberately not marked complete by repository CI:
 - [x] Couchbase Lite account/authentication transactions use Full Sync and atomically commit account, username index and ID sequence changes; clean-restart and abrupt-process-exit recovery checks passed in Core CI #50252751649 on the final implementation SHA.
 - [x] Backup/restore preserves the Couchbase Lite account database, all CompactFS account volumes and the SSH host key as one cold data-directory snapshot.
 - [x] Restore is tested together with account documents and SSH host identity.
-- [x] Backup fails closed on missing CompactFS roots, symlinked roots, unsafe archive parents, unsupported symlink entries and injected archive-read failure; `TestColdBackupRestoreRoundTrip` passed Core #50339307841 and Integration #50339308121.
+- [x] Backup fails closed on missing CompactFS roots, symlinked roots, unsafe archive parents, unsupported symlink entries and injected archive-read failure; `TestColdBackupRestoreRoundTrip` passed Core #50339307841 and Integration #50347158929.
 
 ## P0 — SFTP protocol and FUSE acceptance
 
 - [x] OpenSSH SFTP client acceptance covers upload, download, overwrite, append, random-offset writes, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps; End-to-end #50339307933 passed.
-- [x] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths, 16 MiB files, 300 small files, deep paths and sparse logical files; Integration #50339308121 passed.
+- [x] Tests cover interrupted transfers, reconnect, concurrent sessions, Unicode paths, 16 MiB files, 300 small files, deep paths and sparse logical files; Integration #50347158929 passed.
 - [x] A second independent SFTP client is tested: OpenSSH client acceptance #50339307933 passed against the CompactFS-backed service.
 - [x] SFTP and standalone Linux FUSE use the same CompactFS account-volume layout; Couchbase Lite is account storage only.
 - [x] The shared process lock enforces exclusive ownership across independent processes; Core CI #50254727189 passed the cross-process contention test. Daemon and standalone FUSE both open the same Couchbase Lite engine lock. Target-host handover remains part of separate FUSE approval.
@@ -91,7 +91,8 @@ These obligations are deliberately not marked complete by repository CI:
 
 ## P0 — Deployment
 
-- [ ] OCI image builds reproducibly for every claimed architecture and is published with immutable tags, provenance and an SBOM.
+- [x] OCI build inputs are digest-pinned; SBOM/provenance are generated; all three Linux amd64 application executables reproduce byte-for-byte across independent clean builds (Container #50346524402). Full OCI layer/config byte reproducibility is not claimed.
+- [ ] Publish the image under an approved immutable version tag; release publication awaits release-owner version approval.
 - [x] Container image, Debian post-install/upgrade and Kubernetes PVC initialisation provision Couchbase Lite and CompactFS roots with mode `0700`; container and disposable-kind acceptance runs start the application as UID/GID 10001. Container #50346524402 and package #50347150214 pass; Kubernetes schema validation #50346460471 passes.
 - [x] Runtime image runs non-root, drops capabilities, prevents privilege escalation and uses a read-only root filesystem.
 - [x] Couchbase Lite account state, CompactFS account volumes and host key persist across container/Pod replacement.
@@ -119,12 +120,12 @@ These obligations are deliberately not marked complete by repository CI:
 
 ## P1 — Packaging and upgrades
 
-- [x] Debian clean install, synthetic higher-version upgrade, removal and reinstall are tested; Package validation #50338429057 passed.
+- [x] Debian clean install, synthetic higher-version upgrade, removal and reinstall are tested; Package validation #50347150214 passed.
 - [x] RPM is explicitly unsupported and is not advertised.
 - [x] Nix package and NixOS module are explicitly unsupported and are not advertised.
-- [x] The supported release claim is Linux amd64 only; GoReleaser package/archive validation passed in #50338429057. No other OS or architecture is claimed.
-- [x] Package ownership, permissions, service hardening, runtime library resolution and directory creation are verified; Package validation #50338429057 passed.
-- [x] Uninstall preserves user data, configuration, databases and host keys unless explicit purge is requested; package lifecycle sentinel acceptance #50338429057 passed.
+- [x] The supported release claim is Linux amd64 only; GoReleaser package/archive validation passed in #50347150214. No other OS or architecture is claimed.
+- [x] Package ownership, permissions, service hardening, runtime library resolution and directory creation are verified; Package validation #50347150214 passed.
+- [x] Uninstall preserves user data, configuration, databases and host keys unless explicit purge is requested; package lifecycle sentinel acceptance #50347150214 passed.
 - [x] Fresh installation and clean account provisioning passed container #50346524402, package #50347150214 and disposable-kind #50346460471 acceptance. Preceding-release rollback remains a potential future feature only.
 
 ## P2 — Performance and capacity
@@ -133,7 +134,7 @@ These obligations are deliberately not marked complete by repository CI:
 - [x] BENCHMARKS.md records small/large SFTP transfers, sequential and random-offset writes, sparse-file behaviour, concurrent clients and the 32-volume resource envelope. Sustained production soak remains external under P2-SOAK-01.
 - [x] Chunk/writeback changes are retained only with paired benchmark or allocation evidence; the unpaired 16 MiB staging-pool experiment was reverted and documented in `BENCHMARKS.md`.
 - [x] `docs/OPERATIONS_TROUBLESHOOTING.md` records storage-root bytes/inodes monitoring, 32-volume memory/FD/disk envelope, raw-cache sizing and ENOSPC/EDQUOT handling. No per-account byte/file quota is claimed.
-- [x] Repository-runner 32-volume capacity envelope passed in Storage backend benchmarks #50334449835 (artifact `17244840992`). The daemon validates RLIMIT_NOFILE against the configured volume budget; packaged systemd sets `LimitNOFILE=65536`. Target-hardware sustained soak remains an external capacity gate.
+- [x] Repository-runner 32-volume capacity envelope passed in Storage backend benchmarks #50339307837 (artifact `17244840992`). The daemon validates RLIMIT_NOFILE against the configured volume budget; packaged systemd sets `LimitNOFILE=65536`. Target-hardware sustained soak remains an external capacity gate.
 - [ ] Sustained soak on representative production hardware/storage remains external acceptance (EXT-03); repository CI capacity envelope is not a soak test.
 
 ## Proposed supported deployment matrix
@@ -172,26 +173,6 @@ Production CSI/storage-class restore, target-host writable FUSE acceptance, and 
 ## Change-control rule
 
 Do not mark a gate complete because code exists or a unit test passes. Require a stated invariant and failure model, a regression test that would fail if the invariant broke, passing CI on the exact commit, and documentation of remaining limitations. A release tag is not a substitute for acceptance evidence.
-
-
-## Latest repository validation — 18 December 2026
-
-The current implementation and acceptance suite were consolidated on commit `8191ff99724e55ea3bb89be1cd72c37ebda45efa`; Debian package lifecycle hardening is on the subsequent workflow-only commit `903852d05aff05aab96bc7d808e0be9afafff2cc`.
-
-| Gate | Workflow | Result |
-|---|---|---|
-| Core unit tests, race checks, vet and compile | [#50260885543](https://github.com/zharia/v-sftp/actions/runs/50260885543) | Passed |
-| SFTP protocol, disconnect/reconnect and cold backup/restore integration | [#50260885626](https://github.com/zharia/v-sftp/actions/runs/50260885626) | Passed |
-| OpenSSH client interoperability | [#50260610660](https://github.com/zharia/v-sftp/actions/runs/50260610660) | Passed |
-| Actual kernel-mounted FUSE lifecycle, metadata, chown and link rejection | [#50260885546](https://github.com/zharia/v-sftp/actions/runs/50260885546) | Passed |
-| Non-root container persistence/restart acceptance | [#50260885518](https://github.com/zharia/v-sftp/actions/runs/50260885518) | Passed |
-| Kubernetes manifest and image validation | [#50260885586](https://github.com/zharia/v-sftp/actions/runs/50260885586) | Passed |
-| Disposable-kind PVC cold backup/restore | [#50260885538](https://github.com/zharia/v-sftp/actions/runs/50260885538) | Passed |
-| Debian package install, upgrade, remove/reinstall and persistence | [#50261428091](https://github.com/zharia/v-sftp/actions/runs/50261428091) | Passed |
-
-The Debian acceptance now verifies that the generated package contains an executable `postinst`, creates the service account, installs correct private data roots and runtime dependencies, and preserves account-store, CompactFS, host-key and configuration sentinels through upgrade, removal and reinstall. Lifecycle scripts in Git are mode `100755`; persistence sentinels are written as the service account so the test also works with restricted container capabilities.
-
-Repository-hosted acceptance is green. Production approval remains **not granted** pending operator-approved off-host backup/retention/access controls/RPO/RTO; written Couchbase Lite Community binary distribution clearance for external image distribution; independent third-party security review; target CSI/storage-class restore; representative hardware capacity/soak; and target monitoring/network/secret configuration. The Ubuntu 24.04 image passed Grype's High-severity threshold in Container acceptance #50346524402; no High/Critical image findings blocked that run. FUSE approval remains separate and is not implied. The product makes no unconditional hardware power-loss guarantee beyond fsync. The 32-volume repository-runner capacity envelope is recorded in Storage benchmarks #50339307837; the packaged systemd unit sets `LimitNOFILE=65536`, and startup validates the configured RLIMIT_NOFILE budget (9,024 required by default). Preceding-release rollback rehearsal is a potential future feature only. Clean fresh provisioning is the supported path; all extant data is seeded development data, so production data migration is not required.
 
 
 ## Scope clarification — 18 December 2026
