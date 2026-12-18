@@ -22,7 +22,7 @@ func (*failedCommitWriter) Close() error { return errors.New("simulated commit f
 func TestSessionWriterAbortsAndUntracksFailedPublication(t *testing.T) {
 	handler := &SftpHandler{writers: make(map[*sessionWriter]struct{})}
 	underlying := &failedCommitWriter{}
-	writer := handler.trackWriter(underlying)
+	writer := handler.trackWriter(underlying, "failed.bin")
 	if err := writer.Close(); err == nil {
 		t.Fatal("failed publication unexpectedly succeeded")
 	}
