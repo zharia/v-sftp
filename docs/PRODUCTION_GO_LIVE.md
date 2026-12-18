@@ -188,14 +188,14 @@ Preceding-release rollback testing and rollback tooling are **deferred future wo
 | SFTP protocol, encrypted cold backup/restore and interrupted-restore SIGTERM preservation | [#50347158929](https://github.com/zharia/v-sftp/actions/runs/50347158929) | Passed |
 | OpenSSH interoperability | [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) | Passed |
 | Kernel-mounted FUSE lifecycle | [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) | Passed on repository runner; writable FUSE approval separate |
-| Storage benchmarks and 32-volume resource envelope | [#50339307837](https://github.com/zharia/v-sftp/actions/runs/50339307837) | Passed |
+| Storage benchmarks and 32-volume resource envelope | [#50341766531](https://github.com/zharia/v-sftp/actions/runs/50341766531) | Passed |
 | Kubernetes schema/image validation | [#50346460471](https://github.com/zharia/v-sftp/actions/runs/50346460471) | Passed |
 | Live kind PVC cold backup/restore | [#50346460467](https://github.com/zharia/v-sftp/actions/runs/50346460467) | Passed |
 | Go vulnerability and dependency licence audit | [#50346460474](https://github.com/zharia/v-sftp/actions/runs/50346460474) | Passed |
 | Non-root container, persistent-state/log restart, SBOM, Grype and reproducible executable hashes | [#50346524402](https://github.com/zharia/v-sftp/actions/runs/50346524402) | Passed |
 | Debian package lifecycle, release package/SBOM and systemd descriptor-limit validation | [#50347150214](https://github.com/zharia/v-sftp/actions/runs/50347150214) | Passed |
 
-The CompactFS capacity artifact is [17246840097](https://github.com/zharia/v-sftp/actions/runs/50339307837/artifacts/17246840097). It records 32 account volumes, approximately 15.1 MiB RSS growth, 8,265 total open descriptors, 354 total goroutines and the corresponding metadata/object/raw-writeback disk footprint. The daemon validates the calculated descriptor budget before listening; default configuration requires 9,024 descriptors and the packaged systemd unit sets `LimitNOFILE=65536`.
+The CompactFS capacity artifact is [17247725477](https://github.com/zharia/v-sftp/actions/runs/50341766531/artifacts/17247725477). It records 32 account volumes, approximately 15.1 MiB RSS growth, 8,265 total open descriptors, 354 total goroutines and the corresponding metadata/object/raw-writeback disk footprint. The daemon validates the calculated descriptor budget before listening; default configuration requires 9,024 descriptors and the packaged systemd unit sets `LimitNOFILE=65536`.
 
 Two clean no-cache amd64 builds produced identical SHA-256 hashes for `v-sftp`, `v-sftp-migrate-accounts` and `v-sftp-migrate-filesystem` in Container #50346524402. OCI image config/layer digests still differ because OS/package-manager layers are not byte-reproducible; no full OCI reproducibility claim is made. Encrypted backup acceptance verifies recipient enforcement, checksum verification, decryption and full restore. The restore-interruption harness injects SIGTERM during the directory swap and verifies preservation of the previous live data. Disk-capacity regressions verify ENOSPC/EDQUOT propagation and ambiguous-commit handling after metadata sync failure.
 
