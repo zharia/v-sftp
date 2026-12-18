@@ -72,6 +72,16 @@ func (n *couchbaseFuseNode) pendingWriter() storage.Writer {
 	n.pendingMu.Lock(); defer n.pendingMu.Unlock()
 	if n.pending==nil{return nil};if !n.pending.State().Active{return nil};return n.pending
 }
+func (n *couchbaseFuseNode) abortWriter(handle fs.FileHandle, writer storage.Writer) {
+	if err := writer.Abort(); err != nil {
+		log.Printf("FUSE abort after failed setattr %q: %v", n.currentPath(), err)
+	}
+	n.clearPending(writer)
+	if h, ok := handle.(*couchbaseFuseHandle); ok && h.writer == writer {
+		h.writer = nil
+	}
+}
+
 func (n *couchbaseFuseNode) writerFor(handle fs.FileHandle) storage.Writer {
 	if h,ok:=handle.(*couchbaseFuseHandle);ok&&h.writer!=nil{return h.writer};return n.pendingWriter()
 }
@@ -111,9 +121,19 @@ func (n *couchbaseFuseNode) Setattr(ctx context.Context,h fs.FileHandle,in *fuse
 	if value,ok:=in.GetSize();ok{if value>uint64(^uint64(0)>>1){return syscall.EFBIG};v:=int64(value);update.Size=&v}
 	if value,ok:=in.GetMTime();ok{update.ModTime=&value}
 	if value,ok:=in.GetATime();ok{update.AccessTime=&value}
+	if update.UID != nil || update.GID != nil { return syscall.EOPNOTSUPP }
 	if writer:=n.writerFor(h);writer!=nil{
-		if update.Size!=nil{if err:=writer.Truncate(*update.Size);err!=nil{return fuseErr(err)};update.Size=nil}
-		if err:=writer.SetMetadata(update);err!=nil{return fuseErr(err)}
+		if update.Size!=nil{
+			if err:=writer.Truncate(*update.Size);err!=nil{
+				n.abortWriter(h,writer)
+				return fuseErr(err)
+			}
+			update.Size=nil
+		}
+		if err:=writer.SetMetadata(update);err!=nil{
+			n.abortWriter(h,writer)
+			return fuseErr(err)
+		}
 		return n.Getattr(ctx,h,out)
 	}
 	if err:=n.store.SetMetadata(ctx,n.currentPath(),update);err!=nil{return fuseErr(err)}
