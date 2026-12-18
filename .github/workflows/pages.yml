@@ -7,6 +7,7 @@ on:
       - development
     paths:
       - "site/**"
+      - "ontology/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -30,10 +31,16 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
+      - name: Assemble static site and publish ontology assets
+        run: |
+          mkdir -p _site/ontology
+          cp -a site/. _site/
+          cp -a ontology/. _site/ontology/
+
       - name: Upload static site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: _site
 
   deploy:
     if: github.ref == 'refs/heads/main'
