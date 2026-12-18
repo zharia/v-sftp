@@ -30,7 +30,7 @@ sudo env \
 
 test -s "$ARCHIVE"
 test -s "$ARCHIVE.sha256"
-sudo sha256sum --check "$ARCHIVE.sha256"
+(cd "$WORK" && sudo sha256sum --check "$ARCHIVE.sha256")
 sudo age --decrypt --identity "$WORK/identity" --output "$WORK/decrypted.tar.gz" "$ARCHIVE"
 sudo tar --list --gzip --file="$WORK/decrypted.tar.gz" >/dev/null
 
