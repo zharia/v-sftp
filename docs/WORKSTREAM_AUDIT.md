@@ -308,7 +308,7 @@ The workstream is not ready for release until all of the following are true:
 
 - Removed the legacy filesystem startup guard from both daemon and standalone FUSE startup. A clean production install no longer requires legacy Couchbase filesystem state or a migration marker.
 - Added CompactFS readiness checks to `/readyz`: Couchbase Lite must respond, the CompactFS manager must remain open, the configured storage root must exist as a directory, and each already-open account volume must successfully read its root metadata. The check does not open accounts or mutate storage.
-- Reduced the default per-account raw-writeback cache from 64 MiB to 4 MiB and set the default retained-volume cap to 64. Both are configurable with `FILESYSTEM_RAW_CACHE_BYTES` and `FILESYSTEM_MAX_OPEN_VOLUMES`; Kubernetes defaults to 4 MiB × 64 volumes (256 MiB configured raw-cache budget).
+- Reduced the default per-account raw-writeback cache from 64 MiB to 4 MiB and set the default retained-volume cap to 64. Both are configurable with `FILESYSTEM_RAW_CACHE_BYTES` and `FILESYSTEM_MAX_OPEN_VOLUMES`; Kubernetes defaults to 4 MiB × 32 volumes (128 MiB configured raw-cache budget).
 - Added regression coverage for manager readiness, missing storage root, invalid capacity configuration and retained-volume limit. Tests have been added but deliberately not executed during implementation.
 
 - Made process-lock release safe for concurrent callers with `sync.Once`, with a concurrent-release regression test.
