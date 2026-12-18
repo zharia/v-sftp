@@ -56,10 +56,10 @@ Repository-owned implementation and validation are complete for the supported Li
 - OpenSSH interoperability: [#50339307933](https://github.com/zharia/v-sftp/actions/runs/50339307933) — passed.
 - Kernel-mounted FUSE lifecycle: [#50339307865](https://github.com/zharia/v-sftp/actions/runs/50339307865) — passed on the repository runner; writable FUSE remains separately gated.
 - Storage benchmarks and 32-volume resource envelope: [#50341766531](https://github.com/zharia/v-sftp/actions/runs/50339307837) — passed.
-- Kubernetes schema validation: [#50348706115](https://github.com/zharia/v-sftp/actions/runs/50346460471) — passed.
-- Live disposable-kind PVC backup/restore: [#50348706088](https://github.com/zharia/v-sftp/actions/runs/50346460467) — passed.
-- Go vulnerability and dependency licence audit: [#50348706244](https://github.com/zharia/v-sftp/actions/runs/50346460474) — passed.
-- Container non-root persistence/log restart, SBOM, Grype scan and deterministic application executable hashes: [#50348706093](https://github.com/zharia/v-sftp/actions/runs/50346524402) — passed.
+- Kubernetes schema validation: [#50348706115](https://github.com/zharia/v-sftp/actions/runs/50348706115) — passed.
+- Live disposable-kind PVC backup/restore: [#50348706088](https://github.com/zharia/v-sftp/actions/runs/50348706088) — passed.
+- Go vulnerability and dependency licence audit: [#50348706244](https://github.com/zharia/v-sftp/actions/runs/50348706244) — passed.
+- Container non-root persistence/log restart, SBOM, Grype scan and deterministic application executable hashes: [#50348706093](https://github.com/zharia/v-sftp/actions/runs/50348706093) — passed.
 - Debian package generation, clean Bookworm install and package lifecycle: [#50347150214](https://github.com/zharia/v-sftp/actions/runs/50347150214) — passed.
 
 The three application executables reproduce byte-for-byte across clean builds. Full OCI layer/config digest reproducibility is not claimed; OS/package-manager layers still differ. Release publication and immutable tags await an approved version.
