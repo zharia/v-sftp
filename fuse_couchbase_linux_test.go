@@ -18,6 +18,22 @@ import (
 )
 
 // TestCompactFSFuseAdapterSharesStorageWithSFTPHandler proves FUSE and SFTP share one CompactFS account volume.
+func TestFuseErrPreservesFilesystemErrnos(t *testing.T) {
+	cases := []struct { err error; want syscall.Errno }{
+		{syscall.EBUSY, syscall.EBUSY},
+		{syscall.EAGAIN, syscall.EAGAIN},
+		{syscall.ENOTEMPTY, syscall.ENOTEMPTY},
+		{syscall.EISDIR, syscall.EISDIR},
+		{syscall.ENOTDIR, syscall.ENOTDIR},
+		{storage.ErrUnsupportedMetadata, syscall.EOPNOTSUPP},
+	}
+	for _, test := range cases {
+		if got := fuseErr(test.err); got != test.want {
+			t.Errorf("fuseErr(%v) = %v, want %v", test.err, got, test.want)
+		}
+	}
+}
+
 func TestFUSECreateWriteOptionsHonorOpenFlags(t *testing.T) {
 	preserving := fuseCreateWriteOptions(uint32(syscall.O_CREAT|syscall.O_RDWR), 0600)
 	if !preserving.PreserveExisting || preserving.Exclusive || preserving.Mode.Perm() != 0600 {
