@@ -64,7 +64,7 @@ exec 9>>"$LOCK_FILE"
 # or hard-link substitution between the pre-open check and shell redirection.
 LOCK_FD_INFO=$(stat -Lc '%F|%h|%a|%d:%i' "/proc/self/fd/9")
 LOCK_PATH_INFO=$(stat -c '%F|%h|%a|%d:%i' "$LOCK_FILE")
-if [[ "$LOCK_FD_INFO" != "$LOCK_PATH_INFO" || "$LOCK_FD_INFO" != "regular file|1|600|"* ]]; then
+if [[ "$LOCK_FD_INFO" != "$LOCK_PATH_INFO" || ( "$LOCK_FD_INFO" != "regular file|1|600|"* && "$LOCK_FD_INFO" != "regular empty file|1|600|"* ) ]]; then
   echo "storage process lock is not a private, single-link regular file: $LOCK_FILE" >&2
   exit 1
 fi
