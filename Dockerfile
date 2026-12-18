@@ -28,6 +28,8 @@ RUN apt-get update \
     && groupadd --system --gid 10001 v-sftp \
     && useradd --system --uid 10001 --gid v-sftp --home-dir /var/lib/v-sftp --no-create-home v-sftp \
     && mkdir -p /var/lib/v-sftp/logs /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems \
+    && chmod 0750 /var/lib/v-sftp /var/lib/v-sftp/logs \
+    && chmod 0700 /var/lib/v-sftp/storage /var/lib/v-sftp/filesystems \
     && chown -R 10001:10001 /var/lib/v-sftp
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /out/v-sftp /usr/local/bin/v-sftp
