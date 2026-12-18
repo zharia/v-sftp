@@ -1,0 +1,302 @@
+# Storage Adapter Workstream — Engineering Audit & Exit Checklist
+
+**Audit date:** 18 December 2026  
+**Audited branch:** workstream/storage-adapter  
+**Audit baseline:** cb268379627269133ef79fe0aa8a5f63daa08a8d  
+**Latest implementation commit recorded in the workstream notes:** 9d667960e1b1973c82fc0456ddab150b4d731f17  
+**Status:** IMPLEMENTATION AUDIT OPEN — CONSOLIDATED VALIDATION NOT YET PERFORMED  
+**Authority:** This document is the controlling, trackable register for the CompactFS storage-adapter workstream. The production go-live checklist remains the release gate; this document records the engineering audit, outstanding defects, evidence requirements and closure decisions.
+
+---
+
+## 1. How to use this register
+
+Do not mark an item complete because code or documentation appears to exist. Mark it complete only when its stated acceptance evidence has been inspected and recorded.
+
+- [ ] **Open** — not yet implemented, not yet verified, or evidence is absent.
+- [~] **Implemented; validation pending** — code/configuration appears to exist, but the final consolidated validation has not established correctness.
+- [!] **Known issue / decision required** — a defect, ambiguity, or unresolved operational constraint is recorded.
+- [x] **Closed** — acceptance criteria met and evidence recorded below.
+
+For each item, record the implementation commit, exact validation run or reproducible manual evidence, result, and date. A successful run on an earlier SHA does not close an item changed after that SHA. A documentation statement is not evidence that the described behaviour works.
+
+**Work-order constraint:** Finish implementation and this audit first. Then perform one consolidated validation pass against the final branch head. Do not introduce stepwise CI/test cycles during implementation. If that final pass exposes defects, fix the defects and rerun the affected consolidated gate(s), reporting exact SHAs and results.
+
+**Branch policy:** Continue on workstream/storage-adapter. No new branch, pull request, merge or default-branch promotion without explicit authorisation.
+
+## 2. Executive disposition
+
+### Architecture decision
+
+CompactFS is the standard SFTP and Linux FUSE filesystem engine. Couchbase Lite remains the account/authentication store and the source for one-time legacy filesystem migration. SFTP and FUSE use the same per-account CompactFS on-disk layout, but are intended to be operated as mutually exclusive process modes.
+
+### Implementation recorded as present, but not yet validated on the final branch head
+
+- [~] CompactFS manager and per-account filesystem adapter.
+- [~] SFTP data path and Linux FUSE data path use CompactFS.
+- [~] Legacy Couchbase filesystem migration command and startup guard.
+- [~] Backup, restore, container, Kubernetes and Debian packaging updates.
+- [~] Staged publication, FUSE dentry invalidation and failed-writer cleanup.
+- [~] Path confinement, SFTP permission handling and FUSE metadata semantics.
+- [~] Host-key publication, authentication input bounds, shutdown handling and structured logging changes.
+- [~] Regression coverage added for the above changes.
+- [~] Documentation updated to describe the two-store architecture and operational boundaries.
+
+### Material outstanding items
+
+- [!] No consolidated validation has been deliberately run against the final branch head.
+- [!] The existing go-live checklist contains checked items whose evidence predates subsequent changes, as well as unchecked items that appear to describe implementation already added. It needs a final evidence-based reconciliation.
+- [!] Cross-process exclusivity is a critical data-integrity invariant. The actual lock coverage and failure behaviour must be demonstrated for daemon, FUSE, migration and backup/restore processes.
+- [!] The CompactFS manager retains opened account volumes until shutdown; there is no idle-volume eviction. Memory, file-descriptor and open-database growth must be measured against account cardinality.
+- [!] Couchbase Lite account/authentication transaction durability is not yet independently established.
+- [!] Production FUSE approval, production storage-class restore, target-host acceptance and hardware soak remain external release gates.
+
+## 3. P0 — Data integrity, confinement and storage lifecycle
+
+### 3.1 Account isolation and path confinement
+
+- [ ] **P0-PATH-01** Prove every SFTP operation is confined to the authenticated account root. Include absolute paths, repeated separators, dot components, parent components, encoded names, Unicode, NUL bytes and platform-specific separators.
+- [ ] **P0-PATH-02** Prove the CompactFS adapter independently rejects traversal and cannot be bypassed by callers other than SFTP.
+- [ ] **P0-PATH-03** Prove legacy migration rejects unsafe account/path entries and cannot write outside the destination account volume.
+- [ ] **P0-PATH-04** Prove FUSE lookup, create, rename, link-like operations (if supported), getattr and readdir cannot escape the mounted account root.
+- [ ] **P0-PATH-05** Verify account IDs map to distinct, stable volume directories and that malformed or colliding identifiers fail closed.
+- [ ] **P0-PATH-06** Verify POSIX backslash filename behaviour is consistent across SFTP, FUSE and migration; backslash is a valid filename character on Linux, not a path separator.
+- [ ] **P0-PATH-07** Verify Unicode normalization and case-sensitivity behaviour is documented and consistent; do not silently normalize distinct names into collisions.
+- [ ] **P0-PATH-08** Verify symlink handling explicitly. Either reject symlinks at the virtual filesystem boundary or define and test safe semantics; never follow a link outside the account root.
+
+### 3.2 Namespace and file semantics
+
+- [ ] **P0-NS-01** Verify exclusive create, overwrite, mkdir, rename, unlink and rmdir are atomic and return the correct conflict/error semantics.
+- [ ] **P0-NS-02** Verify rename across directories, rename over an existing file, rename of an open file, and rename of a directory (if supported).
+- [ ] **P0-NS-03** Verify stable node identity and open-handle behaviour across rename, replacement and unlink.
+- [ ] **P0-NS-04** Verify directory listings are coherent during concurrent create, rename and delete operations.
+- [ ] **P0-NS-05** Verify mode bits, file size, modification time and access time semantics for SFTP and FUSE. Document any metadata CompactFS cannot preserve.
+- [ ] **P0-NS-06** Verify mkdir honours requested mode and that umask/permission policy is applied consistently.
+- [ ] **P0-NS-07** Verify SFTP rename permission checks require the intended delete and write permissions on the relevant source and destination.
+- [ ] **P0-NS-08** Verify permission-denied, not-found, exists, not-directory, is-directory and non-empty-directory errors map correctly through SFTP and FUSE.
+
+### 3.3 Staged writes, publication and recovery
+
+- [ ] **P0-WRITE-01** Verify a successful writer close publishes complete content and metadata atomically.
+- [ ] **P0-WRITE-02** Verify Sync persists the intended recoverable staged state without prematurely publishing an incomplete replacement.
+- [ ] **P0-WRITE-03** Verify Abort never publishes and releases temporary inode, staging data and name reservation.
+- [ ] **P0-WRITE-04** Verify failed Close aborts the staged writer, releases reservations and preserves the previous published file.
+- [ ] **P0-WRITE-05** Verify disconnect, transport loss, daemon shutdown and process crash during upload never expose partial replacement content.
+- [ ] **P0-WRITE-06** Verify random-offset writes, append, truncate, sparse extension and read-your-writes semantics, including writes beyond EOF.
+- [ ] **P0-WRITE-07** Verify simultaneous writers to the same target cannot silently overwrite one another. Record the conflict policy and returned protocol error.
+- [ ] **P0-WRITE-08** Verify two writers to different files in one directory do not interfere through shared staging or reservation state.
+- [ ] **P0-WRITE-09** Verify recovery reclaims abandoned private staging objects only after exclusive volume ownership is acquired, and never removes a live writer's state.
+- [ ] **P0-WRITE-10** Verify recovery leaves the last committed namespace and file contents intact after forced termination at each publication boundary.
+- [ ] **P0-WRITE-11** Verify immutable chunk/object cleanup cannot delete content still referenced by a live or recoverable file version.
+- [ ] **P0-WRITE-12** Verify durability promises at SFTP acknowledgement, writer Sync, writer Close, metadata commit and backend drain. State exactly what survives process crash and host power loss.
+
+### 3.4 Process ownership and locking
+
+- [ ] **P0-LOCK-01** Audit the actual lock implementation and call sites. Identify every lock file/database lock/raw-writeback lock, its scope, acquisition point, release point and stale-lock behaviour.
+- [ ] **P0-LOCK-02** Prove a second daemon cannot open an account volume already owned by the first daemon.
+- [ ] **P0-LOCK-03** Prove standalone FUSE cannot mount volumes while the daemon owns them, and the daemon cannot start while FUSE owns them.
+- [ ] **P0-LOCK-04** Prove migration refuses to run while the daemon or FUSE owns the source or destination stores.
+- [ ] **P0-LOCK-05** Prove backup/restore refuses unsafe concurrent access or uses a documented cold-stop/quiesce protocol. A raw file copy of live databases is not an acceptable substitute.
+- [ ] **P0-LOCK-06** Verify lock release on clean shutdown, crash, SIGKILL and host restart; stale locks must not permanently strand a volume.
+- [ ] **P0-LOCK-07** Verify lock failures are actionable and do not trigger unsafe fallback to a second writable owner.
+- [ ] **P0-LOCK-08** Verify the documented single-process/single-replica support boundary matches actual Couchbase Lite and CompactFS locking behaviour.
+
+**Known issue K-01:** Documentation currently describes Couchbase Lite and CompactFS process locks as enforcing exclusive ownership. This is a critical claim that must be verified against the actual lock coverage and all process entry points, not accepted from documentation alone.
+
+## 4. P0 — Migration, backup and restore
+
+### 4.1 Legacy filesystem migration
+
+- [ ] **P0-MIG-01** Verify migration inventories every account, including accounts with empty or absent legacy roots.
+- [ ] **P0-MIG-02** Verify file bytes by read-back hash and verify all supported metadata after migration.
+- [ ] **P0-MIG-03** Verify directory structure and modes; explicitly record unsupported directory timestamps or metadata.
+- [ ] **P0-MIG-04** Verify restart/resume skips only byte-for-byte and metadata-identical destination files.
+- [ ] **P0-MIG-05** Verify conflicting destination files, metadata mismatches, unsafe paths and partial failures stop safely without overwriting user data.
+- [ ] **P0-MIG-06** Verify source data remains unchanged and available for rollback until the operator explicitly retires the legacy backup.
+- [ ] **P0-MIG-07** Verify migration closes each account volume promptly and does not accumulate open handles/databases across a large account population.
+- [ ] **P0-MIG-08** Verify startup and direct FUSE guards reliably detect any remaining legacy filesystem content, including nested content and edge-case entries.
+- [ ] **P0-MIG-09** Verify the operator procedure is correct for package paths, service names, environment overrides and non-default database/filesystem locations.
+- [ ] **P0-MIG-10** Verify migration reports per-account progress, counts, bytes, skipped files and actionable errors without leaking file contents or credentials.
+
+### 4.2 Backup, restore and rollback
+
+- [ ] **P0-BACKUP-01** Verify a cold backup contains the complete Couchbase Lite account store, all CompactFS metadata and object data, writeback/recovery state required by the durability model, and SSH host key.
+- [ ] **P0-BACKUP-02** Verify backup scripts fail if any required store is absent, unreadable or outside the configured data root.
+- [ ] **P0-BACKUP-03** Verify backup scripts cannot silently produce a partial archive when a process still owns a database or filesystem volume.
+- [ ] **P0-BACKUP-04** Verify restore into an empty host reproduces account inventory, permissions, filesystem contents, timestamps and SSH host identity.
+- [ ] **P0-BACKUP-05** Verify checksums/manifests detect truncation, missing objects and archive corruption before service startup.
+- [ ] **P0-BACKUP-06** Verify restore failure leaves the service stopped and the previous data recoverable.
+- [ ] **P0-BACKUP-07** Define and demonstrate backup encryption, off-host retention, access controls, RPO and RTO.
+- [ ] **P0-BACKUP-08** Verify documented rollback from the CompactFS release to the preceding supported release. Include the fact that writes made after migration may not exist in the legacy Couchbase filesystem.
+
+## 5. P0 — SFTP protocol and Linux FUSE
+
+### 5.1 SFTP protocol acceptance
+
+- [ ] **P0-SFTP-01** OpenSSH client acceptance: upload, download, overwrite, append, random-offset write, truncate, rename, remove, mkdir, rmdir, stat, list, permissions and timestamps.
+- [ ] **P0-SFTP-02** Interrupted upload, reconnect and retry acceptance, including disconnect during staged publication.
+- [ ] **P0-SFTP-03** Concurrent clients and concurrent sessions against the same and different accounts.
+- [ ] **P0-SFTP-04** Large files, many small files, Unicode paths, deep paths and sparse logical files.
+- [ ] **P0-SFTP-05** Validate with a second independent SFTP client implementation, not only the Go client used by the benchmark harness.
+- [ ] **P0-SFTP-06** Verify account permission changes and disablement semantics for existing versus newly authenticated sessions.
+
+### 5.2 FUSE acceptance
+
+- [ ] **P0-FUSE-01** Verify create/open flags: O_CREAT, O_EXCL, O_TRUNC, append and read/write combinations.
+- [ ] **P0-FUSE-02** Verify failed release and failed setattr abort staged writers and release reservations.
+- [ ] **P0-FUSE-03** Verify fresh path lookup after atomic publication sees the new inode while existing open descriptors retain the old inode snapshot.
+- [ ] **P0-FUSE-04** Verify kernel dentry invalidation after create, replace, rename and unlink.
+- [ ] **P0-FUSE-05** Verify uid/gid presentation, mode bits, unsupported chown behaviour and default_permissions interaction.
+- [ ] **P0-FUSE-06** Verify errno mapping for all supported filesystem operations.
+- [ ] **P0-FUSE-07** Verify flush, fsync, release, random-offset write, truncate, rename, unlink, sparse reads and remount persistence.
+- [ ] **P0-FUSE-08** Verify mount teardown, process death, unmount failure and handover back to the SFTP daemon.
+- [ ] **P0-FUSE-09** Obtain target-host writable FUSE acceptance on the actual supported kernel/distribution.
+- [ ] **P0-FUSE-10** Keep FUSE production approval separate from SFTP production approval.
+
+## 6. P0 — Authentication, host identity and security
+
+- [ ] **P0-SEC-01** Verify host-key creation is atomic, no-replace, symlink-safe, regular-file-only and restrictive in permissions.
+- [ ] **P0-SEC-02** Verify existing host identity survives restart, upgrade, package reinstall, container replacement and restore.
+- [ ] **P0-SEC-03** Verify host-key rotation, replacement, backup and recovery procedures.
+- [ ] **P0-SEC-04** Verify invalid usernames and malformed authentication inputs are bounded before limiter/cache allocation.
+- [ ] **P0-SEC-05** Verify valid, invalid, disabled, password and public-key authentication paths.
+- [ ] **P0-SEC-06** Verify authentication failures do not disclose whether an account exists or which credential check failed.
+- [ ] **P0-SEC-07** Verify connection, authentication-attempt, per-account and concurrent-session limits under abuse.
+- [ ] **P0-SEC-08** Verify passwords, private keys, credential material, connection strings and file contents never enter logs, diagnostics or error responses.
+- [ ] **P0-SEC-09** Verify local admin socket permissions, peer-credential checks, request bounds and mutation audit attribution.
+- [ ] **P0-SEC-10** Complete dependency vulnerability, licence and native-library security review for the release dependency set.
+- [ ] **P0-SEC-11** Review threat boundaries for symlinks, path traversal, archive extraction, file permissions, race conditions and denial-of-service through account/volume cardinality.
+
+## 7. P1 — Lifecycle, observability and operations
+
+- [ ] **P1-LIFE-01** Verify SIGTERM handling withdraws readiness before stopping new SSH accepts.
+- [ ] **P1-LIFE-02** Verify graceful session drain, forced transport close after the grace period and handler exit before storage-engine close.
+- [ ] **P1-LIFE-03** Verify shutdown completes within the configured systemd, Docker and Kubernetes grace periods under active uploads and slow clients.
+- [ ] **P1-LIFE-04** Verify SIGINT, SIGTERM, unexpected listener failure and dependency failure all close resources in the correct order.
+- [ ] **P1-LIFE-05** Verify daemon restart does not leave stale admin sockets, lock state, temporary files or unclosed volumes.
+- [ ] **P1-OBS-01** Verify structured logs are valid JSON, rotate safely, have bounded disk use and survive the supported container logging model.
+- [ ] **P1-OBS-02** Verify logs never contain credentials, file contents, private keys or sensitive paths.
+- [ ] **P1-OBS-03** Provide useful metrics for active sessions, authentication failures, transfer bytes/errors, active writers, abandoned stages, publish latency, storage errors and disk pressure.
+- [ ] **P1-OBS-04** Define alerts for service unavailability, database errors, staging growth, volume-open failures and disk exhaustion.
+- [ ] **P1-OBS-05** Verify doctor, status, readiness and storage diagnostics report the correct store independently and do not mutate state.
+- [ ] **P1-OPS-01** Verify configuration validation fails before listeners accept traffic and identifies the exact invalid setting without printing secrets.
+- [ ] **P1-OPS-02** Verify account disablement and permission revocation operational semantics are documented, including existing-session snapshots.
+- [ ] **P1-OPS-03** Verify operational runbooks cover lock conflicts, migration refusal, disk full, corrupt volume, failed restore, host-key loss and stuck shutdown.
+
+## 8. P1 — Packaging, deployment and upgrades
+
+- [ ] **P1-PKG-01** Debian clean install, upgrade, restart, uninstall and reinstall acceptance on a clean supported host.
+- [ ] **P1-PKG-02** Verify package ownership, permissions, service hardening, directory creation, runtime library resolution and all installed manuals/scripts.
+- [ ] **P1-PKG-03** Verify package removal preserves user data, configuration, databases and host keys unless explicit purge is requested.
+- [ ] **P1-PKG-04** Validate RPM native Couchbase Lite runtime provisioning before advertising RPM support.
+- [ ] **P1-PKG-05** Validate Nix package and NixOS module with native Couchbase Lite dependency on every claimed architecture before advertising support.
+- [ ] **P1-PKG-06** Validate release archives on every claimed OS and architecture.
+- [ ] **P1-OCI-01** Verify reproducible OCI builds for each claimed architecture, immutable release tags, provenance and SBOM.
+- [ ] **P1-OCI-02** Verify non-root execution, dropped capabilities, read-only root filesystem and writable volume ownership.
+- [ ] **P1-OCI-03** Verify logs and all persistent data survive container/Pod replacement.
+- [ ] **P1-K8S-01** Verify single-replica deployment, probes, PVC access mode, capacity, expansion, network policy and secrets handling.
+- [ ] **P1-K8S-02** Verify cold PVC backup/restore and live-cluster upgrade/rollback on the actual target storage class.
+- [ ] **P1-K8S-03** Keep multi-replica/shared-volume deployment disabled until cross-process database, filesystem and host-key coordination is proven.
+- [ ] **P1-UPG-01** Verify account-store and filesystem migrations from every supported predecessor release.
+- [ ] **P1-UPG-02** Verify rollback instructions and explicitly document whether post-upgrade writes can be reversed.
+- [ ] **P1-UPG-03** Publish release notes, checksums, SBOM, dependency inventory and operator upgrade/rollback instructions.
+
+## 9. P1/P2 — Capacity, performance and support boundaries
+
+- [ ] **P1-CAP-01** Measure resident memory, file descriptors, open database handles and goroutine growth as distinct account volumes are opened.
+- [ ] **P1-CAP-02** Define a supported account-volume cardinality or implement idle-volume eviction before claiming unbounded account scale.
+- [ ] **P1-CAP-03** Measure disk growth for metadata, immutable objects, raw writeback, abandoned staging and backups.
+- [ ] **P1-CAP-04** Define disk-full behaviour for active writes, metadata commits, recovery and backup.
+- [ ] **P1-CAP-05** Define supported file size, path depth, directory cardinality, concurrent sessions and concurrent writers.
+- [ ] **P2-PERF-01** Preserve the paired OpenSSH benchmark methodology and publish results with exact runner, CPU, Go version, sample count and commit.
+- [ ] **P2-PERF-02** Keep performance claims workload-specific. Existing evidence shows large uploads can be competitive or faster, while small uploads and downloads trail OpenSSH; do not claim universal superiority.
+- [ ] **P2-PERF-03** Benchmark only material regressions or decisions. Do not create recurring benchmark work without a concrete decision it will inform.
+- [ ] **P2-PERF-04** Establish throughput, latency, concurrency and memory targets before further optimisation.
+- [ ] **P2-SOAK-01** Run a sustained workload on representative hardware and storage to expose leaks, unbounded growth, fragmentation and long-run correctness failures.
+- [ ] **P2-SOAK-02** Record supported kernel, filesystem, storage class, CPU architecture and native dependency versions.
+
+## 10. Known issue register
+
+These are explicit issues/risks to resolve or formally accept. Add new entries rather than burying findings in commit messages.
+
+| ID | Priority | Finding / risk | Required disposition |
+|---|---|---|---|
+| K-01 | P0 | Exclusive ownership is asserted in documentation, but lock coverage across daemon, FUSE, migration and backup/restore must be verified from implementation and exercised. | Close P0-LOCK-01 through 08 with exact evidence. |
+| K-02 | P0 | Final branch head has not had the requested consolidated validation pass. Historical green runs cover earlier SHAs. | Run the consolidated validation only after implementation audit closure; record exact SHA for every workflow. |
+| K-03 | P0 | Existing production go-live checkboxes mix historical CI evidence, implementation claims and outstanding acceptance. Some checked claims may not cover the latest code. | Reconcile every checkbox against this register and exact validation evidence after the final pass. |
+| K-04 | P1 | CompactFS manager retains each opened account volume until daemon shutdown; no idle-volume eviction exists. | Measure resource growth; define a cardinality limit or implement eviction with safe lifecycle semantics. |
+| K-05 | P0 | Couchbase Lite account/authentication transaction durability and credential-update recovery have not been independently established. | Document commit/durability boundaries and test crash/restart recovery. |
+| K-06 | P1 | Existing sessions retain permission snapshots; account disablement and permission changes do not necessarily terminate active sessions. | Keep documented or implement active-session revocation; explicitly choose and test policy. |
+| K-07 | P0 | Legacy migration and startup guards are safety-critical and must be verified against real legacy databases, unusual entries and partial failures. | Complete P0-MIG-01 through 10. |
+| K-08 | P0 | Backup correctness depends on a cold/quiesced snapshot of two persistence engines and host identity. | Prove process exclusion, completeness, corruption detection and clean restore. |
+| K-09 | P1 | Production FUSE acceptance is not implied by SFTP acceptance or repository-hosted kernel tests. | Obtain target-host acceptance and separate FUSE approval. |
+| K-10 | P1 | Production storage-class restore, target hardware capacity and sustained soak remain external gates. | Complete target-environment rehearsals and attach evidence. |
+| K-11 | P1 | RPM, Nix and all release archive/platform combinations are not established merely by Debian package validation. | Validate each claimed distribution/architecture or narrow published support claims. |
+| K-12 | P1 | Host-key atomicity and permissions are described as implemented, while the go-live checklist still has an unchecked host-key atomicity item. | Inspect implementation, test symlink/permissions/no-replace/race cases, then reconcile documentation. |
+| K-13 | P1 | Graceful shutdown, log persistence and packaged storage paths changed after historical acceptance. | Include all in final consolidated package/container/lifecycle validation. |
+| K-14 | P1 | Directory timestamp preservation is not supported by the current CompactFS contract. | Keep limitation explicit in migration docs and verify file timestamp preservation; do not claim directory timestamp fidelity. |
+
+## 11. Consolidated validation plan — execute once implementation is closed
+
+Do not start these workflows piecemeal. First close the implementation audit, reconcile documentation, and freeze the intended validation commit.
+
+- [ ] **VAL-01 Core:** formatting, unit tests, race-sensitive tests, vet, build, static checks and migration tests.
+- [ ] **VAL-02 Storage contract:** CompactFS adapter semantics, recovery, concurrency, sparse files, metadata and failure injection.
+- [ ] **VAL-03 SFTP integration:** protocol operations, concurrent sessions, disconnects and account isolation.
+- [ ] **VAL-04 OpenSSH interoperability:** real OpenSSH client upload/download/overwrite/append/rename/permissions/timestamps and interrupted transfers.
+- [ ] **VAL-05 FUSE kernel acceptance:** actual mount lifecycle, kernel cache invalidation, ownership, errno, failed publication and remount recovery.
+- [ ] **VAL-06 Migration:** real Couchbase Lite legacy source, resume, conflict, metadata, unsafe path and startup-guard cases.
+- [ ] **VAL-07 Backup/restore:** cold backup, clean-environment restore, integrity manifest and host identity.
+- [ ] **VAL-08 Process/lifecycle:** daemon/FUSE/migration/backup mutual exclusion, SIGTERM drain, forced close and resource shutdown ordering.
+- [ ] **VAL-09 Container:** build, non-root runtime, persistence, logging and supervisor grace period.
+- [ ] **VAL-10 Kubernetes:** schema, single-replica deployment, target storage-class persistence, backup/restore and rollback.
+- [ ] **VAL-11 Debian packaging:** clean install, runtime linkage, manuals, service settings, upgrade and uninstall preservation.
+- [ ] **VAL-12 Security:** dependency review, host-key edge cases, authentication bounds, log redaction and admin socket controls.
+- [ ] **VAL-13 Performance/capacity:** run only the agreed benchmark/capacity set required to resolve K-04 and confirm release targets.
+
+### Validation evidence ledger
+
+| Gate | Commit SHA | Workflow/run or evidence link | Result (pass/fail/skipped) | Date | Notes |
+|---|---|---|---|---|---|
+| Core | — | — | — | — | |
+| Storage contract | — | — | — | — | |
+| SFTP integration | — | — | — | — | |
+| OpenSSH | — | — | — | — | |
+| FUSE | — | — | — | — | |
+| Migration | — | — | — | — | |
+| Backup/restore | — | — | — | — | |
+| Lifecycle/locking | — | — | — | — | |
+| Container | — | — | — | — | |
+| Kubernetes | — | — | — | — | |
+| Debian package | — | — | — | — | |
+| Security | — | — | — | — | |
+| Performance/capacity | — | — | — | — | |
+
+## 12. External production gates
+
+These cannot be closed by repository CI alone.
+
+- [ ] **EXT-01** Restore rehearsal on the actual production storage class and target deployment topology.
+- [ ] **EXT-02** Writable FUSE acceptance on the target Linux distribution and kernel, including operational unmount/recovery.
+- [ ] **EXT-03** Capacity and sustained-soak run on representative production hardware and storage.
+- [ ] **EXT-04** Release owner, operations owner and security reviewer identified; production risk exceptions explicitly approved.
+- [ ] **EXT-05** RPO, RTO, backup retention, encryption, off-host storage and incident recovery procedures approved.
+
+## 13. Closure criteria
+
+The workstream is not ready for release until all of the following are true:
+
+- [ ] All P0 checklist items are closed with evidence, or a written, explicitly approved exception exists.
+- [ ] All known P0 issues K-01, K-02, K-03, K-05, K-07 and K-08 are closed.
+- [ ] The consolidated validation plan has passed against one identified final commit, with any subsequent fixes revalidated.
+- [ ] The production go-live checklist has been reconciled to this audit and exact run SHAs.
+- [ ] P1 items are closed or have named owners, due dates and approved release exceptions.
+- [ ] External production gates are completed before production approval.
+- [ ] Documentation accurately describes supported deployment modes, limitations, migration, recovery and rollback.
+- [ ] No unreviewed changes remain in the workstream branch.
+
+## 14. Change log
+
+| Date | Change | Commit |
+|---|---|---|
+| 18 Dec 2026 | Initial comprehensive engineering audit and acceptance register created. | To be recorded after commit |
