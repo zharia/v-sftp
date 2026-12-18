@@ -65,6 +65,8 @@ jobs:
           first="$(docker image inspect --format '{{.Id}}' v-sftp:acceptance)"
           second="$(docker image inspect --format '{{.Id}}' v-sftp:repro-check)"
           printf 'first=%s\nsecond=%s\n' "$first" "$second"
+          docker image inspect --format 'created={{.Created}} layers={{json .RootFS.Layers}}' v-sftp:acceptance
+          docker image inspect --format 'created={{.Created}} layers={{json .RootFS.Layers}}' v-sftp:repro-check
           test "$first" = "$second"
       - name: Generate container image SBOM
         uses: anchore/sbom-action/download-syft@v0
