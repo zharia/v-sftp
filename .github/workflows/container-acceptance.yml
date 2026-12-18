@@ -46,8 +46,7 @@ jobs:
           push: false
           tags: v-sftp:acceptance
           build-args: SOURCE_DATE_EPOCH=0
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          no-cache: true
       - name: Rebuild without cache and verify reproducible image digest
         uses: docker/build-push-action@v7
         with:
