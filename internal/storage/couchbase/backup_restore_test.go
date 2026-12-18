@@ -99,6 +99,22 @@ func TestColdBackupRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("backup checksum missing: %v", err)
 	}
 
+	// A backup must not succeed with entries that the restore contract rejects.
+	unsafeBackup := filepath.Join(filepath.Dir(dataDir), "v-sftp-unsafe-backup.tar.gz")
+	unsafeLink := filepath.Join(dataDir, "unsafe-link")
+	if err := os.Symlink("/etc/passwd", unsafeLink); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	if err := run(backupScript, unsafeBackup); err == nil {
+		t.Fatal("backup unexpectedly accepted a data tree containing a symlink")
+	}
+	if _, err := os.Stat(unsafeBackup); !os.IsNotExist(err) {
+		t.Fatalf("unsafe backup archive must not be published, stat err=%v", err)
+	}
+	if err := os.Remove(unsafeLink); err != nil {
+		t.Fatal(err)
+	}
+
 	// Mutate the live database after the backup so restore has to rewind it.
 	engine, err = Open(storageDir, "backup-restore-test")
 	if err != nil {
