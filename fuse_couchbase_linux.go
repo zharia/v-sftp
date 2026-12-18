@@ -80,7 +80,10 @@ func (n *couchbaseFuseNode) abortWriter(writer storage.Writer) {
 }
 
 func (n *couchbaseFuseNode) writerFor(handle fs.FileHandle) storage.Writer {
-	if h,ok:=handle.(*couchbaseFuseHandle);ok&&h.writer!=nil{return h.writer};return n.pendingWriter()
+	if h,ok:=handle.(*couchbaseFuseHandle);ok&&h.writer!=nil {
+		if h.writer.State().Active { return h.writer }
+	}
+	return n.pendingWriter()
 }
 func (n *couchbaseFuseNode) Lookup(ctx context.Context,name string,out *fuse.EntryOut)(*fs.Inode,syscall.Errno){
 	if n.perms&PermList==0{return nil,syscall.EACCES};if !validFuseName(name){return nil,syscall.EINVAL};if e:=n.checkMode(0100);e!=0{return nil,e}
