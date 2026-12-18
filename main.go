@@ -141,15 +141,11 @@ func main() {
 		engine, err := couchbasestorage.Open(accountDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 		if err != nil { log.Fatalf("Couchbase Lite account store open failed: %v", err) }
 		defer engine.Close()
-		legacyCheckCtx, legacyCheckCancel := context.WithTimeout(context.Background(), 30*time.Second)
-		legacyCheckErr := rejectUnmigratedLegacyFilesystem(legacyCheckCtx, engine)
-		legacyCheckCancel()
-		if legacyCheckErr != nil { log.Fatalf("Refusing unsafe FUSE mount: %v", legacyCheckErr) }
 		store := NewUserStore(engine, nil)
 		if store == nil { log.Fatal("Couchbase Lite account store is unavailable") }
-		maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 1024)
+		maxOpenVolumes, err := getPositiveIntEnv("FILESYSTEM_MAX_OPEN_VOLUMES", 64)
 		if err != nil { log.Fatalf("Invalid filesystem capacity configuration: %v", err) }
-		manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"), RawCacheBytes:64 << 20, MaxOpenVolumes:maxOpenVolumes})
+		manager, err := compactstorage.NewManager(compactstorage.ManagerConfig{BaseDir:getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"), RawCacheBytes:4 << 20, MaxOpenVolumes:maxOpenVolumes})
 		if err != nil { log.Fatalf("CompactFS open failed: %v", err) }
 		defer manager.Close()
 		if err := runCompactFSFuse(store, manager, os.Args[2], os.Args[3]); err != nil { log.Fatalf("FUSE mount failed: %v", err) }
@@ -170,9 +166,8 @@ func main() {
 	// Ensure base users root exists (where user root dirs will be created)
 
 	logger.Infof("Starting SFTP server on %s", listenAddr)
-	// Couchbase Lite remains the account/authentication store during the
-	// filesystem migration. All SFTP file data and namespace operations use
-	// CompactFS, with one shared engine per account.
+	// Couchbase Lite stores account/authentication records. CompactFS stores
+	// all filesystem data, with one shared engine per account.
 	accountDir := getEnvOrDefault("STORAGE_DB_DIR", "./data/storage")
 	releaseProcessLock, err := processlock.Acquire(accountDir)
 	if err != nil { logger.Fatalf("Refusing daemon startup: %v", err) }
@@ -180,10 +175,6 @@ func main() {
 	accountEngine, err := couchbasestorage.Open(accountDir, getEnvOrDefault("STORAGE_DB_NAME", "v-sftp"))
 	if err != nil { logger.Fatalf("Failed to open account database: %v", err) }
 	defer accountEngine.Close()
-	legacyCheckCtx, legacyCheckCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	legacyCheckErr := rejectUnmigratedLegacyFilesystem(legacyCheckCtx, accountEngine)
-	legacyCheckCancel()
-	if legacyCheckErr != nil { logger.Fatalf("Refusing unsafe CompactFS startup: %v", legacyCheckErr) }
 	store := NewUserStore(accountEngine, logger)
 	if store == nil { logger.Fatal("Failed to initialise account store.") }
 
@@ -191,7 +182,7 @@ func main() {
 	if err != nil { logger.Fatalf("Invalid filesystem capacity configuration: %v", err) }
 	filesystemManager, err := compactstorage.NewManager(compactstorage.ManagerConfig{
 		BaseDir: getEnvOrDefault("FILESYSTEM_STORAGE_DIR", "./data/filesystems"),
-		RawCacheBytes: 64 << 20,
+		RawCacheBytes: 4 << 20,
 		MaxOpenVolumes: maxOpenVolumes,
 	})
 	if err != nil { logger.Fatalf("Failed to initialise CompactFS: %v", err) }
@@ -225,10 +216,15 @@ func main() {
 	logger.Infof("Listening on %s", listenAddr)
 
 	healthAddr := getEnvOrDefault("HEALTH_ADDR", "127.0.0.1:8081")
-	healthState, healthHandler := newHealthHandler(func(ctx context.Context) error { return accountEngine.Ping() })
+	healthState, healthHandler := newHealthHandler(func(ctx context.Context) error {
+		if accountEngine == nil { return errors.New("account database is not initialised") }
+		return accountEngine.Ping()
+	})
 	healthState.setReadinessCheck(func(ctx context.Context) error {
-		if accountEngine == nil { return errors.New("account database is not initialised") }; if err := accountEngine.Ping(); err != nil { return err }
-		return nil
+		if accountEngine == nil { return errors.New("account database is not initialised") }
+		if err := accountEngine.Ping(); err != nil { return err }
+		if filesystemManager == nil { return errors.New("CompactFS manager is not initialised") }
+		return filesystemManager.Check(ctx)
 	})
 	healthListener, err := net.Listen("tcp", healthAddr)
 	if err != nil {
