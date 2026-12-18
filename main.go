@@ -212,6 +212,9 @@ func main() {
 		logger.Fatalf("Invalid AUTH_ATTEMPT_LIMIT %q: expected a positive integer", getEnvOrDefault("AUTH_ATTEMPT_LIMIT", "10"))
 	}
 	authLimiter := newAuthAttemptLimiter(authLimit, time.Minute, 4096)
+	maxSessionsPerAccount, err := getPositiveIntEnv("MAX_SESSIONS_PER_ACCOUNT", 8)
+	if err != nil { logger.Fatalf("Invalid per-account session limit: %v", err) }
+	accountSessions := newAccountSessionLimiter(maxSessionsPerAccount)
 	sftpUmask, err := getFileModeEnv("SFTP_UMASK", "022")
 	if err != nil { logger.Fatalf("Invalid SFTP file-creation umask: %v", err) }
 	metrics := newRuntimeMetrics()
@@ -342,13 +345,20 @@ func main() {
 			_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 			sshConn, chans, reqs, err := ssh.NewServerConn(conn, sshConfig)
 			if err != nil {
-				logger.Errorf("Failed to handshake: %v", err)
+				logger.Errorf("SSH handshake failed (error type %T)", err)
 				return
 			}
 			_ = conn.SetDeadline(time.Time{})
+			username := sshConn.Permissions.Extensions["username"]
+			if !accountSessions.Acquire(username) {
+				metrics.connectionsRejected.Add(1)
+				logger.Warn("Per-account authenticated session limit reached; rejecting connection")
+				return
+			}
+			defer accountSessions.Release(username)
 			activeMu.Lock()
 			connection := activeConnections[conn]
-			connection.Username = sshConn.Permissions.Extensions["username"]
+			connection.Username = username
 			activeConnections[conn] = connection
 			activeMu.Unlock()
 			logger.Infof("New SSH connection from %s (%s)", sshConn.RemoteAddr(), sshConn.ClientVersion())
@@ -363,7 +373,7 @@ func main() {
 				}
 				channel, requests, err := newChannel.Accept()
 				if err != nil {
-					logger.Errorf("Could not accept channel: %v", err)
+					logger.Errorf("Could not accept SSH channel (error type %T)", err)
 					continue
 				}
 				sessions.Add(1)
@@ -375,7 +385,7 @@ func main() {
 							//Accept the request
 							err := req.Reply(true, nil)
 							if err != nil {
-								logger.Errorf("Could not reply to request: %v", err)
+								logger.Errorf("Could not reply to SSH request (error type %T)", err)
 								return
 							}
 							// Fetch user info from session
@@ -385,7 +395,7 @@ func main() {
 							cancel()
 							if err != nil { metrics.databaseErrors.Add(1) }
 							if err != nil {
-								logger.Errorf("Failed to fetch user %s: %v", username, err)
+								logger.Errorf("Failed to load authenticated account (error type %T)", err)
 								channel.Close()
 								return
 							}
@@ -393,7 +403,7 @@ func main() {
 							filesystem, err := filesystemManager.ForUser(context.Background(), user.ID)
 							if err != nil {
 								metrics.storageErrors.Add(1)
-								logger.Errorf("Failed to open CompactFS filesystem for %s: %v", username, err)
+								logger.Errorf("Failed to open authenticated account volume (error type %T)", err)
 								channel.Close()
 								return
 							}
@@ -404,13 +414,13 @@ func main() {
 								server.Close()
 								logger.Infof("SFTP client exited session.")
 							} else if err != nil {
-								logger.Errorf("SFTP server completed with error: %v", err)
+								logger.Errorf("SFTP server completed with error (error type %T)", err)
 							}
 							return
 						} else {
 							err := req.Reply(false, nil)
 							if err != nil {
-								logger.Errorf("Failed to reply to client: %v", err)
+								logger.Errorf("Failed to reply to SSH client (error type %T)", err)
 							}
 							logger.Warnf("Unknown request type: %s", req.Type)
 							continue

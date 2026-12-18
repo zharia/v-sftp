@@ -28,7 +28,7 @@ func passwordAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter *
 		// and key-only accounts, to reduce username-enumeration timing leaks.
 		passwordErr := bcrypt.CompareHashAndPassword(candidateHash, password)
 		if !eligible || passwordErr != nil {
-			if lookupErr != nil { logger.Warnf("Password authentication lookup failed: %v", lookupErr); if metrics != nil { metrics.databaseErrors.Add(1) } }
+			if lookupErr != nil { logger.Warn("Password authentication lookup failed"); if metrics != nil { metrics.databaseErrors.Add(1) } }
 			logger.Warn("Password authentication rejected")
 			recordFailure()
 			return nil, errors.New("authentication failed")
@@ -49,13 +49,13 @@ func publicKeyAuthCallback(store *UserStore, logger *zap.SugaredLogger, limiter 
 		defer cancel()
 		user, err := store.FetchUserByUsername(ctx, conn.User())
 		if err != nil || user == nil || user.Disabled || user.PublicKey == "" {
-			if err != nil { logger.Warnf("Public-key authentication lookup failed: %v", err); if metrics != nil { metrics.databaseErrors.Add(1) } }
+			if err != nil { logger.Warn("Public-key authentication lookup failed"); if metrics != nil { metrics.databaseErrors.Add(1) } }
 			recordFailure()
 			return nil, errors.New("authentication failed")
 		}
 		authorizedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(user.PublicKey))
 		if err != nil {
-			logger.Warnf("Stored public-key configuration is invalid: %v", err)
+			logger.Warn("Stored public-key configuration is invalid")
 			recordFailure()
 			return nil, errors.New("authentication failed")
 		}

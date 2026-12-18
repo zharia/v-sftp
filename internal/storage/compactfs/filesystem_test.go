@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -811,3 +812,83 @@ func TestDirectoryListingsRemainCoherentDuringConcurrentMutations(t *testing.T) 
 	if firstErr != nil { t.Fatal(firstErr) }
 }
 
+
+
+// TestCompactFSAdapterCrashHelper is a subprocess fixture. It deliberately
+// exits without running cleanup so recovery is tested against process death,
+// not a graceful Close path.
+func TestCompactFSAdapterCrashHelper(t *testing.T) {
+	base := os.Getenv("V_SFTP_ADAPTER_CRASH_ROOT")
+	if base == "" { return }
+	stage := os.Getenv("V_SFTP_ADAPTER_CRASH_STAGE")
+	engine, err := Open(Config{BaseDir: base, AccountID: "adapter-crash", RawCacheBytes: 64 << 20})
+	if err != nil { t.Fatal(err) }
+	filesystem, err := NewFilesystem(engine)
+	if err != nil { t.Fatal(err) }
+	ctx := context.Background()
+	if err := filesystem.EnsureRoot(ctx); err != nil { t.Fatal(err) }
+	if err := filesystem.Recover(ctx); err != nil { t.Fatal(err) }
+	writer, err := filesystem.BeginWrite(ctx, "document.bin", storage.WriteOptions{PreserveExisting: true})
+	if err != nil { t.Fatal(err) }
+	replacement := []byte("replacement survives only after publication")
+	if n, err := writer.WriteAt(replacement, 0); err != nil || n != len(replacement) {
+		t.Fatalf("write replacement: n=%d err=%v", n, err)
+	}
+	if err := writer.Sync(); err != nil { t.Fatalf("sync staged replacement: %v", err) }
+	if stage == "after-close" {
+		if err := writer.Close(); err != nil { t.Fatalf("publish replacement: %v", err) }
+	} else if stage != "after-sync" {
+		t.Fatalf("unknown crash stage %q", stage)
+	}
+	// Bypass filesystem/engine close and all deferred cleanup.
+	os.Exit(0)
+}
+
+func TestCompactFSAdapterProcessCrashPublicationBoundaries(t *testing.T) {
+	for _, stage := range []string{"after-sync", "after-close"} {
+		t.Run(stage, func(t *testing.T) {
+			base := t.TempDir()
+			engine, err := Open(Config{BaseDir: base, AccountID: "adapter-crash", RawCacheBytes: 64 << 20})
+			if err != nil { t.Fatal(err) }
+			filesystem, err := NewFilesystem(engine)
+			if err != nil { _ = engine.Close(); t.Fatal(err) }
+			ctx := context.Background()
+			if err := filesystem.EnsureRoot(ctx); err != nil { _ = filesystem.Close(); t.Fatal(err) }
+			if err := filesystem.Recover(ctx); err != nil { _ = filesystem.Close(); t.Fatal(err) }
+			original := []byte("previous committed version remains atomic")
+			writeCommitted(t, filesystem, "document.bin", original)
+			if err := filesystem.Close(); err != nil { t.Fatal(err) }
+
+			command := exec.Command(os.Args[0], "-test.run=^TestCompactFSAdapterCrashHelper$")
+			command.Env = append(os.Environ(),
+				"V_SFTP_ADAPTER_CRASH_ROOT="+base,
+				"V_SFTP_ADAPTER_CRASH_STAGE="+stage,
+			)
+			output, err := command.CombinedOutput()
+			if err != nil { t.Fatalf("crash-writer subprocess failed: %v\\n%s", err, output) }
+
+			reopenedEngine, err := Open(Config{BaseDir: base, AccountID: "adapter-crash", RawCacheBytes: 64 << 20})
+			if err != nil { t.Fatalf("reopen after process termination: %v", err) }
+			reopenedFS, err := NewFilesystem(reopenedEngine)
+			if err != nil { _ = reopenedEngine.Close(); t.Fatal(err) }
+			if err := reopenedFS.Recover(ctx); err != nil { _ = reopenedFS.Close(); t.Fatalf("recover abandoned staging: %v", err) }
+			got, reader := readAll(t, reopenedFS, "document.bin")
+			if err := reader.Close(); err != nil { _ = reopenedFS.Close(); t.Fatal(err) }
+			want := original
+			if stage == "after-close" { want = []byte("replacement survives only after publication") }
+			if !bytes.Equal(got, want) {
+				_ = reopenedFS.Close()
+				t.Fatalf("recovered namespace after %s = %q, want %q", stage, got, want)
+			}
+			tempDir, err := reopenedFS.lookupTempDirectory(ctx, false)
+			if err != nil { _ = reopenedFS.Close(); t.Fatalf("lookup private staging directory: %v", err) }
+			entries, err := reopenedFS.access.ReadDirectory(ctx, tempDir.Inode, "", directoryPageSize)
+			if err != nil { _ = reopenedFS.Close(); t.Fatal(err) }
+			if len(entries) != 0 {
+				_ = reopenedFS.Close()
+				t.Fatalf("staging entries remain after %s recovery: %+v", stage, entries)
+			}
+			if err := reopenedFS.Close(); err != nil { t.Fatal(err) }
+		})
+	}
+}
