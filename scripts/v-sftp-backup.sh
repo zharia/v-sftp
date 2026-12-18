@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 077
 
 DATA_DIR=${V_SFTP_DATA_DIR:-/var/lib/v-sftp}
 STORAGE_DB_DIR=${STORAGE_DB_DIR:-$DATA_DIR/storage}
@@ -38,7 +39,7 @@ ARCHIVE_PARENT=$(realpath -e "$ARCHIVE_PARENT")
 ARCHIVE="$ARCHIVE_PARENT/$(basename "$ARCHIVE")"
 case "$ARCHIVE/" in "$DATA_DIR/"*) echo "backup archive must be outside the live data directory" >&2; exit 1;; esac
 LOCK_FILE="$STORAGE_DB_DIR/.v-sftp-process.lock"
-exec 9>"$LOCK_FILE"
+exec 9>>"$LOCK_FILE"
 if ! flock -n 9; then
   echo "v-sftp or a FUSE mount currently owns the Couchbase Lite directory; stop it before backup" >&2
   exit 1
